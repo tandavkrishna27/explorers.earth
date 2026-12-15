@@ -66,3 +66,7 @@ Copy this row for each case in each rehearsal. Link the automated evidence and t
 | U11 | Local PostgreSQL and nginx | 15 Dec 2026 · automated | Tested revocation, pending callbacks, clean and upgraded database paths, restoration and three routing configurations. Live host and release reversal remain outstanding. | Partial | Repeat at exact image digest and static hashes | Pending |
 
 A privacy leak, incorrect ownership, unaudited privileged operation, damaged creator flow, unverified restore or irreversible action against the wrong record blocks the affected release. Resolve and retest every failed mandatory row. A blocked row is never a pass. Before rollout, obtain an explicit founder decision on the tested scope and attach separately authorized inventory and recovery evidence. Keep this plan free of production credentials and personal information.
+
+## Visibility regression before U09
+
+Follow the [guest acceptance checks](../../operations/super-admin-moderation.md#repeatable-acceptance-checks). Verify the private dashboard, the separate public web client and the actual guest API. Keep the results for each distinct. Include both sitemap endpoints, delayed pagination, owner-only and shared media, overlapping holds and a blocked analytics write. Record any skipped category suite as incomplete. A passing fixture run leaves U09 open until the founder command, real deployment and independent verification are available.

@@ -1,8 +1,62 @@
 # Public moderation enforcement and release checks
 
-**Release status — blocked.** The private workspace diagnoses visibility and reads existing holds. The canonical public readers have separate publication rules. Their agreement with the diagnostic projection has yet to be demonstrated. Keep moderation and visibility-changing lifecycle commands disabled until the checks below pass. Running these checks requires a disposable environment with synthetic fixtures. Never create production holds as a test.
+**Release status — blocked.** The canonical public readers and dashboard now use shared database views. Local regression tests exercise synthetic holds. Founder acceptance, deployed proxy and replica verification, and write authorization remain open. Keep moderation and visibility-changing lifecycle commands disabled until the checks below pass. Running these checks requires a disposable environment with synthetic fixtures. Never create production holds as a test.
 
 Use the [runtime route inventory](../architecture/music-runtime-surface-inventory.json), [moderation cases A07–A09, S10 and Gate I](../superpowers/plans/2026-12-14-super-admin-v1-tests.md) and [implementation sequence S4–S6](../superpowers/plans/2026-12-14-super-admin-v1.md). This is a release checklist. It records no deployment or test approval.
+
+## Repeatable acceptance checks
+
+Use a disposable PostgreSQL 15 database and synthetic records. Keep the founder walkthrough separate from the database tests. Run the commands in order from the repository root on Node 24 with locked dependencies installed in the root, `tunes`, its auth runtime and `explorers-earth`. The browser commands use a local Chromium install.
+
+```sh
+npm --prefix tunes run test:admin-visibility
+npm --prefix tunes run test:admin-visibility-browser
+npm --prefix explorers-earth run test:admin:e2e
+npm --prefix tunes run test:admin-uat
+```
+
+The first command uses a fixed list of tests and passes the category flags only to its own disposable child process. Confirm that the People, Places and Games cases actually ran. A filtered run without those flags can report success with skipped files. The browser command exercises real React hooks with synthetic HTTP responses. The last two commands exercise the private dashboard. Only the final command connects the built dashboard to the disposable database. None uses a live Google account.
+
+### Runtime behavior
+
+Migration `0077_super_admin_visibility` adds three read-only views. The normal provisioning step grants the public service SELECT on these views. No public role needs access to the private operations schema. The migration checks active hold ownership before installing the rules. Investigate an inconsistent hold instead of editing an old migration.
+
+| View | Public eligibility |
+| --- | --- |
+| `public.guest_creator_accounts` | Active, public, complete profile with presentation and handle. Check suspension, latest lifecycle and publication decisions and any active profile hold. |
+| `public.guest_collections` | A public category on an eligible account and a published, unarchived, non-sample list or Guide without a hold. The reserved Places map is excluded. |
+| `public.guest_recommendations` | A published, unarchived, non-sample recommendation with an eligible parent on the same account and in the same category. Exclude holds and suppressed people. A detail route must also match its specific parent. |
+
+The public API and current dashboard inventory read the same views. The account row lock orders moderation writes and analytics. Owner editing and previously recorded events remain separate. A due date by itself never lifts a hold. Releasing one hold leaves other holds and current owner settings intact.
+
+Legacy offset links still work. The web client compares the opaque `X-Explorers-Revision` header before combining pages. If it changes or disappears during a traversal, throw away the retained rows and restart. Clients that ignore this header can skip a surviving item when earlier rows are withdrawn. Revalidation cannot remove files already downloaded or previews cached by third parties.
+
+### Walkthrough for founder review
+
+1. Open a synthetic Business account. Check its profile, associated user, email, list links and QR destinations. Compare private inspection with the public preview in a second browser.
+2. From the test fixture, hide one of two lists sharing a recommendation and a cover. Confirm the hidden URL gives no title or image. Confirm the second URL still works. Hide the remaining list and retry the old cover URL, including a cached request.
+3. Return to a previously loaded profile through Back and after losing connectivity. Confirm old content is cleared on denial. On a long list, check that an unchanged refresh keeps the scroll position.
+4. Edit the visibility as the owner while a test hold is active, then release it. Verify that a private list stays private. Verify a rejected analytics event creates no new count. Confirm the founder review shows the same public result.
+
+The read-only dashboard does not expose a hold toggle. Steps involving holds run through test fixtures. No moderator should attempt to reproduce them with live records.
+
+## Local verification on 15 December 2026
+
+This record covers the changes in `78a37ee3271f` on `codex/super-admin-visibility`, based on the read-only founder pilot at `4adf8fcd`. Test data was synthetic. The broader suites ran on the working files before checkpointing. Suites overlap, so the rows below should be read independently.
+
+| Check | Observed result |
+| --- | --- |
+| Committed build | All 11 S5 tests and all three dashboard UAT scenarios passed again on the committed implementation. The rerun used `npm --prefix tunes run test:admin-db -- server/test/admin/S5.integration.test.ts server/test/uat` after building the dashboard. |
+| Guest eligibility | 435 checks passed across 26 PostgreSQL suites, including all 11 S5 cases. The profile hold blocked both API families across eight categories. A second author retained access to its independently published recommendation. |
+| Public browser | Seven Chromium checks passed with intercepted responses. A delayed second page was dropped. A matching 304 preserved 24 rows and scroll position. A changed revision replaced retained rows. Back, lost connectivity and focus changes rechecked access. No page errors. |
+| Private dashboard | All 16 standalone Chromium journeys passed across desktop and mobile widths. An HTTPS rehearsal using the built dashboard and local PostgreSQL denied the wrong synthetic Google subject, displayed the authorized Business profile and locked across tabs. |
+| Database and dashboard | The 55-test run covered the initial eight guest scenarios, schema drift, permission boundaries, private diagnostics, metrics and the built dashboard. Another 57 checks covered migrations and the public role. A separate 12 passed for recovery, pilot data, the guided walkthrough and upgrades. |
+| Regression suites | 5,619 public and private web tests and 908 focused backend tests passed. The targeted deployment fixture accepted the upgrade from its historical marker. The full deployment suite was not run. |
+| Build and types | Private dashboard, API and public site bundles built. Public bundle verification and web TypeScript passed. The server baseline check found no new diagnostics. The full compiler still reports 137 existing diagnostics. |
+
+### What remains open
+
+The synthetic Google verifier cannot establish a real Google callback or founder identity. The local checks used separate API instances against one PostgreSQL database and a separate React harness. Deployed nginx, the production replica fleet, CDN behavior, real provider sign-in and founder U01–U05 acceptance remain unverified. No real login, ownership, publication or moderation command was enabled. This is not approval to deploy.
 
 ## Local acceptance sequence
 
@@ -33,8 +87,8 @@ In this table `V` stands for `/api/explorers/v1`. Check each applicable path wit
 | `GET V/public/profiles/:username/collections/:category/:slug/recommendations/:id` | Return 404 on a hidden parent even when the same recommendation is valid in another parent. A recommendation hold blocks both. | `application/publicContent.ts`, `repositories/explorersRecommendationRepository.ts` |
 | `GET V/public/recommendations/search` | No hits, names, thumbnails, counts or pagination hints attributable to hidden items. Test exact entity filters and broad searches. Distinguish the authenticated creator search path. | `application/searchQuery.ts`, `repositories/placeCatalogRepository.ts` |
 | `GET V/media/:id/content` and `HEAD V/media/:id/content` | A hidden last public attachment returns 404, including range requests and matching ETags. One independently eligible attachment still permits anonymous access. Check profile, background, feed, cover, Guide and recommendation media. | `routes/explorersMediaRoutes.ts`, `repositories/mediaRepository.ts` |
-| `GET V/share-page` with `x-explorers-path`, plus the actual browser URL through nginx | A hidden destination yields safe generic metadata. Check HTML and Open Graph title, description, canonical URL and image. Test both the current and old handle. The alias shell and share metadata have different routing rules. | `routes/explorersSharePageRoutes.ts`, `deploy/nginx/explorers.conf` |
-| `GET /sitemap.xml` and `GET /api/explorers-sitemap.xml` | Exclude hidden profiles and their categories immediately on both instances. The current one-hour in-memory and HTTP freshness windows must be removed or replaced before activation. | `routes/explorersSeoRoutes.ts` |
+| `GET V/share-page` with `x-explorers-path`, plus the actual browser URL through nginx | A hidden destination yields safe generic metadata. Check both a list map ending in `/map` and legacy `/placesmap` paths by title and slug. Check HTML and Open Graph title, description, canonical URL and image. Test both the current and old handle. The alias shell and share metadata have different routing rules. | `routes/explorersSharePageRoutes.ts`, `deploy/nginx/explorers.conf` |
+| `GET /sitemap.xml` and `GET /api/explorers-sitemap.xml` | Exclude hidden profiles and their categories immediately on both instances. The API no longer retains a one-hour sitemap. Verify no proxy adds freshness to the no-store response. | `routes/explorersSeoRoutes.ts` |
 | `POST /api/explorers/analytics/events` | New consented events for a hidden target return 404 without incrementing counts. Serialize the eligibility check with ingestion. Preserve historical aggregates and duplicate receipts. | `routes/explorersAnalyticsRoutes.ts`, `repositories/explorersAnalyticsEventRepository.ts` |
 
 Run category cases for Places, Guides, Movies, Books, Games, Apps, Products and People. Check the Places count, ordered pins, fingerprint and continuation in `application/placePinsRead.ts`. Test a hold committed after page one and during the page-two query. The old cursor must restart safely with no old pin or row. Preserve the existing 409 restart semantics where supported.
