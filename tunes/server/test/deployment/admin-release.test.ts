@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -24,6 +24,24 @@ function check(body:string) {
 }
 
 describe("F6 independent private rollout",() => {
+  it("includes the approved Poppins license with the fonts and rejects substitutions or other text",()=>{
+    const assets=join(base,"assets");
+    mkdirSync(assets);
+    writeFileSync(join(base,"index.html"),'<div id="admin"></div><script src="/super-admin/assets/index-abcdefgh.js"></script>');
+    writeFileSync(join(assets,"index-abcdefgh.js"),"export {};");
+    writeFileSync(join(assets,"Poppins-500-abcdefgh.woff2"),"fixture");
+    const validate=()=>spawnSync(process.execPath,[resolve(root,"deploy/host/admin-release.mjs"),"check",base]).status;
+    const license=readFileSync(join(root,"explorers-earth/src/admin/fonts/OFL.txt"));
+    const path=join(assets,"Poppins-OFL.txt");
+    expect(validate()).not.toBe(0);
+    writeFileSync(path,license);
+    expect(validate()).toBe(0);
+    writeFileSync(path,"not the license");
+    expect(validate()).not.toBe(0);
+    writeFileSync(path,license);
+    writeFileSync(join(assets,"other.txt"),license);
+    expect(validate()).not.toBe(0);
+  });
   it("accepts a public site without private settings and rejects fallback after reservation",() => {
     writeFileSync(join(base,"explorers.conf"),"location / { }\n");
     expect(check("admin_check_route; admin_transition").status).toBe(0);

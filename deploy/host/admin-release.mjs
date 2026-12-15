@@ -15,6 +15,10 @@ function modeFor(commit, route, approval) {
 }
 function manifest(root) {
   const files = [];
+  const fontLicense = "assets/Poppins-OFL.txt";
+  // Check the distribution notice against the reviewed repository copy.
+  // The manifest itself still fingerprints the exact bytes in this release.
+  const licenseDigest = "68af95dd1fcc7dadb993d9c43140694cfb4a3400c05a57d0e2668c81cf5cbac9";
   function visit(path) {
     const full = join(root,path);
     const stat = lstatSync(full);
@@ -24,12 +28,18 @@ function manifest(root) {
       return;
     }
     requireCheck(stat.isFile() && stat.size > 0 && stat.nlink === 1, "invalid static file");
-    requireCheck(path === "index.html" ||
+    if (path === fontLicense) {
+      const text = readFileSync(full, "utf8").replaceAll("\r\n", "\n");
+      requireCheck(createHash("sha256").update(text).digest("hex") === licenseDigest, "invalid font notice");
+    }
+    requireCheck(path === "index.html" || path === fontLicense ||
       /^assets\/[A-Za-z0-9_-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2)$/.test(path) ||
       /^assets\/countries-110m-[A-Za-z0-9_-]{8,}\.json$/.test(path), "unexpected private artifact");
     files.push({path,sha256:createHash("sha256").update(readFileSync(full)).digest("hex")});
   }
   visit("");
+  if (files.some(file => file.path.startsWith("assets/Poppins-") && file.path.endsWith(".woff2")))
+    requireCheck(files.some(file => file.path === fontLicense), "missing font notice");
   const html = readFileSync(join(root,"index.html"),"utf8");
   requireCheck(html.includes('id="admin"') && html.includes('src="/super-admin/assets/'), "private entry missing");
   for (const [,url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
