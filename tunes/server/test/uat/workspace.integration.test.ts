@@ -102,6 +102,20 @@ describe.skipIf(!existsSync(site))("Q1 synthetic integrated browser rehearsal",(
         expect((await today).status()).toBe(200);
         await page.getByRole("link",{name:"Settings",exact:true}).click();
         await page.getByText(email,{exact:false}).first().waitFor();
+        // Prove commands are absent even with the founder's current cookies and
+        // anti-forgery proof. A disabled button alone cannot demonstrate this.
+        const check=await context.request.get(origin+adminApi+"/session");
+        expect(check.status()).toBe(200);
+        const active=await check.json();
+        const headers={Origin:origin,"X-Admin-Session":active.sessionId,
+          "X-Admin-Generation":active.generation,"X-Admin-CSRF":active.csrf};
+        const denied=["/actions/preview","/actions/commit","/inbox","/claims","/ownership",
+          "/accounts/"+fixture.linked+"/delete","/moderation"];
+        for(const path of denied){
+          const response=await context.request.post(origin+adminApi+path,{headers,data:{}});
+          expect(response.status(),path).toBe(404);
+          expect(response.headers()["cache-control"]).toContain("no-store");
+        }
         const second=await context.newPage();
         await second.goto(start);
         await second.getByRole("link",{name:/River Club/}).first().waitFor({timeout:6000});
@@ -110,6 +124,8 @@ describe.skipIf(!existsSync(site))("Q1 synthetic integrated browser rehearsal",(
         await signIn.waitFor();
         await second.bringToFront();
         await second.getByRole("button",{name:"Continue with Google"}).waitFor({timeout:6000});
+        const afterLock=await context.request.get(origin+adminApi+"/accounts/"+fixture.linked,{headers});
+        expect(afterLock.status()).toBe(401);
         await second.reload();
         expect(await second.getByText("River Club").count()).toBe(0);
         expect((await db.query("SELECT FROM public.auth_session WHERE id='ordinary'")).rowCount).toBe(1);

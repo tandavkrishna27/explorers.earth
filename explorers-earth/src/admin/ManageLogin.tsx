@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { AccountRecord, UserLink, UserRow } from '../../../tunes/shared/admin/records';
+import type { AccountLink, AccountRecord, UserLink, UserRow } from '../../../tunes/shared/admin/records';
 import { Avatar, Coverage, Facts, Modal, Pages, Waiting } from './Common';
 import { useAdmin } from './session';
-import { label, useLookup, utc } from './ui';
+import { label, useLookup, useRead, utc } from './ui';
 import { relationship, restrictions } from './accounts/accessReview';
 
 function Login({ user }: { user: UserLink }) {
@@ -22,9 +22,62 @@ function matches(user: UserRow, record: AccountRecord) {
   return 'No current account';
 }
 
-function FindLogin({ record }: { record: AccountRecord }) {
-  const [value, setValue] = useState('');
-  const [cursors, setCursors] = useState<string[]>([]);
+type Comparison = { userId: string; linked: AccountLink };
+type LoginSearch = { value: string; cursors: string[]; comparison?: Comparison };
+
+function comparable(record: AccountRecord) {
+  return record.guestVisible && !restrictions(record).length;
+}
+
+function ProfileSummary({ record, title }: { record: AccountRecord; title: string }) {
+  return <section className="panel stack tight">
+    <span className="eyebrow">{title}</span>
+    <div><h3>{record.name}</h3><small>{record.handle ? '@' + record.handle : 'No username'}</small></div>
+    <dl className="stack tight">
+      <div><dt>Current manager</dt><dd>{record.manager ? record.manager.name || 'Name unavailable' : 'No manager'}</dd></div>
+      <div className="between rule"><dt>Lists</dt><dd>{record.counts?.lists ?? 'Unknown'}</dd></div>
+      <div className="between"><dt>Guides</dt><dd>{record.counts?.guides ?? 'Unknown'}</dd></div>
+      <div className="between"><dt>Recommendations</dt><dd>{record.counts?.recommendations ?? 'Unknown'}</dd></div>
+    </dl>
+  </section>;
+}
+
+function CompareProfiles({ record, comparison, back, close }: {
+  record: AccountRecord; comparison: Comparison; back: () => void; close: () => void;
+}) {
+  // Re-read both sides only on request. Membership or visibility may have
+  // changed since the directory lookup. Never use a private inspection here.
+  const { linked, userId } = comparison;
+  const source = useRead<AccountRecord>('/accounts/' + encodeURIComponent(record.id));
+  const target = useRead<AccountRecord>('/accounts/' + encodeURIComponent(linked.id));
+  const current = source.data;
+  const other = target.data;
+  const ready = current && other && current.id === record.id && current.version === record.version &&
+    current.name === record.name && current.handle === record.handle && relationship(current) === 'unclaimed' &&
+    comparable(current) && other.id === linked.id &&
+    other.handle === linked.handle && other.name === linked.name && relationship(other) === 'connected' &&
+    other.manager?.id === userId && comparable(other);
+  return <Modal className="review-dialog" title="Compare profiles" close={close}>
+    {ready ? <>
+      <p>This login already manages another profile. Each login can manage only one profile at a time.</p>
+      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))' }}>
+        <ProfileSummary record={current} title="Unclaimed profile" />
+        <ProfileSummary record={other} title="Managed profile" />
+      </div>
+      <p className="muted">Check whether these profiles are duplicates. Both profiles stay unchanged during this review.</p>
+    </> : source.error || target.error || (source.updated && target.updated) ? <div className="stack tight" role="status">
+      <h3>Comparison unavailable</h3>
+      <p>One of the profiles may have changed or become restricted. Refresh the account and search again.</p>
+    </div> : <p role="status">Checking both profiles…</p>}
+    <div><button onClick={back}>Back to login search</button></div>
+  </Modal>;
+}
+
+function FindLogin({ record, inspecting, search, update }: {
+  record: AccountRecord; inspecting: boolean; search: LoginSearch; update: (value: LoginSearch) => void;
+}) {
+  const { value, cursors } = search;
+  const unclaimed = relationship(record) === 'unclaimed' && comparable(record);
   const query = value.trim();
   const ready = query.length >= 3;
   const result = useLookup(ready ? { query, userCursor: cursors[cursors.length - 1] } : null);
@@ -32,7 +85,7 @@ function FindLogin({ record }: { record: AccountRecord }) {
   return <section className="stack tight rule">
     <label>Find an existing login
       <input type="search" autoComplete="off" value={value} maxLength={256}
-        placeholder="Name, exact email or user ID" onChange={e => { setValue(e.target.value); setCursors([]); }} />
+        placeholder="Name, exact email or user ID" onChange={e => update({ value: e.target.value, cursors: [] })} />
     </label>
     {ready ? page ? <>
       <Coverage page={page} retry={result.retry} />
@@ -42,8 +95,14 @@ function FindLogin({ record }: { record: AccountRecord }) {
           <Login user={user} />
           <p>{matches(user, record)}</p>
           <small>{user.providers.map(label).join(', ') || 'Provider unknown'} · Identity approval unavailable</small>
+          {unclaimed && user.blocked === false && user.accounts.length === 1 && user.accounts[0].id && user.accounts[0].id !== record.id &&
+            (inspecting ? <small>End inspection to compare profiles.</small> :
+              <div><button onClick={() => update({ ...search, comparison: { userId: user.id, linked: user.accounts[0] } })}>
+                Compare profiles
+              </button></div>)}
         </div>)}
-        <Pages pages={{ page: cursors.length + 1, change: next => setCursors(next ? [...cursors, next] : cursors.slice(0, -1)) }} next={page.next} />
+        <Pages pages={{ page: cursors.length + 1,
+          change: next => update({ value, cursors: next ? [...cursors, next] : cursors.slice(0, -1) }) }} next={page.next} />
       </>}
     </> : <Waiting resource={result} /> : <small>Enter at least 3 characters. A verified email alone cannot establish ownership.</small>}
   </section>;
@@ -63,8 +122,11 @@ export function AccountControls({ record }: { record: AccountRecord }) {
   </section>;
 }
 
-function AccessReview({ record, close }: { record: AccountRecord; close: () => void }) {
+function AccessReview({ record, inspecting, close }: { record: AccountRecord; inspecting: boolean; close: () => void }) {
   const { session } = useAdmin();
+  const [search, update] = useState<LoginSearch>({ value: '', cursors: [] });
+  if (search.comparison && !inspecting) return <CompareProfiles record={record} comparison={search.comparison}
+    back={() => update({ value: search.value, cursors: search.cursors })} close={close} />;
   const evidence = record.managerEvidence;
   const relation = relationship(record);
   const previous = record.formerManagers;
@@ -109,11 +171,11 @@ function AccessReview({ record, close }: { record: AccountRecord; close: () => v
       <div className="row">{options.map(option => <span className="badge" key={option}>{option}</span>)}</div>
       <small>{restricted ? 'Review the account restrictions first. ' : ''}Login changes are disabled. New access requires approval from Identity.</small>
     </section>}
-    {record.status !== 'deleted' && <FindLogin record={record} />}
+    {record.status !== 'deleted' && <FindLogin record={record} inspecting={inspecting} search={search} update={update} />}
   </Modal>;
 }
 
-export function ManageLogin({ record }: { record: AccountRecord }) {
+export function ManageLogin({ record, inspecting }: { record: AccountRecord; inspecting: boolean }) {
   const [open, show] = useState(false);
   const relation = relationship(record);
   return <section className="panel stack">
@@ -123,6 +185,6 @@ export function ManageLogin({ record }: { record: AccountRecord }) {
     {record.manager ? <Login user={record.manager} /> :
       <p className="muted">{relation === 'unclaimed' ? 'No login has claimed this profile.' : 'No active manager confirmed.'}</p>}
     <div><button onClick={() => show(true)}><KeyRound size={16} />Manage login</button></div>
-    {open && <AccessReview record={record} close={() => show(false)} />}
+    {open && <AccessReview record={record} inspecting={inspecting} close={() => show(false)} />}
   </section>;
 }

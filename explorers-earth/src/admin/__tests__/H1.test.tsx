@@ -69,6 +69,91 @@ it('reviews the profile, type, verification and username separately without offe
   expect(modal.getByText(new RegExp(utc(at)))).toBeVisible();
   expect(modal.queryByRole('button', { name: /Save|Apply/ })).toBeNull();
 });
+const candidate = { ...river, managerState: 'unclaimed', manager: null, managerEvidence: { ...evidence, binding: 'unknown' },
+  name: 'East Bank', id: 'abc01234-abcd-4abc-a123-abc012345670', handle: 'east-bank', counts: { lists: 0, guides: 3, recommendations: 5 } };
+const candidatePath = '/accounts/' + candidate.id;
+
+async function searchLogin() {
+  const modal = await manage();
+  fireEvent.change(modal.getByRole('searchbox'), { target: { value: alex.email } });
+  await modal.findByRole('link', { name: /Alex Rivera/ });
+  return modal;
+}
+
+it('compares the two public records on request, without showing private details or changing anything', async () => {
+  const { requests } = openApp(candidatePath, { [candidatePath]: candidate });
+  const modal = await searchLogin();
+  expect(requests.some(r => r.route === path)).toBe(false);
+  fireEvent.click(modal.getByRole('button', { name: 'Compare profiles' }));
+  const review = within(await screen.findByRole('dialog', { name: 'Compare profiles' }));
+  expect(await review.findByText('@river')).toBeVisible();
+  for (const value of ['East Bank', '@east-bank', 'River Club', 'No manager', 'Alex Rivera', '3', '5', '2']) {
+    expect(review.getByText(value)).toBeVisible();
+  }
+  expect(review.getByText(/only one profile/i)).toBeVisible();
+  expect(review.getByText(/duplicates/i)).toHaveTextContent(/unchanged/i);
+  expect(review.queryByText(alex.email)).toBeNull();
+  expect(review.queryByText(river.bio!)).toBeNull();
+  expect(review.queryByRole('button', { name: /claim|merge|replace|disconnect|connect|verify/i })).toBeNull();
+  fireEvent.click(review.getByRole('button', { name: 'Back to login search' }));
+  expect(screen.getByRole('searchbox')).toHaveValue(alex.email);
+  expect(requests.filter(r => (r.init.method ?? 'GET') !== 'GET').every(r => r.route === '/lookup')).toBe(true);
+});
+
+it.each([{ blocked: true }, { accounts: [] }, { accounts: [candidate] }, { accounts: [candidate, river] }])(
+  'does not offer comparison for blocked, empty or conflicting login matches ($#)', async patch => {
+    const { requests } = openApp(candidatePath, { [candidatePath]: candidate,
+      '/lookup': { ...lookup, users: group([{ ...alex, ...patch }]) } });
+    const modal = await searchLogin();
+    expect(modal.queryByRole('button', { name: 'Compare profiles' })).toBeNull();
+    expect(requests.some(r => r.route === path)).toBe(false);
+  },
+);
+
+it.each([
+  ['missing', new Response(null, { status: 404 })],
+  ['empty', new Response(null, { status: 204 })],
+  ['changed username', { ...river, handle: 'other' }],
+  ['conflicting membership', { ...river, managerState: 'conflict' }],
+  ['private', { ...river, name: 'Hidden profile', guestVisible: false }],
+  ['suspended', { ...river, status: 'suspended' }],
+  ['different manager', { ...river, manager: { ...alex, id: 'reassigned' } }],
+  ['different profile', { ...river, id: 'other' }],
+] as const)('withholds the comparison when the linked record is %s', async (_, linked) => {
+  openApp(candidatePath, { [candidatePath]: candidate, [path]: linked });
+  const modal = await searchLogin();
+  fireEvent.click(modal.getByRole('button', { name: 'Compare profiles' }));
+  const review = within(await screen.findByRole('dialog', { name: 'Compare profiles' }));
+  expect(await review.findByText('Comparison unavailable')).toBeVisible();
+  expect(review.queryByText('@river')).toBeNull();
+  expect(review.queryByText('Hidden profile')).toBeNull();
+});
+
+it('rejects a changed unclaimed profile even if the other login still matches', async () => {
+  let revision = '1';
+  openApp(candidatePath, { [candidatePath]: () => ({ ...candidate, version: revision }) });
+  const modal = await searchLogin();
+  revision = '2';
+  fireEvent.click(modal.getByRole('button', { name: 'Compare profiles' }));
+  const review = within(await screen.findByRole('dialog', { name: 'Compare profiles' }));
+  expect(await review.findByText('Comparison unavailable')).toBeVisible();
+  expect(review.queryByText('@river')).toBeNull();
+});
+
+it('keeps inspection scoped to the current profile and explains why comparison is unavailable', async () => {
+  const { requests } = openApp(candidatePath, { [candidatePath]: candidate,
+    '/inspections': { id: 'private-scope', purpose: 'support', accountId: candidate.id, expiresAt: new Date(Date.now() + 60000).toISOString() },
+    '/inspections/profile': { bio: 'Private note' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Inspect as founder' }));
+  fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'support' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Open inspection' }));
+  await screen.findByText('Private note');
+  const modal = await searchLogin();
+  expect(modal.getByText(/End inspection to compare profiles/)).toBeVisible();
+  expect(modal.queryByRole('button', { name: 'Compare profiles' })).toBeNull();
+  expect(requests.some(r => r.route === path)).toBe(false);
+});
+
 it('uses lifecycle values from the account records', async () => {
   openApp('/accounts');
   const options = within(await screen.findByLabelText('Lifecycle')).getAllByRole('option', { hidden: true });

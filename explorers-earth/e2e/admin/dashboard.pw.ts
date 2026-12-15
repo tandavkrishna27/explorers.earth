@@ -14,7 +14,9 @@ const base = origin + '/super-admin';
 const api = '/api/explorers/v1/admin';
 const qrUrl = origin + '/river?utm_source=qr_code_scan&utm_medium=qr_code';
 const waiting = { ...river, id: 'abc01234-abcd-4abc-a123-abc012345670', name: 'East Bank', handle: 'east-bank',
-  type: 'Creator', manager: null, managerState: 'unclaimed', matchedBy: 'name' };
+  type: 'Creator', manager: null, managerState: 'unclaimed', matchedBy: 'name',
+  managerEvidence: { ...river.managerEvidence, binding: 'unknown', provider: [] },
+  counts: { lists: 0, guides: 3, recommendations: 5 }, bio: null };
 const disconnected = { ...waiting, id: 'abc01234-abcd-4abc-a123-abc012345671', name: 'Green Trail',
   handle: 'green-trail', type: 'Personal', managerState: 'disconnected', guestVisible: false };
 const verified = { ...session, capabilities: [...session.capabilities, 'operations', 'analytics'] };
@@ -51,7 +53,7 @@ async function fixture(context: BrowserContext, support = false) {
     '/inbox': { ...group([ticket]), needsReviewCount: 1 },
     ['/inbox/' + ticket.id]: { ...ticket, related: [], messages: [{ kind: 'requester', body: 'Please check the book list.', at }] },
     '/lookup': { ...lookup, accounts: group([river, waiting, disconnected]) },
-    ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex,
+    ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex, ['/accounts/' + waiting.id]: waiting,
     '/public-view': { observedAt: at, guestVisible: true, url: origin + '/river', qrUrl, eligibleParents: [],
       preview: { title: river.name, description: 'Public profile' }, checks: [{ key: 'profile', result: 'passed' }] },
     '/content/query': lookup.content, '/content/detail': { ...list, description: 'Swimming spots', details: {}, parents: [] },
@@ -218,6 +220,29 @@ for (const width of [390, 1430]) {
 }
 
 for (const width of [390, 1430]) {
+  test('compares an unclaimed profile with the existing managed profile at ' + width + 'px', async ({ page, context }) => {
+    const unexpected = await fixture(context);
+    const posts: string[] = [];
+    page.on('request', request => {
+      if (request.method() === 'POST') posts.push(new URL(request.url()).pathname);
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + '/accounts/' + waiting.id);
+    await page.getByRole('button', { name: 'Manage login' }).click();
+    await page.getByRole('searchbox', { name: 'Find an existing login' }).fill('alex');
+    await page.getByRole('button', { name: 'Compare profiles' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Compare profiles' });
+    await expect(dialog.getByText('@river')).toBeVisible();
+    await expect(dialog.getByText('@east-bank')).toBeVisible();
+    await expect(dialog.getByText(alex.email)).toHaveCount(0);
+    await expect(dialog.getByText(/unchanged/)).toBeVisible();
+    await layout(page, 'compare');
+    await dialog.getByRole('button', { name: 'Back to login search' }).click();
+    await expect(page.getByRole('searchbox')).toHaveValue('alex');
+    expect(posts.filter(route => route !== api + '/activity' && route !== api + '/lookup')).toEqual([]);
+    expect(unexpected).toEqual([]);
+  });
+
   test('diagnostics, content, audit filters and session review at ' + width + 'px', async ({ page, context }) => {
     const unexpected = await fixture(context);
     await page.setViewportSize({ width, height: 900 });

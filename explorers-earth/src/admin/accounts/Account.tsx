@@ -39,7 +39,7 @@ function Overview({ record, retry, inspectionId }: { record: AccountRecord; retr
       </section>
     </div>
     <div className="stack">
-      <ManageLogin record={record} />
+      <ManageLogin record={record} inspecting={!!inspectionId} />
       <section className="panel stack"><h2>Content</h2>
         <Facts rows={[['Lists', record.counts.lists], ['Guides', record.counts.guides], ['Recommendations', record.counts.recommendations]]} />
         <Link to={'/accounts/' + record.id + '/content'}>Browse content</Link>
@@ -92,7 +92,7 @@ export function Account() {
           : tab === 'content' ? itemId ? <ItemDetail accountId={id} type={kind} id={itemId} inspectionId={inspectionId} />
             : inspectionId ? <ScopedLibrary id={id} inspectionId={inspectionId} /> : <Content accountId={id} />
           : tab === 'links' ? <Links record={record} />
-          : tab === 'account' ? <div className="columns"><AccountControls record={record} /><ManageLogin record={record} /></div>
+          : tab === 'account' ? <div className="columns"><AccountControls record={record} /><ManageLogin record={record} inspecting={!!inspectionId} /></div>
           : tab === 'messages' ? <AccountMessages accountId={id} />
           : tab === 'activity' ? <Activity path={path} /> : <Notice title="Section unavailable" />}
       </div>
