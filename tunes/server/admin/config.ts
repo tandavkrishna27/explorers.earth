@@ -12,6 +12,12 @@ const input=z.strictObject({
   keys:z.strictObject({environment:z.enum(["test","production"]),pinVersion:z.number(),encryptionVersion:z.number(),
     pins:keyRing,encryption:keyRing}),
   supportKeys:z.strictObject({environment:z.enum(["test","production"]),encryptionVersion:z.number().int().positive(),encryption:keyRing}).optional(),
+  mediaS3:z.strictObject({
+    bucket:z.string().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/).refine(v=>!v.includes("..")&&!/^[0-9.]+$/.test(v)),
+    region:z.string().min(8).max(32).regex(/^[a-z]{2}-[a-z-]+-[0-9]$/),
+    accessKeyId:z.string().regex(/^[A-Z0-9]{16,128}$/),
+    secretAccessKey:z.string().regex(/^[a-zA-Z0-9/+]{40}$/),
+  }).optional(),
   mediaRoot:z.string().min(1).optional(),
   capabilities:z.array(z.enum(capabilities)).default([]),
 });
@@ -41,6 +47,8 @@ export function parseConfig(value:unknown):AdminConfig{
       values.add(key);
     }
   }
+  if(c.mediaS3 && (c.keys.environment!=="production"||!c.capabilities.includes("records")||
+    c.mediaS3.secretAccessKey===c.clientSecret))throw Error("Separate production media configuration required");
   if(c.mediaRoot && c.keys.environment!=="test")throw Error("Local media is test-only");
   // The production network is private to the Compose project.
   if(c.keys.environment==="production" && a.host!=="postgres:5432")throw Error("Private database required");

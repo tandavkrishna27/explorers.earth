@@ -14,6 +14,23 @@ describe("complete C10 REST, GraphQL, and socket security qualification", () => 
     expect(matrix.events.length).toBeGreaterThanOrEqual(10);
     expect(matrix.jobs.length).toBeGreaterThanOrEqual(11);
 
+    // Support is bound to the original requester, independent of the account.
+    // A suspended profile can appeal. A blocked login cannot read its thread.
+    const requesterPaths = new Set([
+      "POST /api/explorers/v1/support/context", "POST /api/explorers/v1/support/tickets",
+      "GET /api/explorers/v1/support/tickets", "GET /api/explorers/v1/support/tickets/:ref",
+      "POST /api/explorers/v1/support/tickets/:ref/messages", "POST /api/explorers/v1/support/tickets/:ref/ack",
+    ]);
+    const supportRoutes = matrix.routes.filter(route => route.decision === "explorers-support");
+    expect(supportRoutes).toHaveLength(6);
+    for (const route of supportRoutes) {
+      expect(requesterPaths.has(route.method + " " + route.path)).toBe(true);
+      expect(route.source).toBe("tunes/server/routes/support.ts");
+      expect(route.allowed.unauthenticated).toBe(route.method === "POST" &&
+        ["/api/explorers/v1/support/context", "/api/explorers/v1/support/tickets"].includes(route.path));
+      expect(route.allowed.owner).toBe(true);
+      expect(route.allowed.nativeSession).toBe(false);
+    }
     const expectedRoles = [
       "guestInvalid", "guestRevoked", "guestValid", "internalAdmin", "nativeSession", "otherUser",
       "owner", "pendingDeletion", "staleEntitlement", "suspended", "unauthenticated",
@@ -23,7 +40,7 @@ describe("complete C10 REST, GraphQL, and socket security qualification", () => 
       expect(surface.decision).not.toBe("unclassified");
       expect(surface.allowed.otherUser).toBe(false);
       const identityFlow = surface.decision === "explorers-auth" || surface.decision === "explorers-recovery";
-      expect(surface.allowed.suspended).toBe(identityFlow);
+      expect(surface.allowed.suspended).toBe(identityFlow || supportRoutes.some(route => route === surface));
       expect(surface.allowed.pendingDeletion).toBe(identityFlow);
       if (identityFlow) expect(surface).toMatchObject({ flowAccess: { grantsApplicationAuthority: false } });
       else expect(surface).not.toHaveProperty("flowAccess");

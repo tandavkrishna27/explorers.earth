@@ -57,7 +57,9 @@ describe("runtime route/event/job inventory", () => {
     // 40 = 39 + the Open Library request spacing in the Book catalog (bookCatalog.ts).
     // 41 = 40 + the link preview whole-operation deadline (linkPreviewFetch.ts, WP8).
     // The private process owns a bounded graceful-shutdown deadline.
-    expect(inventory.jobs).toHaveLength(42);
+    // 43 includes the private media reader’s three-second S3 and stream deadline.
+    expect(inventory.jobs).toHaveLength(43);
+    expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:"setTimeout",source:"tunes/server/admin/records/media.ts"}));
     expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:"setTimeout",source:"tunes/server/admin/main.ts"}));
     expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:'setTimeout',source:'tunes/server/application/appEnrichmentLocalScheduler.ts',lifecycle:'scheduled-callback'}));
     expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:'setTimeout',source:'tunes/server/services/appEnrichmentFetch.ts',lifecycle:'scheduled-callback'}));

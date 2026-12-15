@@ -45,6 +45,17 @@ describe("F6 optional private runtime",()=>{
    vi.stubEnv("NODE_ENV","production");
    try{expect(()=>parseConfig(config)).toThrow();}finally{vi.unstubAllEnvs();}
  });
+ it("accepts separate read-only media settings only for a production records deployment",()=>{
+   const mediaS3={bucket:"approved-media",region:"ap-south-1",accessKeyId:"A".repeat(20),secretAccessKey:"a".repeat(40)};
+   const prod={...config,origin:"https://explorers.earth",keys:{...config.keys,environment:"production"},
+     capabilities:["records"],mediaS3};
+   expect(parseConfig(prod).mediaS3).toEqual(mediaS3);
+   for(const patch of [{...config,mediaS3}, {capabilities:[]},{mediaRoot:"/tmp"},{mediaS3:{...mediaS3,bucket:"a/path"}},
+     {mediaS3:{...mediaS3,region:"somewhere.invalid"}},{mediaS3:{...mediaS3,endpoint:"https://invalid.test"}},
+     {mediaS3:{...mediaS3,secretAccessKey:""}}]){
+     expect(()=>parseConfig({...prod,...patch})).toThrow();
+   }
+ });
  it("fails closed when sign-in has no active founder and sends no provider error to the browser",async()=>{
    const {app}=fixture();
    await request(app).post(adminApi+"/auth/start").set("Origin",origin).type("form").send({returnPath:"/super-admin"})

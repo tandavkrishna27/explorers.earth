@@ -51,6 +51,7 @@ const { buildInvocation } = require('../../../scripts/run-contained-vitest.cjs')
 
 const SYNTHETIC_ENV = {
   VITE_API_URL: 'http://127.0.0.1:9/graphql',
+  VITE_EXPLORERS_SUPPORT: '',
   VITE_REST_API_URL: 'http://127.0.0.1:9/api',
   VITE_PAYMENT_API_URL: 'http://127.0.0.1:9',
   VITE_INSTAGRAM_API_URL: 'http://127.0.0.1:9',

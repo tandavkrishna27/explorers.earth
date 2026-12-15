@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 import { createInbox } from "./inbox";
-import { localAdminMedia } from "./records/media";
+import { localAdminMedia, productionAdminMedia } from "./records/media";
 import { workspaceRoutes } from "../../shared/admin/capabilities";
 import type { AdminConfig } from "./config";
 import { configureRecordReads,recordEndpoints } from "./lookup";
@@ -9,7 +9,8 @@ import type { AdminEndpoint } from "./endpoints";
 
 export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoint[]{
   const has=(cap:AdminConfig["capabilities"][number])=>config.capabilities.includes(cap);
-  configureRecordReads({publicOrigin:config.origin,privateInspection:has("privateInspection"),media:config.mediaRoot?localAdminMedia(config.mediaRoot):undefined});
+  configureRecordReads({publicOrigin:config.origin,privateInspection:has("privateInspection"),
+    media:config.mediaS3?productionAdminMedia(config.mediaS3):config.mediaRoot?localAdminMedia(config.mediaRoot):undefined});
   const routes=[
     ...(has("support")&&config.supportKeys?createInbox(command,config.supportKeys).endpoints:[]),
     ...recordEndpoints.filter(e=>has("records")&&(!e.path.startsWith("/inspections")||has("privateInspection"))),

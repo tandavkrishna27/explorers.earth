@@ -88,6 +88,8 @@ describe.sequential("S2 and S3 across the restricted requester and founder login
       await expect(first.read()).rejects.toMatchObject({status:401});
       await expect(support.readThread(second.caller, first.intent, first.reference)).rejects.toMatchObject({status:401});
       expect((await second.read()).subject).toBe("reporter-b subject");
+      await db.query("UPDATE public.user_security_state SET blocked_at=now() WHERE user_id=$1", [second.caller.userId]);
+      await expect(second.read()).rejects.toMatchObject({status:401});
     } finally {
       await pool.end();
       await db.query("DROP ROLE ops_support_login");

@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { open, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { Readable } from "node:stream";
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { AdminError, AdminImage } from "../endpoints";
 
 export type ReadOnlyMedia = {
@@ -33,6 +35,77 @@ export function localAdminMedia(root: string): ReadOnlyMedia {
         if (!stat.isFile() || stat.size<1 || stat.size>10_485_760) unavailable();
         return await file.readFile({signal:AbortSignal.timeout(3000)});
       } finally { await file.close(); }
+    },
+  };
+}
+
+export type ProductionMediaConfig = {
+  bucket: string;
+  region: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+};
+type SendObject = (
+  command: GetObjectCommand, options: {abortSignal: AbortSignal}
+) => Promise<{ContentLength?: number; Body?: unknown}>;
+
+function productionSender({region,accessKeyId,secretAccessKey}: ProductionMediaConfig): SendObject {
+  // Explicitly pin the endpoint as well as the credentials. A configured
+  // SDK endpoint or default credential chain must never select the origin.
+  const client = new S3Client({
+    region, credentials: {accessKeyId, secretAccessKey},
+    endpoint: "https://s3." + region + ".amazonaws.com",
+    forcePathStyle: true, followRegionRedirects: false, maxAttempts: 1,
+    useArnRegion: false, useAccelerateEndpoint: false, useDualstackEndpoint: false,
+    useFipsEndpoint: false, disableMultiregionAccessPoints: true, disableS3ExpressSessionAuth: true,
+  });
+  return (command, options) => client.send(command, options);
+}
+
+const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
+const productionKey = new RegExp("^prod/" + uuid + "/" + uuid + "$");
+
+export function productionAdminMedia(config: ProductionMediaConfig, injected?: SendObject): ReadOnlyMedia {
+  const {bucket,region,accessKeyId,secretAccessKey} = config;
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) || bucket.includes("..") ||
+      /^\d+(?:\.\d+){3}$/.test(bucket) || !/^[a-z]{2}-(?:[a-z]+-){1,3}\d$/.test(region) ||
+      !accessKeyId?.trim() || !secretAccessKey?.trim()) throw new Error("Invalid private media configuration");
+  const send = injected ?? productionSender(config);
+  return {
+    environment: "prod",
+    async get(key) {
+      if (!productionKey.test(key)) unavailable();
+      const controller = new AbortController();
+      let body: Readable | undefined;
+      let timer: ReturnType<typeof setTimeout>;
+      const timeout = new Promise<never>((_,reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          body?.destroy();
+          reject(new AdminError(404,"media_not_found"));
+        }, 3000);
+      });
+      async function read() {
+        const result = await send(new GetObjectCommand({Bucket:bucket, Key:key}), {abortSignal:controller.signal});
+        if (!(result.Body instanceof Readable)) unavailable();
+        body = result.Body;
+        try {
+          const size = result.ContentLength;
+          if (controller.signal.aborted || !size || !Number.isSafeInteger(size) || size>10_485_760 || size<1) unavailable();
+          const data = Buffer.alloc(size);
+          let offset = 0;
+          for await (const chunk of body) {
+            if (controller.signal.aborted || !(chunk instanceof Uint8Array) || chunk.byteLength>size-offset) unavailable();
+            data.set(chunk,offset);
+            offset += chunk.byteLength;
+          }
+          if (offset!==size || controller.signal.aborted) unavailable();
+          return data;
+        } finally { body.destroy(); }
+      }
+      try { return await Promise.race([read(),timeout]); }
+      catch { return unavailable(); }
+      finally { clearTimeout(timer!); }
     },
   };
 }
