@@ -5,7 +5,7 @@ import type { supportScenario } from "./supportScenario";
 import type { workspaceDatabase } from "../admin/workspaceDatabase";
 
 export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<typeof workspaceDatabase>>,
-  scenario: Awaited<ReturnType<typeof supportScenario>>) {
+  scenario: Awaited<ReturnType<typeof supportScenario>>,userName="River Club") {
   const {db,fixture:{linked,creator}} = fixture;
   const {primary,guest,reader,other} = scenario;
 
@@ -44,7 +44,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(new URL(thread).search).toBe("?status=new");
   for (const [action,path] of [["View user","/users/"+creator],["View account","/accounts/"+linked]]) {
     await link(action).click();
-    await title("River Club").waitFor();
+    await title(action==="View user"?userName:"River Club").waitFor();
     expect(new URL(page.url()).pathname).toBe("/super-admin"+path);
     await link("Back to message").click();
     await title(primary.subject).waitFor();

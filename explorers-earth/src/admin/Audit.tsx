@@ -10,6 +10,11 @@ type AuditRow = {
   requestId?: string; ticketId?: string; action?: string; environment?: string;
   priorState?: string; nextState?: string; reason: string | null; target: string | null;
 };
+const decisionNames = new Map([
+  ['change_handle', 'Change username'], ['change_type', 'Change account type'],
+  ['verify', 'Verify account'], ['revoke_verification', 'Revoke verification'],
+]);
+
 const tabs = { all: 'All events', actions: 'Decisions', pending: 'Pending results', access: 'Access history', support: 'Support' };
 const fields = { from: 'From (UTC)', to: 'Until (UTC)', target: 'Target', action: 'Action', outcome: 'Outcome', ticket: 'Ticket ID' };
 function timestamp(date: string | undefined) {
@@ -69,7 +74,7 @@ export function Audit() {
       {page.coverage !== 'unavailable' && <section className="panel stack">
         {!page.items.length && <p>{filter==='pending' ? 'No decisions are awaiting a result.' : 'No matching events.'}</p>}
         {page.items.map(event => <details key={event.id} style={{overflowWrap:'anywhere'}}><summary>
-          <strong>{label(event.action || event.event)}</strong> · {label(event.outcome)} · {utc(event.at)}
+          <strong>{decisionNames.get(event.action ?? "") ?? label(event.action || event.event)}</strong> · {event.event === "decision_applied" && event.outcome === event.action ? "Applied" : label(event.outcome)} · {utc(event.at)}
         </summary>
         <p>{label(event.actor)} · {label(event.environment)}</p>
         {event.target && <p>Target · {label(event.target)} {event.targetId}</p>}

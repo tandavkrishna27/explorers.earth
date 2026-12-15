@@ -27,6 +27,9 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   await fits("Operations");
   await navigate("Analytics");
   await heading("Visitor activity").waitFor();
+  for(const name of ["New users","New accounts","Onboarded now"]){
+    await page.getByText(name,{exact:true}).first().waitFor();
+  }
   const range=page.getByLabel("Date range");
   await range.selectOption("7");
   await metric("Views","843");
@@ -37,6 +40,11 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   await page.getByRole("link",{name:"Traffic details"}).click();
   await page.getByRole("link",{name:"Map views"}).waitFor();
   expect(await range.inputValue()).toBe("30");
+  const source=page.getByRole("combobox",{name:"Source",exact:true});
+  await source.selectOption({index:1});
+  await page.getByText("Open QR map to clear source",{exact:true}).waitFor();
+  await source.selectOption("");
+  await metric("QR views","470");
   await page.getByLabel("Chart metric").selectOption("qr");
   await heading("QR views by UTC day").waitFor();
   await range.selectOption("7");
@@ -45,6 +53,7 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   await page.getByRole("link",{name:"Map views"}).click();
   await heading("Views by country").waitFor();
   await page.getByRole("button",{name:"Country",exact:true}).click();
+  await page.getByRole("button",{name:"Count",exact:true}).click();
   await page.getByRole("button",{name:"India",exact:true}).click();
   await heading("India · 273 views").waitFor();
   await page.getByRole("row").filter({hasText:"Unknown"}).getByText("92",{exact:true}).waitFor();

@@ -18,6 +18,13 @@ it('labels a single matching item and keeps restricted totals separate', async (
   expect(screen.getByText('1 result')).toBeVisible();
   expect(screen.getByText(/1 restricted/)).toBeVisible();
 });
+it('labels applied username changes separately from their outcome', async () => {
+  const event = { ...river.activity.items[0], action: 'change_handle', event: 'decision_applied', outcome: 'change_handle' };
+  openApp('/audit', { '/audit': { ...river.activity, items: [event] } });
+  const title = await screen.findByText('Change username');
+  expect(title.closest('summary')).toHaveTextContent('Change username · Applied');
+});
+
 it('displays sanitized audit evidence and filters server-side', async () => {
   const { requests } = openApp('/audit', { '/audit': river.activity });
   expect(await screen.findByText(/Profile saved/i)).toBeVisible();

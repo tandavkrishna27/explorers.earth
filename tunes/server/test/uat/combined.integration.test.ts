@@ -1,9 +1,10 @@
+import { reviewDirectory } from "./reviewDirectory";
 import type { Page } from "../../../../explorers-earth/node_modules/playwright";
 import { profileControls } from "./profileControls";
 import { reviewPrivateAccess } from "./reviewPrivateAccess";
 import { reviewSupport } from "./reviewSupport";
 import { reviewDailyWork } from "./reviewDailyWork";
-import { existsSync } from "node:fs";
+import { existsSync,readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { holdFixtures } from "../admin/holdFixtures";
@@ -39,6 +40,7 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         await guide.getByText("U06",{exact:true}).click();
         await guide.getByLabel("U06 result").selectOption("Blocked");
         await guide.getByText("1 of 7 reviewed",{exact:true}).waitFor();
+        await guide.getByLabel("U06 result").selectOption("Pending");
         await guide.getByText("U07",{exact:true}).click();
         await guide.getByLabel("U07 observations").fill("Synthetic rehearsal only");
 
@@ -51,10 +53,11 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         const heading = (name:string) => page.getByRole("heading",{name,exact:true});
         const errors:string[]=[];
         page.on("pageerror",error=>errors.push(error.name));
-        await reviewPrivateAccess(page,guide,pilot.origin,winter);
+        await reviewPrivateAccess(page,guide,pilot.origin,winter,fixture.fixture.linked);
         await reviewDailyWork(page,true);
+        await reviewDirectory(page);
         await link("Inbox").click();
-        await reviewSupport(page,fixture,support);
+        await reviewSupport(page,fixture,support,"Alex Rivera");
         await link("Users & accounts").first().click();
         await page.getByRole("link",{name:/River Club/}).first().click();
         await heading("River Club").waitFor();
@@ -73,8 +76,33 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         expect((await fixture.db.query("SELECT action_type FROM ops.actions")).rows).toEqual([{action_type:"hide"}]);
         await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
         await reviewMira(page,fixture);
+        await link("Audit").click();
+        await button("Decisions").click();
+        for (const action of ["Edit profile","Verify account","Change account type","Change username"]) {
+          await page.locator("main summary").filter({hasText:action+" · Applied"}).first().waitFor();
+        }
+        const second=await context.newPage();
+        second.setDefaultTimeout(8000);
+        await second.goto(pilot.origin+"/super-admin/accounts");
+        await second.getByRole("link",{name:/Mira Reads Books/}).first().click();
+        await second.getByRole("heading",{name:"Mira Reads Books"}).waitFor();
+        await page.bringToFront();
         await button("Lock").click();
+        await second.bringToFront();
+        const prompt=second.getByRole("button",{name:"Continue with Google"});
+        await prompt.waitFor();
+        await second.goBack();
+        await second.reload();
+        await prompt.waitFor();
+        expect(await second.getByText(/Mira Reads Books/).count()).toBe(0);
         await button("Continue with Google").waitFor();
+        const download=guide.waitForEvent("download");
+        await guide.getByRole("button",{name:"Download notes"}).click();
+        const notes=readFileSync(await (await download).path(),"utf8");
+        expect(notes.match(/^U0[1-7] · .* · Pending$/gm)).toHaveLength(7);
+        expect(notes).toContain("Synthetic rehearsal only");
+        expect(notes).toContain("Release approval is pending");
+        expect(notes).not.toContain("Winter reading shortlist");
         expect(errors).toEqual([]);
         expect(pilot.externalRequests()).toBe(0);
       } finally { await pilot.close(); }

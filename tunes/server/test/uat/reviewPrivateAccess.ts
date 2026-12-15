@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import type { Page } from "../../../../explorers-earth/node_modules/playwright";
 import { adminApi } from "../../admin/auth/attempts";
-export async function reviewPrivateAccess(page:Page,guide:Page,origin:string,winter:{id:string}) {
+export async function reviewPrivateAccess(page:Page,guide:Page,origin:string,winter:{id:string},accountId:string) {
 
   const visit=async(choice:string)=>{
     await page.goto(origin+"/super-admin/accounts");
@@ -11,7 +11,14 @@ export async function reviewPrivateAccess(page:Page,guide:Page,origin:string,win
   await visit("Different account");
   await page.getByRole("heading",{name:"Access unavailable"}).waitFor();
   await visit("Test founder");
-  await page.getByRole("link",{name:/River Club/}).first().click();
+  // A user row can also mention the account name. Require the account route
+  // and capture its HTTP status separately from the rendered heading.
+  const account=page.locator('a[href="/super-admin/accounts/'+accountId+'"]');
+  const [loaded]=await Promise.all([
+    page.waitForResponse(r=>new URL(r.url()).pathname===adminApi+"/accounts/"+accountId),
+    account.filter({hasText:"River Club"}).first().click()
+  ]);
+  expect(loaded.status()).toBe(200);
   await page.getByRole("heading",{name:"River Club"}).waitFor();
   const library=page.getByRole("navigation",{name:"Account sections"}).getByRole("link",{name:"Content"});
   await library.click();

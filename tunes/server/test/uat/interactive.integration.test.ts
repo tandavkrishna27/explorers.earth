@@ -44,7 +44,7 @@ describe.skipIf(!built && !manual)("Q1 founder walkthrough on the built dashboar
       await open.click();
       const page=await tab;
       page.setDefaultTimeout(8000);
-      await reviewPrivateAccess(page,guide,origin,winter);
+      await reviewPrivateAccess(page,guide,origin,winter,fixture.fixture.linked);
       await reviewDailyWork(page);
       await guide.getByLabel("U01 observations").fill("Synthetic run only");
       const download=guide.waitForEvent("download",{timeout:5000});

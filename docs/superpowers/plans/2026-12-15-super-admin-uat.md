@@ -8,6 +8,22 @@
 
 The founder requested one joint review after all three phases. Engineering runs U01–U05 during Phase 1 and continues with the applicable Phase 2 and 3 checks independently. During the joint session, revisit the core read paths alongside the supported operations and recovery checks on the same candidate. Keep unapproved live ownership changes disabled. Mark any unavailable scenario as blocked and leave the founder decision pending until reviewed.
 
+### Seven checks in one session · 15 December 2026
+
+**Engineering result** — Passed on a fresh disposable PostgreSQL 15 database using the built HTTPS dashboard and simulated Google identities. The [combined browser test](../../../tunes/server/test/uat/combined.integration.test.ts) follows the same founder through all seven checks. The exported notes keep all seven founder results pending.
+
+| Check | Evidence from the running application |
+|---|---|
+| U01 · Founder access | A different simulated identity was refused. Locking one tab required sign-in in the other. Back and reload did not recover the profile. |
+| U02 · Daily operations | Today showed two support investigations and one overdue restriction. Opening the restriction withheld the draft title until inspection. Operations showed service and maintenance sections. |
+| U03 · Users and accounts | Name, email and handle searches reached the expected user and Business account. The test followed manager links, compared disconnected, unknown and suspended records, checked content timestamps and decoded the displayed list QR to its exact tracking URL. |
+| U04 · Private inspection | A draft appeared only during inspection. Ending inspection hid it. Leaving the account also closed the server inspection. |
+| U05 · Analytics and health | Seven complete days showed 843 views and 178 QR views. Thirty days showed 2,223 and 470. The source filter cleared correctly. The country table included India and unknown locations. Mobile layouts and invalid audit dates were checked. |
+| U06 · Support | The test distinguished Alex Rivera from River Club and returned to the filtered message. It exercised linked guest and signed-in tickets, private notes, cancellation, reply, overdue follow-up, resolution and reopening. The test advanced the synthetic deadline. No external messages were sent. |
+| U07 · Profile changes | Cancel retained the original profile. Incorrect confirmation disabled submission. Editing Mira Reads, verifying, changing to Business and renaming produced four applied events. Changing type removed verification. The login remained linked. The Audit tab now distinguishes the operation from its outcome. |
+
+**Release boundary** — These results cover the synthetic workflows only. U06 still needs public intake and delivery checks. U07 still excludes login transfers. U08–U10 and the real-host portion of U11 remain open. The walkthrough does not authorize deployment.
+
 ### Phase 2 and Phase 3 engineering review · 15 December 2026
 
 The [combined review command](../../replatform/super-admin-runbook.md#combined-founder-review) gives the founder one disposable session for the five read checks, two support messages and account changes. Use **Test founder**. No human sign-off has been recorded.
