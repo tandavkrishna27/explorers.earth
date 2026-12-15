@@ -47,10 +47,13 @@ describe("runtime route/event/job inventory", () => {
     // the 2 Places location commands and their ALL guard).
     // 236 includes session state and explicit publisher creation.
     // The access review and change command both require owner authority.
-    expect(inventory.routes).toHaveLength(238);
+    // The viewer bell adds a private page and a read acknowledgement.
+    expect(inventory.routes).toHaveLength(240);
     expect(inventory.routes).toEqual(expect.arrayContaining([
       expect.objectContaining({method:"GET",path:"/api/explorers/v1/targets/collection/:collectionId/access",classification:"canonical-explorers-owner"}),
       expect.objectContaining({method:"PATCH",path:"/api/explorers/v1/targets/:id/access",classification:"canonical-explorers-owner"}),
+      expect.objectContaining({method:"GET",path:"/api/explorers/v1/viewer/notifications",classification:"canonical-explorers-viewer"}),
+      expect.objectContaining({method:"POST",path:"/api/explorers/v1/viewer/notifications/:id/read",classification:"canonical-explorers-viewer"}),
       expect.objectContaining({method:"GET",path:"/api/explorers/v1/viewer",classification:"canonical-explorers-viewer"}),
       expect.objectContaining({method:"POST",path:"/api/explorers/v1/publisher",classification:"canonical-explorers-publisher"}),
     ]));

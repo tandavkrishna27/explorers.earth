@@ -154,7 +154,7 @@ describe("Music E2E transactional state restore", () => {
       "movie_entity_details", "movie_entity_provider_genres", "movie_provider_genre_terms", "movie_recommendation_context", "music_credential_revocation_operations", "music_identity_lifecycle_operations", "music_identity_tombstones", "music_owner_operations",
       "music_publication_operation_archive", "music_publication_operations", "music_reactivation_tokens", "music_request_quota",
       "music_schema_migrations", "page_contents", "person_entity_details", "person_suppression_actions",
-      "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state",
+      "phase1_delivery_state", "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state",
       "place_collection_details", "place_entity_details", "place_pin_draft_chunks", "place_pin_draft_items", "place_pin_drafts", "place_recommendation_context", "places_chunk_validation_dirty", "places_collection_mutation_state", "places_pin_validation_dirty", "playback_states", "played_songs", "playlist_songs",
       "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_taxonomy", "recommendations", "resource_access", "sample_seeding_receipts", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "user_activity",
       "user_profiles", "user_security_state", "user_sessions", "users", "widgets", "youtube_api_calls", "youtube_api_usage",
@@ -201,6 +201,7 @@ describe("Music E2E transactional state restore", () => {
       "0073_phase1_access",
       "0074_phase1_viewer",
       "0075_phase1_policy",
+      "0076_phase1_delivery",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },

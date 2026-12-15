@@ -1,3 +1,4 @@
+import {deliveryConnection,verifyDeliveryPool} from "../db/phase1-delivery-role";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { resolveMusicDatabaseConnection } from "../config/music-database-config";
@@ -36,6 +37,19 @@ async function run(): Promise<void> {
     runtimePool = new pg.Pool({ connectionString: runtime.connectionString, max: 2 });
     await verifyMusicRuntimeLogin(ownerPool, runtimePool, { loginRole: runtime.user });
 
+    // The operator gate can fence a restored database before a worker login exists.
+    if (process.env.EXPLORERS_MAINTENANCE_PAUSED==="RESTORE_IN_PROGRESS")
+      await ownerPool.query("SELECT public.phase1_dispatch('pause','{}')");
+    const members=await ownerPool.query(`SELECT r.rolname FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.member
+      WHERE m.roleid='phase1_delivery'::regrole`);
+    if(members.rows.some(row=>row.rolname!==process.env.EXPLORERS_DELIVERY_DATABASE_USER))
+      throw Error("Unexpected delivery capability member");
+    if (process.env.EXPLORERS_DELIVERY_DATABASE_USER || process.env.EXPLORERS_DELIVERY_DATABASE_PASSWORD_FILE) {
+      const worker=await deliveryConnection(runtimeEnvironment);
+      const deliveryPool=new pg.Pool({connectionString:worker.connectionString,max:1,connectionTimeoutMillis:5000});
+      try { await verifyDeliveryPool(deliveryPool); }
+      finally { await deliveryPool.end(); }
+    }
     const attestation = createGateAttestation(image, key, migration.currentChecksum);
     await mkdir(dirname(target), { recursive: true });
     const temporary = `${target}.${process.pid}.tmp`;

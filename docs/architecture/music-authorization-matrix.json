@@ -4458,6 +4458,46 @@
       "requiresOwnGoogleSession": true
     },
     {
+      "method": "GET",
+      "path": "/api/explorers/v1/viewer/notifications",
+      "source": "tunes/server/routes/phase1Notifications.ts",
+      "decision": "explorers-notifications",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/viewer/notifications/:id/read",
+      "source": "tunes/server/routes/phase1Notifications.ts",
+      "decision": "explorers-notifications",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
       "method": "POST",
       "path": "/api/user/request-reactivation",
       "source": "tunes/server/routes/reactivationRoutes.ts",

@@ -22,6 +22,7 @@
     "check": "tsc",
     "test": "vitest run",
     "test:phase1:e2e": "tsx scripts/phase1-browser-fixture.ts --ack TASK4_FIXTURE_OWNED_DISPOSABLE_PG15",
+    "test:phase1:delivery": "npm run test:phase1:sql -- server/test/phase1/delivery.integration.test.ts server/test/phase1/bell.integration.test.ts",
     "test:phase1:sql": "tsx scripts/phase1-sql-fixture.ts",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",

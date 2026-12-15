@@ -23,14 +23,24 @@ export async function isolatedDatabase() {
     url.password=login.password;
     return resources.trackPool(new pg.Pool({connectionString:url.href,max:8}));
   }
+  const worker=name+"_mail";
+  async function deliveryLogin(){
+    const password=randomBytes(32).toString("base64url");
+    await owner.query("CREATE ROLE "+worker+" LOGIN PASSWORD '"+password+"' IN ROLE phase1_delivery");
+    const url=new URL(target);
+    url.username=worker;
+    url.password=password;
+    return resources.trackPool(new pg.Pool({connectionString:url.href,max:3}));
+  }
   async function close() {
     try {
       await resources.closeAllPools();
       await admin.query('DROP DATABASE '+name);
+      await admin.query('DROP ROLE IF EXISTS '+worker);
       await admin.query('DROP ROLE IF EXISTS '+login.loginRole);
     } finally { await admin.end(); }
   }
-  return {owner, runtimeLogin, login, close};
+  return {owner, runtimeLogin, deliveryLogin, login, close};
 }
 
 export async function phaseDatabase() {

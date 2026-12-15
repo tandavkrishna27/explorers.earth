@@ -107,6 +107,11 @@ describe.sequential('M1 command receipts',()=>{
   it.each([
     'SELECT ON TABLE public.command_receipts',
     'SELECT ON TABLE public.invitations',
+    'SELECT ON TABLE public.phase1_delivery_state',
+    'SELECT ON TABLE public.deliveries',
+    'EXECUTE ON FUNCTION public.phase1_dispatch(text,jsonb)',
+    'EXECUTE ON FUNCTION public.phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)',
+    'EXECUTE ON FUNCTION public.phase1_bell(text,text,uuid,integer,uuid)',
     'SELECT ON TABLE public.phase1_policy_state',
     'EXECUTE ON FUNCTION public.complete_phase1_command(uuid,uuid,bigint)',
     'EXECUTE ON FUNCTION public.phase1_claim_state(text,text)',

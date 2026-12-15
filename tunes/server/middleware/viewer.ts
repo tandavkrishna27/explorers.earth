@@ -43,12 +43,13 @@ export async function resolveViewer(db: Pick<Pool, "query">, userId: string, ses
     viewer: { loginId: userId, publisherId: row.owner ? row.account_id : null, state } };
 }
 
-export async function requireViewer(req: Request, auth: ExplorersAuth, db: Pick<Pool, "query">, mediaTarget?:string): Promise<ViewerActor> {
+export async function requireViewer(req: Request, auth: ExplorersAuth, db: Pick<Pool, "query">, allowedQuery?:string|{cursor?:string;limit?:string}): Promise<ViewerActor> {
   const cookieName = (await auth.$context).authCookies.sessionToken.name;
   const cookies = req.headers.cookie?.split(";").filter(part => part.split("=",1)[0].trim() === cookieName);
   if (cookies?.length !== 1 || ["authorization", "x-account-id", "x-user-id"].some(name => req.headers[name] !== undefined))
     throw new AuthorizationError(401, "UNAUTHENTICATED", "A single session is required");
-  if (Object.keys(req.query).some(k=>k!=="targetId" || !mediaTarget || req.query[k]!==mediaTarget) || Object.keys(req.body ?? {}).length)
+  const allowed:Record<string,string|undefined> = typeof allowedQuery==="string" ? {targetId:allowedQuery} : {cursor:allowedQuery?.cursor,limit:allowedQuery?.limit};
+  if (Object.entries(req.query).some(([k,v])=>!Object.hasOwn(allowed,k) || !allowed[k] || allowed[k]!==v) || Object.keys(req.body ?? {}).length)
     throw new AuthorizationError(422, "INVALID_INPUT", "Identity parameters are not accepted");
   const session = await auth.api.getSession({headers: fromNodeHeaders(req.headers)});
   if (!session?.user?.id || !session.session?.id)

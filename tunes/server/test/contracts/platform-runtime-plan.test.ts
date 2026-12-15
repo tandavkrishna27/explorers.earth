@@ -12,12 +12,12 @@ test('the generated local graph and restart smoke require the same candidate jou
   const reference = readFileSync(new URL('../../../../deploy/platform.compose.yml', import.meta.url), 'utf8');
   assert.deepEqual(plan.compose, JSON.parse(reference.slice(reference.indexOf('{'))));
   const currentId = plan.compose.services.migrate.environment.MUSIC_MIGRATION_MARKER;
-  assert.equal(currentId, '0075_phase1_policy');
-  assert.equal(plan.schemaVersion, 75);
+  assert.equal(currentId, '0076_phase1_delivery');
+  assert.equal(plan.schemaVersion, 76);
   const session = {status: 200, headers: {'cache-control': 'no-store', 'content-type': 'application/json'}, body: 'null'};
   const schema = {ready: true, currentId, currentChecksum: 'a'.repeat(64), schemaChecksum: 'b'.repeat(64)};
   assertRestartQualification({healthy: true, session, schema, roleCount: 1}, schema);
-  for (const stale of ['0038_explorers_movie_media', '0071_explorers_samples', '0072_phase1_commands', '0073_phase1_access', '0074_phase1_viewer']) {
+  for (const stale of ['0038_explorers_movie_media', '0071_explorers_samples', '0072_phase1_commands', '0073_phase1_access', '0074_phase1_viewer', '0075_phase1_policy']) {
     const historical = {...schema, currentId: stale};
     assert.throws(() => assertRestartQualification({healthy: true, session, schema: historical, roleCount: 1}, historical), /CANONICAL_SCHEMA_VERSION_INVALID/);
   }

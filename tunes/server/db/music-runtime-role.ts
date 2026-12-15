@@ -12,6 +12,7 @@ const phase1StagedTables = [
   "content_targets",
   "deliveries",
   "invitations",
+  "phase1_delivery_state",
   "phase1_policy_exceptions",
   "phase1_policy_progress",
   "phase1_policy_state",
@@ -26,6 +27,7 @@ const phase1OwnerOnlyFunctions = [
   "guard_phase1_event()",
   "guard_phase1_target()",
   "phase1_default_policy()",
+  "phase1_dispatch(text,jsonb)",
   "phase1_membership_trigger()",
   "phase1_mirror(text,uuid)",
   "phase1_mirror_trigger()",
@@ -33,8 +35,10 @@ const phase1OwnerOnlyFunctions = [
 ];
 const phase1RuntimeFunctions = [
   "complete_phase1_command(uuid,uuid,bigint)",
+  "phase1_bell(text,text,uuid,integer,uuid)",
   "phase1_change_access(uuid,text,text,bigint,text,boolean)",
   "phase1_claim_state(text,text)",
+  "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
   "phase1_legacy_edit(text,uuid)",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
@@ -124,6 +128,7 @@ const expectedRuntimeTables = [
   "page_contents",
   "person_entity_details",
   "person_suppression_actions",
+  "phase1_delivery_state",
   "phase1_policy_exceptions",
   "phase1_policy_progress",
   "phase1_policy_state",
@@ -300,9 +305,12 @@ const expectedRuntimeFunctions = [
   "lock_taxonomy_tree()",
   "music_compact_publication_operations(integer)",
   "music_lookup_publication_operation_archive(integer,text)",
+  "phase1_bell(text,text,uuid,integer,uuid)",
   "phase1_change_access(uuid,text,text,bigint,text,boolean)",
   "phase1_claim_state(text,text)",
   "phase1_default_policy()",
+  "phase1_dispatch(text,jsonb)",
+  "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
   "phase1_legacy_edit(text,uuid)",
   "phase1_membership_trigger()",
   "phase1_mirror(text,uuid)",
@@ -1191,6 +1199,9 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       UNION ALL
       SELECT acl.grantee,acl.is_grantable,
         procedure.oid::regprocedure::text=ANY($4::text[]) AND acl.grantee<>procedure.proowner
+          AND NOT (procedure.oid::regprocedure::text='phase1_dispatch(text,jsonb)'
+            AND acl.grantee='phase1_delivery'::regrole AND acl.grantor=procedure.proowner
+            AND acl.privilege_type='EXECUTE' AND NOT acl.is_grantable)
           AND NOT (procedure.oid::regprocedure::text='phase1_public(text,uuid)'
             AND acl.grantee='app_enrichment_worker_owner'::regrole AND acl.grantor=procedure.proowner
             AND acl.privilege_type='EXECUTE' AND NOT acl.is_grantable),
@@ -1200,7 +1211,9 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         CROSS JOIN LATERAL aclexplode(COALESCE(procedure.proacl,acldefault('f',procedure.proowner))) acl
         WHERE namespace.nspname='public'
     ) SELECT count(*)::text AS count FROM grants,principals
-      WHERE NOT (SELECT has_function_privilege('app_enrichment_worker_owner','public.phase1_public(text,uuid)','EXECUTE'))
+      WHERE pg_has_role(current_user,'phase1_delivery','MEMBER')
+        OR NOT has_function_privilege('phase1_delivery','public.phase1_dispatch(text,jsonb)','EXECUTE')
+        OR NOT (SELECT has_function_privilege('app_enrichment_worker_owner','public.phase1_public(text,uuid)','EXECUTE'))
         OR grants.grantee=0 OR grants.grantee=principals.login_oid
         OR (grants.grantee=principals.capability_oid AND grants.is_grantable)
         OR (grants.phase1_nonowner AND (NOT grants.runtime_allowed

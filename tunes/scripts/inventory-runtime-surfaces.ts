@@ -70,6 +70,7 @@ function classificationFor(method: string, path: string, priorClassification: st
     "owner-or-guest": "c5-or-guest-handshake",
     unclassified: "unclassified",
     "explorers-auth": "canonical-explorers-auth",
+    "explorers-notifications": "canonical-explorers-viewer",
     "explorers-viewer": "canonical-explorers-viewer",
     "explorers-publisher": "canonical-explorers-publisher",
     "explorers-owner": "canonical-explorers-owner",
@@ -159,7 +160,8 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
               : "authoritative-strapi-bearer+immutable-binding+lifecycle-state";
             else if (classification === "native-session") policy = "standalone-native-only";
             else if (classification === "canonical-explorers-auth") policy = "better-auth-handler+trusted-origin-for-mutations";
-            else if (classification === "canonical-explorers-viewer") policy = "own-session+lifecycle-state-only";
+            else if (classification === "canonical-explorers-viewer") policy = path.startsWith("/api/explorers/v1/viewer/notifications")
+              ? "own-login+live-target-access+origin-on-mutation" : "own-session+lifecycle-state-only";
             else if (classification === "canonical-explorers-publisher") policy = "active-session+trusted-origin+explicit-intent+claim-check";
             else if (classification === "canonical-explorers-owner") policy = "better-auth-session+google-provider+active-initial-account-binding";
             else if (classification === "canonical-explorers-recovery") policy = path === "/api/explorers/v1/recovery/start"

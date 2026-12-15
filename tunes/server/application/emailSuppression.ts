@@ -132,3 +132,10 @@ export async function isEmailSuppressed(pool: Pool, rawEmail: string): Promise<b
   const result = await pool.query("SELECT 1 FROM email_suppressions WHERE email=$1 LIMIT 1", [email]);
   return (result.rowCount ?? 0) > 0;
 }
+
+// A malformed destination must never be interpreted as an unsuppressed mailbox.
+export function deliveryAddress(raw:string):string {
+  const email=normalizeEmail(raw);
+  if (!isStorableEmail(email) || /[\x00-\x1f\x7f]/.test(raw)) throw Error("Invalid destination");
+  return email;
+}

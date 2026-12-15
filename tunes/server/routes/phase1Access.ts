@@ -1,9 +1,11 @@
+import { randomUUID } from "node:crypto";
 import type { Express } from "express";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { audienceSchema, type Audience } from "../../shared/phase1/access";
 import { ownerPolicy, type Policy } from "../application/phase1/access";
-import { type CommandActor, CommandError, runCommand } from "../application/phase1/command";
+import { enqueue } from "../application/phase1/delivery";
+import { type CommandActor, type CommandTx, CommandError, runCommand } from "../application/phase1/command";
 import type { ExplorersAuth, ExplorersAuthConfig } from "../auth/betterAuth";
 import { CONTENT_CATEGORIES } from "../db/explorers-content-lock";
 import { phase1Command } from "../http/phase1Command";
@@ -20,7 +22,7 @@ const bodySchema = z.object({
   })).max(100).optional(),
 });
 type Connection = {
-  targetId:string; revision:number; title:string; canRemove:boolean; canChangeVisibility:boolean;
+  targetId:string; revision:number; audience:Audience; published:boolean; title:string; canRemove:boolean; canChangeVisibility:boolean;
   parentId:string; linkId:string|null;
 };
 
@@ -47,7 +49,7 @@ async function restricted(client:PoolClient, actor:CommandActor, list:Policy) {
     ), checked AS MATERIALIZED (
       SELECT *,public.phase1_policy(kind,id,$3,$4,NULL) AS p FROM edges
     )
-    SELECT p->>'targetId' AS "targetId",(p->>'revision')::bigint::float8 AS revision,
+    SELECT p->>'audience' AS audience,(p->>'published')::boolean AS published,p->>'targetId' AS "targetId",(p->>'revision')::bigint::float8 AS revision,
       CASE WHEN count(*) OVER(PARTITION BY title)>1 THEN title||' ('||kind||' '||
         row_number() OVER(PARTITION BY title ORDER BY kind,id)||')' ELSE title END AS title,
       removable AS "canRemove",(p->>'discoverable')::boolean AS "canChangeVisibility",id AS "parentId",link AS "linkId"
@@ -57,10 +59,15 @@ async function restricted(client:PoolClient, actor:CommandActor, list:Policy) {
   return rows;
 }
 
-async function change(client:PoolClient,actor:CommandActor,id:string,expected:number,audience:Audience,published:boolean) {
+async function change(tx:CommandTx,actor:CommandActor,prior:Pick<Policy,"targetId"|"audience"|"published">,
+  expected:number,audience:Audience,published:boolean) {
+  const {client} = tx;
   const {rows:[row]}=await client.query("SELECT public.phase1_change_access($1,$2,$3,$4,$5,$6) AS changed",
-    [id,actor.userId,actor.sessionId,expected,audience,published]);
+    [prior.targetId,actor.userId,actor.sessionId,expected,audience,published]);
   if (!row?.changed) throw new CommandError("NOT_FOUND");
+  // An owner changing visibility has no other intended recipients at this stage.
+  if (prior.audience!==audience || prior.published!==published)
+    await enqueue(tx,{eventId:randomUUID(),targetId:prior.targetId,revision:Number(row.changed),type:"access",recipients:[]});
 }
 
 async function detach(client:PoolClient, list:Policy, edge:Connection) {
@@ -129,7 +136,8 @@ export function setupPhase1Access(app:Express,pool:Pool,auth:ExplorersAuth,confi
           return describe(p);
         },
       },{logins:[actor.userId],accounts:[accountId],categories:CONTENT_CATEGORIES.map(category=>({accountId,category}))},
-      async({client})=>{
+      async tx=>{
+        const {client}=tx;
         const p=await current(client);
         if (actions.length && p.kind!=="collection") throw new CommandError("INVALID_INPUT");
         const edges=actions.length ? await restricted(client,actor,p) : [];
@@ -139,10 +147,10 @@ export function setupPhase1Access(app:Express,pool:Pool,auth:ExplorersAuth,confi
             !(a.action==="remove" ? edge.canRemove : edge.canChangeVisibility)) throw new CommandError("CONFLICT");
           return {edge,action:a.action};
         });
-        await change(client,actor,p.targetId,body.expectedRevision,body.audience,publish || (body.published ?? p.published));
+        await change(tx,actor,p,body.expectedRevision,body.audience,publish || (body.published ?? p.published));
         // Removals may compact neighbouring rows and advance their revisions.
         for (const {edge,action} of changes) if (action==="change-visibility")
-          await change(client,actor,edge.targetId,edge.revision,"public",true);
+          await change(tx,actor,edge,edge.revision,"public",true);
         for (const {edge,action} of changes) if (action==="remove") await detach(client,p,edge);
         const updated=await current(client);
         return {resultRef:p.targetId,revision:updated.revision};

@@ -30,6 +30,10 @@ describe("generated full Music authorization matrix", () => {
       expect.objectContaining({decision:"explorers-publisher", allowed:expect.objectContaining({
         owner:true, unauthenticated:false, otherUser:false, suspended:false, pendingDeletion:false,
       })}),
+      ...["/api/explorers/v1/viewer/notifications","/api/explorers/v1/viewer/notifications/:id/read"].map(path=>
+        expect.objectContaining({path,decision:"explorers-notifications",allowed:expect.objectContaining({
+          owner:true,unauthenticated:false,otherUser:false,suspended:false,pendingDeletion:false,
+        })})),
     ]);
     expect(matrix.routes).toHaveLength(inventory.routes.length);
     expect(matrix.events).toHaveLength(inventory.events.length);

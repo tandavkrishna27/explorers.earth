@@ -14,6 +14,7 @@ import cookieParser from "cookie-parser";
 import { toNodeHandler } from "#auth-runtime";
 import type { Pool } from "pg";
 import { requireViewer } from "../middleware/viewer";
+import { setupPhase1Notifications } from "../routes/phase1Notifications";
 import { setupPhase1Access } from "../routes/phase1Access";
 import { setupPhase1Identity } from "../routes/phase1Identity";
 import { requestIdFor } from "../http/requestId";
@@ -170,6 +171,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
 
   setupPhase1Identity(app, pool, auth, config);
   setupPhase1Access(app, pool, auth, config, options.accessRehearsal === true);
+  setupPhase1Notifications(app, pool, auth, config, options.accessRehearsal === true);
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();
   return {composed:{app:actualApp,auth},custody:instrument?.custody,admission};

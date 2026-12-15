@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0075_phase1_policy",
+    "expectedId": "0076_phase1_delivery",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -78,7 +78,8 @@
       "0072_phase1_commands.sql",
       "0073_phase1_access.sql",
       "0074_phase1_viewer.sql",
-      "0075_phase1_policy.sql"
+      "0075_phase1_policy.sql",
+      "0076_phase1_delivery.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -100,7 +101,8 @@
       "places_chunk_validation_dirty",
       "phase1_policy_exceptions",
       "phase1_policy_progress",
-      "phase1_policy_state"
+      "phase1_policy_state",
+      "phase1_delivery_state"
     ]
   },
   "generatedFrom": [
@@ -867,6 +869,12 @@
     },
     {
       "name": "phase1_policy_state",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "retain-policy"
+    },
+    {
+      "name": "phase1_delivery_state",
       "managedBy": "unmanaged-raw-sql",
       "family": "security-audit",
       "lifecycle": "retain-policy"

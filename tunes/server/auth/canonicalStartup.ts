@@ -1,3 +1,5 @@
+import {createDeliveryWorker,type Sender} from "../workers/phase1Delivery";
+import {deliveryConnection,verifyDeliveryPool} from "../db/phase1-delivery-role";
 import { resolveMaintenanceAdmission } from "../config/maintenance";
 import {readPhase1Flags,readPoolMax} from '../config/phase1';
 import {startAnalyticsMaintenance} from '../application/analyticsMaintenance';
@@ -18,6 +20,8 @@ type Environment = Record<string, string | undefined>;
 export interface CanonicalStartupOptions {
   /** Injected only by the disposable integration harness. */
   pool?: Pool;
+  /** Disposable tests only. Production dispatch remains gated pending sender qualification. */
+  deliveryFixture?: {pool:Pool;sender:Sender};
   host?: string;
   port?: number;
 }
@@ -29,6 +33,8 @@ export async function startCanonicalServer(
   options: CanonicalStartupOptions = {},
 ): Promise<{ httpServer: Server; shutdown: () => Promise<void> }> {
   readPhase1Flags(environment);
+  if (options.deliveryFixture && (!options.pool || environment.EXPLORERS_DEPLOYMENT_TIER==="production"))
+    throw Error("Delivery fixture requires an isolated test server");
   const max = readPoolMax(environment);
   const maintenanceAdmission = resolveMaintenanceAdmission(environment);
   const config = resolveExplorersAuthConfig(environment);
@@ -50,6 +56,19 @@ export async function startCanonicalServer(
   try {
     const readiness = await checkMusicDatabaseReadiness(pool);
     if (!readiness.ready) throw new Error("Canonical identity schema is not ready");
+    const delivery=options.deliveryFixture && createDeliveryWorker(options.deliveryFixture.pool,options.deliveryFixture.sender,environment);
+    if (delivery) await verifyDeliveryPool(options.deliveryFixture!.pool);
+    if (maintenanceAdmission.paused) {
+      if (delivery) await delivery.tick();
+      else if (environment.EXPLORERS_DELIVERY_DATABASE_USER || environment.EXPLORERS_DELIVERY_DATABASE_PASSWORD_FILE) {
+        const worker=await deliveryConnection(environment);
+        const recovery=new pg.Pool({connectionString:worker.connectionString,max:1,connectionTimeoutMillis:5000});
+        try {
+          await verifyDeliveryPool(recovery);
+          await recovery.query("SELECT public.phase1_dispatch('pause','{}')");
+        } finally {await recovery.end();}
+      }
+    }
     const { app } = createCanonicalApp(pool, config,{appEnrichmentChoices});
     const httpServer = createServer(app);
     const port = options.port ?? Number(environment.PORT ?? "5000");
@@ -70,6 +89,7 @@ export async function startCanonicalServer(
     let maintenance: Promise<void> | undefined;
     const maintain = () => {
       if (maintenance || maintenanceAdmission.paused) return;
+      if (delivery) void delivery.tick().catch(()=>process.stderr.write("Delivery tick interrupted\n"));
       maintenance = runAccountLifecycleMaintenance(pool!, storage).then(()=>undefined).catch(() => {
         process.stderr.write("Account lifecycle maintenance failed; retry is scheduled\n");
       }).then(() => runMediaCleanupMaintenance(pool!, storage)).then(()=>undefined).catch(() => {
@@ -83,7 +103,7 @@ export async function startCanonicalServer(
       httpServer,
       shutdown: async () => {
         clearInterval(maintenanceTimer);
-        await Promise.all([maintenance,stopAnalyticsMaintenance()]);
+        await Promise.all([maintenance,stopAnalyticsMaintenance(),delivery?.drain().catch(()=>process.stderr.write('Delivery shutdown interrupted\n'))]);
         await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
         if (ownsPool) await pool.end();
       },
