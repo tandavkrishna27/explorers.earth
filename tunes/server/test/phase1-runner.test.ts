@@ -1,6 +1,8 @@
 import { startC10StandalonePostgres, stopC10StandalonePostgres } from '../../scripts/music-qualification-postgres';
 import { describe, expect, it } from 'vitest';
 import { Socket } from 'node:net';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { responseTracker } from '../../scripts/phase1-process';
 import { resolve } from 'node:path';
 import { assertEnvironment, assertInventory, parseSelection, readReport, selectCases, expectedInventory } from '../../scripts/phase1-browser-guards';
 import { assertSqlCompletion, selectSqlFiles, sqlEnvironment } from '../../scripts/phase1-sql-fixture';
@@ -64,6 +66,30 @@ describe('Phase 1 mandatory inventory', () => {
     }
     expect(() => readReport({ suites: [], errors:[{}] }, [row], false)).toThrow();
   });
+  it('drains all in-flight responses, including an aborted navigation, before closing the case database', async () => {
+    const pending=responseTracker();
+    const response=()=>new ServerResponse(new IncomingMessage(new Socket()));
+    const first=response(), second=response();
+    pending.observe(first);
+    pending.observe(second);
+    let done=false;
+    const drain=pending.drain().then(()=>{ done=true; });
+    first.emit('finish');
+    first.emit('close');
+    await new Promise<void>(resolve=>setImmediate(resolve));
+    expect(done).toBe(false);
+    second.emit('close');
+    await drain;
+    expect(done).toBe(true);
+    expect(pending.failed()).toBe(false);
+    const failed=response();
+    pending.observe(failed);
+    failed.statusCode=503;
+    failed.emit('finish');
+    await pending.drain();
+    expect(pending.failed()).toBe(true);
+  });
+
   it('checks the current checkout and surfaces teardown failures after attempting every action', async () => {
     expect(() => checkout('a'.repeat(40))).toThrow();
     expect(sourceState('')).toBe('committed');

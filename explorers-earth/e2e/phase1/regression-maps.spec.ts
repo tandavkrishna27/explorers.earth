@@ -28,7 +28,11 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  await launch.click();
  await page.reload();
  await expect(pins).toHaveAttribute('data-selected', 'true');
- await page.evaluate(() => (window as Window & {gm_authFailure: () => void}).gm_authFailure());
+ await page.evaluate(() => {
+  const failure = (window as Window & {gm_authFailure?: () => void}).gm_authFailure;
+  if (!failure) throw Error('Missing map failure handler');
+  failure();
+ });
  await expect(map.getByRole('list')).toContainText('East');
  await expect(pins).toHaveCount(0);
  await map.getByRole('button', {name: 'Retry'}).click();

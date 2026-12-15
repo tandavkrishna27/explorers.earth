@@ -7,7 +7,7 @@ import { createCanonicalApp } from '../server/auth/canonicalApp';
 import { resolveExplorersAuthConfig } from '../server/auth/betterAuth';
 import { ensureInitialAccount } from '../server/auth/initialAccount';
 import { LocalObjectStorage } from '../server/services/objectStorage';
-import { cleanup, type Disposal } from './phase1-process';
+import { cleanup, responseTracker, type Disposal } from './phase1-process';
 import { title, type Entry } from './phase1-browser-guards';
 
 type App = ReturnType<typeof createCanonicalApp>;
@@ -70,18 +70,24 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
   const actions:Disposal[]=[];
   let active:Entry|undefined;
   let composed:App|undefined;
+  let responses=responseTracker();
   let read: (()=>Promise<unknown>)|undefined;
   let busy=false;
   const completed=new Set<Entry>();
   const release=async ()=>{
     composed=undefined;
     read=undefined;
-    await cleanup(actions.splice(0));
+    try { await responses.drain(); }
+    finally { await cleanup(actions.splice(0)); }
     active=undefined;
+    const failed=responses.failed();
+    responses=responseTracker();
+    if (failed) throw Error('Unexpected API server error');
   };
   dispose('variant',release);
   dispose('API',await listen(createServer((req,res)=>{
     if (!composed) {res.writeHead(503).end();return;}
+    responses.observe(res);
     composed.app(req,res);
   }),apiPort));
 

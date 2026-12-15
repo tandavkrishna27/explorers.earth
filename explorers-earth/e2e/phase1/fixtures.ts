@@ -1,4 +1,4 @@
-import { test as playwright, expect, type APIRequestContext, type BrowserContext, type Request } from '@playwright/test';
+import { test as playwright, expect, type APIRequestContext, type BrowserContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { assertCleanState, descriptor } from './descriptor';
 
@@ -49,22 +49,16 @@ export const test=playwright.extend<{
   },
   session:async ({browser,accounts},use)=>{
     const contexts:BrowserContext[]=[];
-    const pending=new Set<Request>();
     const failures:number[]=[];
     try {
       await use(async role=>{
         const ctx=await browser.newContext({baseURL:origin,storageState:{cookies:[],origins:[]},serviceWorkers:'block'});
         contexts.push(ctx);
-        ctx.on('request',request=>{
-          const url=new URL(request.url());
-          if (url.origin===origin && url.pathname.startsWith('/api/')) pending.add(request);
-        });
         ctx.on('response',response=>{
-          if (pending.has(response.request()) && response.status()>=500) failures.push(response.status());
+          const url=new URL(response.url());
+          if (url.origin===origin && url.pathname.startsWith('/api/') && response.status()>=500)
+            failures.push(response.status());
         });
-        const done=(request:Request)=>{pending.delete(request);};
-        ctx.on('requestfinished',done);
-        ctx.on('requestfailed',done);
         assertCleanState(await ctx.storageState());
         await ctx.route('**/*',route=>{
           const url=new URL(route.request().url());
@@ -81,9 +75,6 @@ export const test=playwright.extend<{
         }
         return ctx;
       });
-      // Returning to a Guide can render the selected day before My lists has loaded.
-      // Keep the variant's PostgreSQL pools alive while those API reads complete.
-      await expect.poll(()=>pending.size,{message:'Outstanding Phase 1 API requests',timeout:10_000}).toBe(0);
     } finally { await Promise.all(contexts.map(ctx=>ctx.close())); }
     expect(failures,'Unexpected server responses during the browser journey').toEqual([]);
   },

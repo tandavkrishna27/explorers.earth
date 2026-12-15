@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer, Socket } from 'node:net';
+import type { ServerResponse } from 'node:http';
 import { randomInt } from 'node:crypto';
 import { resolve } from 'node:path';
 import { assertOwnedCleanup } from './lifecycle-browser-guards';
@@ -24,6 +25,38 @@ export function sourceState(status = execFileSync('git', [
   'docs/product/phase-1-acceptance.html',
 ], {cwd:root, encoding:'utf8', windowsHide:true})) {
   return status.trim() ? 'working-copy' : 'committed';
+}
+
+// Browser navigation can cancel a request without delivering a terminal Playwright
+// event. Wait for the actual HTTP responses before ending this variant's pools.
+export function responseTracker() {
+  const pending=new Set<Promise<void>>();
+  let failed=false;
+  return {
+    observe(response:ServerResponse) {
+      const {promise,resolve}=Promise.withResolvers<void>();
+      const done=()=>{
+        response.off('finish',done);
+        response.off('close',done);
+        if (response.statusCode >= 500) failed=true;
+        pending.delete(promise);
+        resolve();
+      };
+      pending.add(promise);
+      response.once('finish',done);
+      response.once('close',done);
+    },
+    async drain() {
+      if (!pending.size) return;
+      let timer:ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([Promise.all(pending),new Promise<never>((_,reject)=>{
+          timer=setTimeout(()=>reject(Error('Unfinished Phase 1 API responses')),10_000);
+        })]);
+      } finally { clearTimeout(timer); }
+    },
+    failed:()=>failed,
+  };
 }
 
 export type Disposal = [label: string, action: () => unknown];
