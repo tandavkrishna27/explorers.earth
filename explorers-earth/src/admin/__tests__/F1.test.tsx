@@ -21,15 +21,17 @@ describe('F01: keep existing destinations while reserving the route', () => {
   });
 
   it.each(['super-admin', 'super-admin-walks'])('keeps profile, category and QR links for %s', (username) => {
-    expect(matchRoutes(routes, `/${username}`)?.at(-1)).toMatchObject({ params: { username }, route: { index: true } });
-    const category = matchRoutes(routes, `/${username}/places`);
-    expect(category?.at(-2)?.route.path).toBe('places');
-    expect(category?.at(-1)).toMatchObject({ params: { username }, route: { index: true } });
+    const profile = matchRoutes(routes, `/${username}`) ?? [];
+    expect(profile[profile.length - 1]).toMatchObject({ params: { username }, route: { index: true } });
+    const category = matchRoutes(routes, `/${username}/places`) ?? [];
+    expect(category[category.length - 2]?.route.path).toBe('places');
+    expect(category[category.length - 1]).toMatchObject({ params: { username }, route: { index: true } });
 
     const qr = new URL(buildQrUrl(buildListPublicUrl(username, 'places', 'super-admin')));
     expect(qr.pathname).toBe(`/${username}/places/super-admin`);
     expect(qr.searchParams.get('utm_medium')).toBe('qr_code');
-    expect(matchRoutes(routes, qr)?.at(-1)?.params).toMatchObject({ username, placeSlug: 'super-admin' });
+    const detail = matchRoutes(routes, qr) ?? [];
+    expect(detail[detail.length - 1]?.params).toMatchObject({ username, placeSlug: 'super-admin' });
     expect(withHandle(qr.pathname, 'river-club')).toBe('/river-club/places/super-admin');
   });
 });
