@@ -40,13 +40,15 @@ async function actualAccountRequest() {
  const visit=(node:ts.Node)=>{if(ts.isMethodDeclaration(node)&&node.name.getText(tree)==='updateAccount')method=node;ts.forEachChild(node,visit);};
  visit(tree);
  if(!method)throw new Error('Actual updateAccount method missing');
- const body=ts.transpileModule('const writer={'+method.getText(tree)+'};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const guard=tree.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='assertCurrentProfile');
+ if(!guard)throw new Error('Actual profile identity check missing');
+ const body=ts.transpileModule(guard.getText(tree)+'\nconst writer={'+method.getText(tree)+'};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  let emitted:ReturnType<typeof request>|undefined;
  // The writer also checks the revision against what the owner's view showed (none here, so the
  // check passes), announces a lost race, and tracks the revision it saved: stubbed collaborators.
  const writer=new Function('fetch','useAuthStore','responseBody','viewedAccountRevision','announceRevisionConflict','settleViewedAccount','ExplorersApiError',body+';return writer;')(
   async (url:string,options:{method:string})=>{emitted=request(new URL(url,'https://fixture.invalid').href,options.method);return {};},
-  {getState:()=>({generation:1})},async ()=>({account:{revision:2}}),()=>undefined,(error:unknown)=>error,()=>undefined,Error);
+  {getState:()=>({generation:1,isAuthenticated:true,accountId:"owner"})},async ()=>({account:{id:"owner",revision:2}}),()=>undefined,(error:unknown)=>error,()=>undefined,Error);
  await writer.updateAccount({expectedRevision:1});
  if(!emitted)throw new Error('Actual updateAccount did not emit a request');
  return emitted;
