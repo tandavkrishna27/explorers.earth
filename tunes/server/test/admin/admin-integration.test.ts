@@ -126,17 +126,30 @@ describe("isolated admin PostgreSQL runner", () => {
     expect(existsSync(starts[0].passwordFile)).toBe(false);
   }, 120_000);
 
-  it("enables the role checks when explicitly selected so the role suite cannot silently skip", async () => {
+  it.each([
+    ["server/test/music-runtime-role.integration.test.ts"],
+    ["music-runtime-role.integration.test.ts"],
+    ["test/music-runtime-role.integration.test.ts", "migrations/music-migration.integration.test.ts"],
+    ["test\\MUSIC-RUNTIME-ROLE.integration.test.ts", "music-migration.integration.test.ts"],
+  ])("enables the role checks for the explicit file filter %s", async (...paths) => {
     const { dependencies, children } = fixture();
-    await runAdminIntegration(["server/test/music-runtime-role.integration.test.ts"], environment, dependencies);
+    await runAdminIntegration(paths, environment, dependencies);
     expect(children[0].env.MUSIC_C5_POSTGRES_TEST).toBe("1");
+    expect(children[0].args.slice(4)).toEqual(paths);
   }, 120_000);
 
-  it("keeps destructive role and recovery checks in separate fixtures", async () => {
+  it.each(["server/test/music-runtime-role.integration.test.ts", "music-runtime-role.integration.test.ts"])
+  ("keeps role filter %s and recovery checks in separate fixtures", async role => {
     const { dependencies, starts } = fixture();
-    await expect(runAdminIntegration([
-      "server/test/music-runtime-role.integration.test.ts", "server/test/explorers/platform-recovery.integration.test.ts",
-    ], environment, dependencies)).rejects.toThrow(/separate/i);
+    await expect(runAdminIntegration([role, "server/test/explorers/platform-recovery.integration.test.ts"],
+      environment, dependencies)).rejects.toThrow(/separate/i);
+    expect(starts).toHaveLength(0);
+  });
+
+  it.each(["music-runtime-role", "server/test", "runtime-role.integration"])
+  ("rejects partial role filter %s instead of silently skipping the role suite", async path => {
+    const { dependencies, starts } = fixture();
+    await expect(runAdminIntegration([path], environment, dependencies)).rejects.toThrow(/role/i);
     expect(starts).toHaveLength(0);
   });
 

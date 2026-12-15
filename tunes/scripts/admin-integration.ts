@@ -4,7 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, posix, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { createLocalPrivateDirectory, createLocalPrivateFile, localMusicOsEnvironment } from "./music-local-state";
@@ -29,10 +29,19 @@ function checkInputs(filters: string[], env: NodeJS.ProcessEnv) {
   if (!filters.length || filters.some(value => !/^(?:\.\/)?[a-z0-9_][\w./\\-]*$/i.test(value) || value.includes(".."))) {
     throw new InputError("Provide integration file or directory filters only");
   }
-  const paths = filters.map(filter => filter.replaceAll("\\", "/").replace(/^\.\//, ""));
+  // Vitest matches case-insensitive substrings. Require the entire filename to enable
+  // destructive tests, even if the caller omits some or all parent directories.
   const role = "server/test/music-runtime-role.integration.test.ts";
+  const migration = "server/test/migrations/music-migration.integration.test.ts";
+  const paths = filters.map(filter => {
+    const path = posix.normalize(filter.replaceAll("\\", "/")).toLowerCase();
+    return [role, migration].find(file => file === path || file.endsWith("/" + path)) ?? path;
+  });
+  if (paths.some(path => path !== role && role.includes(path))) {
+    throw new InputError("Select the runtime role suite by its complete filename");
+  }
   const roleRequested = paths.includes(role);
-  if (roleRequested && paths.some(path => path !== role && path !== "server/test/migrations/music-migration.integration.test.ts")) {
+  if (roleRequested && paths.some(path => path !== role && path !== migration)) {
     throw new InputError("Run destructive role and restore checks in separate fixtures");
   }
   for (const [name, value] of Object.entries(env)) {
