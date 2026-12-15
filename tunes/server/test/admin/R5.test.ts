@@ -185,3 +185,108 @@ describe("R5 account review boundary", () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("S6 moderation boundary", () => {
+  const accountId = target.id, holdId = randomUUID();
+  const hide = {...input,action:"hide",reasonCode:"moderation",target:{...target,type:"list",id:randomUUID()},
+    change:{type:"hide",accountId,notice:"under_review"}};
+  const restore = {...hide,action:"restore",change:{type:"restore",accountId,holdId,holdVersion:"2"}};
+  const proof = {previewId:preview.previewId,confirmation:preview.confirmation};
+  const review = {requestKey:randomUUID(),version:"2",reasonCode:"moderation"};
+  const renewed = {id:holdId,version:"3",reviewDueAt:"2026-12-22T08:00:00Z"};
+  const actionId = receipt.receiptId;
+  const verification = {actionId,verified:false,guestVisible:true};
+
+  it("pins ticket context to the sealed decision and refuses version changes",async()=>{
+    const {pool,ctx,payload} = harness();
+    const api=createDecisions(pool,keys,true);
+    const ticket={id:randomUUID(),version:1};
+    await api.preview(ctx,{...hide,ticket});
+    await api.preview(ctx,{...hide,ticket:{...ticket,version:2}});
+    expect(payload(0).ticket).toEqual(ticket);
+    expect(payload(0).digest).not.toEqual(payload(1).digest);
+  });
+
+  it("keeps moderation out of account-only sessions and rejects production keys", async () => {
+    const {api,pool,ctx,query} = harness();
+    expect(() => createDecisions(pool,{...keys,environment:"production"},true)).toThrow();
+    for (const input of [hide,restore]) {
+      await expect(api.preview(ctx,input)).rejects.toMatchObject({status:422});
+      await expect(api.commit(ctx,{...input,...proof})).rejects.toMatchObject({status:422});
+    }
+    expect(query).not.toHaveBeenCalled();
+    query.mockResolvedValueOnce({rows:[{result:{...receipt,target:hide.target}}]});
+    await expect(api.receipt(ctx,hide.requestKey)).rejects.toThrow();
+    expect(query.mock.calls[0][1][7]).toBe("receipt");
+  });
+
+  it.each(["profile","list","guide","recommendation"])("seals and reconciles a %s restriction by exact owner and version", async type => {
+    const {pool,ctx,query,payload} = harness();
+    const api = createDecisions(pool,keys,true);
+    const target = {...hide.target,type,id:type==="profile"?accountId:hide.target.id};
+    for (const operation of [hide,restore]) {
+      const body = {...operation,target,requestKey:randomUUID()};
+      const result = {...receipt,target,requestKey:body.requestKey,outcome:body.action};
+      const index = query.mock.calls.length;
+      await api.preview(ctx,body);
+      const planned = payload(index);
+      expect(planned).toMatchObject(body);
+      expect(planned.ciphertext).toMatch(/^[a-f0-9]+$/);
+      query.mockResolvedValueOnce({rows:[{result}]});
+      await expect(api.commit(ctx,{...body,...proof})).resolves.toEqual(result);
+      expect(payload(index+1)).toEqual({...body,...proof,digest:planned.digest});
+      query.mockResolvedValueOnce({rows:[{result}]});
+      await expect(api.receipt(ctx,body.requestKey)).resolves.toEqual(result);
+      expect(query.mock.calls[index+2][1][7]).toBe("receipt_all");
+    }
+  });
+
+  it("rejects all unscoped, mismatched and user-defined notices before touching the database", async () => {
+    const {pool,ctx,query} = harness();
+    const api = createDecisions(pool,keys,true);
+    for (const input of [
+      {...hide,target}, {...hide,target:{...hide.target,type:"profile"}}, {...hide,action:"edit_profile"},
+      {...hide,reasonCode:"support"}, {...hide,ticket:{id:randomUUID(),version:0}},
+      {...hide,change:{...hide.change,accountId:"invalid"}}, {...hide,change:{...hide.change,notice:"other"}},
+      {...hide,change:{...hide.change,holdId}}, {...restore,change:{...restore.change,notice:"under_review"}},
+      {...restore,change:{...restore.change,holdId:undefined}}, {...restore,change:{...restore.change,holdVersion:"0"}},
+    ]) {
+      await expect(api.preview(ctx,input)).rejects.toMatchObject({status:422});
+      await expect(api.commit(ctx,{...input,...proof})).rejects.toMatchObject({status:422});
+    }
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("never accepts a different target kind on commit even if its id and version match", async () => {
+    const {pool,ctx,query} = harness();
+    const api = createDecisions(pool,keys,true);
+    query.mockResolvedValueOnce({rows:[{result:{...receipt,target:{...hide.target,type:"guide"}}}]});
+    await expect(api.commit(ctx,{...hide,...proof})).rejects.toMatchObject({status:503});
+  });
+
+  it("passes only the selected action to verification and the selected hold and retry key to review", async () => {
+    const {pool,ctx,query,payload} = harness();
+    const endpoints = createDecisions(pool,keys,true).endpoints;
+    const verify = endpoints.find(e=>e.path==="/moderation/verify")!.handler;
+    const renew = endpoints.find(e=>e.path==="/holds/:id/review")!.handler;
+    for(const body of [{actionId:"bad"}, {actionId,verified:true}, {actionId,accountId}])
+      await expect(verify(ctx,body,{})).rejects.toMatchObject({status:422});
+    for(const patch of [{id:holdId}, {reasonCode:"support"}, {requestKey:"bad"}, {version:"9223372036854775808"},
+      {reviewDueAt:renewed.reviewDueAt}])
+      await expect(renew(ctx,{...review,...patch},{id:holdId})).rejects.toMatchObject({status:422});
+    await expect(renew(ctx,review,{id:"invalid"})).rejects.toMatchObject({status:422});
+    expect(query).not.toHaveBeenCalled();
+    query.mockResolvedValueOnce({rows:[{result:verification}]});
+    await expect(verify(ctx,{actionId},{})).resolves.toEqual(verification);
+    expect(query.mock.calls[0][1][7]).toBe("verify_visibility");
+    expect(payload(0)).toEqual({actionId});
+    query.mockResolvedValueOnce({rows:[{result:renewed}]});
+    await expect(renew(ctx,review,{id:holdId})).resolves.toEqual(renewed);
+    expect(query.mock.calls[1][1][7]).toBe("review_hold");
+    expect(payload(1)).toEqual({id:holdId,...review});
+    query.mockResolvedValueOnce({rows:[{result:{...verification,actionId:randomUUID()}}]});
+    await expect(verify(ctx,{actionId},{})).rejects.toMatchObject({status:503});
+    query.mockResolvedValueOnce({rows:[{result:{...renewed,id:randomUUID()}}]});
+    await expect(renew(ctx,review,{id:holdId})).rejects.toMatchObject({status:503});
+  });
+});

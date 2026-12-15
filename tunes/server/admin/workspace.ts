@@ -13,7 +13,7 @@ export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoin
   configureRecordReads({publicOrigin:config.origin,privateInspection:has("privateInspection"),
     media:config.mediaS3?productionAdminMedia(config.mediaS3):config.mediaRoot?localAdminMedia(config.mediaRoot):undefined});
   const routes=[
-    ...(has("decisions")?createDecisions(command,config.keys).endpoints:[]),
+    ...(has("decisions")?createDecisions(command,config.keys,has("moderation")).endpoints:[]),
     ...(has("support")&&config.supportKeys?createInbox(command,config.supportKeys).endpoints:[]),
     ...recordEndpoints.filter(e=>has("records")&&(!e.path.startsWith("/inspections")||has("privateInspection"))),
     ...metricEndpoints.filter(e=>e.path==="/operations"?has("operations"):e.path==="/today"?

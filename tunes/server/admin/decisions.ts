@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
-import type { DecisionInput, DecisionPreview, DecisionReceipt } from "../../shared/admin/contracts";
+import type { DecisionInput, DecisionPreview, DecisionReceipt, HoldReviewResult, VisibilityVerification } from "../../shared/admin/contracts";
 import { handleRuleViolations } from "../../shared/explorersReservedHandles";
 import { seal, validateKeys, type AuthKeys } from "./auth/keys";
 import { adminAuthority, type AdminContext } from "./context";
@@ -27,29 +27,54 @@ const fields = {
   target, reasonCode:z.enum(["support","correction","moderation","verification"]),
   change, explanation:text.trim().min(1).max(500).optional(),
 };
-const review = z.strictObject(fields);
+const moderationTarget = z.strictObject({
+  type:z.enum(["profile","list","guide","recommendation"]),id:uuid,version:revision,
+});
+const moderationFields = {
+  ticket:z.strictObject({id:uuid,version:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).optional(),
+  ...fields, action:z.enum(["hide","restore"]), target:moderationTarget, reasonCode:z.literal("moderation"),
+  change:z.discriminatedUnion("type",[
+    z.strictObject({type:z.literal("hide"),accountId:uuid,notice:z.literal("under_review")}),
+    z.strictObject({type:z.literal("restore"),accountId:uuid,holdId:uuid,holdVersion:revision}),
+  ]),
+};
+const review = z.union([z.strictObject(fields),z.strictObject(moderationFields)]);
 const confirmation = text.min(1).max(200);
-const confirmed = z.strictObject({...fields,previewId:uuid,confirmation});
+const proof = {previewId:uuid,confirmation};
+const confirmed = z.union([z.strictObject({...fields,...proof}),z.strictObject({...moderationFields,...proof})]);
 const instant = z.iso.datetime({offset:true});
 const previewResult = z.strictObject({
   requestKey:uuid, previewId:uuid, expiresAt:instant, confirmation, summary:text.min(1),
 });
 const receiptResult = z.strictObject({
-  requestKey:uuid, target, at:instant, receiptId:uuid.nullable(), outcome:z.string().regex(/^[a-z][a-z0-9_]*$/),
+  requestKey:uuid, target:z.union([target,moderationTarget]), at:instant, receiptId:uuid.nullable(), outcome:z.string().regex(/^[a-z][a-z0-9_]*$/),
   state:z.enum(["previewed","pending","applied","rejected","cancelled","expired"]),
 });
+const verifyInput = z.strictObject({actionId:uuid});
+const verifyResult = z.strictObject({actionId:uuid,verified:z.boolean(),guestVisible:z.boolean()});
+const holdInput = z.strictObject({requestKey:uuid,version:revision,reasonCode:z.literal("moderation")});
+const holdResult = z.strictObject({id:uuid,version:revision,reviewDueAt:instant});
+type Mode = "preview" | "commit" | "receipt" | "receipt_all" | "verify_visibility" | "review_hold";
 const errors = {not_found:404, stale_record:409, invalid_input:422, verification_required:403, conflict:409, expired:409};
 const unavailable = () => new AdminError(503,"decisions_unavailable");
 
-export function createDecisions(command:Pool, keys:AuthKeys) {
+export function createDecisions(command:Pool, keys:AuthKeys, moderation=false) {
   validateKeys(keys);
+  if (moderation && (keys.environment !== "test" || process.env.NODE_ENV === "production")) {
+    throw Error("Moderation unavailable");
+  }
   const digestKey = Buffer.from(keys.pins[keys.pinVersion],"hex");
 
   function prepare(input:z.infer<typeof review>) {
     const {requestKey,action,target,reasonCode,change,explanation} = input;
     if (change.type !== action) throw new AdminError(422,"invalid_input");
-    const base = {requestKey,action,target,reasonCode,change} satisfies Pick<DecisionInput,
-      "requestKey"|"action"|"target"|"reasonCode"|"change">;
+    if (change.type === "hide" || change.type === "restore") {
+      if (!moderation || (target.type === "profile" && target.id !== change.accountId)) {
+        throw new AdminError(422,"invalid_input");
+      }
+    }
+    const base = {requestKey,action,target,reasonCode,change,...("ticket" in input && input.ticket ? {ticket:input.ticket} : {})} satisfies Pick<DecisionInput,
+      "requestKey"|"action"|"target"|"reasonCode"|"change"|"ticket">;
     // Only normalized fields, in fixed order. Confirmation and the server's
     // random preview identifiers must not change the digest on retries.
     const frozen = JSON.stringify({...base,explanation});
@@ -58,8 +83,8 @@ export function createDecisions(command:Pool, keys:AuthKeys) {
     return {payload:{...base,digest},frozen};
   }
 
-  async function run<T extends DecisionPreview | DecisionReceipt>(
-    ctx:AdminContext, mode:"preview"|"commit"|"receipt", payload:{requestKey:string}, schema:z.ZodType<T>,
+  async function run<T>(
+    ctx:AdminContext, mode:Mode, payload:object, schema:z.ZodType<T>, matches:(response:T)=>boolean,
   ):Promise<T> {
     if (ctx.environment !== keys.environment || ctx.signal.aborted) throw new AdminError(403,"DENIED");
     const args = [...adminAuthority(ctx).parameters,mode,JSON.stringify(payload)];
@@ -77,7 +102,7 @@ export function createDecisions(command:Pool, keys:AuthKeys) {
       throw new AdminError(errors[value.error as keyof typeof errors],value.error);
     }
     const parsed = schema.safeParse(value);
-    if (!parsed.success || parsed.data.requestKey !== payload.requestKey) throw unavailable();
+    if (!parsed.success || !matches(parsed.data)) throw unavailable();
     return parsed.data;
   }
 
@@ -89,20 +114,34 @@ export function createDecisions(command:Pool, keys:AuthKeys) {
     const noteCiphertext = parsed.explanation
       ? seal(keys,"actions.explanation_ciphertext",actionId,parsed.explanation).toString("hex") : undefined;
     const request = {...payload,actionId,ciphertext,noteCiphertext};
-    return run(ctx,"preview",request,previewResult);
+    return run(ctx,"preview",request,previewResult,row => row.requestKey === request.requestKey);
   }
 
   async function commit(ctx:AdminContext, input:unknown):Promise<DecisionReceipt> {
     const parsed = checked(confirmed,input);
     const {payload} = prepare(parsed);
     const request = {...payload,previewId:parsed.previewId,confirmation:parsed.confirmation};
-    const result = await run(ctx,"commit",request,receiptResult);
-    if (result.target.id !== payload.target.id || result.target.version !== payload.target.version) throw unavailable();
-    return result;
+    return run(ctx,"commit",request,receiptResult,row =>
+      row.requestKey === request.requestKey && row.target.type === request.target.type &&
+      row.target.id === request.target.id && row.target.version === request.target.version);
   }
 
   async function receipt(ctx:AdminContext, requestKey:string):Promise<DecisionReceipt> {
-    return run(ctx,"receipt",{requestKey:checked(uuid,requestKey)},receiptResult);
+    const key = checked(uuid,requestKey);
+    return run(ctx,moderation ? "receipt_all" : "receipt",{requestKey:key},receiptResult,row =>
+      row.requestKey === key && (moderation || row.target.type === "account"));
+  }
+
+  async function verifyVisibility(ctx:AdminContext, input:unknown):Promise<VisibilityVerification> {
+    if (!moderation) throw new AdminError(404,"not_found");
+    const request = checked(verifyInput,input);
+    return run(ctx,"verify_visibility",request,verifyResult,row => row.actionId === request.actionId);
+  }
+
+  async function reviewHold(ctx:AdminContext, id:string, input:unknown):Promise<HoldReviewResult> {
+    if (!moderation) throw new AdminError(404,"not_found");
+    const request = {id:checked(uuid,id),...checked(holdInput,input)};
+    return run(ctx,"review_hold",request,holdResult,row => row.id === request.id);
   }
 
   const endpoints:AdminEndpoint[] = [
@@ -110,5 +149,9 @@ export function createDecisions(command:Pool, keys:AuthKeys) {
     {method:"POST",path:"/actions/commit",handler:commit},
     {method:"GET",path:"/actions/:requestKey",handler:(ctx,_,params)=>receipt(ctx,params.requestKey)},
   ];
-  return {preview,commit,receipt,endpoints};
+  if (moderation) endpoints.push(
+    {method:"POST",path:"/moderation/verify",handler:verifyVisibility},
+    {method:"POST",path:"/holds/:id/review",handler:(ctx,input,params)=>reviewHold(ctx,params.id,input)},
+  );
+  return {preview,commit,receipt,verifyVisibility,reviewHold,endpoints};
 }

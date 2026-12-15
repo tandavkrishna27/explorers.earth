@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type {
-  RequesterTickets, SupportContext, TicketInput, TicketReceipt, TicketThread, TicketTopic,
+  RequesterNotices, RequesterTickets, SupportContext, TicketInput, TicketReceipt, TicketThread, TicketTopic,
 } from "../../../../tunes/shared/admin/support";
 import useAuthStore from "../../store/store";
 
@@ -11,6 +11,7 @@ const fields:Record<TicketTopic,string> = {
   harmful_content:"Harmful content",technical:"Technical issue",privacy:"Privacy",verification:"Verification",
   complaint:"Complaint",feedback:"Feedback",feature_request:"Feature request",appeal:"Appeal",other:"Other or unsure",
 };
+const noticeLabels = {profile:"Profile",list:"List",guide:"Guide",recommendation:"Recommendation"};
 const statuses = {new:"New",in_review:"In review",waiting:"Waiting",resolved:"Resolved"};
 const action = "min-h-11 rounded-xl bg-emerald-900 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60";
 const secondary = "min-h-11 rounded-xl border border-stone-300 px-4 py-2 text-sm font-semibold hover:bg-stone-100";
@@ -51,6 +52,8 @@ export function HelpPanel(props:Props) {
 
 function Requester({source,email,related}:Props) {
   const [context,setContext]=useState<SupportContext>();
+  const [notices,setNotices]=useState<RequesterNotices|null>();
+  const description=useRef<HTMLTextAreaElement>(null);
   const [draft,setDraft]=useState(()=>newDraft(related));
   const [page,setPage]=useState<RequesterTickets>();
   const [thread,setThread]=useState<TicketThread>();
@@ -89,7 +92,7 @@ function Requester({source,email,related}:Props) {
   function start(){
     void run(async signal=>{
       const next=await request<SupportContext>("/context",signal,undefined,{source});
-      setContext(next);setReceipt(undefined);setCopied(false);setThread(undefined);setPage(undefined);
+      setNotices(undefined);setContext(next);setReceipt(undefined);setCopied(false);setThread(undefined);setPage(undefined);
     });
   }
   useEffect(()=>{
@@ -99,6 +102,15 @@ function Requester({source,email,related}:Props) {
     });
     return ()=>{unsubscribe();controller.current?.abort();};
   },[generation,source]);
+
+  useEffect(()=>{
+    if(!context?.signedIn||!context.notices)return;
+    const current=new AbortController();
+    void request<RequesterNotices>("/notices",current.signal,context).then(result=>{
+      if(!current.signal.aborted)setNotices(result);
+    }).catch(()=>{if(!current.signal.aborted)setNotices(null);});
+    return ()=>current.abort();
+  },[context]);
 
   useEffect(()=>{
     if(!thread?.acknowledgement||!thread.unread||!context)return;
@@ -145,6 +157,24 @@ function Requester({source,email,related}:Props) {
       {context.intake&&<button className={secondary} type="button" onClick={start} disabled={busy||(!page&&!thread&&!receipt)}>New ticket</button>}
       <button className={secondary} type="button" onClick={()=>tickets()} disabled={busy}>My tickets</button>
     </div>}
+    {context?.signedIn&&context.notices&&!page&&!thread&&!receipt&&(notices===null
+      ? <p className="text-sm">We could not load account notices. You can still contact support.</p>
+      : notices&&notices.items.length>0&&<section aria-label="Account notices" className="space-y-3 rounded-xl bg-stone-50 p-4">
+        <h3 className="font-semibold">Account notices</h3>
+        <p className="text-sm">These items are hidden from public view during review.</p>
+        {notices.items.map(item=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm">
+            <strong>{noticeLabels[item.type]} under review</strong>
+            <time className="block text-stone-600" dateTime={item.imposedAt}>{format(item.imposedAt)}</time>
+          </div>
+          {context.intake?<button type="button" className={secondary} disabled={busy} onClick={()=>{
+            setDraft(current=>({...current,topic:"appeal",subject:current.subject.trim()?current.subject:"Review my "+item.type,
+              link:item.id,requestKey:crypto.randomUUID()}));
+            description.current?.focus();
+          }}>Request a review</button>:<p className="text-sm">Contact support by email with reference {item.id}.</p>}
+        </div>)}
+        {notices.more&&<p className="text-sm">More items are under review. Contact support for details.</p>}
+      </section>)}
     {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
     {!context&&error&&<button className={secondary} type="button" onClick={start}>Retry</button>}
     {busy&&<p role="status" className="text-sm">Please wait…</p>}
@@ -188,7 +218,7 @@ function Requester({source,email,related}:Props) {
       </select></label>
       <label className={label}>Subject<input className={field} required maxLength={100} value={draft.subject}
         onChange={e=>setDraft({...draft,subject:e.target.value})}/></label>
-      <label className={label}>Description<textarea className={field} required rows={5} maxLength={2000} value={draft.body}
+      <label className={label}>Description<textarea ref={description} className={field} required rows={5} maxLength={2000} value={draft.body}
         onChange={e=>setDraft({...draft,body:e.target.value})}/></label>
       <label className={label}>Explorers link or reference (optional)<input className={field} maxLength={2048}
         value={draft.link??""} onChange={e=>setDraft({...draft,link:e.target.value})}/></label>

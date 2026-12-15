@@ -100,6 +100,7 @@ export type HoldFilter = {
   cursor?: string;
 };
 export type HoldRow = {
+  targetVersion?: string | null;
   id: string;
   version: string; // Hold version. The item view resolves its own target version.
   type: "profile" | ContentKind;
@@ -111,7 +112,7 @@ export type HoldRow = {
   reviewDueAt: string;
   due: boolean;
 };
-export type HoldPage = Results<HoldRow>;
+export type HoldPage = Results<HoldRow> & { unverifiedActionId?: string };
 export type ContentFilter = {
   query?: string;
   accountId?: string;

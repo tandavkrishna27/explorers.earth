@@ -55,6 +55,23 @@ describe("F6 optional private runtime",()=>{
    await request(app).post(path).set("Origin",local).set("Cookie","user=normal").send({}).expect(401);
    expect(query).not.toHaveBeenCalled();
  });
+ it("mounts moderation only for the test decision workspace with records and audit",async()=>{
+   const local="https://127.0.0.1:5499";
+   const base=["records","audit","decisions"];
+   const capabilities=[...base,"moderation"];
+   for(const absent of base)expect(()=>fixture(capabilities.filter(c=>c!==absent),local)).toThrow();
+   expect(()=>fixture(capabilities)).toThrow();
+   expect(()=>parseConfig({...config,origin:"https://explorers.earth",
+     keys:{...config.keys,environment:"production"},capabilities})).toThrow();
+   const off=fixture(base,local);
+   const on=fixture(capabilities,local);
+   for(const route of ["/moderation/verify","/holds/00000000-0000-4000-8000-000000000003/review"]){
+     await request(off.app).post(adminApi+route).set("Origin",local).send({}).expect(404);
+     await request(on.app).get(adminApi+route).expect(405);
+     await request(on.app).post(adminApi+route).set("Origin",local).set("Cookie","user=normal").send({}).expect(401);
+   }
+   expect(on.query).not.toHaveBeenCalled();
+ });
  it("mounts hold reviews only for records, rejects creator cookies and never exposes GET",async()=>{
    const path=adminApi+"/holds/query";
    await request(fixture(["analytics"]).app).post(path).set("Origin",origin).send({}).expect(404);

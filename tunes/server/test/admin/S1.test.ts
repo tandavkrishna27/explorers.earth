@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import express from "express";
 import request from "supertest";
 import { openSupport, sealSupport } from "../../application/supportCrypto";
@@ -84,7 +84,65 @@ it("allows requester operations by exact method and source only",()=>{
   const route={method:"POST",path:"/api/explorers/v1/support/tickets",classification:"handler-authorization-unknown",
     source:"tunes/server/routes/support.ts"};
   expect(decisionForRoute(route)).toBe("explorers-support");
+  const notices={...route,path:"/api/explorers/v1/support/notices"};
+  expect(decisionForRoute({...notices,method:"GET"})).toBe("explorers-support");
+  expect(decisionForRoute(notices)).toBe("tombstone");
   for(const changed of [{method:"PUT"},{source:"elsewhere"},{path:route.path+"/unknown"}]){
     expect(decisionForRoute({...route,...changed})).toBe("tombstone");
   }
+});
+
+it("reads neutral notices through the signed-in requester session, with no caller-selected account",async()=>{
+  const app=express();
+  app.use(express.json());
+  const item={id:randomUUID(),type:"profile",notice:"under_review",imposedAt:"2026-12-15T09:31:00Z"};
+  const caller={userId:"viewer",sessionToken:"private-test-token"};
+  const path="/api/explorers/v1/support";
+  const reads:unknown[][]=[];
+  let result:unknown={items:[item],more:false};
+  const options={...settings,pool:{async query(_sql:string,args:unknown[]){
+    if(args[3]==="context")return {rows:[{result:{ok:true}}]};
+    reads.push(args);
+    return {rows:[{result}]};
+  }}};
+  setupSupportRoutes(app,options,async req=>req.get("Cookie")==="signed"?caller:null);
+  const context=await request(app).post(path+"/context").set("Cookie","signed").set("Origin",origin).send({source:"dashboard"}).expect(200);
+  expect(context.body.notices).toBe(true);
+  const get=()=>request(app).get(path+"/notices").set("X-Support-Intent",context.body.intent);
+  await get().expect(404);
+  await get().set("Cookie","signed").query({accountId:randomUUID()}).expect(422);
+  await get().set("Cookie","signed").query({cursor:"1"}).expect(422);
+  await request(app).get(path+"/notices").set("Cookie","signed").expect(401);
+  await request(app).post(path+"/notices").expect(405);
+  await get().set("Cookie","signed").set("X-Account-ID","forged").expect(401);
+  expect(reads).toHaveLength(0);
+  const allowed=await get().set("Cookie","signed").expect(200).expect("Cache-Control",/no-store/);
+  expect(allowed.body).toEqual({items:[item],more:false});
+  expect(reads).toEqual([["test","viewer",expect.stringMatching(/^[a-f0-9]{64}$/),"notices",expect.any(String),"{}"]]);
+  result={items:[{...item,reporter:"Private reporter"}],more:false};
+  const rejected=await get().set("Cookie","signed").expect(503);
+  expect(rejected.text).not.toContain("Private reporter");
+  const service=createSupport(options);
+  await expect(service.listNotices(guest,context.body.intent)).rejects.toMatchObject({status:404});
+  await expect(service.listNotices({...caller,sessionToken:"new"},context.body.intent)).rejects.toMatchObject({status:401});
+});
+
+it("keeps owner notices absent in production, disabled support and guest contexts",async()=>{
+  const path="/api/explorers/v1/support";
+  for(const options of [{...settings,keys:{...keys,environment:"production" as const}},{...settings,inbox:false}]){
+    const app=express();
+    setupSupportRoutes(app,options,async()=>null);
+    await request(app).post(path+"/notices").expect(404);
+    await expect(createSupport(options).listNotices({userId:"test",sessionToken:"test"},"")).rejects.toMatchObject({status:404});
+  }
+  expect(await createSupport(settings).context(guest,"contact")).not.toHaveProperty("notices");
+  vi.stubEnv("NODE_ENV","production");
+  try{
+    const app=express();
+    const caller={userId:"viewer",sessionToken:"private-test-token"};
+    const options={...settings,pool:{async query(){return {rows:[{result:{ok:true}}]};}}};
+    setupSupportRoutes(app,options,async()=>caller);
+    await request(app).get(path+"/notices").expect(404);
+    expect(await createSupport(options).context(caller,"dashboard")).not.toHaveProperty("notices");
+  }finally{vi.unstubAllEnvs();}
 });

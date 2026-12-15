@@ -8,7 +8,7 @@ import { AccountMessages } from '../support/Inbox';
 import { useMessageOrigin } from '../support/queue';
 import { Avatar, Breadcrumbs, Facts, Notice, Refresh, Waiting } from '../Common';
 import { Content } from '../Content';
-import { RestrictionSummary } from '../HoldReviews';
+import { ModerationPanel } from '../ModerationPanel';
 import { InspectionBanner } from '../InspectionBanner';
 import { useInspection } from '../inspection';
 import { categories, label, MemoryContext, useMemory, useRead } from '../ui';
@@ -36,7 +36,8 @@ function Overview({ record, retry, inspectionId, refresh }: {
           {categories[c.category]} · {c.isPublic ? 'Public' : 'Private'}
         </span>)}</div>
       </section>
-      <RestrictionSummary accountId={record.id} />
+      <ModerationPanel accountId={record.id} type="profile" targetId={record.id} record={record}
+        inspecting={!!inspectionId} refresh={retry} />
       {inspectionId && <SavedProfile inspectionId={inspectionId} />}
       <section className="panel stack"><h2>Recent activity</h2>
         <Events recent page={record.activity} retry={retry} />
@@ -75,7 +76,7 @@ export function Account() {
   const inspection = useInspection(id, !!record && inspectable);
   const inspectionId = inspection.scope?.id;
   const [origin] = useMemory('origin:' + (itemId ? path + '/' + relative : path), '');
-  const message = useMessageOrigin();
+  const message = useMessageOrigin(id);
   const parent = message?.path || origin || (itemId ? path + '/content' : '/accounts');
   const back = message ? 'Back to message' : origin.startsWith('/content?reviews=') ? 'Back to reviews'
     : itemId ? 'Back to content' : 'Back to results';
@@ -104,7 +105,7 @@ export function Account() {
       </nav>
       <div key={inspectionId ?? 'guest'}>
         {!tab ? <Overview record={record} retry={result.retry} inspectionId={inspectionId} refresh={refresh} />
-          : tab === 'content' ? itemId ? <ItemDetail accountId={id} type={kind} id={itemId} inspectionId={inspectionId} />
+          : tab === 'content' ? itemId ? <ItemDetail accountId={id} type={kind} id={itemId} inspectionId={inspectionId} refresh={result.retry} />
             : inspectionId ? <ScopedLibrary id={id} inspectionId={inspectionId} /> : <Content accountId={id} />
           : tab === 'links' ? <Links record={record} />
           : tab === 'account' ? <div className="columns"><AccountControls record={record} /><ManageLogin record={record} inspecting={!!inspectionId} /></div>

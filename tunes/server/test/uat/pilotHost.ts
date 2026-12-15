@@ -81,7 +81,8 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys){
+export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false){
+  if(moderation && (manual || !decisions || supportKeys))throw Error("Automated moderation rehearsal only");
   const combined=decisions && !!supportKeys;
   if(manual && (decisions !== !!supportKeys || process.env.EE_ADMIN_WALKTHROUGH !== (combined ? "combined" : "interactive"))) {
     throw Error("Explicit matching walkthrough mode required");
@@ -132,7 +133,7 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
       reader:"postgresql://ops_reader_login:demo@postgres:5432/fixture",
       command:"postgresql://ops_command_login:distinct@postgres:5432/fixture",
       supportKeys, capabilities:["records","analytics","operations","audit","privateInspection",
-        ...(decisions ? ["decisions"] : []),...(supportKeys ? ["support"] : [])]});
+        ...(decisions ? ["decisions"] : []),...(supportKeys ? ["support"] : []),...(moderation ? ["moderation"] : [])]});
     const html=readFileSync(resolve(bundle,"index.html"));
     const revision=process.env.MUSIC_C10_STANDALONE_POSTGRES_COMMIT;
     if(!revision||!/^[a-f0-9]{40}$/.test(revision))throw Error("Expected a test commit");

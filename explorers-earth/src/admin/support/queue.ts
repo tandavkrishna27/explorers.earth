@@ -11,13 +11,19 @@ export const queueStatus = (value: unknown) => statuses.find(status => status ==
 
 // History can be restored or modified independently of the workspace.
 // Rebuild only a known ticket URL and carry no contact or message details.
-export function useMessageOrigin() {
-  const enabled = useContext(SessionContext)?.session.capabilities.includes('support');
+export function useMessageOrigin(accountId?: string) {
+  const session = useContext(SessionContext)?.session;
+  const enabled = session?.capabilities.includes('support');
   const message = useLocation().state?.message;
   const status = queueStatus(message?.status);
   const id: unknown = message?.id;
   if (!enabled || !status || typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
-  return { path: threadPath(id, status), state: { message: { id, status } } };
+  const version: unknown = message.version;
+  const ticket = session?.environment === 'test' && session.capabilities.includes('moderation') &&
+    accountId && accountId === message.accountId && typeof version === 'number' && Number.isSafeInteger(version) && version > 0
+    ? { id, version } : undefined;
+  return { path: threadPath(id, status), ticket,
+    state: { message: { id, status, ...(ticket ? { accountId, version: ticket.version } : {}) } } };
 }
 
 export function useQueue(enabled:boolean, query:QueueQuery) {

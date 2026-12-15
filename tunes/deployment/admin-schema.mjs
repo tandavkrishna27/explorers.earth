@@ -17,6 +17,7 @@ const versions = new Map([
   ["0077_super_admin_visibility", [metrics, "f0490f5cc21e50baa5a1b44b36d7e243bf2257106b3bbfd73e228abf8241f3ae"]],
   ["0078_super_admin_reviews", [metrics, "a8a129a3f7cfbda50e89ebd07db220a3b05f120667606c5da1865fdc683a6ecc"]],
   ["0079_super_admin_decisions", [metrics, "cb7348ed374b7f0fed935c792c4af548f891fb33af907caf6aca9400ae3cfbe3"]],
+  ["0080_super_admin_moderation", [metrics, "428a68d6992c1de78f3874e587fb5013aad2fbdeb0f99c21b88645fe7adbb98b"]],
 ]);
 
 export function adminTables(marker) {

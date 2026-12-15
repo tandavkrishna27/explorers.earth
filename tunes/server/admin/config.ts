@@ -37,6 +37,7 @@ export function parseConfig(value:unknown):AdminConfig{
   if(a.host!==b.host||a.pathname!==b.pathname||decodeURIComponent(a.password)===decodeURIComponent(b.password)||
     c.clientId===c.creatorClientId||new Set(c.capabilities).size!==c.capabilities.length||
     c.capabilities.includes("privateInspection")&&!c.capabilities.includes("records"))throw Error("Invalid workspace configuration");
+  if(c.capabilities.includes("moderation")&&!c.capabilities.includes("decisions"))throw Error("Moderation unavailable");
   if(c.capabilities.includes("decisions")&&(new URL(c.origin).hostname!=="127.0.0.1"||c.keys.environment!=="test"||
     !c.capabilities.includes("records")||!c.capabilities.includes("audit")))throw Error("Decisions unavailable");
   if(c.capabilities.includes("support")){

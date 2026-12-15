@@ -8,12 +8,13 @@ const reasons = { '': 'Select a reason', support: 'Support', correction: 'Correc
 export type Draft<D = DecisionInput> = D extends DecisionInput ? Pick<D, 'action' | 'change'> : never;
 type Preview = { input: DecisionInput; result: DecisionPreview };
 type Props = {
-  title: string; subject: string; target: Target; draft?: Draft; children: ReactNode; changes: ReactNode;
+  title: string; subject: string; target: Target; draft?: Draft; ticket?: DecisionInput['ticket']; children: ReactNode; changes: ReactNode;
   close: () => void; apply: (request: DecisionRequest) => void;
 };
 
-export function DecisionReview({ title, subject, target, draft, children, changes, close, apply }: Props) {
-  const [reason, setReason] = useState('');
+export function DecisionReview({ title, subject, target, draft, ticket, children, changes, close, apply }: Props) {
+  const moderation = draft?.action === 'hide' || draft?.action === 'restore';
+  const [reason, setReason] = useState(moderation ? 'moderation' : '');
   const [note, setNote] = useState('');
   const [confirmation, confirm] = useState('');
   const [preview, setPreview] = useState<Preview>();
@@ -39,7 +40,8 @@ export function DecisionReview({ title, subject, target, draft, children, change
 
   async function prepare() {
     if (active.current || !draft || !reason || note.length > 500) return;
-    const details = { ...draft, target, reasonCode: reason, ...(note.trim() ? { explanation: note.trim() } : {}) };
+    const details = { ...draft, target, reasonCode: reason, ...(moderation && ticket ? { ticket } : {}),
+      ...(note.trim() ? { explanation: note.trim() } : {}) };
     // Retry an unchanged preview with the same key if its response was lost.
     const body = JSON.stringify(details);
     if (previous.current?.body !== body) previous.current = { body, key: crypto.randomUUID() };
@@ -82,6 +84,7 @@ export function DecisionReview({ title, subject, target, draft, children, change
 
   return <Modal className="review-dialog" title={title} close={close}>
     <div className="between"><strong>{subject}</strong><span className="badge warn">Test environment</span></div>
+    {moderation && ticket && <p className="callout">Linked support message · Version {ticket.version}. This decision will be recorded against that message.</p>}
     {preview ? <>
       <div className="stack tight rule"><h3>{preview.result.summary}</h3>{changes}</div>
       <div className="stack tight rule">
@@ -102,7 +105,7 @@ export function DecisionReview({ title, subject, target, draft, children, change
     </> : <>
       <fieldset className="stack decision-fields" disabled={busy}>
         {children}
-        <Select name="Reason" choices={reasons} value={reason} set={setReason} />
+        {moderation ? <p>Reason · Moderation</p> : <Select name="Reason" choices={reasons} value={reason} set={setReason} />}
         <label>Explanation (optional)<textarea rows={2} maxLength={500} autoComplete="off" value={note}
           onChange={event => setNote(event.target.value)} /></label>
       </fieldset>

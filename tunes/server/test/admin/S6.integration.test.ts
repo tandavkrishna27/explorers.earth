@@ -62,7 +62,7 @@ describe.sequential("S6 founder review queue", () => {
     // An orphaned restriction must stay in the count without linking to a different record.
     await db.query("DELETE FROM public.collections WHERE id=$1",[guide]);
     expect((await readHolds(ctx(),{type:"guide"})).items).toEqual([
-      {...page.items[4],available:false,category:null}]);
+      {...page.items[4],available:false,category:null,targetVersion:null}]);
   });
 
   it("pages beyond Today's ten issues without skipping rows when the cursor is released", async () => {

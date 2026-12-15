@@ -378,8 +378,10 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/admin/HoldReviews.tsx
 !explorers-earth/src/admin/InspectionBanner.tsx
 !explorers-earth/src/admin/ManageLogin.tsx
+!explorers-earth/src/admin/ModerationPanel.tsx
 !explorers-earth/src/admin/ProfileActions.tsx
 !explorers-earth/src/admin/ProfileEditor.tsx
+!explorers-earth/src/admin/RenewReview.tsx
 !explorers-earth/src/admin/Search.tsx
 !explorers-earth/src/admin/Settings.tsx
 !explorers-earth/src/admin/Shell.tsx

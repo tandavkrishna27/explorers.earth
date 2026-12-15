@@ -123,6 +123,7 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
   if (route.path.startsWith("/api/explorers/v1/support/")) {
     const allowed = [
       "POST /api/explorers/v1/support/context", "POST /api/explorers/v1/support/tickets",
+      "GET /api/explorers/v1/support/notices",
       "GET /api/explorers/v1/support/tickets", "GET /api/explorers/v1/support/tickets/:ref",
       "POST /api/explorers/v1/support/tickets/:ref/messages", "POST /api/explorers/v1/support/tickets/:ref/ack",
     ];

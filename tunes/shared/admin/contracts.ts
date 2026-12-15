@@ -20,7 +20,11 @@ export type ActionType =
   | "publish_unclaimed" | "unpublish_unclaimed" | "correct_unclaimed" | "remove_unclaimed"
   | "verify" | "revoke_verification";
 
+export type VisibilityVerification = { actionId:string; verified:boolean; guestVisible:boolean };
+export type HoldReviewResult = { id:string; version:string; reviewDueAt:string };
 type EnabledChanges = {
+  hide: {accountId:string; notice:"under_review"};
+  restore: {accountId:string; holdId:string; holdVersion:string};
   edit_profile: {displayName:string; bio:string|null};
   change_type: {accountType:import("./records").AccountType};
   change_handle: {handle:string};

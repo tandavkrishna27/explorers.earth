@@ -4,6 +4,12 @@
 
 Use the [runtime route inventory](../architecture/music-runtime-surface-inventory.json), [moderation cases A07–A09, S10 and Gate I](../superpowers/plans/2026-12-14-super-admin-v1-tests.md) and [implementation sequence S4–S6](../superpowers/plans/2026-12-14-super-admin-v1.md). This is a release checklist. It records no deployment or test approval.
 
+## Local command rehearsal
+
+Follow [U09](../superpowers/plans/2026-12-15-super-admin-uat.md#u09-automated-moderation-rehearsal) on schema 0080. The moderation capability requires the test environment, loopback origin and decisions, records and audit capabilities. The current authenticated owner can see active notices in test Help with support enabled. An appeal creates no automatic release.
+
+If verification fails, reopen the exact account or item and choose **Retry verification**. Check the guest result before resolving any related complaint. The check reads the guest database projection. Proxy caches, downloaded files, search indexes and replicas require separate checks. Keep the complaint open on disagreement and retain the original receipt.
+
 ## Repeatable acceptance checks
 
 Use a disposable PostgreSQL 15 database and synthetic records. Keep the founder walkthrough separate from the database tests. Run the commands in order from the repository root on Node 24 with locked dependencies installed in the root, `tunes`, its auth runtime and `explorers-earth`. The browser commands use a local Chromium install.

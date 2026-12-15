@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { z } from "zod";
 import { RESERVED_HANDLES } from "../../shared/explorersReservedHandles";
 import type {
-  RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
+  RequesterNotices, RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
 } from "../../shared/admin/support";
 import { openSupport, sealSupport, type SupportKeys } from "./supportCrypto";
 
@@ -59,7 +59,16 @@ type EncodedThread = EncodedSummary & {
 };
 const page=z.string().regex(/^[1-9]\d{0,7}$/).optional();
 
+const noticePage=z.strictObject({
+  items:z.array(z.strictObject({
+    id:z.uuid(),type:z.enum(["profile","list","guide","recommendation"]),
+    notice:z.literal("under_review"),imposedAt:z.iso.datetime({offset:true}),
+  })),
+  more:z.boolean(),
+});
+
 export function createSupport(options:SupportOptions) {
+  const noticesEnabled=options.inbox&&options.keys.environment==="test"&&process.env.NODE_ENV==="test";
   const {keys,origin,pool}=options;
   if(!/^[a-f0-9]{64}$/.test(options.bindingKey)||Object.values(keys.encryption).includes(options.bindingKey)||
     !/^[a-f0-9]{64}$/.test(keys.encryption[keys.encryptionVersion]??"")||new URL(origin).origin!==origin) {
@@ -122,6 +131,7 @@ export function createSupport(options:SupportOptions) {
       acknowledgement:last?last+"."+mac("ack",binding(caller),row.reference,last):""};
   }
   return {
+    noticesEnabled,
     async context(caller:SupportCaller,source:Source):Promise<SupportContext>{
       if(!options.inbox)fail(503);
       const signedIn="userId" in caller;
@@ -129,7 +139,8 @@ export function createSupport(options:SupportOptions) {
       if(signedIn)await command(caller,"context",{});
       const expiry=String(Date.now()+15*60_000), nonce=randomBytes(24).toString("hex");
       const intent=[source,expiry,nonce,mac("intent",binding(caller),source,expiry,nonce)].join(".");
-      return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake};
+      return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake,
+        ...(signedIn&&noticesEnabled?{notices:true as const}:{})};
     },
     async submitTicket(caller:SupportCaller,intent:string,input:unknown):Promise<TicketReceipt>{
       if(!options.intake)fail(503);
@@ -147,6 +158,13 @@ export function createSupport(options:SupportOptions) {
         name:data.name&&sealSupport(keys,"ticket_contacts.guest_name_ciphertext",ticketId,data.name).toString("hex"),
         email:data.email&&sealSupport(keys,"ticket_contacts.reply_address_ciphertext",ticketId,data.email).toString("hex"),
       });
+    },
+    async listNotices(caller:SupportCaller,intent:string):Promise<RequesterNotices>{
+      if(!noticesEnabled)fail(404);
+      authorized(caller,intent);
+      const result=noticePage.safeParse(await command(caller,"notices",{}));
+      if(!result.success)fail(503);
+      return result.data;
     },
     async listTickets(caller:SupportCaller,intent:string,cursor?:string):Promise<RequesterTickets>{
       authorized(caller,intent,undefined,cursor);

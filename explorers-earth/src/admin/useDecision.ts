@@ -19,7 +19,7 @@ function outcome(receipt: DecisionReceipt, attempt: Attempt) {
 
 // This hook lives above the editor. Navigating away drops the form, while the
 // same signed-in session can still check an uncertain result by its original key.
-export function useDecision(target: Target, refresh: (message: string) => void) {
+export function useDecision(target: Target, refresh: (message: string, appliedId?: string) => void) {
   const [pending, remember] = useMemory<Attempt | undefined>('decision:' + target.type + ':' + target.id, undefined);
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController>();
@@ -32,9 +32,11 @@ export function useDecision(target: Target, refresh: (message: string) => void) 
     setBusy(true);
     remember(attempt);
     let message: string | undefined;
+    let receipt: DecisionReceipt | undefined;
     if (request) {
       try {
-        message = outcome(await post<DecisionReceipt>('/actions/commit', request, signal), attempt);
+        receipt = await post<DecisionReceipt>('/actions/commit', request, signal);
+        message = outcome(receipt, attempt);
       } catch (error) {
         // A refusal is definitive only after checking this exact request.
         if (!signal.aborted && error instanceof AdminError && error.status === 409 &&
@@ -46,7 +48,7 @@ export function useDecision(target: Target, refresh: (message: string) => void) 
     }
     if (!message && !signal.aborted) {
       try {
-        const receipt = await adminFetch<DecisionReceipt>('/actions/' + encodeURIComponent(attempt.requestKey), { signal });
+        receipt = await adminFetch<DecisionReceipt>('/actions/' + encodeURIComponent(attempt.requestKey), { signal });
         message = outcome(receipt, attempt);
       } catch { /* Keep the attempt available for a read-only status check. */ }
     }
@@ -55,7 +57,7 @@ export function useDecision(target: Target, refresh: (message: string) => void) 
     setBusy(false);
     if (message) {
       remember(undefined);
-      refresh(message);
+      refresh(message, receipt?.state === 'applied' ? receipt.receiptId ?? undefined : undefined);
     }
   }
 

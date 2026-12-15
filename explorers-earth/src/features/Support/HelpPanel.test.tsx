@@ -50,6 +50,7 @@ it("never loads /me and ignores late requester messages across logout",async()=>
   await act(async()=>finish(Response.json({reference,subject:"Open issue",messages:[{sequence:1,body:"Late response"}]})));
   expect(screen.queryByText("Late response")).toBeNull();
   expect(called.every(path=>path.startsWith(root+"/"))).toBe(true);
+  expect(called).not.toContain(root+"/notices");
 });
 
 it("requires a deliberate retry when support is unavailable and preserves email",async()=>{
@@ -90,4 +91,56 @@ it("acknowledges rendered replies and lets the requester appeal with intake paus
   fireEvent.click(screen.getByRole("button",{name:"Send reply"}));
   expect(await screen.findByText(/In review/)).toBeInTheDocument();
   expect(writes[1]).toEqual({body:"Please review", version:3, appeal:true, requestKey:expect.any(String)});
+});
+
+it("shows an owner notice and starts an appeal only when asked, preserving the draft",async()=>{
+  const writes:Record<string,unknown>[]=[];
+  const notices:RequestInit[]=[];
+  vi.stubGlobal("fetch",async(path:string,init:RequestInit)=>{
+    if(path===root+"/context")return Response.json({...context,signedIn:true,notices:true});
+    if(path===root+"/notices"){
+      notices.push(init);
+      return Response.json({items:[{id:reference,type:"list",notice:"under_review",imposedAt:"2026-12-15T09:31:00Z"}],more:true});
+    }
+    if(path===root+"/tickets"){writes.push(JSON.parse(String(init.body)));return Response.json({reference});}
+    throw Error("Unexpected request");
+  });
+  render(<HelpPanel source="dashboard" email="help@example.invalid"/>);
+  expect(await screen.findByText("List under review")).toBeVisible();
+  expect(screen.getByText(/more items/i)).toBeVisible();
+  expect(notices).toEqual([expect.objectContaining({method:"GET",cache:"no-store",headers:{"X-Support-Intent":context.intent}})]);
+  fireEvent.change(screen.getByLabelText("Description"),{target:{value:"Please check this list."}});
+  fireEvent.click(screen.getByRole("button",{name:/Request a review/}));
+  expect(writes).toHaveLength(0);
+  expect(screen.getByRole("combobox")).toHaveValue("appeal");
+  expect(screen.getByLabelText("Description")).toHaveValue("Please check this list.");
+  fireEvent.click(screen.getByRole("button",{name:"Send request"}));
+  await screen.findByText("Request received");
+  expect(writes).toEqual([expect.objectContaining({topic:"appeal",link:reference,body:"Please check this list."})]);
+});
+
+it("discards a late owner notice when the requester signs out",async()=>{
+  let finish!:(response:Response)=>void;
+  vi.stubGlobal("fetch",async(path:string)=>{
+    if(path===root+"/context")return Response.json({...context,signedIn:true,notices:true});
+    if(path===root+"/notices")return new Promise<Response>(resolve=>{finish=resolve;});
+    throw Error("Unexpected request");
+  });
+  render(<HelpPanel source="dashboard" email="help@example.invalid"/>);
+  await waitFor(()=>expect(finish).toBeDefined());
+  expect(screen.getByRole("button",{name:"My tickets"})).toBeEnabled();
+  act(()=>useAuthStore.getState().logout());
+  await act(async()=>finish(Response.json({
+    items:[{id:reference,type:"list",notice:"under_review",imposedAt:"2026-12-15T09:31:00Z"}],more:false,
+  })));
+  expect(screen.queryByText("List under review")).toBeNull();
+});
+
+it("keeps ordinary help usable when the notice check is unavailable",async()=>{
+  vi.stubGlobal("fetch",async(path:string)=>path===root+"/context"
+    ? Response.json({...context,signedIn:true,notices:true}) : new Response("",{status:503}));
+  render(<HelpPanel source="dashboard" email="help@example.invalid"/>);
+  expect(await screen.findByText(/could not load account notices/i)).toBeVisible();
+  expect(screen.getByLabelText("Description")).toBeVisible();
+  expect(screen.getByRole("button",{name:"My tickets"})).toBeEnabled();
 });

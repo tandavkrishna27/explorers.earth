@@ -8,7 +8,7 @@ const cookie="__Secure-ee_help";
 const contextBody=z.strictObject({source:z.enum(["contact","dashboard"])});
 const ackBody=z.strictObject({acknowledgement:z.string().max(96)});
 const cursor=z.strictObject({cursor:z.string().regex(/^[1-9]\d{0,7}$/).optional()});
-type Operation="context"|"list"|"read"|"submit"|"reply"|"ack";
+type Operation="context"|"notices"|"list"|"read"|"submit"|"reply"|"ack";
 type Lookup=(request:Request)=>Promise<Extract<SupportCaller,{userId:string}>|null>;
 
 function failure(response:Response,status:number){
@@ -46,7 +46,7 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
   const handle=(op:Operation):RequestHandler=>async(req,res)=>{
     res.set({"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"});
     try{
-      const get=op==="read"||op==="list";
+      const get=op==="read"||op==="list"||op==="notices";
       if(req.method!==(get?"GET":"POST"))return failure(res,405);
       if((!get&&req.get("origin")!==options.origin)||(req.get("origin")&&req.get("origin")!==options.origin)||
         (req.get("sec-fetch-site")&&req.get("sec-fetch-site")!=="same-origin"))return failure(res,403);
@@ -54,7 +54,7 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
       if(!get&&(!req.is("application/json")||!req.body||Object.keys(req.query).length))return failure(res,422);
       if(!get&&Buffer.byteLength(JSON.stringify(req.body))>16_384)return failure(res,413);
       const query=cursor.safeParse(req.query);
-      if(!query.success)return failure(res,422);
+      if(!query.success||(op==="notices"&&Object.keys(req.query).length))return failure(res,422);
       const writing=["submit","reply","ack"].includes(op);
       const wait=allow("network",req.ip??req.socket.remoteAddress??"unknown",writing);
       if(wait){res.set("Retry-After",String(wait));return failure(res,429);}
@@ -82,6 +82,8 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
         res.json(await service.context(caller,data.data.source));
       }else if(op==="submit"){
         res.json(await service.submitTicket(caller,intent,req.body));
+      }else if(op==="notices"){
+        res.json(await service.listNotices(caller,intent));
       }else if(op==="list"){
         res.json(await service.listTickets(caller,intent,query.data.cursor));
       }else if(op==="read"){
@@ -100,6 +102,10 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
   };
   app.post("/api/explorers/v1/support/context",handle("context"));
   app.all("/api/explorers/v1/support/context",wrong);
+  if(service.noticesEnabled){
+    app.get("/api/explorers/v1/support/notices",handle("notices"));
+    app.all("/api/explorers/v1/support/notices",wrong);
+  }
   app.get("/api/explorers/v1/support/tickets",handle("list"));
   app.post("/api/explorers/v1/support/tickets",handle("submit"));
   app.all("/api/explorers/v1/support/tickets",wrong);

@@ -1,7 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import type { ContentDetail, ContentPage } from '../../../../tunes/shared/admin/records';
 import { Facts, Notice, Waiting } from '../Common';
-import { RestrictionSummary } from '../HoldReviews';
+import { ModerationPanel } from '../ModerationPanel';
 import { useAdmin } from '../session';
 import { categories, label, useRead, utc } from '../ui';
 import { Media } from './Media';
@@ -33,16 +33,9 @@ export function SavedValues({ values, inspectionId }: { values: Record<string, u
   </dl>;
 }
 
-type ItemProps = { accountId: string; id: string; type: string; inspectionId?: string };
+type ItemProps = { accountId: string; id: string; type: string; inspectionId?: string; refresh: () => void };
 
-export function ItemDetail(props: ItemProps) {
-  return <div className="stack">
-    <RestrictionSummary accountId={props.accountId} type={props.type} targetId={props.id} />
-    <SavedItem {...props} />
-  </div>;
-}
-
-function SavedItem({ accountId, id, type, inspectionId }: ItemProps) {
+export function ItemDetail({ accountId, id, type, inspectionId, refresh }: ItemProps) {
   const { state } = useLocation();
   const { session } = useAdmin();
   // Resolve direct links by exact ID inside the selected account. Never
@@ -50,17 +43,24 @@ function SavedItem({ accountId, id, type, inspectionId }: ItemProps) {
   const resolve = useRead<ContentPage>(state?.version ? null : '/content/query', { accountId, query: id, type, inspectionId });
   const version = state?.version ?? resolve.data?.items.find(row => row.id === id && row.owner.id === accountId && row.type === type)?.version;
   const request = useRead<ContentDetail>(version ? '/content/detail' : null, { id, type, version, inspectionId });
+  if (type !== 'list' && type !== 'guide' && type !== 'recommendation') return <Notice title="Record unavailable" />;
   const row = request.data;
-  if (!version && !resolve.data) return <Waiting resource={resolve} />;
-  if (version && !row) return <Waiting resource={request} />;
-  if (!row && !inspectionId && resolve.data?.restrictedCount) {
-    return <Notice title="Saved content unavailable">
-      <p>{session.capabilities.includes('privateInspection')
-        ? 'If this record is private, open an inspection to check it on this account.'
-        : 'Private inspection is unavailable in this workspace.'}</p>
-    </Notice>;
-  }
-  if (!row || row.id !== id || row.owner.id !== accountId || row.type !== type) return <Notice title="Record unavailable" />;
+  const exact = row && row.id === id && row.owner.id === accountId && row.type === type ? row : undefined;
+  return <div className="stack">
+    <ModerationPanel accountId={accountId} type={type} targetId={id} record={exact}
+      inspecting={!!inspectionId} refresh={refresh} />
+    {!version && !resolve.data ? <Waiting resource={resolve} />
+      : version && !row ? <Waiting resource={request} />
+      : exact ? <SavedItem row={exact} inspectionId={inspectionId} />
+      : !inspectionId && resolve.data?.restrictedCount ? <Notice title="Saved content unavailable">
+        <p>{session.capabilities.includes('privateInspection')
+          ? 'If this record is private, open an inspection to check it on this account.'
+          : 'Private inspection is unavailable in this workspace.'}</p>
+      </Notice> : <Notice title="Record unavailable" />}
+  </div>;
+}
+
+function SavedItem({ row, inspectionId }: { row: ContentDetail; inspectionId?: string }) {
   return <div className="stack">
     <section className="panel stack">
       <div className="eyebrow">{categories[row.category]} · {label(row.type)}</div>

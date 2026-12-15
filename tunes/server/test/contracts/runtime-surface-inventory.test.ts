@@ -46,11 +46,11 @@ describe("runtime route/event/job inventory", () => {
     // 232 = 230 + WP11 Make it mine (POST /api/explorers/v1/collections/:id/make-it-mine and its ALL guard)
     // 234 = 232 + WP10 list links (POST/PATCH/DELETE links and their 2 ALL guards replace
     // the 2 Places location commands and their ALL guard).
-    // 245 = 234 + six independently gated support operations and five method guards.
-    expect(inventory.routes).toHaveLength(245);
+    // 247 = 234 + seven independently gated support operations and six method guards.
+    expect(inventory.routes).toHaveLength(247);
     const support = inventory.routes.filter(route => route.path.startsWith("/api/explorers/v1/support/"));
-    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(6);
-    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(5);
+    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(7);
+    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(6);
     expect(inventory.events).toHaveLength(15);
     // 38 = 37 + the Google profile photo fetch deadline (googleAvatarFetch.ts).
     // 39 = 38 + the place photo fetch deadline (tunes/server/services/placePhotoFetch.ts).
@@ -112,7 +112,7 @@ describe("runtime route/event/job inventory", () => {
     // tunes/server/routes/canonicalRetiredSurfaceRoutes.ts, which answers 410 on every
     // method for a retired path and calls next() for everything else.
     expect(inventory.routes.filter((route) => route.method === "ALL"
-      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(25); // Twenty existing guards plus the five support fallbacks.
+      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(26); // Twenty existing guards plus the six support fallbacks.
     // Decision D2. GET reports the address and must not write; POST performs it, which is
     // also what RFC 8058 one-click unsubscribe sends. Both are public: the authority is
     // the purpose-bound HMAC in the token, not the caller.

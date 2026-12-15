@@ -4,6 +4,7 @@ import { LockKeyhole, MessageSquare } from 'lucide-react';
 import type { FounderThread, QueueStatus, TicketChange } from '../../../../tunes/shared/admin/inbox';
 import { Facts, Modal, Notice, Refresh, Select, Waiting } from '../Common';
 import { AdminError, adminFetch } from '../api';
+import { useAdmin } from '../session';
 import { label, useMemory, useRead, utc } from '../ui';
 
 type Change = Omit<TicketChange,'version'|'key'>;
@@ -164,7 +165,11 @@ function Conversation({ ticket }: {ticket:FounderThread}) {
 }
 
 function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
+  const { session } = useAdmin();
   const state = { message: { id: ticket.id, status } };
+  const linked = session.environment === 'test' && session.capabilities.includes('moderation') &&
+    ['new', 'in_review', 'waiting'].includes(ticket.status) && /^[1-9]\d*$/.test(ticket.version) && Number.isSafeInteger(Number(ticket.version));
+  const accountState = linked ? { message: { ...state.message, accountId: ticket.accountId, version: Number(ticket.version) } } : state;
   return <aside className="stack s-side">
     <section className="panel stack tight">
       <h2>Requester</h2>
@@ -172,7 +177,7 @@ function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
       <p>{ticket.email || 'No email recorded'}</p>
       <div className="row">
         {ticket.userId && <Link state={state} to={'/users/'+encodeURIComponent(ticket.userId)}>View user</Link>}
-        {ticket.accountId && <Link state={state} to={'/accounts/'+encodeURIComponent(ticket.accountId)}>View account</Link>}
+        {ticket.accountId && <Link state={accountState} to={'/accounts/'+encodeURIComponent(ticket.accountId)}>View account</Link>}
       </div>
       <small>Check the account relationship independently of the supplied contact details.</small>
     </section>

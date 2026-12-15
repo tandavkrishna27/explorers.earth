@@ -139,3 +139,26 @@ A privacy leak, incorrect ownership, unaudited privileged operation, damaged cre
 ## Visibility regression before U09
 
 Follow the [guest acceptance checks](../../operations/super-admin-moderation.md#repeatable-acceptance-checks). Verify the private dashboard, the separate public web client and the actual guest API. Keep the results for each distinct. Include both sitemap endpoints, delayed pagination, owner-only and shared media, overlapping holds and a blocked analytics write. Record any skipped category suite as incomplete. A passing fixture run leaves U09 open until the founder command, real deployment and independent verification are available.
+
+## U09 automated moderation rehearsal
+
+Use the disposable database harness with the built dashboard and Chromium. Run from the isolated checkout.
+
+```sh
+npm --prefix tunes run build:admin-uat
+npm --prefix tunes run test:admin-db -- server/test/admin/moderation.integration.test.ts server/test/admin/S6.integration.test.ts server/test/uat/moderation.integration.test.ts
+```
+
+1. Open River Club and select Reading by the River. Confirm a wrong username cannot apply the change. Hide the list and check the guest view independently.
+2. Interrupt the verification response and reload the record. Retry the guest check. Expect one hide, two checks and no duplicate decision.
+3. Open Content and return through active restrictions. Cancel a renewal and confirm the deadline did not change. Renew for seven days. Guests still cannot see the list.
+4. Release the selected restriction and verify the guest view again. Confirm the original record, a separate reversal receipt and the review event. No external request or support ticket should be created by this path.
+5. Separately check owner notices, audit rollback, overlapping restrictions, owner privacy changes and complaint resolution in the database suite. Confirm an appeal draft needs explicit submission in Help.
+
+Keep the interactive pilot and combined walkthrough unchanged. This rehearsal uses automated test credentials and a local guest database role. U09 still needs the shared founder review and deployed public reader checks.
+
+### Local results on 15 December 2026
+
+The first reload rehearsal lost **Retry verification**. With the revised 0080 reader, Chromium reloaded the record, retried the original verification, confirmed exactly one hide and one release and observed no external requests. The guest role independently confirmed the list was hidden through renewal and visible after release. The six suites for F2, S3, S5, S6, moderation and browser moderation passed all 38 checks on disposable PostgreSQL 15. The local regression runs passed 144 dashboard and Help tests, 20 browser tests and 962 server and contract tests. The web type check passed and the server stayed within its existing baseline of 137 diagnostics.
+
+These results cover the local fixture. Live ownership changes, production writes and founder sign-off remain outside this run.

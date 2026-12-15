@@ -108,7 +108,8 @@
     "0076_super_admin_workspace",
     "0077_super_admin_visibility",
     "0078_super_admin_reviews",
-    "0079_super_admin_decisions"
+    "0079_super_admin_decisions",
+    "0080_super_admin_moderation"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

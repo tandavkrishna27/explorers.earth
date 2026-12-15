@@ -16,13 +16,15 @@ describe("complete C10 REST, GraphQL, and socket security qualification", () => 
 
     // Support is bound to the original requester, independent of the account.
     // A suspended profile can appeal. A blocked login cannot read its thread.
+    // Notices additionally require current ownership.
     const requesterPaths = new Set([
+      "GET /api/explorers/v1/support/notices",
       "POST /api/explorers/v1/support/context", "POST /api/explorers/v1/support/tickets",
       "GET /api/explorers/v1/support/tickets", "GET /api/explorers/v1/support/tickets/:ref",
       "POST /api/explorers/v1/support/tickets/:ref/messages", "POST /api/explorers/v1/support/tickets/:ref/ack",
     ]);
     const supportRoutes = matrix.routes.filter(route => route.decision === "explorers-support");
-    expect(supportRoutes).toHaveLength(6);
+    expect(supportRoutes).toHaveLength(7);
     for (const route of supportRoutes) {
       expect(requesterPaths.has(route.method + " " + route.path)).toBe(true);
       expect(route.source).toBe("tunes/server/routes/support.ts");
