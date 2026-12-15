@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { it, describe, expect } from "vitest";
+import { holdFixtures } from "../admin/holdFixtures";
 import { workspaceDatabase } from "../admin/workspaceDatabase";
 import { adminApi } from "../../admin/auth/attempts";
 import { launchPilot } from "./pilotHost";
@@ -13,6 +14,11 @@ describe.skipIf(!built && !manual)("Q1 founder walkthrough on the built dashboar
   it(manual ? "opens the local founder walkthrough" : "rehearses sign-in choices, access, isolation and closing the pilot",async()=>{
     const fixture=state();
     await seedPilotData(fixture.db,fixture.fixture);
+    // A pre-existing decision lets the founder rehearse a review without
+    // enabling commands or changing the public walkthrough examples.
+    const {rows:[winter]}=await fixture.db.query(
+      "SELECT id FROM public.collections WHERE account_id=$1 AND slug='winter-reading'",[fixture.fixture.linked]);
+    await holdFixtures(state).hide("list",winter.id);
     const pilot=await launchPilot(fixture,manual);
     try {
       const {context,origin,guide}=pilot;
@@ -75,6 +81,28 @@ describe.skipIf(!built && !manual)("Q1 founder walkthrough on the built dashboar
       await page.getByRole("button",{name:"Show QR code"}).click();
       await page.getByRole("button",{name:"Download QR code"}).click();
       await guide.getByText(/Saved .*review-qr-.*\.png/).waitFor({timeout:6000});
+      await page.getByRole("link",{name:"Today",exact:true}).first().click();
+      const due=page.getByRole("link",{name:/Due restrictions/});
+      await due.waitFor();
+      expect(await due.innerText()).toContain("1");
+      const response=page.waitForResponse(r=>new URL(r.url()).pathname===adminApi+"/holds/query" &&
+        r.request().postDataJSON()?.status==="due");
+      await due.click();
+      const queue=await response;
+      expect(queue.status()).toBe(200);
+      expect(queue.headers()["cache-control"]).toContain("no-store");
+      expect(await queue.json()).toMatchObject({total:1,items:[{type:"list",targetId:winter.id,due:true}]});
+      expect(await queue.text()).not.toContain("Winter reading shortlist");
+      await page.getByRole("link",{name:/List.*River Club/}).click();
+      await page.getByRole("heading",{name:"Restriction details"}).waitFor();
+      await page.getByRole("button",{name:"Inspect as founder"}).waitFor();
+      expect(await draft.count()).toBe(0);
+      await inspect();
+      await draft.waitFor();
+      await end.click();
+      await draft.waitFor({state:"detached"});
+      await page.getByRole("link",{name:"Back to reviews"}).click();
+      await page.getByRole("link",{name:/List.*River Club/}).waitFor();
       await guide.getByLabel("U01 observations").fill("Synthetic run only");
       const download=guide.waitForEvent("download",{timeout:5000});
       await guide.getByRole("button",{name:"Download notes"}).click();
@@ -96,6 +124,9 @@ describe.skipIf(!built && !manual)("Q1 founder walkthrough on the built dashboar
       await page.getByRole("button",{name:"Continue with Google"}).waitFor();
       expect((await fixture.db.query("SELECT FROM ops.admin_sessions WHERE revoked_at IS NULL")).rowCount).toBe(0);
       expect((await fixture.db.query("SELECT FROM ops.tickets")).rowCount).toBe(0);
+      expect((await fixture.db.query("SELECT action_type FROM ops.actions")).rows).toEqual([{action_type:"hide"}]);
+      expect((await fixture.db.query("SELECT target_id FROM ops.visibility_holds WHERE released_at IS NULL")).rows)
+        .toEqual([{target_id:winter.id}]);
       expect(pilot.externalRequests()).toEqual(0);
     } finally { await pilot.close(); }
   },manual ? 65*60_000 : 90_000);

@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import type { HoldFilter, HoldRow } from '../../../tunes/shared/admin/records';
 import AxeBuilder from '@axe-core/playwright';
 import jsQR from 'jsqr';
 import sharp from 'sharp';
@@ -36,16 +37,37 @@ const ticket = {
   nextReviewAt: null, firstReviewDueAt: at, needsReview: true, threadCount: 1,
 };
 
-async function fixture(context: BrowserContext, support = false) {
+const imposedAt = new Date(Date.parse(at) - 86_400_000).toISOString();
+const hold = { imposedAt, version: '4', reviewDueAt: at, available: true, due: true };
+const holds: HoldRow[] = [
+  { ...hold, id: 'abc01234-abcd-4abc-a123-abc012345601', type: 'profile', targetId: waiting.id,
+    account: { id: waiting.id, name: waiting.name, type: 'Creator', handle: waiting.handle }, category: null },
+  { ...hold, id: 'abc01234-abcd-4abc-a123-abc012345602', type: 'list', targetId: list.id,
+    account: list.owner, category: list.category },
+  { ...hold, id: 'abc01234-abcd-4abc-a123-abc012345603', type: 'recommendation',
+    targetId: 'abc01234-abcd-4abc-a123-abc012345681', account: list.owner, category: list.category,
+    due: false, reviewDueAt: new Date(Date.parse(at) + 86_400_000).toISOString() },
+];
+
+function reviewPage(rows: HoldRow[], filter: HoldFilter) {
+  return group(rows.filter(item =>
+    (filter.status !== 'due' || item.due) && (!filter.type || item.type === filter.type) &&
+    (!filter.accountId || item.account?.id === filter.accountId) && (!filter.targetId || item.targetId === filter.targetId)));
+}
+
+async function fixture(context: BrowserContext, support = false, reviews: HoldRow[] = []) {
   let active = true;
   const unexpected: string[] = [];
+  const profileHeld = reviews.some(r => r.targetId === waiting.id);
+  const listHeld = reviews.some(r => r.targetId === list.id);
+  const item = listHeld ? { ...list, guestVisible: false, held: true } : list;
   const replies: Record<string, unknown> = {
     '/session': support ? { ...verified, capabilities: [...verified.capabilities, 'support'] } : verified,
     '/activity': support ? { ...verified, capabilities: [...verified.capabilities, 'support'] } : verified, '/access': access,
-    '/today': { asOf: at, conflicts: 1, exceptions: 0, dueHolds: 0, pendingActions: 0, support: null, decisions: [],
+    '/today': { asOf: at, conflicts: 1, exceptions: 0, dueHolds: reviews.filter(r => r.due).length, pendingActions: 0, support: null, decisions: [],
       issues: [{ kind: 'conflict', account: river.id, at, due: null }] },
     '/operations': { asOf: at, jobs: [], pending: 0, overdue: 0, exceptions: 0, lifecycle: [], probes: [{ name: 'ready', state: 'Healthy', at, durationMs: 25 }] },
-    '/analytics': { asOf: at, current: numbers, previous: { ...numbers, accounts: 39, views: 2250, qr: 107 },
+    '/analytics': { asOf: at, activeHolds: reviews.length, current: numbers, previous: { ...numbers, accounts: 39, views: 2250, qr: 107 },
       period, filter: { range: '7' }, version: 1, retention: 'within', snapshots: [] },
     '/analytics/geo': { asOf: at, period, filter: { layer: 'views' }, total: 2147, known: 2127,
       rows: [{ name: 'IN', count: 1250 }, { name: 'CA', count: 877 }, { name: 'Unknown', count: 20 }],
@@ -53,11 +75,13 @@ async function fixture(context: BrowserContext, support = false) {
     '/inbox': { ...group([ticket]), needsReviewCount: 1 },
     ['/inbox/' + ticket.id]: { ...ticket, related: [], messages: [{ kind: 'requester', body: 'Please check the book list.', at }] },
     '/lookup': { ...lookup, accounts: group([river, waiting, disconnected]) },
-    ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex, ['/accounts/' + waiting.id]: waiting,
+    ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex,
+    ['/accounts/' + waiting.id]: profileHeld ? { ...waiting, held: true, guestVisible: false } : waiting,
     '/public-view': { observedAt: at, guestVisible: true, url: origin + '/river', qrUrl, eligibleParents: [],
       preview: { title: river.name, description: 'Public profile' }, checks: [{ key: 'profile', result: 'passed' }] },
-    '/content/query': lookup.content, '/content/detail': { ...list, description: 'Swimming spots', details: {}, parents: [] },
-    '/audit': river.activity, '/inspections': { id: 'scope-a', purpose: 'support', accountId: river.id,
+    '/content/query': lookup.content,
+    '/content/detail': { ...item, description: 'Swimming spots', details: {}, parents: [] },
+    '/audit': river.activity, '/inspections': { id: 'scope-a', purpose: listHeld ? 'moderation' : 'support', accountId: river.id,
       expiresAt: new Date(Date.now() + 120_000).toISOString() }, '/inspections/profile': { bio: 'Private biography' },
   };
   await context.route('**/*', async route => {
@@ -69,6 +93,9 @@ async function fixture(context: BrowserContext, support = false) {
         if (!active) return route.fulfill({ status: 401 });
         if (key === '/logout') { active = false; return route.fulfill({ status: 204 }); }
         if (key === '/inspections/close') return route.fulfill({ status: 204 });
+        if (key === '/holds/query') replies[key] = reviewPage(reviews, route.request().postDataJSON());
+        if (listHeld && key === '/content/query') replies[key] = route.request().postDataJSON().inspectionId === 'scope-a'
+          ? { ...group([item]), restrictedCount: 0 } : { ...group([]), restrictedCount: 1 };
         if (key in replies) return route.fulfill({ json: replies[key], headers: {
           'X-Admin-Session': session.sessionId, 'X-Admin-Generation': session.generation,
         } });
@@ -239,7 +266,7 @@ for (const width of [390, 1430]) {
     await layout(page, 'compare');
     await dialog.getByRole('button', { name: 'Back to login search' }).click();
     await expect(page.getByRole('searchbox')).toHaveValue('alex');
-    expect(posts.filter(route => route !== api + '/activity' && route !== api + '/lookup')).toEqual([]);
+    expect(posts.filter(route => route !== api + '/activity' && route !== api + '/lookup' && route !== api + '/holds/query')).toEqual([]);
     expect(unexpected).toEqual([]);
   });
 
@@ -280,6 +307,105 @@ for (const width of [390, 1430]) {
     expect(unexpected).toEqual([]);
   });
 }
+
+for (const width of [320, 1430]) {
+  test('reviews due restrictions from Today without opening private content at ' + width + 'px', async ({ page, context }) => {
+    const unexpected = await fixture(context, false, holds);
+    const posts: string[] = [];
+    page.on('request', request => {
+      if (request.method() === 'POST') posts.push(new URL(request.url()).pathname.slice(api.length));
+    });
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base);
+    const due = page.getByRole('link', { name: /Due restrictions/ });
+    await expect(due).toContainText('2');
+    await due.click();
+    await expect(page).toHaveURL(base + '/content?reviews=due');
+    const profile = page.getByRole('link', { name: /Profile.*East Bank/ });
+    const nested = page.getByRole('link', { name: /List.*River Club/ });
+    await expect(profile).toBeVisible();
+    await expect(nested).toBeVisible();
+    await expect(page.getByRole('link', { name: /Recommendation.*River Club/ })).toHaveCount(0);
+    await expect(page.getByText(list.title)).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText(holds[0].id);
+    await layout(page, 'reviews-due');
+    const axe = new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']);
+    expect((await axe.analyze()).violations).toEqual([]);
+    await profile.click();
+    await expect(page).toHaveURL(base + '/accounts/' + waiting.id);
+    await expect(page.getByRole('heading', { name: 'Restrictions', exact: true })).toBeVisible();
+    await page.getByRole('link', { name: 'View account restrictions' }).click();
+    await expect(profile).toBeVisible();
+    await expect(nested).toHaveCount(0);
+    await page.goBack();
+    await page.getByRole('link', { name: 'Back to reviews' }).click();
+    await expect(profile).toBeFocused();
+
+    const type = page.getByLabel('Restriction type');
+    await type.selectOption('list');
+    await expect(profile).toHaveCount(0);
+    await nested.click();
+    await expect(page).toHaveURL(base + '/accounts/' + river.id + '/content/list/' + list.id);
+    await expect(page.getByRole('heading', { name: 'Restriction details' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Inspect as founder' })).toBeVisible();
+    await expect(page.getByText(list.title)).toHaveCount(0);
+    await layout(page, 'review-list');
+    await page.getByRole('link', { name: 'Back to reviews' }).click();
+    await expect(nested).toBeFocused();
+    await expect(type).toHaveValue('list');
+    expect(posts.filter(path => !['/holds/query', '/content/query', '/activity'].includes(path))).toEqual([]);
+    expect(unexpected).toEqual([]);
+  });
+}
+
+test('only an explicit inspection reveals a held list and closing it removes saved details', async ({ page, context }) => {
+  const unexpected = await fixture(context, false, holds);
+  await page.goto(base + '/content?reviews=due');
+  await page.getByRole('link', { name: /List.*River Club/ }).click();
+  await expect(page.getByRole('heading', { name: 'Restriction details' })).toBeVisible();
+  await page.getByRole('button', { name: 'Inspect as founder' }).click();
+  const open = page.getByRole('button', { name: 'Open inspection' });
+  await expect(open).toBeDisabled();
+  await page.getByLabel('Purpose').selectOption('moderation');
+  const detail = page.waitForRequest(origin + api + '/content/detail');
+  await open.click();
+  await expect(page.getByText('Swimming spots')).toBeVisible();
+  expect((await detail).postDataJSON()).toEqual({ type: 'list', id: list.id, version: list.version, inspectionId: 'scope-a' });
+  const close = page.waitForRequest(origin + api + '/inspections/close');
+  await page.getByRole('button', { name: 'End inspection' }).click();
+  expect((await close).postDataJSON().inspectionId).toBe('scope-a');
+  await expect(page.getByRole('heading', { name: 'Restriction details' })).toBeVisible();
+  await expect(page.getByText('Swimming spots')).toHaveCount(0);
+  await expect(page.getByText(list.title)).toHaveCount(0);
+  expect(unexpected).toEqual([]);
+});
+
+test('Analytics opens all active restrictions and a failed refresh never shows stale results', async ({ page, context }) => {
+  const unexpected = await fixture(context, false, holds);
+  await page.goto(base + '/analytics/inbox');
+  const active = page.getByRole('link', { name: /Active restrictions/ });
+  await expect(active).toContainText('3');
+  await active.click();
+  await expect(page).toHaveURL(base + '/content?reviews=active');
+  const upcoming = page.getByRole('link', { name: /Recommendation.*River Club/ });
+  await expect(upcoming).toBeVisible();
+  await page.getByRole('link', { name: 'Due for review', exact: true }).click();
+  await expect(page.getByRole('link', { name: /Profile.*East Bank/ })).toBeVisible();
+  await expect(upcoming).toHaveCount(0);
+  await page.getByLabel('Restriction type').selectOption('guide');
+  await expect(page.getByText('No restrictions due for review.')).toBeVisible();
+  await page.getByLabel('Restriction type').selectOption('');
+  await page.getByRole('link', { name: 'All active', exact: true }).click();
+  await expect(upcoming).toBeVisible();
+  await page.route(origin + api + '/holds/query', route => route.fulfill({ status: 503 }), { times: 1 });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const retry = page.getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await expect(upcoming).toHaveCount(0);
+  await retry.click();
+  await expect(upcoming).toBeVisible();
+  expect(unexpected).toEqual([]);
+});
 
 test('another tab cannot recover a locked record on Back or reload', async ({ page, context }) => {
   const unexpected = await fixture(context);

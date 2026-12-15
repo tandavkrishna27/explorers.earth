@@ -92,6 +92,26 @@ export type InspectionPurpose = "support" | "moderation" | "diagnosis";
 export type InspectionScope = { id: string; accountId: string; purpose: InspectionPurpose; expiresAt: string };
 export type PrivateProfile = Record<string, unknown>;
 export type ContentKind = "list" | "guide" | "recommendation";
+export type HoldFilter = {
+  status?: "active" | "due";
+  type?: "profile" | ContentKind;
+  accountId?: string;
+  targetId?: string;
+  cursor?: string;
+};
+export type HoldRow = {
+  id: string;
+  version: string; // Hold version. The item view resolves its own target version.
+  type: "profile" | ContentKind;
+  targetId: string;
+  account: AccountLink | null;
+  category: Category | null;
+  available: boolean;
+  imposedAt: string;
+  reviewDueAt: string;
+  due: boolean;
+};
+export type HoldPage = Results<HoldRow>;
 export type ContentFilter = {
   query?: string;
   accountId?: string;

@@ -31,6 +31,14 @@ The public API and current dashboard inventory read the same views. The account 
 
 Legacy offset links still work. The web client compares the opaque `X-Explorers-Revision` header before combining pages. If it changes or disappears during a traversal, throw away the retained rows and restart. Clients that ignore this header can skip a surviving item when earlier rows are withdrawn. Revalidation cannot remove files already downloaded or previews cached by third parties.
 
+### Reviewing existing restrictions
+
+Migration `0078_super_admin_reviews` adds one private helper and extends the audited founder reader. It requires no new tables or role grants. The normal application cannot read the queue. The service exposes only the query under the records capability. No browser request can hide, renew or release content in this pilot.
+
+Open **Due restrictions** on Today for every active deadline at or before the observation time. Open **All active** in Content for upcoming reviews too. Each active decision has its own row, even when multiple decisions concern one record. Results use the review deadline and a stable tie breaker. The count covers every match. The list shows up to 25 per page. Account and item summaries show the first three. A deleted or mismatched target remains counted and has no item link. A released page boundary stays valid. A changed deadline requires a fresh page.
+
+The query returns account and restriction metadata. The founder must separately authorize and audit private inspection to open a hidden record. No private title, reason, ticket or reporter identity appears in queue results. See the [founder rehearsal](../superpowers/plans/2026-12-15-super-admin-uat.md#restriction-review-rehearsal).
+
 ### Walkthrough for founder review
 
 1. Open a synthetic Business account. Check its profile, associated user, email, list links and QR destinations. Compare private inspection with the public preview in a second browser.
@@ -40,7 +48,19 @@ Legacy offset links still work. The web client compares the opaque `X-Explorers-
 
 The read-only dashboard does not expose a hold toggle. Steps involving holds run through test fixtures. No moderator should attempt to reproduce them with live records.
 
-## Local verification on 15 December 2026
+## Read-only queue checks on 15 December 2026
+
+The isolated branch used Node 24.22.1, migration `0078_super_admin_reviews`, Chromium and disposable PostgreSQL 15 databases. No live founder or creator data was used.
+
+| Check | Local result |
+| --- | --- |
+| Integrated | 54 checks passed across the queue, schema, roles, records, metrics and two HTTPS browser rehearsals plus fixture verification. The synthetic founder opened the held list from Today and saw the draft only during explicit inspection. Lock denied the next queue request and preserved the ordinary session. |
+| Pagination and access | With 27 overlapping decisions the second page still contained both remaining records after release of the first page boundary. Renewing the boundary of a 26-record list required a refresh. Invalid authority, direct table reads and a suppressed audit insert all failed closed. |
+| Database | 57 migration and runtime role checks passed. A separate 25 checks covered recovery, lock waits, public enforcement and upgrade fixtures. No new private table or additional reader grant was required. |
+| Web and API | 5,628 web tests, 929 focused server tests and 20 standalone Chromium journeys passed. The local screen review loaded 59 captures at both tested widths. Web type checking passed and the server baseline retained its 137 existing diagnostics. |
+| Release limits | The private bundle check and a targeted historical upgrade fixture passed. Founder acceptance, the deployed proxy and replica drill, fresh host recovery and the real Google flow remain open. Keep moderation and ownership commands unavailable. |
+
+## Earlier public enforcement checks on 15 December 2026
 
 This record covers the changes in `78a37ee3271f` on `codex/super-admin-visibility`, based on the read-only founder pilot at `4adf8fcd`. Test data was synthetic. The broader suites ran on the working files before checkpointing. Suites overlap, so the rows below should be read independently.
 

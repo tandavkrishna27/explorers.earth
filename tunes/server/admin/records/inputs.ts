@@ -30,6 +30,11 @@ export const contentInput = z.strictObject({
   publication:z.enum(["draft","published"]).optional(), held:z.boolean().optional(), guestVisible:z.boolean().optional(),
   ...period,
 });
+export const holdInput = z.strictObject({
+  status:z.enum(["active","due"]).default("active"), type:z.enum(["profile",...kind.options]).optional(),
+  accountId:z.uuid().optional(), targetId:z.uuid().optional(),
+  cursor:z.templateLiteral([z.uuid(),".",version]).optional(),
+}).refine(filter => !filter.targetId || !!(filter.type && filter.accountId));
 export const targetInput = z.strictObject({type:z.enum(["account",...kind.options]),id:z.uuid(),version,category:category.optional()});
 export const detailInput = z.strictObject({type:kind,id:z.uuid(),version,inspectionId:inspectionId.optional()});
 export const openInput = z.strictObject({accountId:z.uuid(),purpose:z.enum(["support","moderation","diagnosis"])});

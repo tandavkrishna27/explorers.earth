@@ -167,6 +167,7 @@ export async function runAdminIntegration(
 export function runGuestVisibilityTests(ambient: NodeJS.ProcessEnv=process.env, deps=defaults) {
   const files = [
     "server/test/admin/S5.integration.test.ts",
+    "server/test/admin/S6.integration.test.ts",
     "server/test/explorers/personSuppression.integration.test.ts",
     "server/test/explorers-analytics-events.integration.test.ts",
     "server/test/explorers-analytics-owner-read.integration.test.ts",

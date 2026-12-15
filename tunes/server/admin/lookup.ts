@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type {
   AccountRecord, ContentDetail, ContentFilter, ContentPage, HistoryFilter, HistoryPage, InspectionPurpose, InspectionScope,
-  LookupGroups, LookupInput, PrivateProfile, PublicResult, PublicTarget, UserRecord,
+  HoldFilter, HoldPage, LookupGroups, LookupInput, PrivateProfile, PublicResult, PublicTarget, UserRecord,
 } from "../../shared/admin/records";
 import { adminAuthority, type AdminContext } from "./context";
 import { withAdminTx } from "./db";
 import { AdminError, type AdminEndpoint } from "./endpoints";
 import {
-  checked, contentInput, detailInput, historyInput, inspectionDeadline, lookupInput, openInput,
+  checked, contentInput, detailInput, historyInput, holdInput, inspectionDeadline, lookupInput, openInput,
   parseSearch, publicDestination, scopeInput, targetInput, userId,
 } from "./records/inputs";
 import { InspectionStore } from "./records/scopes";
@@ -16,7 +16,7 @@ import { loadAdminImage, type ImageMetadata, type ReadOnlyMedia } from "./record
 
 type Policy = { publicOrigin: string; privateInspection: boolean; media?: ReadOnlyMedia };
 type Read = "lookup" | "account" | "user" | "account_history" | "user_history" | "public" |
-  "open" | "close" | "profile" | "content" | "detail" | "media_authorize" | "media_read" | "avatar_authorize" | "avatar_read";
+  "open" | "close" | "profile" | "content" | "holds" | "detail" | "media_authorize" | "media_read" | "avatar_authorize" | "avatar_read";
 
 let policy: Readonly<Policy> | undefined;
 let scopes = new InspectionStore();
@@ -159,6 +159,12 @@ export async function readContent(ctx: AdminContext, filters: ContentFilter): Pr
   return read(ctx,"content",{...options,...parseSearch(query??"",configured().publicOrigin)},scope);
 }
 
+export async function readHolds(ctx: AdminContext, input: unknown): Promise<HoldPage> {
+  // Panel reads can race account navigation. They must never open, use or close an inspection.
+  const filters: HoldFilter = checked(holdInput,input);
+  return read(ctx,"holds",filters);
+}
+
 export async function readDetail(ctx: AdminContext, input: z.infer<typeof detailInput>): Promise<ContentDetail> {
   const {inspectionId,...target} = checked(detailInput,input);
   const scope = inspectionId ? scopes.require(ctx,inspectionId) : undefined;
@@ -194,6 +200,7 @@ export const recordEndpoints: AdminEndpoint[] = [
   {method:"POST",path:"/inspections/profile",beforeSend:verifyInspection,handler:(ctx,input)=>readPrivateProfile(ctx,checked(scopeInput,input).inspectionId)},
   {method:"POST",path:"/inspections/media",beforeSend:verifyInspection,handler:readMedia},
   {method:"POST",path:"/avatar",handler:readAvatar},
+  {method:"POST",path:"/holds/query",handler:readHolds},
   {method:"POST",path:"/content/query",beforeSend:verifyInspection,handler:(ctx,input)=>readContent(ctx,checked(contentInput,input))},
   {method:"POST",path:"/content/detail",beforeSend:verifyInspection,handler:(ctx,input)=>readDetail(ctx,checked(detailInput,input))},
   {method:"POST",path:"/content/visibility",handler:(ctx,input)=>publicView(ctx,checked(targetInput,input))},

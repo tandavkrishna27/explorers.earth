@@ -1,14 +1,15 @@
 import { vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { AdminApp } from '../routes';
-import { session, access, lookup, river, alex } from './records';
+import { session, access, lookup, river, alex, group } from './records';
 export { session, access, lookup, river, alex, at, group, list } from './records';
 export const status = (code: number) => new Response(null, { status: code });
 
 export function openApp(path: string, overrides: Record<string, unknown> = {}) {
   const handlers: Record<string, unknown> = {
     '/session': session, '/activity': session, '/access': access, '/lookup': lookup,
-    ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex, '/content/query': lookup.content, ...overrides,
+    ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex, '/content/query': lookup.content,
+    '/holds/query': group([]), ...overrides,
   };
   const requests: { route: string; init: RequestInit; json: Record<string, unknown> }[] = [];
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {

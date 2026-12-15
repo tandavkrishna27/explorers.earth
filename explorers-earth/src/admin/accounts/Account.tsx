@@ -7,6 +7,7 @@ import { ProfileActions } from '../ProfileActions';
 import { AccountMessages } from '../support/Inbox';
 import { Avatar, Breadcrumbs, Facts, Notice, Refresh, Waiting } from '../Common';
 import { Content } from '../Content';
+import { RestrictionSummary } from '../HoldReviews';
 import { InspectionBanner } from '../InspectionBanner';
 import { useInspection } from '../inspection';
 import { categories, label, MemoryContext, useMemory, useRead } from '../ui';
@@ -32,6 +33,7 @@ function Overview({ record, retry, inspectionId }: { record: AccountRecord; retr
           {categories[c.category]} · {c.isPublic ? 'Public' : 'Private'}
         </span>)}</div>
       </section>
+      <RestrictionSummary accountId={record.id} />
       {inspectionId && <SavedProfile inspectionId={inspectionId} />}
       <section className="panel stack"><h2>Recent activity</h2>
         <Events recent page={record.activity} retry={retry} />
@@ -72,7 +74,7 @@ export function Account() {
       {record ? <Breadcrumbs name={record.name} origin={origin} path={path} /> : <span>Users &amp; accounts</span>}
       <Refresh at={result.updated} retry={result.retry} />
     </div>
-    <div className="record-back"><Link className="row" to={parent}><ArrowLeft size={16} />{itemId ? 'Back to content' : 'Back to results'}</Link></div>
+    <div className="record-back"><Link className="row" to={parent}><ArrowLeft size={16} />{origin?.startsWith('/content?reviews=') ? 'Back to reviews' : itemId ? 'Back to content' : 'Back to results'}</Link></div>
     {!record ? <Waiting resource={result} /> : <>
       <div className="between">
         <div className="row record-title">

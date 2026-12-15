@@ -20,7 +20,8 @@ it.each(['', '/account'])('shows the confirmed manager, provider and read-only o
   expect(modal.getByText('Replace login')).toBeVisible();
   expect(modal.getByText('Disconnect login')).toBeVisible();
   expect(modal.queryByRole('button', { name: /Replace|Disconnect/ })).toBeNull();
-  expect(requests.some(r => r.init.method === 'POST')).toBe(false);
+  expect(requests.filter(r => (r.init.method ?? 'GET') !== 'GET').map(r => [r.init.method, r.route, r.json]))
+    .toEqual(tab ? [] : [['POST', '/holds/query', { status: 'active', accountId: river.id }]]);
 });
 it('keeps a disconnected pair separate from unclaimed accounts and shows when access ended', async () => {
   openApp(path, { [path]: { ...river, manager: null, formerManagers: [alex], managerState: 'disconnected',
@@ -97,7 +98,8 @@ it('compares the two public records on request, without showing private details 
   expect(review.queryByRole('button', { name: /claim|merge|replace|disconnect|connect|verify/i })).toBeNull();
   fireEvent.click(review.getByRole('button', { name: 'Back to login search' }));
   expect(screen.getByRole('searchbox')).toHaveValue(alex.email);
-  expect(requests.filter(r => (r.init.method ?? 'GET') !== 'GET').every(r => r.route === '/lookup')).toBe(true);
+  expect(requests.filter(r => (r.init.method ?? 'GET') !== 'GET').map(r => [r.init.method, r.route]))
+    .toEqual([['POST', '/holds/query'], ['POST', '/lookup']]);
 });
 
 it.each([{ blocked: true }, { accounts: [] }, { accounts: [candidate] }, { accounts: [candidate, river] }])(

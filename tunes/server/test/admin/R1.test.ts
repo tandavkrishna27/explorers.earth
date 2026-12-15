@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseSearch, publicDestination, inspectionDeadline } from "../../admin/records/inputs";
+import { checked, holdInput, parseSearch, publicDestination, inspectionDeadline } from "../../admin/records/inputs";
+import { recordEndpoints } from "../../admin/lookup";
 import { InspectionStore } from "../../admin/records/scopes";
 import type { AdminContext } from "../../admin/context";
 
@@ -25,6 +26,28 @@ describe("R1 local destination resolution", () => {
     "Find me at https://admin-test.invalid/user", "mailto:someone@example.invalid", "/river-club/places/%2fbooks"])
     ("rejects an ambiguous or foreign URL %s", raw => {
       expect(() => parseSearch(raw, origin)).toThrow();
+    });
+});
+
+describe("S6 read-only hold filters", () => {
+  const accountId = "00000000-0000-4000-8000-000000000010";
+  const targetId = "00000000-0000-4000-8000-000000000011";
+  it("defaults to active holds and preserves due item filters and the versioned cursor", () => {
+    expect(checked(holdInput,{})).toEqual({status:"active"});
+    const cursor = "00000000-0000-4000-8000-000000000012.1";
+    for (const type of ["profile","list","guide","recommendation"]) {
+      const filter = {status:"due",type,accountId,targetId:type === "profile" ? accountId : targetId,cursor};
+      expect(checked(holdInput,filter)).toEqual(filter);
+    }
+  });
+  it.each([{status:"released"}, {type:"account"}, {accountId:"not-a-uuid"}, {accountId,type:"list",targetId:"x"},
+    {targetId,accountId}, {targetId,type:"list"}, {cursor:"25"}, {cursor:targetId}, {cursor:targetId+".0"},
+    {cursor:targetId+".2.1"}, {cursor:targetId+".03"}, {cursor:targetId+".1 "}, {limit:200},
+    {inspectionId:"a".repeat(43)}, {scope:"a".repeat(64)}, {purpose:"support"}, {grantId:targetId},
+    {action:"restore"}, {reason:"ticket details"}])("rejects invalid or privileged filter %j before querying", async input => {
+      const route = recordEndpoints.find(r => r.method === "POST" && r.path === "/holds/query");
+      expect(route).toBeDefined();
+      await expect(async () => route!.handler(scope,input,{})).rejects.toMatchObject({status:422,code:"invalid_input"});
     });
 });
 

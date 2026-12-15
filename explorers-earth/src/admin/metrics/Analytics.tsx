@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { accountTypes, categories, layers, ranges, sources, type AnalyticsReport, type GeoReport,
   type Ranked, type ReportFilter, type TrafficDay } from '../../../../tunes/shared/admin/metrics';
 import { Refresh, Select } from '../Common';
+import { useAdmin } from '../session';
 import { useTodayInbox } from '../support/queue';
 import { label, utc } from '../ui';
 import { amount, cohortLink, rangeText, share } from './format';
@@ -191,6 +192,7 @@ function Traffic({data,full}:{data:AnalyticsReport;full:boolean}) {
 
 function InboxMetrics({data}:{data:AnalyticsReport}) {
   const read = useTodayInbox();
+  const { session } = useAdmin();
   return <section className="panel stack">
     <h2>Inbox</h2>
     {!read ? <p>Ticket metrics are unavailable. This environment has no connected support queue.</p> :
@@ -203,7 +205,8 @@ function InboxMetrics({data}:{data:AnalyticsReport}) {
       <Stat name="Google verifications" value={data.signIns} note="Successful in range" to="/audit?filter=access"/>
       <Stat name="Private records read" value={data.inspections} note="Profile and item access in range" to="/audit"/>
       <Stat name="Valid admin sessions" value={data.sessions} note="Now" to="/settings/sessions"/>
-      <Stat name="Active restrictions" value={data.activeHolds} note="All unreleased visibility holds"/>
+      <Stat name="Active restrictions" value={data.activeHolds} note="All unreleased visibility holds"
+        to={session.capabilities.includes('records') ? '/content?reviews=active' : undefined}/>
       <Stat name="Verified accounts" value={data.verified} note="Now"/>
     </div>
   </section>;

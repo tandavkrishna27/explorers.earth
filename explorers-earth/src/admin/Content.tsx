@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
+import { HeldContentHint, HoldReviews, ReviewTabs } from './HoldReviews';
 import type { ContentFilter, ContentPage, ContentRow } from '../../../tunes/shared/admin/records';
 import { Avatar, Coverage, Dates, Header, Pages, ResultLink, Select, Waiting } from './Common';
 import { categories, compact, itemPath, label, useMemory, usePages, useRead, utc } from './ui';
@@ -30,7 +31,16 @@ function ContentResult({ row, memory }: { row: ContentRow; memory: string }) {
   </ResultLink>;
 }
 
-export function Content({ accountId, inspectionId }: { accountId?: string; inspectionId?: string }) {
+type LibraryProps = { accountId?: string; inspectionId?: string };
+
+export function Content(props: LibraryProps) {
+  const { search } = useLocation();
+  const status = new URLSearchParams(search).get('reviews');
+  if (!props.accountId && (status === 'due' || status === 'active')) return <HoldReviews status={status} />;
+  return <Library {...props} />;
+}
+
+function Library({ accountId, inspectionId }: LibraryProps) {
   const { search } = useLocation();
   const key = 'library:' + (accountId ?? search);
   const [filter, set] = useMemory<ContentFilter>(key, seededFilters(search));
@@ -47,7 +57,7 @@ export function Content({ accountId, inspectionId }: { accountId?: string; inspe
 
   return <div className="stack">
     {accountId ? <div className="between"><h2>Saved content</h2><button onClick={result.retry}>Refresh content</button></div>
-      : <Header title="Content" resource={result} />}
+      : <><Header title="Content" resource={result} /><ReviewTabs /></>}
     <div className="tabs">{Object.entries(types).map(([id, text]) => <button key={id}
       aria-current={id === (type ?? '') ? 'page' : undefined} onClick={() => change({ type: id as ContentFilter['type'] })}>{text}</button>)}</div>
     <section className="panel stack">
@@ -77,6 +87,7 @@ export function Content({ accountId, inspectionId }: { accountId?: string; inspe
     {!data ? <Waiting resource={result} /> : <>
       <Coverage page={data} retry={result.retry} />
       {data.coverage !== 'unavailable' && <>
+        {held && !inspectionId && <HeldContentHint accountId={accountId ?? filter.accountId} type={type} />}
         <div className="between">
           <strong>{data.coverage === 'complete' ? data.total + (data.total === 1 ? ' result' : ' results') : 'Available results'}</strong>
           {!inspectionId && data.restrictedCount !== 0 && <small>{data.restrictedCount ?? 'Unknown number of'} restricted · Inspect on the account to view</small>}

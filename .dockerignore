@@ -374,6 +374,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/admin/Audit.tsx
 !explorers-earth/src/admin/Common.tsx
 !explorers-earth/src/admin/Content.tsx
+!explorers-earth/src/admin/HoldReviews.tsx
 !explorers-earth/src/admin/InspectionBanner.tsx
 !explorers-earth/src/admin/ManageLogin.tsx
 !explorers-earth/src/admin/ProfileActions.tsx

@@ -122,21 +122,21 @@ export function Dates({ values, change }: {
   </>;
 }
 
-export function ResultLink({ to, children, memory, version }: {
-  to: string; children: ReactNode; memory: string; version?: string;
+export function ResultLink({ to, children, memory, version, positionKey = to }: {
+  to: string; children: ReactNode; memory: string; version?: string; positionKey?: string;
 }) {
   const { pathname, search } = useLocation();
   const [, remember] = useMemory('origin:' + to, '');
   const [position, save] = useMemory(memory + ':position', { link: '', y: 0 });
   const ref = useRef<HTMLAnchorElement>(null);
   useLayoutEffect(() => {
-    if (position.link !== to || !ref.current) return;
+    if (position.link !== positionKey || !ref.current) return;
     ref.current.focus({ preventScroll: true });
     document.documentElement.scrollTop = position.y;
-  }, [position, to]);
+  }, [position, positionKey]);
   return <Link ref={ref} to={to} state={{ version }} className="result" onClick={() => {
     remember(pathname + search);
-    save({ link: to, y: window.scrollY });
+    save({ link: positionKey, y: window.scrollY });
   }}>
     {children}<ChevronRight size={18} aria-hidden />
   </Link>;

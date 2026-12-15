@@ -41,7 +41,8 @@ function Attention({ data }: { data: TodayReport }) {
       <div><h2>Needs attention</h2><small>Counts can overlap. Review the source before taking action.</small></div>
       <div className="m-stats">
         <Stat name="Access issues" value={data.conflicts} note="Disconnected or conflicting manager access"/>
-        <Stat name="Due restrictions" value={data.dueHolds} note="Active holds past their review time"/>
+        <Stat name="Due restrictions" value={data.dueHolds} note="Active holds past their review time"
+          to={records ? '/content?reviews=due' : undefined}/>
         <Stat name="Lifecycle exceptions" value={data.exceptions} to="/operations#lifecycle"/>
         <Stat name="Pending decisions" value={data.pendingActions} to={audit ? "/audit?filter=pending" : undefined}/>
       </div>

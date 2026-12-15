@@ -28,14 +28,15 @@ it("keeps the review queue usable when analytics and health fail", async () => {
     </SessionContext.Provider>
   </MemoryRouter>);
   expect(await screen.findByRole("link",{name:/Review account/i})).toHaveAttribute("href","/accounts/example");
-  expect(screen.queryByRole("link",{name:/Access issues|Due restrictions/i})).toBeNull();
+  expect(screen.queryByRole("link",{name:/Access issues/i})).toBeNull();
+  expect(screen.getByRole("link",{name:/Due restrictions/i})).toHaveAttribute("href","/content?reviews=due");
   expect(screen.getByText("Disconnected or conflicting manager access")).toBeVisible();
   expect(screen.getByText("Active holds past their review time")).toBeVisible();
   expect(screen.getByRole("link",{name:/Pending decisions/i})).toHaveAttribute("href","/audit?filter=pending");
   expect(screen.getAllByText(/Unavailable/i).length).toBeGreaterThan(0);
   expect(screen.queryByText(/Internal untrusted error/)).toBeNull();
 });
-it.each(['content','inbox'])('keeps unsupported %s selections as precise summaries', async tab => {
+it.each(['content','inbox'])('links %s metrics only to matching record sets', async tab => {
   vi.mocked(adminFetch).mockResolvedValue({
     asOf:'2026-12-15T12:00:00Z',version:1,retention:'within',sessions:2,activeHolds:3,
     current:{sources:[],categories:[],publicProfiles:5,owned:2,unclaimed:1,lists:3,guides:1,recommendations:12},
@@ -53,9 +54,10 @@ it.each(['content','inbox'])('keeps unsupported %s selections as precise summari
   } else {
     expect(await screen.findByText('Active restrictions')).toBeVisible();
     expect(screen.getByText('All unreleased visibility holds')).toBeVisible();
+    expect(screen.getByRole('link',{name:/Active restrictions/})).toHaveAttribute('href','/content?reviews=active');
     expect(screen.getByRole('link',{name:/Valid admin sessions/})).toHaveAttribute('href','/settings/sessions');
   }
-  expect(screen.queryByRole('link',{name:/Public profiles|Active restrictions/})).toBeNull();
+  expect(screen.queryByRole('link',{name:/Public profiles/})).toBeNull();
 });
 
 it("distinguishes a missing map from a zero denominator", async () => {

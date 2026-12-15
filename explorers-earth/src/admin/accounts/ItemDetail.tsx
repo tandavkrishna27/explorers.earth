@@ -1,6 +1,8 @@
 import { useLocation } from 'react-router-dom';
 import type { ContentDetail, ContentPage } from '../../../../tunes/shared/admin/records';
 import { Facts, Notice, Waiting } from '../Common';
+import { RestrictionSummary } from '../HoldReviews';
+import { useAdmin } from '../session';
 import { categories, label, useRead, utc } from '../ui';
 import { Media } from './Media';
 import { PublicPreview } from './PublicPreview';
@@ -31,10 +33,18 @@ export function SavedValues({ values, inspectionId }: { values: Record<string, u
   </dl>;
 }
 
-export function ItemDetail({ accountId, id, type, inspectionId }: {
-  accountId: string; id: string; type: string; inspectionId?: string;
-}) {
+type ItemProps = { accountId: string; id: string; type: string; inspectionId?: string };
+
+export function ItemDetail(props: ItemProps) {
+  return <div className="stack">
+    <RestrictionSummary accountId={props.accountId} type={props.type} targetId={props.id} />
+    <SavedItem {...props} />
+  </div>;
+}
+
+function SavedItem({ accountId, id, type, inspectionId }: ItemProps) {
   const { state } = useLocation();
+  const { session } = useAdmin();
   // Resolve direct links by exact ID inside the selected account. Never
   // substitute the first search result or redirect a stale saved version.
   const resolve = useRead<ContentPage>(state?.version ? null : '/content/query', { accountId, query: id, type, inspectionId });
@@ -43,6 +53,13 @@ export function ItemDetail({ accountId, id, type, inspectionId }: {
   const row = request.data;
   if (!version && !resolve.data) return <Waiting resource={resolve} />;
   if (version && !row) return <Waiting resource={request} />;
+  if (!row && !inspectionId && resolve.data?.restrictedCount) {
+    return <Notice title="Saved content unavailable">
+      <p>{session.capabilities.includes('privateInspection')
+        ? 'If this record is private, open an inspection to check it on this account.'
+        : 'Private inspection is unavailable in this workspace.'}</p>
+    </Notice>;
+  }
   if (!row || row.id !== id || row.owner.id !== accountId || row.type !== type) return <Notice title="Record unavailable" />;
   return <div className="stack">
     <section className="panel stack">

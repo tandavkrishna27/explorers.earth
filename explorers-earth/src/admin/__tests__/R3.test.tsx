@@ -45,6 +45,7 @@ it('loads private media only on request and drops the object URL at inspection c
   fireEvent.click(screen.getByRole('button', { name: 'End inspection' }));
   expect(revoke).toHaveBeenCalledWith('blob:inspected');
   expect(screen.queryByRole('img', { name: 'Saved media' })).toBeNull();
+  await waitFor(() => expect(requests.find(r => r.route === '/inspections/close')?.json).toEqual({ inspectionId: 'scope-a' }));
 });
 it('clears an open inspection when revalidation removes that permission', async () => {
   let allowed = true;

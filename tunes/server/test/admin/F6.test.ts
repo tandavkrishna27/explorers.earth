@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import request from "supertest";
 import { createAdminApp } from "../../admin/main";
 import { parseConfig } from "../../admin/config";
+import { workspaceEndpoints } from "../../admin/workspace";
 import { adminApi } from "../../admin/auth/attempts";
 
 const origin="https://workspace.test.invalid";
@@ -10,10 +11,12 @@ const config={origin,clientId:"test-client",creatorClientId:"different",clientSe
  reader:"postgresql://ops_reader_login:example@postgres:5432/demo",command:"postgresql://ops_command_login:different@postgres:5432/demo",
  keys:{environment:"test",pinVersion:1,encryptionVersion:1,pins:{1:"ab".repeat(32)},encryption:{1:"cd".repeat(32)}},
  capabilities:["audit"]};
-function fixture(){
+function fixture(capabilities=config.capabilities){
  const query=vi.fn(async()=>({rows:[]}));
  const pool={query} as any;
- return {app:createAdminApp({config:parseConfig(config),command:pool,reader:pool,aggregate:pool,ready:async()=>true}),query};
+ const runtime=parseConfig({...config,capabilities});
+ return {app:createAdminApp({config:runtime,command:pool,reader:pool,aggregate:pool,ready:async()=>true,
+   endpoints:workspaceEndpoints(runtime,pool)}),query};
 }
 describe("F6 optional private runtime",()=>{
  it("packages the runtime in both API builds without an admin secret in public compose",()=>{
@@ -39,6 +42,15 @@ describe("F6 optional private runtime",()=>{
    for(const p of ["/me","/auth/google","/api/explorers/v1/me","/super-admin",adminApi+"/internal/ready",adminApi+"/missing"])
       await request(app).get(p).expect(404).expect("Content-Type",/json/);
    await request(app).get(adminApi+"/session").set("Cookie","user=normal").expect(401);
+   expect(query).not.toHaveBeenCalled();
+ });
+ it("mounts hold reviews only for records, rejects creator cookies and never exposes GET",async()=>{
+   const path=adminApi+"/holds/query";
+   await request(fixture(["analytics"]).app).post(path).set("Origin",origin).send({}).expect(404);
+   const {app,query}=fixture(["records"]);
+   await request(app).get(path).expect(405);
+   await request(app).post(path).set("Origin",origin).set("Cookie","user=normal").send({status:"due"})
+     .expect(401).expect("Cache-Control",/no-store/);
    expect(query).not.toHaveBeenCalled();
  });
  it("blocks test configuration for production startup and emergency revocation",()=>{

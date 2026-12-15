@@ -45,6 +45,15 @@ Ask the founder to complete these tasks without coaching. Record confusion, unex
 | U10 · Q2 | Try to delete an active account. Then deactivate, schedule with fresh Google verification, cancel, reschedule and race the worker in the test environment. | Active deletion is denied. Only the current schedule can execute. Account deletion preserves the login and unrelated assets. No owner approval or reused verification. |
 | U11 · Q2 | Disable one feature, then the service, while a request is pending. Restore into quarantine and try pre-restore sessions and stale actions. | No new privilege, duplicate action or public fall-through. Creator routes remain usable. Prove compatible rollback with the correct artifact before reopening. |
 
+### Restriction review rehearsal
+
+Include this in U02 and U04. Use the local founder walkthrough with the pre-existing River Club restriction. Keep U09 for the later command rehearsal.
+
+1. In Today open **Due restrictions**. Confirm one list is due. Select Lists, then Profiles, then Lists again. Only the list should return. Compare **All active** with the count in Analytics.
+2. Open the River Club list. Check the deadline, account name and handle. Confirm the list title stays hidden until you open an inspection and select a purpose. The draft should read **Winter reading shortlist**. End inspection. The title must disappear.
+3. Choose **Back to reviews**. Verify that the filter, focused row and scroll position return. Open the account and check the same deadline under **Restrictions**. Lock the dashboard and confirm Back cannot recover the record.
+4. On a separate synthetic dataset, compare overlapping restrictions, a future deadline and a missing target. A release removes only its own row. Renewing a page boundary requires a restart. Do not use real records for this test.
+
 ### Claim conflict rehearsal
 
 Use synthetic records. Open a seeded, unclaimed profile and find a login that already manages another account. Inspect the two public profile summaries. Confirm that choosing a result never changes ownership, opens a private inspection, or moves content. Confirm that the existing manager still has access to their original account. If another inspection is open, end it before comparing accounts. Record a mismatch as a request for review. No transfer policy has been approved.
@@ -59,6 +68,7 @@ Copy this row for each case in each rehearsal. Link the automated evidence and t
 | --- | --- | --- | --- | --- | --- | --- |
 | U01 | Local HTTPS and PG15 | 15 Dec 2026 · automated | Wrong identity and a separate browser were denied. Verified founder could open Settings. Lock cleared both tabs and preserved the creator session. Production Google and host checks outstanding. | Partial | Repeat with authorized founder | Pending |
 | U02–U03 | Synthetic UI and restricted reads | 15 Dec 2026 · automated | Tested navigation, distinct search, email lookup, manager, profile, QR, unavailable states and five viewport widths. Read-only profile comparison passed at 390 and 1430 pixels with synthetic data. Verify production images and approved data on the candidate. | Partial | Check inferred ownership and imagery | Pending |
+| U02 and U04 · restriction review | Local HTTPS, PostgreSQL 15 and migration 0078 | 15 Dec 2026 · automated | Opened a due private list from Today, checked the scoped inspection and closed it. Desktop and mobile checks covered filtering, retry, return focus and linked records. | Partial | Repeat with founder and candidate | Pending |
 | U04 | Synthetic inspection and audit | 15 Dec 2026 · automated | Verified the private reading list was hidden, visible for the selected purpose and hidden again after ending inspection. Also tested withdrawal during a pending response. History coverage depends on source events. | Partial | Compare with guest and owner views | Pending |
 | U05 | Known analytics fixtures | 15 Dec 2026 · automated | Verified 843 views and 178 QR views for seven completed UTC days, 2,223 and 470 for thirty. Checked filters, geography, retention, job status and stale inputs. Real feed and capacity evidence outstanding. | Partial | Reconcile against qualified deployment | Pending |
 | U06 | Optional isolated build | 15 Dec 2026 · automated | Signed-in and guest requests, linked reporters, replies, notes, appeal and erasure checks. Full deployment and founder walkthrough outstanding. | Partial | Keep out of read pilot | Pending |

@@ -2965,6 +2965,13 @@
     },
     {
       "method": "POST",
+      "path": "/holds/query",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
       "path": "/content/query",
       "classification": "private-admin-records",
       "source": "tunes/server/admin/auth/requireFounder.ts",
@@ -3148,6 +3155,13 @@
     {
       "method": "ALL",
       "path": "/inspections/media",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/holds/query",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57

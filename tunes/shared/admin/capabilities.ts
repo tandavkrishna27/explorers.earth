@@ -10,5 +10,6 @@ export const workspaceRoutes = {
   "POST /accounts/:id/activity":"records","POST /users/:id/activity":"records",
   "POST /inspections":"privateInspection","POST /inspections/close":"privateInspection",
   "POST /inspections/profile":"privateInspection","POST /inspections/media":"privateInspection",
+  "POST /holds/query":"records",
   "POST /content/query":"records","POST /content/detail":"records","POST /content/visibility":"records","POST /public-view":"records",
 } as const;
