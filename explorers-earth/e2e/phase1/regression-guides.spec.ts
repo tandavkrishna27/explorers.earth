@@ -50,20 +50,30 @@ test('[UAT-014] exact source and back', async ({session}) => {
  const page = await ctx.newPage();
  await page.goto(guide.path);
  const day = page.getByRole('tab', {name: 'Day 2'});
+ const ready = async () => {
+  await expect(day).toHaveAttribute('aria-selected', 'true');
+  // The day becomes visible before the editor finishes reloading the source lists.
+  if ((page.viewportSize()?.width ?? 0) >= 768) {
+   const picker = page.getByRole('combobox', {name: 'List'});
+   await expect(picker.locator('option[value="' + ref.collectionId + '"]')).toHaveCount(1);
+  }
+ };
  const open = async () => {
   await page.getByRole('button', {name: 'Actions for Chosen venue'}).click();
   await page.getByRole('menuitem', {name: 'Open source item'}).click();
   await expect(page).toHaveURL('/recommendations/places/' + ref.collectionId + '?item=' + ref.recommendationId);
  };
  await day.click();
+ await ready();
  await open();
  await expect(page.locator('body')).toContainText('Chosen venue');
  await expect(page.locator('[aria-current="true"]')).toContainText('Chosen venue');
  await page.goBack();
- await expect(day).toHaveAttribute('aria-selected', 'true');
+ await ready();
  await open();
+ await expect(page.locator('[aria-current="true"]')).toContainText('Chosen venue');
  await page.getByRole('button', {name: /Back to Guides/i}).click();
- await expect(day).toHaveAttribute('aria-selected', 'true');
+ await ready();
  const path = '/recommendations/' + ref.recommendationId;
  const read = await ctx.request.get(base + path + '/editable');
  expect(read.ok()).toBeTruthy();
@@ -73,5 +83,5 @@ test('[UAT-014] exact source and back', async ({session}) => {
  await expect(page.getByRole('status').filter({hasText: 'Source item unavailable'})).toBeVisible();
  await expect(page.getByText('Chosen venue')).toHaveCount(0);
  await page.goBack();
- await expect(day).toHaveAttribute('aria-selected', 'true');
+ await ready();
 });
