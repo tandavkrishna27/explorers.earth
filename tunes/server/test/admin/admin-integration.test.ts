@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { runAdminIntegration } from "../../../scripts/admin-integration";
+import { runAdminIntegration, runFounderWalkthrough } from "../../../scripts/admin-integration";
 import type { OwnedC10StandalonePostgresAuthority } from "../../../scripts/music-qualification-postgres";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 
@@ -38,6 +38,19 @@ function fixture() {
 }
 
 describe("isolated admin PostgreSQL runner", () => {
+  it("confines visible walkthroughs to one approved fixture and never inherits the manual switch in CI",async()=>{
+    const {children,dependencies,stops}=fixture();
+    const ambient={...environment,EE_ADMIN_WALKTHROUGH:"interactive"};
+    await runAdminIntegration(filters,ambient,dependencies);
+    expect(children[0].env.EE_ADMIN_WALKTHROUGH).toBeUndefined();
+    await runFounderWalkthrough(ambient,dependencies);
+    expect(children[1].env.EE_ADMIN_WALKTHROUGH).toBe("interactive");
+    expect(children[1].env.SESSION_SECRET).toBeUndefined();
+    expect(children[1].args.slice(1)).toEqual(["run","test:integration","--","server/test/uat/interactive.integration.test.ts"]);
+    expect(stops).toHaveLength(2);
+    await expect(runFounderWalkthrough({...ambient,DATABASE_URL:"not-allowed"},dependencies)).rejects.toThrow(/ambient/i);
+    expect(children).toHaveLength(2);
+  });
   it("passes file filters directly to npm with only the fresh C10 target and preserves a failing exit code", async () => {
     const { commit, starts, stops, children, dependencies } = fixture();
     const parentTarget = process.env.DATABASE_URL_TEST;

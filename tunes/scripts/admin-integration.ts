@@ -162,8 +162,19 @@ export async function runAdminIntegration(
   }
 }
 
+// Keep the manual switch outside the filtered child environment. Standard
+// integration and CI runs cannot open a visible browser via ambient values.
+export function runFounderWalkthrough(ambient:NodeJS.ProcessEnv=process.env,deps=defaults){
+  return runAdminIntegration(["server/test/uat/interactive.integration.test.ts"],ambient,{
+    ...deps,
+    run:(command,environment,options)=>deps.run(command,{...environment,EE_ADMIN_WALKTHROUGH:"interactive"},options),
+  });
+}
+
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  runAdminIntegration(process.argv.slice(2)).then(code => { process.exitCode = code; }).catch(error => {
+  const args = process.argv.slice(2);
+  const result = args.length===1 && args[0]==="--walkthrough" ? runFounderWalkthrough() : runAdminIntegration(args);
+  result.then(code => { process.exitCode = code; }).catch(error => {
     console.error(error instanceof InputError ? error.message
       : "Admin integration failed. Check the local Docker context, postgres:15-alpine image and C10 cleanup.");
     process.exitCode = 1;

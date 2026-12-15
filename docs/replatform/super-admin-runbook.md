@@ -30,7 +30,21 @@ npm --prefix tunes run test:admin-db -- server/test/migrations/music-migration.i
 sh deploy/nginx/validate-offline.sh
 ```
 
-The [browser scenarios](../../explorers-earth/e2e/admin/dashboard.pw.ts) use synthetic responses to exercise the built interface at five viewport widths. The [HTTPS rehearsal](../../tunes/server/test/uat/workspace.integration.test.ts) runs the real private Express routes with restricted PostgreSQL logins and a local identity double. It must execute one test. Treat a skipped browser suite as missing evidence. Run the broad application and operating-system checks from the [test matrix](../superpowers/plans/2026-12-14-super-admin-v1-tests.md) before promotion.
+The [browser scenarios](../../explorers-earth/e2e/admin/dashboard.pw.ts) use synthetic responses to exercise the built interface at five viewport widths. The [HTTPS rehearsal](../../tunes/server/test/uat/workspace.integration.test.ts) runs the real private Express routes with restricted PostgreSQL logins and a local identity double. The local UAT command must run both browser scenarios and the data check. Treat a skipped browser suite as missing evidence. Run the broad application and operating-system checks from the [test matrix](../superpowers/plans/2026-12-14-super-admin-v1-tests.md) before promotion.
+
+## Open the local founder walkthrough
+
+From the repository root, run `npm --prefix tunes run admin:walkthrough` with the same local prerequisites as the automated rehearsal. Keep the checkout on one commit until the window closes. The launcher validates a fresh dashboard build, uses the disposable PostgreSQL 15 runner, and opens an isolated Chromium window. No Google account or website credentials are needed.
+
+1. Keep the guide tab open. Click **Open dashboard**, choose **Continue with Google**, and try **Different account** first. You should see **Access unavailable**. Retry with **Test founder**.
+2. Complete U01–U05 from the guide. Find **River Club**, open manager **Alex Rivera** and check the lists. Compare the ordinary content view with a support inspection of **Winter reading shortlist**. End inspection before leaving the account.
+3. Check the seven complete UTC days against 843 views and 178 QR views. The 30 complete days have 2,223 views and 470 QR views. The fixture computes these windows at startup. Restart if the UTC date changes during the rehearsal.
+4. Mark unavailable parts as blocked. Keep real names, addresses, credentials and private material out of observations. Choose **Download notes** before closing or refreshing the guide. The local review folder is `.superpowers/sdd/2026-12-14-super-admin-v1/`. Exports use a unique `review-notes-*.txt` filename and stay on this computer. Each includes a build and walkthrough reference. Downloaded QR images are saved as `review-qr-*.png` in the same folder.
+5. Closing the dedicated browser or reaching 60 minutes ends the session. The runner shuts down the private service, disposes of the test database and releases the per-commit test lock. Rerun the command for a fresh session.
+
+Only the new browser context can access the local test host. Navigation outside its temporary HTTPS origin is blocked. Links and QR codes point to the test origin. Public pages, production media, independent creator verification, real monitoring and Google authorization need a separate deployment rehearsal. Inbox and changes to accounts, transfers, claims and moderation remain off. The unreviewed import has unknown ownership. The profile comparison is covered separately by reviewed synthetic browser examples.
+
+The noninteractive command `npm --prefix tunes run test:admin-uat` includes the restricted fixture assertions, the two-tab lock rehearsal and the interactive guide smoke test in headless Chromium. A manual run or exported notes do not change any release switches.
 
 ## Qualify the actual release
 

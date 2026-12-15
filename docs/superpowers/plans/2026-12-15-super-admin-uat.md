@@ -27,6 +27,8 @@ These are technical acceptance checks. They cannot certify the founder experienc
 
 ## Founder walkthrough
 
+[Open the local guide](../../replatform/super-admin-runbook.md#open-the-local-founder-walkthrough) with `npm --prefix tunes run admin:walkthrough`. The test browser has a simulated sign-in and an isolated synthetic database. Download your observations before closing the browser. Use them to identify issues for retesting on the approved release candidate. The local run does not sign off real Google, guest links or production service health.
+
 Ask the founder to complete these tasks without coaching. Record confusion, unexpected navigation and missing information as issues even if the underlying operation succeeds.
 
 | ID | Founder task | Expected outcome |
@@ -55,10 +57,10 @@ Copy this row for each case in each rehearsal. Link the automated evidence and t
 
 | Case | Build and environment | UTC / tester | Actual result and evidence | Status | Defect / retest | Founder decision |
 | --- | --- | --- | --- | --- | --- | --- |
-| U01 | Local HTTPS and PG15 | 15 Dec 2026 · automated | Wrong identity denied. Verified founder could open Settings. Lock cleared both tabs and preserved the creator session. Production Google and host checks outstanding. | Partial | Repeat with authorized founder | Pending |
+| U01 | Local HTTPS and PG15 | 15 Dec 2026 · automated | Wrong identity and a separate browser were denied. Verified founder could open Settings. Lock cleared both tabs and preserved the creator session. Production Google and host checks outstanding. | Partial | Repeat with authorized founder | Pending |
 | U02–U03 | Synthetic UI and restricted reads | 15 Dec 2026 · automated | Tested navigation, distinct search, email lookup, manager, profile, QR, unavailable states and five viewport widths. Read-only profile comparison passed at 390 and 1430 pixels with synthetic data. Verify production images and approved data on the candidate. | Partial | Check inferred ownership and imagery | Pending |
-| U04 | Synthetic inspection and audit | 15 Dec 2026 · automated | Inspected a record for an explicit purpose, ended access and tested withdrawal during a pending response. History coverage depends on source events. | Partial | Compare with guest and owner views | Pending |
-| U05 | Known analytics fixtures | 15 Dec 2026 · automated | Verified periods, filters, country grouping, QR attribution, traffic retention, job status and stale inputs. Real feed and capacity evidence outstanding. | Partial | Reconcile against qualified deployment | Pending |
+| U04 | Synthetic inspection and audit | 15 Dec 2026 · automated | Verified the private reading list was hidden, visible for the selected purpose and hidden again after ending inspection. Also tested withdrawal during a pending response. History coverage depends on source events. | Partial | Compare with guest and owner views | Pending |
+| U05 | Known analytics fixtures | 15 Dec 2026 · automated | Verified 843 views and 178 QR views for seven completed UTC days, 2,223 and 470 for thirty. Checked filters, geography, retention, job status and stale inputs. Real feed and capacity evidence outstanding. | Partial | Reconcile against qualified deployment | Pending |
 | U06 | Optional isolated build | 15 Dec 2026 · automated | Signed-in and guest requests, linked reporters, replies, notes, appeal and erasure checks. Full deployment and founder walkthrough outstanding. | Partial | Keep out of read pilot | Pending |
 | U07–U10 | Post-pilot gates | — | Mutating handlers remain unavailable. Require the reviewed command protocol, Identity contract, public enforcement and lifecycle separation as applicable. | Blocked | See implementation dependencies | Pending |
 | U11 | Local PostgreSQL and nginx | 15 Dec 2026 · automated | Tested revocation, pending callbacks, clean and upgraded database paths, restoration and three routing configurations. Live host and release reversal remain outstanding. | Partial | Repeat at exact image digest and static hashes | Pending |

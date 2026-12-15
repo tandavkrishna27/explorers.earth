@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>Founder walkthrough · explorers.earth</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #152a47; background: #f4f7fb; font: 16px/1.5 system-ui, sans-serif }
+  header { background: white; border-bottom: 1px solid #d8e2f1 }
+  main, header div { width: min(900px, 92%); margin: auto }
+  header div, .row, summary, .brand, .links { display: flex; align-items: center; gap: 12px }
+  header div, .row { justify-content: space-between; flex-wrap: wrap }
+  header div { padding: 16px 0 }
+  .brand { font-size: 18px; letter-spacing: -.6px; gap: 8px }
+  svg { color: #2457e9 }
+  section { margin: 32px 0 }
+  h1, h2, p { margin: 0 }
+  h1 { letter-spacing: -.045em; font-size: clamp(28px, 4vw, 38px); line-height: 1.15 }
+  h2 { font-size: 18px }
+  p { margin-top: 10px }
+  p, small, output, footer { color: #405974 }
+  .tag, .number, .status { color: #264ba6; background: #edf3ff; border-radius: 7px; padding: 4px 9px; font-weight: 650; font-size: 13px }
+  .tag { color: #77500e; background: #fff3ce }
+  .status { color: #486078; background: #edf1f7; margin-left: auto }
+  [data-result="Passed"] { color: #00614d; background: #d6f7e9 }
+  [data-result="Blocked"] { color: #77500e; background: #fff0c6 }
+  [data-result="Failed"] { color: #932133; background: #ffe9ee }
+  button, a, select, textarea { font: inherit; color: inherit; border: 1px solid #c7d5e8; border-radius: 10px; padding: 10px 14px; background: white; min-height: 44px }
+  a, button { display: inline-flex; align-items: center; justify-content: center; gap: 10px; text-decoration: none; color: #1746b4; font-size: 15px; font-weight: 650 }
+  a:hover, button:hover, summary:hover { background: #f0f6ff }
+  .primary { color: white; background: #1b50d8; border-color: transparent }
+  .primary:hover { background: #103ba6 }
+  a, button, select, summary { cursor: pointer }
+  :focus-visible { outline: 3px solid #0164bf; outline-offset: 3px }
+  .links { flex-wrap: wrap; gap: 8px; margin-top: 16px }
+  .links a::after { content: "↗"; font-size: 15px }
+  progress { appearance: none; width: 100%; margin: 12px 0; border: none; height: 6px; overflow: hidden; border-radius: 5px; background: #dae4f3 }
+  progress::-webkit-progress-bar { background: #dae4f3 }
+  progress::-webkit-progress-value { background: #2356dc }
+  progress::-moz-progress-bar { background: #2356dc }
+  details { background: white; box-shadow: 0 2px 4px #12365e05; margin: 10px 0; border-radius: 16px; border: 1px solid #dce4ef }
+  details[open] { border-color: #b4c7e7 }
+  summary { list-style: none; padding: 20px; font-size: 17px; font-weight: 650; border-radius: 16px }
+  summary::-webkit-details-marker { display: none }
+  summary::after { content: ""; border: solid #486078; border-width: 0 2px 2px 0; padding: 4px; transform: rotate(45deg) }
+  details[open] summary::after { transform: rotate(225deg) }
+  .body { padding: 0 24px 22px }
+  ol { margin: 0; padding-left: 24px }
+  li { padding-left: 4px; margin-bottom: 8px; overflow-wrap: anywhere }
+  li::marker { color: #2456b8; font-weight: 650 }
+  .expected { border-left: 3px solid #4a77de; padding-left: 14px; margin: 18px 0 0 }
+  .fields { display: grid; grid-template-columns: 165px 1fr; gap: 16px; margin-top: 16px; border-top: 1px solid #e6ebf3; padding-top: 16px }
+  label { font-size: 14px; font-weight: 650 }
+  textarea, select { width: 100%; display: block; margin-top: 6px; font-weight: 400; font-size: 16px }
+  textarea { resize: vertical }
+  footer { max-width: 100%; padding-bottom: 36px; font-size: 14px }
+  footer .row { align-items: flex-start; gap: 14px }
+  footer p { margin: 0; max-width: 600px }
+  @media(max-width: 620px) {
+    summary { gap: 9px; padding: 16px 12px; font-size: 15px }
+    .number, .status { padding: 3px 5px; font-size: 12px }
+    .fields { grid-template-columns: 1fr }
+    .body { padding: 0 16px 16px }
+    section { margin: 24px 0 }
+    .primary, button { width: 100% }
+  }
+</style>
+</head>
+<body>
+<header><div>
+  <strong class="brand">
+    <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+      <circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.3" ry="10"/><path d="M2 12h20M4 6.5q8 2 16 0M4 17.5q8-2 16 0"/>
+    </svg>explorers.earth
+  </strong>
+  <span class="tag">Local rehearsal</span>
+</div></header>
+<main>
+  <section aria-labelledby="title">
+    <div class="row">
+      <h1 id="title">Super Admin walkthrough</h1>
+      <a href="/super-admin" class="primary" target="_blank" rel="noopener">Open dashboard
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" style="color:inherit" stroke="currentColor" stroke-width="1.8"><path d="M3 13 13 3M3 3h10v10"/></svg>
+      </a>
+    </div>
+    <p>All data is fictional. Sign-in is simulated. QR codes point to the local test origin and do not open live pages. Inbox and live ownership changes are off.</p>
+    <p>Keep this tab open. Links open in a new tab. The rehearsal ends after 60 minutes or when you close the browser.</p>
+  </section>
+  <section aria-labelledby="checks">
+    <div class="row"><h2 id="checks">Founder checks</h2><output id="count" aria-live="polite"></output></div>
+    <progress value="0" max="5" aria-label="Checks with a recorded result"></progress>
+    <p style="margin:0 0 14px"><small>Mark a check blocked if you cannot exercise part of it. Leave private details, email addresses and credentials out of notes.</small></p>
+    <div id="cases"></div>
+  </section>
+  <footer>
+    <div class="row">
+      <p>Notes stay in this tab until you reload or close it. Downloads are saved in the local review folder. Your observations do not approve a release.</p>
+      <button type="button" id="download">Download notes</button>
+    </div>
+    <p id="download-status" role="status" aria-live="polite"></p>
+    <small id="build-ref">Local preview</small>
+  </footer>
+</main>
+<script>
+const checks = [
+  {
+    title: 'Founder access',
+    steps: [
+      'Open the dashboard. Choose Continue with Google, then Different account. You should see Access unavailable. Never enter a real password.',
+      'Choose Try another account, then Test founder. Check your identity and active sessions in Settings. End a second test session if available.',
+      'Open a second dashboard tab. Choose Lock, return to the other tab, then try Back and refresh. Check that private data stays hidden. Sign in again as Test founder.'
+    ],
+    expected: 'Only the test founder gets in. If you cannot check expiry, revocation or an independent creator login, record what remains untested.',
+    links: [['Settings', 'settings']]
+  },
+  {
+    title: 'Daily operations',
+    steps: [
+      'Start on Today. Check the latest job times in Operations. Look for a delayed job or a missing observation.',
+      'Search for River Club, open its manager Alex Rivera and follow the breadcrumbs back. Try using the keyboard and a narrow window.',
+      'Open Inbox. You should see Inbox unavailable.'
+    ],
+    expected: 'You can distinguish missing evidence from a healthy result. Navigation, keyboard focus and search context remain clear.',
+    links: [['Today', ''], ['Operations', 'operations'], ['Inbox', 'inbox']]
+  },
+  {
+    title: 'Users and accounts',
+    steps: [
+      'Search for Alex Rivera, river-club@example.invalid, River Club and @river-club in turn. Alex manages River Club, a Business account. Check the photo or initials, full email and profile fields.',
+      'Compare Mira Reads and Studio Fern with Jun Park and suspended North Loft. Check how Reserved Profile and Unclaimed Profile differ.',
+      'In River Club, check Reading by the river, A riverside weekend, recommendations and update times. Open Links & QR and compare the list address with its QR destination.'
+    ],
+    expected: 'Reserved Profile is disconnected. Unclaimed Profile has an unreviewed import and unknown ownership. Published claims and ownership comparisons use separate test data.',
+    links: [['Users', 'users'], ['Accounts', 'accounts'], ['Content', 'content']]
+  },
+  {
+    title: 'Private inspection',
+    steps: [
+      'Open River Club and its Content tab. Choose Inspect as founder, select Support and open inspection. If asked, verify with Test founder and repeat.',
+      'Look for the private draft Winter reading shortlist. Choose End inspection and verify the draft disappears. Inspect again and change accounts or wait for expiry.',
+      'Check Activity for the River Club profile update and Alex Rivera’s sign-in. Review Audit for the purpose and time of inspection.'
+    ],
+    expected: 'Private access is temporary and scoped to one account. There is no way to edit creator content or act as its owner.',
+    links: [['Accounts', 'accounts'], ['Audit', 'audit']]
+  },
+  {
+    title: 'Analytics and health',
+    steps: [
+      'In Analytics compare new users, new accounts and onboarding. Check Visitor activity for Last 7 complete days and Last 30 complete days without filters.',
+      'Open Traffic details. Compare list traffic with profile and QR views. Filter by source, then clear it. Open Map views and sort by Country and Count.',
+      'Check that worldwide views include unknown locations. Review Operations and Audit for freshness and missing data.'
+    ],
+    expected: 'The 7 complete UTC days show 843 views including 178 QR views. The 30 complete days show 2,223 views including 470 QR views. Missing observations stay distinct from zero.',
+    links: [['Analytics', 'analytics'], ['Operations', 'operations'], ['Audit', 'audit']]
+  }
+];
+const records = [];
+const format = date => date.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+function recount() {
+  const done = records.filter(row => row.result.value !== 'Pending').length;
+  document.querySelector('progress').value = done;
+  document.querySelector('#count').textContent = done + ' of 5 reviewed';
+}
+for (const [index, check] of checks.entries()) {
+  const id = 'U0' + (index + 1);
+  const card = document.createElement('details');
+  card.open = !index;
+  // Only static walkthrough copy is inserted as HTML. Notes never enter the DOM as markup.
+  card.innerHTML = `
+    <summary><span class="number">${id}</span>${check.title}<span class="status">Pending</span></summary>
+    <div class="body">
+      <ol>${check.steps.map(step => '<li>' + step + '</li>').join('')}</ol>
+      <p class="expected"><strong>Expected</strong><br>${check.expected}</p>
+      <div class="links">${check.links.map(([name, path]) =>
+          '<a target="_blank" rel="noopener" href="/super-admin' + (path ? '/' + path : '') + '">' + name + '</a>').join('')}</div>
+      <div class="fields">
+        <label>Result
+          <select aria-label="${id} result" autocomplete="off">
+            <option>Pending</option><option>Passed</option><option>Failed</option><option>Blocked</option>
+          </select>
+        </label>
+        <label>Observations
+          <textarea aria-label="${id} observations" autocomplete="off" rows="2" maxlength="1200" placeholder="What did you see?"></textarea>
+        </label>
+      </div>
+    </div>`;
+  const row = { id, check, result: card.querySelector('select'), note: card.querySelector('textarea'), at: '' };
+  const status = card.querySelector('.status');
+  row.result.addEventListener('change', () => {
+    status.textContent = status.dataset.result = row.result.value;
+    row.at = format(new Date());
+    recount();
+  });
+  row.note.addEventListener('input', () => { row.at = format(new Date()); });
+  records.push(row);
+  document.querySelector('#cases').append(card);
+}
+recount();
+document.querySelector('#download').addEventListener('click', () => {
+  const summary = ['Explorers.earth Super Admin', 'Founder walkthrough · Local synthetic rehearsal',
+    document.querySelector('#build-ref').textContent, 'Exported ' + format(new Date()), 'Observations only. Release approval is pending.'];
+  for (const row of records) {
+    summary.push('', row.id + ' · ' + row.check.title + ' · ' + row.result.value,
+      row.at || 'No result recorded', 'Expected outcome', row.check.expected,
+      'Observations', row.note.value.trim() || 'No observations entered');
+  }
+  const url = URL.createObjectURL(new Blob([summary.join('\n')], { type: 'text/plain;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'super-admin-walkthrough.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+</script>
+</body>
+</html>
