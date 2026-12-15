@@ -110,7 +110,8 @@
     "0078_super_admin_reviews",
     "0079_super_admin_decisions",
     "0080_super_admin_moderation",
-    "0081_super_admin_seeding"
+    "0081_super_admin_seeding",
+    "0082_super_admin_seed_identity"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

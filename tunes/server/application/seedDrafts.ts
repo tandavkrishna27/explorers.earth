@@ -42,25 +42,30 @@ const outcome = z.union([
 ]);
 
 export class SeedDraftError extends Error {
-  constructor(readonly code: z.infer<typeof failure> | "unavailable") {
+  constructor(readonly code: z.infer<typeof failure> | "unavailable" | "review" | "existing" | "blocked") {
     super(code);
     this.name = "SeedDraftError";
   }
 }
 
-export function createSeedDrafts(pool: Pool) {
+export function validateSeedWrite(ctx:ClientContext,request:SeedWrite) {
+  const auth = client.safeParse(ctx);
+  if (process.env.NODE_ENV !== "test" || !auth.success) throw new SeedDraftError("forbidden");
+  const input = write.safeParse(request);
+  if (!input.success) throw new SeedDraftError("invalid_input");
+  return {clientId:auth.data.clientId,input:input.data};
+}
+
+// Internal persistence only. External submissions must use prepareDraft.
+export function createSeedDrafts(pool: Pick<Pool,"query">) {
   return {
     async saveDraft(ctx: ClientContext, request: SeedWrite): Promise<SeedRef> {
-      const auth = client.safeParse(ctx);
-      if (process.env.NODE_ENV !== "test" || !auth.success) throw new SeedDraftError("forbidden");
-      const input = write.safeParse(request);
-      if (!input.success) throw new SeedDraftError("invalid_input");
-
+      const {clientId,input}=validateSeedWrite(ctx,request);
       let result: unknown;
       try {
         const { rows } = await pool.query<{ result: unknown }>(
           "SELECT ops.save_seed_draft($1::uuid,$2::jsonb) AS result",
-          [auth.data.clientId, JSON.stringify(input.data)],
+          [clientId, JSON.stringify(input)],
         );
         if (rows.length === 1) result = rows[0].result;
       } catch {

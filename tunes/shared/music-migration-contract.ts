@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0081_super_admin_seeding" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0082_super_admin_seed_identity" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -80,6 +80,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0078_super_admin_reviews",
   "0079_super_admin_decisions",
   "0080_super_admin_moderation",
+  "0081_super_admin_seeding",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -165,6 +166,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0078_super_admin_reviews",
   "0079_super_admin_decisions",
   "0080_super_admin_moderation",
+  "0081_super_admin_seeding",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 
