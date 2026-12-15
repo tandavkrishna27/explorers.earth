@@ -1,5 +1,7 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import type { GeoReport } from "../../../../tunes/shared/admin/metrics";
+import GeographyReport from "./Geography";
 import { session } from '../__tests__/records';
 import { SessionContext } from '../session';
 import { MemoryRouter } from "react-router-dom";
@@ -8,7 +10,7 @@ import { changeLabel } from "./format";
 import { adminFetch } from "../api";
 
 vi.mock("../api", () => ({ adminFetch: vi.fn() }));
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.resetAllMocks(); });
 
 it("shows absolute change against zero and refuses a missing comparison", () => {
   expect(changeLabel(9,0)).toBe("+9");
@@ -83,4 +85,48 @@ it('keeps one linked investigation available independently of pulse and queue di
   expect(vi.mocked(adminFetch).mock.calls.map(([path]) => path)).toEqual(['/inbox']);
   expect(screen.getByText(/Operations unavailable/)).toBeVisible();
   expect(screen.getByText(/Product pulse unavailable/)).toBeVisible();
+});
+
+const countryReport: GeoReport = {
+  asOf:'2026-12-15T12:00:00Z',version:1,retention:'within',coverage:'partial',
+  period:null,filter:{layer:'profiles'},total:28,known:28,
+  rows:[{name:'IN',count:18},{name:'CA',count:10}],
+};
+
+it('refreshes the selected country and drops details if the country is no longer reportable', async () => {
+  vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new Error('Atlas offline')));
+  const {rerender} = render(<GeographyReport report={countryReport}/>);
+  await screen.findByText(/Map unavailable/);
+  const india = screen.getByRole('button',{name:'India'});
+  fireEvent.click(india);
+  expect(screen.getByRole('heading',{name:'India · 18 public profiles'})).toBeVisible();
+  rerender(<GeographyReport report={{...countryReport,rows:[{name:'IN',count:16},{name:'CA',count:12}]}}/>);
+  expect(screen.getByRole('heading',{name:'India · 16 public profiles'})).toBeVisible();
+  expect(india).toHaveAttribute('aria-pressed','true');
+  rerender(<GeographyReport report={{...countryReport,rows:[{name:'CA',count:21},{name:'Other',count:7}]}}/>);
+  expect(screen.queryByText(/India/)).toBeNull();
+  expect(screen.queryByRole('button',{name:'Other'})).toBeNull();
+});
+
+it('shows the direction only on the sorted column and supports both country and count directions', async () => {
+  vi.stubGlobal('fetch',vi.fn().mockRejectedValue(new Error('Atlas offline')));
+  render(<GeographyReport report={countryReport}/>);
+  await screen.findByText(/Map unavailable/);
+  const country = screen.getByRole('button',{name:'Country'});
+  const count = screen.getByRole('button',{name:/^Count( |$)/});
+  function expectOrder(button: HTMLElement, direction: 'ascending'|'descending', first: string) {
+    expect(button.closest('th')).toHaveAttribute('aria-sort',direction);
+    expect(button).toHaveTextContent(direction === 'ascending' ? '↑' : '↓');
+    expect(button === country ? count : country).not.toHaveTextContent(/[↑↓]/);
+    expect(screen.getAllByRole('rowheader')[0]).toHaveTextContent(first);
+  }
+  expectOrder(count,'descending','India');
+  fireEvent.click(country);
+  expectOrder(country,'ascending','Canada');
+  fireEvent.click(country);
+  expectOrder(country,'descending','India');
+  fireEvent.click(count);
+  expectOrder(count,'descending','India');
+  fireEvent.click(count);
+  expectOrder(count,'ascending','Canada');
 });

@@ -73,14 +73,28 @@ function Atlas({rows,selected,select}:{rows:GeoRow[];selected?:GeoRow;select:(ro
 }
 
 export default function GeographyReport({ report }: { report:GeoReport }) {
-  const [selected,select] = useState<GeoRow>();
-  const [order,sort] = useState<'count'|'country'|'ascending'>('count');
+  const [country,setCountry] = useState<string>();
+  const [order,sort] = useState<{column:'Country'|'Count'; ascending:boolean}>({column:'Count',ascending:false});
   const [tableOnly,setTable] = useState(false);
   const layer = report.filter.layer ?? 'views';
   const {rows,total,known} = report;
-  const sorted = rows.map((row,index) => ({row,rank:index+1})).sort((a,b) =>
-    order === 'count' ? b.row.count-a.row.count : order === 'ascending' ? a.row.count-b.row.count :
-      getCountryName(a.row.name).localeCompare(getCountryName(b.row.name)));
+  // Only the latest aggregate may supply counts, trends and eligible countries.
+  const selected = rows.find(row => row.name === country && active(row));
+  const select = (row?:GeoRow) => setCountry(row?.name);
+  const sorted = rows.map((row,index) => ({row,rank:index+1})).sort((a,b) => {
+    const difference = order.column === 'Count' ? a.row.count-b.row.count :
+      getCountryName(a.row.name).localeCompare(getCountryName(b.row.name));
+    return order.ascending ? difference : -difference;
+  });
+  function sortable(column: typeof order.column) {
+    const current = order.column === column;
+    const ascending = current ? !order.ascending : column === 'Country';
+    return <th aria-sort={current ? order.ascending ? 'ascending' : 'descending' : undefined}>
+      <button className="quiet" onClick={() => sort({column,ascending})}>
+        {column}{current && <span aria-hidden="true">{order.ascending ? '↑' : '↓'}</span>}
+      </button>
+    </th>;
+  }
   return <section className="panel stack">
     <div className="between">
       <h2>{names[layer]} by country</h2>
@@ -116,9 +130,8 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
       <div className="m-table">
         <table>
           <thead><tr><th>#</th>
-            <th aria-sort={order==='country' ? 'ascending' : 'none'}><button className="quiet" onClick={() => sort('country')}>Country</button></th>
-            <th aria-sort={order==='count' ? 'descending' : order==='ascending' ? 'ascending' : 'none'}>
-              <button className="quiet" onClick={() => sort(order==='count' ? 'ascending' : 'count')}>Count {order==='ascending' ? '↑' : '↓'}</button></th>
+            {sortable('Country')}
+            {sortable('Count')}
             <th>Share</th></tr></thead>
           <tbody>{sorted.map(({row,rank}) => <tr key={row.name}>
             <td>{rank}</td><th scope="row">{active(row) ?

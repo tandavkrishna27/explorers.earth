@@ -93,6 +93,7 @@ async function fixture(context: BrowserContext, support = false, reviews: HoldRo
         if (!active) return route.fulfill({ status: 401 });
         if (key === '/logout') { active = false; return route.fulfill({ status: 204 }); }
         if (key === '/inspections/close') return route.fulfill({ status: 204 });
+        if (key === '/analytics') replies[key] = { ...(replies[key] as object), filter: route.request().postDataJSON() };
         if (key === '/holds/query') replies[key] = reviewPage(reviews, route.request().postDataJSON());
         if (listHeld && key === '/content/query') replies[key] = route.request().postDataJSON().inspectionId === 'scope-a'
           ? { ...group([item]), restrictedCount: 0 } : { ...group([]), restrictedCount: 1 };
@@ -209,9 +210,15 @@ for (const width of [390, 1430]) {
     await page.goto(base + '/analytics');
     await expect(page.getByRole('heading', { name: 'Public inventory' })).toBeVisible();
     await layout(page, 'analytics');
+    await page.getByLabel('Date range').selectOption('30');
+    await expect(page).toHaveURL(/analytics\?.*range=30/);
     await page.getByRole('link', { name: 'Traffic details' }).click();
+    await expect(page.getByRole('link', { name: 'Map views' })).toBeVisible();
     await page.getByLabel('Chart metric').selectOption('qr');
     await expect(page.getByRole('heading', { name: 'QR views by UTC day' })).toBeVisible();
+    await expect(page).toHaveURL(/analytics\/traffic\?.*range=30/);
+    await page.getByLabel('Date range').selectOption('7');
+    await expect(page).toHaveURL(/analytics\/traffic\?.*range=7/);
     await page.getByRole('link', { name: 'Map views' }).click();
     await expect(page.getByRole('heading', { name: 'Views by country' })).toBeVisible();
     if (width > 700) {

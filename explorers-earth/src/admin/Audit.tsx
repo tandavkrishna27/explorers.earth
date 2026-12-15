@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { uuid } from 'zod/mini';
 import { Link, useLocation } from 'react-router-dom';
 import type { Page } from '../../../tunes/shared/admin/contracts';
 import { Coverage, Header, Pages, Waiting } from './Common';
@@ -16,6 +18,7 @@ function timestamp(date: string | undefined) {
 
 export function Audit() {
   const { search } = useLocation();
+  const [problem, setProblem] = useState('');
   const initial = new URLSearchParams(search).get('filter');
   const [filter, select] = useMemory('audit:' + search, initial && Object.prototype.hasOwnProperty.call(tabs, initial) ? initial : 'all');
   const [values, apply] = useMemory<Record<string, string>>('audit:fields', {});
@@ -30,19 +33,34 @@ export function Audit() {
         onClick={() => { pages.reset(); select(key); }}>{title}</button>)}</div>
     <details className="panel">
       <summary>Filter events {Object.keys(values).length ? '(' + Object.keys(values).length + ')' : ''}</summary>
-      <form className="stack" key={JSON.stringify(values)} onSubmit={e => {
+      <form className="stack" onChange={() => setProblem('')} key={JSON.stringify(values)} onSubmit={e => {
         e.preventDefault();
         const active: Record<string,string> = {};
         new FormData(e.currentTarget).forEach((v,k) => {if (String(v).trim()) active[k] = String(v).trim();});
+        const validTime = (value: string) => /^\d{4}-/.test(value) && Number.isFinite(Date.parse(value + 'Z'));
+        if ([active.from, active.to].some(value => value && !validTime(value))) {
+          setProblem('Enter a valid UTC date and time with a four-digit year.');
+          return;
+        }
+        if (active.from && active.to && Date.parse(active.from+'Z') >= Date.parse(active.to+'Z')) {
+          setProblem('The end time must be later than the start time.');
+          return;
+        }
+        if (active.ticket && !uuid().safeParse(active.ticket).success) {
+          setProblem('Enter the full ticket ID, including the hyphens, or clear the Ticket ID field.');
+          return;
+        }
+        setProblem('');
         pages.reset(); apply(active);
       }}>
         <div className="row">{Object.entries(fields).map(([key, title]) => <label key={key} style={{display:'grid',gap:4,minWidth:0,maxWidth:'100%'}}>
           {title}<input autoComplete="off" type={['from','to'].includes(key) ? 'datetime-local' : 'text'} name={key}
             maxLength={160} defaultValue={values[key] ?? ''} style={{minWidth:0,maxWidth:'100%'}} />
         </label>)}</div>
+        {problem && <p role="alert">{problem} Filters haven’t been applied.</p>}
         <div className="row">
           <button type="submit" className="primary">Apply filters</button>
-          <button type="reset" onClick={()=>{pages.reset(); apply({});}}>Clear</button>
+          <button type="reset" onClick={()=>{setProblem(''); pages.reset(); apply({});}}>Clear</button>
         </div>
       </form>
     </details>

@@ -52,3 +52,74 @@ it('opens a record by keyboard from global search and restores the trigger on Es
   fireEvent.keyDown(field, { key: 'Enter' });
   expect(await screen.findByText(river.bio!)).toBeVisible();
 });
+
+it('keeps each tab count filtered while showing only the current directory’s active filter indicator', async () => {
+  openApp('/accounts', {
+    '/lookup': ({ type, blocked }: { type?: string; blocked?: boolean }) => ({
+      ...lookup, accounts: { ...lookup.accounts, total: type === 'Business' ? 1 : 12 },
+      users: { ...lookup.users, total: blocked ? 1 : 7 },
+    }),
+  });
+  fireEvent.click(await screen.findByText('Filters'));
+  fireEvent.change(screen.getByLabelText('Account type'), { target: { value: 'Business' } });
+  await screen.findByRole('link', { name: 'Accounts · 1' });
+  expect(screen.getByText('Filters · Active')).toBeVisible();
+  fireEvent.click(screen.getByRole('link', { name: 'Users · 7' }));
+  await screen.findByRole('link', { name: /Alex Rivera/ });
+  expect(screen.getByRole('link', { name: 'Accounts · 1' })).toBeVisible();
+  expect(screen.getByText('Filters')).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'true' } });
+  await screen.findByRole('link', { name: 'Users · 1' });
+  fireEvent.click(screen.getByRole('link', { name: 'Accounts · 1' }));
+  await screen.findByRole('link', { name: /River Club/ });
+  expect(screen.getByLabelText('Account type')).toHaveValue('Business');
+  expect(screen.getByRole('link', { name: 'Users · 1' })).toBeVisible();
+});
+
+it('keeps a manager filter out of the Users summary and preserves it when resetting login filters', async () => {
+  openApp('/users?managerState=conflict');
+  await screen.findByRole('link', { name: /Alex Rivera/ });
+  expect(screen.queryByText('Filters · Active')).toBeNull();
+  fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'false' } });
+  expect(screen.getByText('Filters · Active')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Accounts · 1' }));
+  expect(await screen.findByLabelText('Manager')).toHaveValue('conflict');
+});
+
+it('does not claim an empty directory when some results are missing', async () => {
+  openApp('/accounts', {
+    '/lookup': { ...lookup, accounts: { ...group([]), coverage: 'partial' } },
+  });
+  expect(await screen.findByText(/Some records are missing/)).toBeVisible();
+  expect(screen.queryByText(/No matching accounts/)).toBeNull();
+});
+
+it('identifies managed accounts with identical names by username in user results', async () => {
+  const [first] = alex.accounts;
+  openApp('/users', { '/lookup': {
+    ...lookup, users: group([{ ...alex, accounts: [first, { ...first, id: 'second', handle: 'river-north' }] }]),
+  } });
+  const row = await screen.findByRole('link', { name: /Alex Rivera/ });
+  expect(row).toHaveTextContent(/River Club.*@river\b.*River Club.*@river-north/);
+});
+
+it('preserves the account cursor when switching tabs and applying only a user filter', async () => {
+  openApp('/accounts', {
+    '/lookup': ({ accountCursor }: { accountCursor?: string }) => ({
+      ...lookup, accounts: accountCursor === '25'
+        ? { ...group([{ ...river, name: 'Next Club' }]), total: 26 }
+        : { ...lookup.accounts, total: 26, next: '25' },
+    }),
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+  await screen.findByRole('link', { name: /Next Club/ });
+  fireEvent.click(screen.getByRole('link', { name: 'Users · 1' }));
+  await screen.findByRole('link', { name: /Alex Rivera/ });
+  fireEvent.click(screen.getByText('Filters'));
+  fireEvent.change(screen.getByLabelText('Login'), { target: { value: 'false' } });
+  fireEvent.click(await screen.findByRole('link', { name: 'Accounts · 26' }));
+  await screen.findByRole('link', { name: /Club/ });
+  expect(screen.getByText('Page 2')).toBeVisible();
+  expect(screen.getByRole('link', { name: /Next Club/ })).toBeVisible();
+});

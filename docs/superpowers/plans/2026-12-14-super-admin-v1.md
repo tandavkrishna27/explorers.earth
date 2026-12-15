@@ -12,6 +12,12 @@
 
 **How to use this plan.** Start with F1 and follow the dependency table. Tasks are grouped by workstream. S4 runs before Q1. The [test and release matrix](./2026-12-14-super-admin-v1-tests.md) defines proof for every acceptance case. Read the engineering review at the end before allocating branches. Record release evidence separately from local verification.
 
+## Review sequence agreed with the founder
+
+Engineering performs Phase 1 independently using the running synthetic dashboard. Proceed from the verified read workflows to Phase 2 implementation on isolated fixtures and Phase 3 release preparation. Schedule **one combined founder walkthrough** after those phases. Intermediate engineering checks do not require the founder to repeat each flow. Record the founder’s decision only after the joint review.
+
+Keep the read pilot isolated from write routes. Build and test future commands in a separate, disabled configuration. Live ownership changes remain off pending the separate Identity plan. Keep real authentication checks and production activation distinct from local testing. The release decision still requires evidence for every enabled operation.
+
 ## Local implementation status
 
 | Work | Evidence | Remaining gate |
@@ -580,7 +586,7 @@ npm --prefix explorers-earth run test:unit -- src/admin/__tests__/R4.test.tsx
 
 **Depends on** F3–F5, R2. Ship the audit reader for the pilot. Enable mutation handlers later by family.
 
-**Split this task at Q1.** R5a delivers the authorized audit reader, filters, empty states and a fixture test for audit reads across grants. Commit it separately with `git commit -m "Expose authorized founder activity without mutation routes"`. R5b adds preview, commit and receipt tests and handlers after Q1. No command routes ship in the read pilot.
+**Split this task at Q1.** R5a delivers the authorized audit reader, filters, empty states and a fixture test for audit reads across grants. Commit it separately with `git commit -m "Expose authorized founder activity without mutation routes"`. R5b can proceed in isolation after the Phase 1 engineering review. Rehearse preview, commit and receipts on synthetic records only. No command routes ship in the read pilot.
 
 - [ ] For R5a add a read fixture to `tunes/server/test/admin/R5.integration.test.ts` and the Audit screen assertions to `explorers-earth/src/admin/__tests__/R5.test.tsx`. Run just those two suites from the block below before and after wiring `GET /audit`. Verify pagination, access versus decision filters, rejected cross-environment lookup and a 404 for the absent preview route. Add the remaining test file and command cases in R5b.
 
@@ -896,7 +902,7 @@ git commit -m "Enforce active holds on public reads and event intake"
 
 ### Task S6. Hide, check and release one restriction
 
-**Read-only portion.** The records capability uses `POST /holds/query` in `tunes/server/admin/lookup.ts`. The existing founder reader checks the session and records each successful page in the same transaction. See `S6.integration.test.ts`, the dashboard's `__tests__/S6.test.tsx` and the [U02 walkthrough](./2026-12-15-super-admin-uat.md#restriction-review-rehearsal). The remaining work requires Q1 acceptance and R5b. Keep all command routes absent during the pilot.
+**Read-only portion.** The records capability uses `POST /holds/query` in `tunes/server/admin/lookup.ts`. The existing founder reader checks the session and records each successful page in the same transaction. See `S6.integration.test.ts`, the dashboard's `__tests__/S6.test.tsx` and the [U02 walkthrough](./2026-12-15-super-admin-uat.md#restriction-review-rehearsal). The command implementation depends on R5b. Release requires the combined founder acceptance. Keep all command routes absent during the pilot.
 
 **Post-pilot files and interfaces**
 

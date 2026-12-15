@@ -25,7 +25,7 @@ function UserResult({ row }: { row: UserRow }) {
   return <ResultLink memory="users" to={'/users/' + row.id}>
     <Avatar name={row.name} profile={row} />
     <div><strong>{row.name}</strong><small>{row.email}</small>{match[row.matchedBy] && <small>{match[row.matchedBy]}</small>}</div>
-    <div>{row.accounts.map(a => a.name).join(', ') || 'No current account'}
+    <div>{row.accounts.map(a => a.handle ? a.name + ' @' + a.handle : a.name).join(', ') || 'No current account'}
       <small>{row.providers.join(', ') || 'Provider unknown'} · {row.verified ? 'Verified' : 'Unverified'}</small></div>
     <div><span className={row.blocked ? 'badge bad' : 'badge good'}>{row.blocked ? 'Blocked' : 'Active'}</span>
       <small>Joined {utc(row.createdAt)}</small></div>
@@ -47,14 +47,20 @@ export function Directory() {
   const { pathname, search } = useLocation();
   const users = pathname === '/users';
   const [filter, setFilter] = useMemory<LookupInput>('directory:' + search, initialFilters(search));
-  const pages = usePages('directory:' + pathname, filter);
+  const { query, from, to, linked, blocked, type, managerState, onboarding, status, held } = filter;
+  const dates = compact({ from, to });
+  const accountFilters = compact({ type, managerState, onboarding, status, held });
+  const userFilters = compact({ linked, blocked });
+  const applied = { ...dates, ...(users ? userFilters : accountFilters) };
+  const pages = usePages('directory:' + pathname + search, { query, ...applied });
   function change(next: Partial<LookupInput>) {
     pages.reset();
     setFilter({ ...filter, ...next });
   }
-  const { query, from, to, linked, blocked, type, managerState, onboarding, status, held } = filter;
-  const result = useLookup({ query: query.trim(), ...compact({ from, to }), ...compact(users
-    ? { linked, blocked, userCursor: pages.cursor } : { type, managerState, onboarding, status, held, accountCursor: pages.cursor }) });
+  // The API computes both tab counts independently. Keep both sets of filters
+  // on the request and paginate only the visible results.
+  const result = useLookup({ query: query.trim(), ...dates, ...accountFilters, ...userFilters,
+    ...(users ? { userCursor: pages.cursor } : { accountCursor: pages.cursor }) });
   const data = result.data;
   const page = users ? data?.users : data?.accounts;
   const count = (kind: 'accounts' | 'users') => data?.[kind].coverage === 'complete' ? ' · ' + data[kind].total : '';
@@ -70,7 +76,7 @@ export function Directory() {
         <input type="search" aria-label="Search name, username, email or link" placeholder="Name, @username, email or link"
           value={query} autoComplete="off" onChange={e => change({ query: e.target.value })} /></div>
       <details className="filter-box" open={!!search || undefined}>
-        <summary>Filters{Object.values(compact({ ...filter, query: '', type: '' })).length > 0 && ' · Active'}</summary>
+        <summary>Filters{Object.keys(applied).length > 0 && ' · Active'}</summary>
         <div className="filters">
         {users ? <>
           <Select name="Login" value={blocked} set={toggle('blocked')} choices={{ '': 'Any status', false: 'Active', true: 'Blocked' }} />
@@ -87,7 +93,10 @@ export function Directory() {
           <Select name="Holds" value={held} set={toggle('held')} choices={{ '': 'Any', true: 'On hold', false: 'No holds' }} />
         </>}
         <Dates values={filter} change={change} />
-        <button className="quiet" onClick={() => { pages.reset(); setFilter({ query: '' }); }}>Reset filters</button>
+        <button className="quiet" onClick={() => {
+          pages.reset();
+          setFilter({ query: '', ...(users ? accountFilters : userFilters) });
+        }}>Reset filters</button>
         </div>
       </details>
     </section>
@@ -96,7 +105,7 @@ export function Directory() {
       {page.coverage !== 'unavailable' && <section className="panel results">
         <div className="result-head"><span>{users ? 'User' : 'Account'}</span><span>{users ? 'Managed account' : 'Manager'}</span>
           <span>{users ? 'Login · Joined' : 'Visibility · Updated'}</span></div>
-        {!page.items.length ? <p className="empty">No matching {users ? 'users' : 'accounts'}.</p>
+        {!page.items.length ? page.coverage === 'complete' && <p className="empty">No matching {users ? 'users' : 'accounts'}.</p>
           : users ? data.users.items.map(row => <UserResult key={row.id} row={row} />)
             : data.accounts.items.map(row => <AccountResult key={row.id} row={row} />)}
         <Pages pages={pages} next={page.next} />

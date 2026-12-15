@@ -4,6 +4,24 @@
 
 **When** Run the relevant rows at every change. Run all read flows on the Q1 release artifact and all enabled operations again at Q2. Repeat after any material fix, role change or restore. Keep unavailable features disabled. An automated test, a prototype and a synthetic database run each provide useful evidence. Only a founder walkthrough of a running candidate counts as founder acceptance.
 
+## Combined review
+
+The founder requested one joint review after all three phases. Engineering runs U01–U05 during Phase 1 and continues with the applicable Phase 2 and 3 checks independently. During the joint session, revisit the core read paths alongside the supported operations and recovery checks on the same candidate. Keep unapproved live ownership changes disabled. Mark any unavailable scenario as blocked and leave the founder decision pending until reviewed.
+
+### Phase 1 engineering review · 15 December 2026
+
+Use the built private entry and the local HTTPS pilot with disposable PostgreSQL 15. The guided run in `tunes/server/test/uat/interactive.integration.test.ts` includes `reviewDailyWork.ts`. Synthetic Google responses and local records exercise the screens without changing a real user or grant.
+
+| Area | Observations and regression coverage |
+| --- | --- |
+| Today and Operations | Follow the diagnostics link, check service and maintenance sections, distinguish unavailable support from an empty queue, and open the due review. |
+| Users and accounts | Search and compare profiles. Preserve each tab’s filters, count and pagination independently. Show handles to distinguish accounts with the same display name. |
+| Content and links | Download the test QR code. Check the private draft appears only during an explicit inspection. Explain restricted counts and avoid an empty-state claim on partial results. |
+| Analytics and maps | Compare 843 views and 178 QR views over seven complete UTC days with 2,223 and 470 over thirty. Open Traffic and change back to seven days. The map includes India with 273 views and Unknown with 92. Country sorting and refreshed selections have separate regression tests. |
+| Audit and Settings | Keep the last good results when a time interval or ticket ID is invalid. Clear the error, open access history, check the approved Google account and current session at phone width, and confirm lock applies across tabs. |
+
+The filter tests now wait until the destination report is rendered. The browser fixture returns the requested range, which prevents a hard-coded seven-day response from hiding navigation errors. The documented rehearsal covers engineering QA. The joint founder decision is still pending.
+
 ## Before a run
 
 1. Record the source SHA, image digest, browser bundle hashes, migration head, enabled flags and synthetic fixture version. Use the isolated rehearsal hostname with a test issuer, encrypted test secrets and a disposable PostgreSQL 15 instance. Refuse a production hostname or credentials. Keep outgoing mail, notifications, analytics exports and real identity providers disconnected.

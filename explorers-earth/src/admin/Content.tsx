@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { HeldContentHint, HoldReviews, ReviewTabs } from './HoldReviews';
 import type { ContentFilter, ContentPage, ContentRow } from '../../../tunes/shared/admin/records';
 import { Avatar, Coverage, Dates, Header, Pages, ResultLink, Select, Waiting } from './Common';
+import { useAdmin } from './session';
 import { categories, compact, itemPath, label, useMemory, usePages, useRead, utc } from './ui';
 
 const types = { '': 'All content', list: 'Lists', guide: 'Guides', recommendation: 'Recommendations' };
@@ -42,6 +43,7 @@ export function Content(props: LibraryProps) {
 
 function Library({ accountId, inspectionId }: LibraryProps) {
   const { search } = useLocation();
+  const { session } = useAdmin();
   const key = 'library:' + (accountId ?? search);
   const [filter, set] = useMemory<ContentFilter>(key, seededFilters(search));
   const pages = usePages(key + ':pages', filter);
@@ -90,12 +92,16 @@ function Library({ accountId, inspectionId }: LibraryProps) {
         {held && !inspectionId && <HeldContentHint accountId={accountId ?? filter.accountId} type={type} />}
         <div className="between">
           <strong>{data.coverage === 'complete' ? data.total + (data.total === 1 ? ' result' : ' results') : 'Available results'}</strong>
-          {!inspectionId && data.restrictedCount !== 0 && <small>{data.restrictedCount ?? 'Unknown number of'} restricted · Inspect on the account to view</small>}
+          {!inspectionId && <small>
+            {data.restrictedCount === null ? 'Public content only' : data.restrictedCount + ' restricted across this account'}
+            {data.restrictedCount !== 0 && (session.capabilities.includes('privateInspection')
+              ? ' · Inspect on the account to view private content' : ' · Private inspection is unavailable')}
+          </small>}
         </div>
         <section className="panel results">
           <div className="result-head"><span>Title · Owner</span><span>Type · Size</span><span>Visibility · Updated</span></div>
           {data.items.length ? data.items.map(row => <ContentResult key={row.type + row.id} row={row} memory={key} />)
-            : <p className="empty">No matching content available.</p>}
+            : data.coverage === 'complete' && <p className="empty">No matching content available.</p>}
           <Pages pages={pages} next={data.next} />
         </section>
       </>}

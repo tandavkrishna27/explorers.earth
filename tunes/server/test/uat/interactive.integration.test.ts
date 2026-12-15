@@ -1,3 +1,4 @@
+import { reviewDailyWork } from "./reviewDailyWork";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { it, describe, expect } from "vitest";
@@ -103,6 +104,7 @@ describe.skipIf(!built && !manual)("Q1 founder walkthrough on the built dashboar
       await draft.waitFor({state:"detached"});
       await page.getByRole("link",{name:"Back to reviews"}).click();
       await page.getByRole("link",{name:/List.*River Club/}).waitFor();
+      await reviewDailyWork(page);
       await guide.getByLabel("U01 observations").fill("Synthetic run only");
       const download=guide.waitForEvent("download",{timeout:5000});
       await guide.getByRole("button",{name:"Download notes"}).click();
