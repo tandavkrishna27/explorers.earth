@@ -1,3 +1,5 @@
+import { resolveMaintenanceAdmission } from "../config/maintenance";
+import {readPhase1Flags} from '../config/phase1';
 import {startAnalyticsMaintenance} from '../application/analyticsMaintenance';
 import { createServer, type Server } from "node:http";
 import pg, { type Pool } from "pg";
@@ -20,30 +22,13 @@ export interface CanonicalStartupOptions {
   port?: number;
 }
 
-/** Recovery-only pause for the two maintenance loops. Both reach object storage:
- *  the account lifecycle loop deletes objects for pending deletions
- *  (accountLifecycleMaintenance.ts) and the lazy media sweeper deletes the bytes of
- *  any ready asset with no remaining references (mediaRepository.ts `abandoned`).
- *  Booting against a database restored to an earlier point than the bucket would
- *  therefore destroy bytes the restore is trying to preserve.
- *
- *  A truthy-string check is deliberately rejected: an accidental
- *  EXPLORERS_MAINTENANCE_PAUSED=1 left in production would silently stop every
- *  account deletion, which is a legal obligation, so only the exact
- *  acknowledgement is honoured and anything else is a hard startup failure. */
-export function resolveMaintenanceAdmission(environment: Environment): { paused: boolean } {
-  const value = environment.EXPLORERS_MAINTENANCE_PAUSED;
-  if (value === undefined) return { paused: false };
-  if (value !== "RESTORE_IN_PROGRESS") {
-    throw new Error("EXPLORERS_MAINTENANCE_PAUSED must be absent or exactly RESTORE_IN_PROGRESS");
-  }
-  return { paused: true };
-}
+export { resolveMaintenanceAdmission };
 
 export async function startCanonicalServer(
   environment: Environment,
   options: CanonicalStartupOptions = {},
 ): Promise<{ httpServer: Server; shutdown: () => Promise<void> }> {
+  readPhase1Flags(environment);
   const maintenanceAdmission = resolveMaintenanceAdmission(environment);
   const config = resolveExplorersAuthConfig(environment);
   const appEnrichmentChoices=resolveAppProviderOwnerChoices(environment);

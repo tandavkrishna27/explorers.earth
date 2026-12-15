@@ -3,7 +3,31 @@ import type { Pool } from "pg";
 const capabilityRole = "music_runtime";
 const safeRoleName = /^[a-z_][a-z0-9_]{1,62}$/;
 const safePassword = /^[A-Za-z0-9_-]{43,256}$/;
+const phase1StagedTables = [
+  "access_grants",
+  "binding_history",
+  "change_events",
+  "claim_authorities",
+  "claim_proofs",
+  "content_targets",
+  "deliveries",
+  "invitations",
+  "profile_claims",
+  "profile_editions",
+  "resource_access",
+  "share_links",
+];
+const phase1OwnerOnlyFunctions = [
+  "guard_phase1_claim()",
+  "guard_phase1_command_insert()",
+  "guard_phase1_event()",
+  "guard_phase1_target()",
+  "phase1_default_policy()",
+  "retire_phase1_commands(integer)",
+];
+const phase1Completion = "complete_phase1_command(uuid,uuid,bigint)";
 const expectedRuntimeTables = [
+  "access_grants",
   "account_category_content_state",
   "account_category_pin_state",
   "account_category_settings",
@@ -36,10 +60,14 @@ const expectedRuntimeTables = [
   "auth_session",
   "auth_user",
   "auth_verification",
+  "binding_history",
   "book_entity_details",
   "book_recommendation_context",
   "canonical_music_numeric_retirements",
   "category_recommendation_pins",
+  "change_events",
+  "claim_authorities",
+  "claim_proofs",
   "collection_items",
   "collection_list_links",
   "collection_location_links",
@@ -48,8 +76,10 @@ const expectedRuntimeTables = [
   "collection_slug_redirects",
   "collections",
   "command_receipts",
+  "content_targets",
   "creator_accounts",
   "deletion_feedback",
+  "deliveries",
   "email_logs",
   "email_suppressions",
   "email_templates",
@@ -62,6 +92,7 @@ const expectedRuntimeTables = [
   "guide_section_photos",
   "guide_sections",
   "initial_account_bindings",
+  "invitations",
   "media_assets",
   "media_objects",
   "movie_entity_details",
@@ -95,6 +126,8 @@ const expectedRuntimeTables = [
   "playlists",
   "product_entity_details",
   "product_recommendation_context",
+  "profile_claims",
+  "profile_editions",
   "profile_feed_items",
   "profile_media",
   "recommendation_app_screenshots",
@@ -105,9 +138,11 @@ const expectedRuntimeTables = [
   "recommendation_place_photos",
   "recommendation_taxonomy",
   "recommendations",
+  "resource_access",
   "sample_seeding_receipts",
   "seo_settings",
   "session",
+  "share_links",
   "songs",
   "system_settings",
   "taxonomy_catalogs",
@@ -223,7 +258,10 @@ const expectedRuntimeFunctions = [
   "guard_movie_genres()",
   "guard_movie_media()",
   "guard_person_entity_details()",
+  "guard_phase1_claim()",
   "guard_phase1_command_insert()",
+  "guard_phase1_event()",
+  "guard_phase1_target()",
   "guard_place_collection_details()",
   "guard_place_context_kind()",
   "guard_place_entity_details()",
@@ -246,6 +284,7 @@ const expectedRuntimeFunctions = [
   "lock_taxonomy_tree()",
   "music_compact_publication_operations(integer)",
   "music_lookup_publication_operation_archive(integer,text)",
+  "phase1_default_policy()",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",
   "purge_expired_analytics_events(integer)",
@@ -708,8 +747,9 @@ export async function provisionMusicRuntimeLogin(
       ON canonical_music_numeric_retirements FROM ${capabilityRole}`);
     await client.query(`GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${capabilityRole}`);
     await client.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${capabilityRole}`);
+    await client.query(`REVOKE ALL ON ${phase1StagedTables.join(",")} FROM ${capabilityRole}`);
+    await client.query(`REVOKE EXECUTE ON FUNCTION ${phase1OwnerOnlyFunctions.join(",")} FROM ${capabilityRole}`);
     await client.query(`REVOKE UPDATE,DELETE ON command_receipts FROM ${capabilityRole}`);
-    await client.query(`REVOKE EXECUTE ON FUNCTION guard_phase1_command_insert(),retire_phase1_commands(integer) FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_collection_mutation_state FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_pin_validation_dirty,places_chunk_validation_dirty FROM ${capabilityRole}`);
     await client.query(`REVOKE UPDATE,TRUNCATE,REFERENCES,TRIGGER ON place_pin_draft_chunks,place_pin_draft_items FROM ${capabilityRole}`);
@@ -974,9 +1014,13 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     SELECT c.relname || '.' || t.tgname AS guard
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
-      AND t.tgname IN ('command_receipts_pending')
+      AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy','change_events_immutable','profile_claims_approval')
     ORDER BY 1`)).rows.map(row => row.guard);
-  if (!sameRuntimeInventory(guards, ["command_receipts.command_receipts_pending"])) {
+  if (!sameRuntimeInventory(guards, [
+    "change_events.change_events_immutable","command_receipts.command_receipts_pending",
+    "content_targets.content_targets_default_policy","content_targets.content_targets_immutable",
+    "profile_claims.profile_claims_approval",
+  ])) {
     throw new Error("Phase 1 trigger checks failed");
   }
   const tableRows = (await runtimePool.query<{
@@ -998,7 +1042,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
   if (!sameRuntimeInventory(tableRows.map((row) => row.object_name), expectedRuntimeTables)
       || tableRows.some((row) => row.object_owner !== approvedOwnerRole)
       || tableRows.some((row) => {
-    const expected = ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
+    const expected = phase1StagedTables.includes(row.object_name) || ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
       ? [false,false,false,false]
       : row.object_name === "app_enrichment_snapshots" || row.object_name === "app_enrichment_entitlements"
       ? [true, false, false, false]
@@ -1076,7 +1120,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       || functionRows.some((row) => row.object_owner !== (row.function_signature.startsWith("app_enrichment_worker_") ? "app_enrichment_worker_owner" : row.function_signature.startsWith("app_enrichment_retention_") ? "app_enrichment_retention_owner" : approvedOwnerRole) || row.can_execute
         !== (row.function_signature !== "provision_music_runtime_login(name,text)"
           && !/^explorers_content_revision_(insert|update|delete|lifecycle)\(\)$/.test(row.function_signature)
-          && !["guard_phase1_command_insert()", "retire_phase1_commands(integer)"].includes(row.function_signature)
+          && !phase1OwnerOnlyFunctions.includes(row.function_signature)
           && !row.function_signature.startsWith("explorers_place")
           && !row.function_signature.startsWith("app_enrichment_")
           && !["lock_recommendation_taxonomy_catalog()","validate_explorers_taxonomy_catalogs()","guard_explorers_taxonomy_catalogs()","guard_taxonomy_import_receipt_immutable()","refuse_person_suppression_audit_change()","guard_movie_details()","guard_movie_genres()","lock_movie_genre_parent()","guard_movie_media()","lock_movie_media_parent()","validate_movie_media(uuid)","guard_taxonomy_tree()","lock_taxonomy_tree()","validate_movie_context(uuid,text,bigint[])","guard_movie_context()","guard_recommendation_taxonomy()","lock_recommendation_taxonomy_parent()"].includes(row.function_signature)
@@ -1085,32 +1129,45 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     throw new Error("runtime database privilege matrix is unsafe");
   }
 
+  // Effective runtime privileges above cannot see grants to unrelated roles.
+  // On Phase 1 objects only the verified owner and the three receipt permissions are allowed.
   const unexpectedSources = Number((await runtimePool.query<{ count: string }>(`WITH principals AS (
       SELECT
         (SELECT oid FROM pg_roles WHERE rolname=$1) AS login_oid,
         (SELECT oid FROM pg_roles WHERE rolname=$2) AS capability_oid
     ), grants AS (
-      SELECT acl.grantee,acl.is_grantable FROM pg_database database
+      SELECT acl.grantee,acl.is_grantable,false AS phase1_nonowner,false AS runtime_allowed FROM pg_database database
         CROSS JOIN LATERAL aclexplode(COALESCE(database.datacl,acldefault('d',database.datdba))) acl
         WHERE database.datname=current_database()
       UNION ALL
-      SELECT acl.grantee,acl.is_grantable FROM pg_namespace namespace
+      SELECT acl.grantee,acl.is_grantable,false,false FROM pg_namespace namespace
         CROSS JOIN LATERAL aclexplode(COALESCE(namespace.nspacl,acldefault('n',namespace.nspowner))) acl
         WHERE namespace.nspname='public'
       UNION ALL
-      SELECT acl.grantee,acl.is_grantable FROM pg_class class
+      SELECT acl.grantee,acl.is_grantable,
+        class.relname=ANY($3::name[]) AND acl.grantee<>class.relowner,
+        class.relname='command_receipts' AND acl.privilege_type IN ('SELECT','INSERT')
+      FROM pg_class class
         JOIN pg_namespace namespace ON namespace.oid=class.relnamespace
         CROSS JOIN LATERAL aclexplode(COALESCE(class.relacl,
           acldefault(CASE WHEN class.relkind='S' THEN 's'::\"char\" ELSE 'r'::\"char\" END,class.relowner))) acl
         WHERE namespace.nspname='public' AND class.relkind IN ('r','p','v','m','f','S')
       UNION ALL
-      SELECT acl.grantee,acl.is_grantable FROM pg_proc procedure
+      SELECT acl.grantee,acl.is_grantable,
+        procedure.oid::regprocedure::text=ANY($4::text[]) AND acl.grantee<>procedure.proowner,
+        procedure.oid::regprocedure::text=$5 AND acl.privilege_type='EXECUTE'
+      FROM pg_proc procedure
         JOIN pg_namespace namespace ON namespace.oid=procedure.pronamespace
         CROSS JOIN LATERAL aclexplode(COALESCE(procedure.proacl,acldefault('f',procedure.proowner))) acl
         WHERE namespace.nspname='public'
     ) SELECT count(*)::text AS count FROM grants,principals
       WHERE grants.grantee=0 OR grants.grantee=principals.login_oid
-        OR (grants.grantee=principals.capability_oid AND grants.is_grantable)`, [loginRole, capabilityRole])).rows[0]?.count ?? "1");
+        OR (grants.grantee=principals.capability_oid AND grants.is_grantable)
+        OR (grants.phase1_nonowner AND (NOT grants.runtime_allowed
+          OR grants.grantee IS DISTINCT FROM principals.capability_oid))`, [
+    loginRole, capabilityRole, ["command_receipts", ...phase1StagedTables],
+    [phase1Completion, ...phase1OwnerOnlyFunctions], phase1Completion,
+  ])).rows[0]?.count ?? "1");
   if (unexpectedSources !== 0) throw new Error("runtime database privilege grant source is unsafe");
 
   const columnAclCount = Number((await runtimePool.query<{ count: string }>(`SELECT count(*)::text AS count

@@ -53,6 +53,10 @@ describe("canonical owner request boundary", () => {
   it("rechecks a membership removed after the session was issued", async () => {
     const owner = await persona();
     const member = await persona();
+    // Hand off the test account without retaining a second owner or login binding.
+    await expect(pool.query("INSERT INTO account_memberships(account_id,user_id) VALUES ($1,$2)", [owner.accountId, member.userId])).rejects.toMatchObject({code:"23505"});
+    await pool.query("DELETE FROM initial_account_bindings WHERE user_id IN ($1,$2)", [owner.userId, member.userId]);
+    await pool.query("DELETE FROM account_memberships WHERE user_id IN ($1,$2)", [owner.userId, member.userId]);
     await pool.query("INSERT INTO account_memberships(account_id,user_id) VALUES ($1,$2)", [owner.accountId, member.userId]);
     const actor = { userId: member.userId, accountId: owner.accountId, role: "owner" as const,
       credential: { kind: "web-session" as const, sessionId: member.sessionId, sessionVersion: 1 } };

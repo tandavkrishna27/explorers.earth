@@ -189,6 +189,10 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({table:'app_enrichment_worker_run_authorities',name:'app_enrichment_worker_run_authority_immutable',enabled:'O',type:19}),
   Object.freeze({table:'app_enrichment_retention_policy',name:'app_enrichment_retention_policy_guard',enabled:'O',type:23}),
   Object.freeze({table:"command_receipts",name:"command_receipts_pending",enabled:"O",type:7}),
+  Object.freeze({table:"content_targets",name:"content_targets_default_policy",enabled:"O",type:5}),
+  Object.freeze({table:"content_targets",name:"content_targets_immutable",enabled:"O",type:19}),
+  Object.freeze({table:"change_events",name:"change_events_immutable",enabled:"O",type:19}),
+  Object.freeze({table:"profile_claims",name:"profile_claims_approval",enabled:"O",type:23}),
   ...revisionTriggers,
 // Deterministic CODE-POINT ordering, not localeCompare. Every name here is ASCII snake_case, but
 // ICU collation treats `_` as variable-weight punctuation, so pairs like place_pins vs
@@ -202,6 +206,10 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
 ].sort((a,b) => (a.table<b.table?-1:a.table>b.table?1:0)||(a.name<b.name?-1:a.name>b.name?1:0)));
 
 const replayTriggers = Object.freeze([
+  // An existing approval may outlive the authority used when it was approved.
+  Object.freeze({table:"profile_claims",name:"profile_claims_approval",mode:"ENABLE"}),
+  // COPY supplies each existing policy. An automatic default would duplicate it.
+  Object.freeze({table:"content_targets",name:"content_targets_default_policy",mode:"ENABLE"}),
   // A completed or retired receipt must survive COPY in its captured state.
   Object.freeze({table:"command_receipts",name:"command_receipts_pending",mode:"ENABLE"}),
   ...revisionTriggers.map(({table,name}) => Object.freeze({table,name,mode:'ENABLE'})),

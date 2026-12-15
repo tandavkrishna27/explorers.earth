@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0072_phase1_commands",
+    "expectedId": "0073_phase1_access",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -75,7 +75,8 @@
       "0069_explorers_guide_day_items.sql",
       "0070_explorers_list_links.sql",
       "0071_explorers_samples.sql",
-      "0072_phase1_commands.sql"
+      "0072_phase1_commands.sql",
+      "0073_phase1_access.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -104,6 +105,12 @@
     "tunes/server/**/*.ts"
   ],
   "tables": [
+    {
+      "name": "access_grants",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "revoke-delete"
+    },
     {
       "name": "account_category_content_state",
       "managedBy": "drizzle",
@@ -297,6 +304,12 @@
       "lifecycle": "expire-delete"
     },
     {
+      "name": "binding_history",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "identity",
+      "lifecycle": "retain-minimal-binding"
+    },
+    {
       "name": "book_entity_details",
       "managedBy": "drizzle",
       "family": "user-content",
@@ -313,6 +326,24 @@
       "managedBy": "drizzle",
       "family": "user-content",
       "lifecycle": "strip-on-deletion"
+    },
+    {
+      "name": "change_events",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "retain-minimal"
+    },
+    {
+      "name": "claim_authorities",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "retain-minimal-binding"
+    },
+    {
+      "name": "claim_proofs",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "expire-delete"
     },
     {
       "name": "collection_items",
@@ -363,6 +394,12 @@
       "lifecycle": "retire-response"
     },
     {
+      "name": "content_targets",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "strip-on-deletion"
+    },
+    {
       "name": "creator_accounts",
       "managedBy": "drizzle",
       "family": "profile",
@@ -373,6 +410,12 @@
       "managedBy": "unmanaged-raw-sql",
       "family": "pii",
       "lifecycle": "purge-on-deletion-or-30-days"
+    },
+    {
+      "name": "deliveries",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "pii",
+      "lifecycle": "strip-on-deletion"
     },
     {
       "name": "email_logs",
@@ -439,6 +482,12 @@
       "managedBy": "drizzle",
       "family": "identity",
       "lifecycle": "retain-tombstone-binding"
+    },
+    {
+      "name": "invitations",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "revoke-delete"
     },
     {
       "name": "media_assets",
@@ -573,6 +622,18 @@
       "lifecycle": "strip-on-deletion"
     },
     {
+      "name": "profile_claims",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "identity",
+      "lifecycle": "retain-minimal"
+    },
+    {
+      "name": "profile_editions",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "profile",
+      "lifecycle": "strip-on-deletion"
+    },
+    {
       "name": "profile_feed_items",
       "managedBy": "drizzle",
       "family": "profile",
@@ -633,6 +694,12 @@
       "lifecycle": "strip-on-deletion"
     },
     {
+      "name": "resource_access",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "strip-on-deletion"
+    },
+    {
       "name": "sample_seeding_receipts",
       "managedBy": "drizzle",
       "family": "user-content",
@@ -649,6 +716,12 @@
       "managedBy": "drizzle",
       "family": "security-audit",
       "lifecycle": "expire-delete"
+    },
+    {
+      "name": "share_links",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "revoke-delete"
     },
     {
       "name": "songs",

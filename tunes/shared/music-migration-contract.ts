@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0072_phase1_commands" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0073_phase1_access" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -71,6 +71,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0069_explorers_guide_day_items",
   "0070_explorers_list_links",
   "0071_explorers_samples",
+  "0072_phase1_commands",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -147,6 +148,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0069_explorers_guide_day_items",
   "0070_explorers_list_links",
   "0071_explorers_samples",
+  "0072_phase1_commands",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

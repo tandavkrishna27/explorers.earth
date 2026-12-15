@@ -89,6 +89,25 @@ describe.sequential('M1 command receipts',()=>{
     }
   },45_000);
 
+  // An unrelated capability can hold its own ACL without changing the runtime login graph.
+  it.each([
+    'SELECT ON TABLE public.command_receipts',
+    'SELECT ON TABLE public.invitations',
+    'EXECUTE ON FUNCTION public.complete_phase1_command(uuid,uuid,bigint)',
+    'EXECUTE ON FUNCTION public.retire_phase1_commands(integer)',
+    'EXECUTE ON FUNCTION public.phase1_default_policy()',
+  ])('rejects a stray grantee after reprovision for %s',async permission=>{
+    const {owner,runtime,login}=db;
+    await owner.query(`GRANT ${permission} TO app_enrichment_worker`);
+    try {
+      await provisionMusicRuntimeLogin(owner,login);
+      await expect(verifyMusicRuntimeLogin(owner,runtime,login)).rejects.toThrow(/privilege grant source/);
+    } finally {
+      await owner.query(`REVOKE ${permission} FROM app_enrichment_worker`);
+    }
+    await verifyMusicRuntimeLogin(owner,runtime,login);
+  },30_000);
+
   it('rejects a disabled reservation guard even without a change in grants',async()=>{
     await db.owner.query('ALTER TABLE command_receipts DISABLE TRIGGER command_receipts_pending');
     try {

@@ -290,6 +290,10 @@ it('enforces named read scopes and current non-initial membership through the sh
   const owner=await fixture(1,1),member=await fixture(1,0),service=new OwnerContentService(pool,config.secret);
   const actor:Actor={userId:member.userId,accountId:owner.accountId,role:'owner',credential:{kind:'oauth',grantId:'trusted-adapter-fixture',scopes:['collections:read']}};
   await expect(service.listCollections(actor,{category:'books'})).rejects.toMatchObject({status:404});
+  // Hand off the test account without retaining a second owner or login binding.
+  await expect(pool.query('INSERT INTO account_memberships(account_id,user_id) VALUES($1,$2)',[owner.accountId,member.userId])).rejects.toMatchObject({code:"23505"});
+  await pool.query("DELETE FROM initial_account_bindings WHERE user_id IN ($1,$2)", [owner.userId, member.userId]);
+  await pool.query("DELETE FROM account_memberships WHERE user_id IN ($1,$2)", [owner.userId, member.userId]);
   await pool.query('INSERT INTO account_memberships(account_id,user_id) VALUES($1,$2)',[owner.accountId,member.userId]);
   expect((await service.listCollections(actor,{category:'books'})).items.map(x=>x.id)).toEqual(owner.ids);
   await expect(service.getSnapshot(actor,{category:'books'})).rejects.toMatchObject({status:403});
