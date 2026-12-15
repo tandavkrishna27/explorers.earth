@@ -1,6 +1,6 @@
 # Explorers.earth Super Admin v1 Implementation Plan
 
-> **Reviewed 15 December 2026.** Planning only. [Start with the independent review and coordination guide](./2026-12-15-super-admin-review.md). This chat coordinates future work. Execution starts on the founder’s instruction, with one writer per change and fresh review before integration.
+> **Reviewed 15 December 2026.** Local implementation through F3. [Read the independent review and coordination guide](./2026-12-15-super-admin-review.md). Use one writer per change and independent review before integration.
 
 **Goal:** Give the founder an isolated workspace at `/super-admin` to understand operations and safely manage users, accounts, content and support. Deliver the first useful read-only slice before enabling changes.
 
@@ -10,7 +10,18 @@
 
 **Spec:** [PRD §§01–36](../../product/super-admin-v1-prd.md) · [Evidence A1–A9](../../product/super-admin-v1-application-review.md) · [Architecture B1–B11](../../product/super-admin-v1-architecture.md) · [Metrics M1–M4](../../product/super-admin-v1-measurement.md) · [Logical model](../../product/super-admin-v1-schema.dbml) · [Offline walkthrough](../../product/super-admin-v1-walkthrough.html)
 
-**How to use this plan.** Start with F1 and follow the dependency table. Tasks are grouped by workstream. S4 runs before Q1. The [test and release matrix](./2026-12-14-super-admin-v1-tests.md) defines proof for every acceptance case. Read the engineering review at the end before allocating branches. This is a build plan. Every application test and rollout below is still to be performed.
+**How to use this plan.** Start with F1 and follow the dependency table. Tasks are grouped by workstream. S4 runs before Q1. The [test and release matrix](./2026-12-14-super-admin-v1-tests.md) defines proof for every acceptance case. Read the engineering review at the end before allocating branches. Record release evidence separately from local verification.
+
+## Local implementation status
+
+| Work | Evidence | Remaining gate |
+| --- | --- | --- |
+| F1 · route preflight | `270767ca` checks reserved handles and existing holders on synthetic data. | Run the live read-only inventory before reservation and again before routing. Preserve any current holder. |
+| F2 · private schema | `8edd827d`, `fe6725c9`, `483796c5` install 0072–0074 with 18 private tables, verify the public and private catalogs separately and reject stale authorization after lock waits. | Recheck the migration order on integration. Register a private catalog manifest for each later marker, including a public-only change. |
+| F3 · permissions and evidence | `d177f645` and `fe6725c9` separate the four capabilities, validate creator permissions and flush audit entries in the protected transaction. | No founder is enrolled. Owner and worker permission cutovers remain with H2a and H5–H6. |
+| F2–F3 · recovery | `dff300dd`, `fa60a55e`, `fe6725c9` and the [DB05 check](./2026-12-15-super-admin-uat.md#foundation-checks-before-a-ui-exists) cover synthetic backups, missing roles, disabled sessions and unresolved work. | Obtain fresh operator evidence on the deployment path. Keep the previous receipt unchanged. A disposable PostgreSQL test cannot authorize a release. |
+
+Checked tasks below describe local implementation and verification only. Pending steps include live preflight, fresh-host recovery, founder acceptance and all deployment switches. F4 starts with a simulated Google provider and a separate one-use sign-in attempt. Keep regular creator authentication independent.
 
 ## Global Constraints
 
@@ -148,10 +159,10 @@ Use the [route table in A5](../../product/super-admin-v1-application-review.md#a
 
 ### Test environment before F1
 
-- [ ] In a fresh implementation worktree, record `git ls-remote origin refs/heads/main`, `git rev-parse HEAD`, `git rev-parse origin/main`, `git status --short` and `git diff --name-status 24d3b2c8 origin/main` after refreshing the source reference. Confirm the approved documents are present and there is no unrelated source delta. Reconcile changes to identity, routing, grants and migrations. Stop if the planned paths or migration order no longer match.
-- [ ] Match `node --version` to `.nvmrc`. Check that `npm version` reports the same Node process. On Windows a global npm launcher may select a different executable. Install the pinned dependency sets with `npm ci`, `npm --prefix tunes ci --legacy-peer-deps` and `npm --prefix explorers-earth ci`. On Windows use `npm.cmd` if needed. CI shell blocks below use Bash.
-- [ ] Add a test-only wrapper in `tunes/scripts/admin-integration.ts` and a `test:admin-db` npm script in `tunes/package.json` with F1. Reuse `startC10StandalonePostgres({commit, port, passwordFile})` from `tunes/scripts/music-qualification-postgres.ts` for a new disposable PostgreSQL 15 container with the exact HEAD, protected temporary password and an allowed free loopback port. Require the local `postgres:15-alpine` image, Docker daemon and a supported context. Serialize same-HEAD tests because container names incorporate the commit prefix. Reuse `tunes/scripts/music-cli.ts` where possible. Use the returned authority. Export its ID, port and commit under the corresponding `MUSIC_C10_STANDALONE_POSTGRES_*` variables and the required ACK only inside the child. Set `MUSIC_C3_POSTGRES_TEST=1` and `DATABASE_URL_TEST` for its local `music_migrator` and `music_fixture`. Reject inherited targets and mixed authorities. Never bypass global setup.
-- [ ] The wrapper calls `npm run test:integration -- <filters>` from tunes, forwarding the selected files and exit code. Always call `stopC10StandalonePostgres(authority)` in finally and remove the temporary credential. Test teardown after failure and rejection of another commit. Reattest per HEAD. In commands below substitute `npm --prefix tunes run test:admin-db --` for the integration prefix outside an already attested CI harness. Use separate test suites for destructive role and restore work.
+- [x] In a fresh implementation worktree, record `git ls-remote origin refs/heads/main`, `git rev-parse HEAD`, `git rev-parse origin/main`, `git status --short` and `git diff --name-status 24d3b2c8 origin/main` after refreshing the source reference. Confirm the approved documents are present and there is no unrelated source delta. Reconcile changes to identity, routing, grants and migrations. Stop if the planned paths or migration order no longer match.
+- [x] Match `node --version` to `.nvmrc`. Check that `npm version` reports the same Node process. On Windows a global npm launcher may select a different executable. Install the pinned dependency sets with `npm ci`, `npm --prefix tunes ci --legacy-peer-deps` and `npm --prefix explorers-earth ci`. On Windows use `npm.cmd` if needed. CI shell blocks below use Bash.
+- [x] Add a test-only wrapper in `tunes/scripts/admin-integration.ts` and a `test:admin-db` npm script in `tunes/package.json` with F1. Reuse `startC10StandalonePostgres({commit, port, passwordFile})` from `tunes/scripts/music-qualification-postgres.ts` for a new disposable PostgreSQL 15 container with the exact HEAD, protected temporary password and an allowed free loopback port. Require the local `postgres:15-alpine` image, Docker daemon and a supported context. Serialize same-HEAD tests because container names incorporate the commit prefix. Reuse `tunes/scripts/music-cli.ts` where possible. Use the returned authority. Export its ID, port and commit under the corresponding `MUSIC_C10_STANDALONE_POSTGRES_*` variables and the required ACK only inside the child. Set `MUSIC_C3_POSTGRES_TEST=1` and `DATABASE_URL_TEST` for its local `music_migrator` and `music_fixture`. Reject inherited targets and mixed authorities. Never bypass global setup.
+- [x] The wrapper calls `npm run test:integration -- <filters>` from tunes, forwarding the selected files and exit code. Always call `stopC10StandalonePostgres(authority)` in finally and remove the temporary credential. Test teardown after failure and rejection of another commit. Reattest per HEAD. In commands below substitute `npm --prefix tunes run test:admin-db --` for the integration prefix outside an already attested CI harness. Use separate test suites for destructive role and restore work.
 
 ## Foundation and access
 
@@ -159,12 +170,12 @@ Use the [route table in A5](../../product/super-admin-v1-application-review.md#a
 
 Use the following checks with F2, H2 and H5. Numbers assume the reviewed 0071 head. Reallocate in order if main advances. Reserve 0072–0074 together for the private schema. Numbers 0075–0076 below are illustrative. Allocate each additional migration from the actual journal at integration. Never preassign an Identity slot ahead of required observation, intake or reader routines. A later workstream may develop fixtures against the future contract but cannot skip an earlier migration. The integration owner alone changes the journal, expected marker and smoke fixtures.
 
-- [ ] Re-read `tunes/shared/music-migration-contract.ts`. Update the expected ID, ordered chain, deployable markers and matching test fixtures in one change. Reconcile the 0071 references surfaced by `git grep -n 0071_explorers_samples` against the intended new head. Keep historical baselines intact.
-- [ ] Inspect `scripts/platform-runtime-smoke-contract.mjs`, `tunes/deployment/music-deploy-engine.sh`, `deploy/platform.compose.yml`, `deploy/production.compose.yml`, `docker-compose.replatform.yml`, `docker-compose.music-test.yml`, `docker-compose.yml`, `.github/workflows/tunes.yml`, `tunes/scripts/music-docker-release-rehearsal.ts` and `tunes/scripts/platform-proxy-browser-fixture.ts`. Update live marker consumers and rehearsal fixtures. Do not change previously shipped SQL.
-- [ ] Update `fixtures/db/music-runtime-table-manifest.json`, `tunes/scripts/inventory-runtime-tables.ts` and its contract tests. Recognize qualified names in both schemas without counting every private relation as a table named ops. Keep the 107-table public baseline for the private-only change. Give the 18 private tables a distinct manifest. Test identical names across schemas, quoted names, missing and extra objects. Keep private rows out of creator fixture cleanup. Review `.env.music.example`, `.env.music.test.example`, deployment fixtures and runtime tests. Maintain the public schema hash and a second versioned private manifest. Preserve owner, role and function checks on repeated provisioning.
-- [ ] Include backup and restore changes in the F2–F3 review unit. Amend `tunes/deployment/platform-backup.mjs`, its declaration, `tunes/shared/platformRecoveryContract.ts`, `scripts/platform-restore-drill.ts` and `scripts/platform-recovery-gate.ts`. Add a versioned private-schema count and fingerprint section, preserve old manifest reads, enumerate allowed roles and inheritance explicitly and restore grants before verifying access. Test missing roles, unavailable keys, wrong environment and unapproved grants. Restore never reactivates sessions or pending Google attempts. Invalidate them and reconcile pending work under quarantine before reopening.
+- [x] Re-read `tunes/shared/music-migration-contract.ts`. Update the expected ID, ordered chain, deployable markers and matching test fixtures in one change. Reconcile the 0071 references surfaced by `git grep -n 0071_explorers_samples` against the intended new head. Keep historical baselines intact.
+- [x] Inspect `scripts/platform-runtime-smoke-contract.mjs`, `tunes/deployment/music-deploy-engine.sh`, `deploy/platform.compose.yml`, `deploy/production.compose.yml`, `docker-compose.replatform.yml`, `docker-compose.music-test.yml`, `docker-compose.yml`, `.github/workflows/tunes.yml`, `tunes/scripts/music-docker-release-rehearsal.ts` and `tunes/scripts/platform-proxy-browser-fixture.ts`. Update live marker consumers and rehearsal fixtures. Do not change previously shipped SQL.
+- [x] Update `fixtures/db/music-runtime-table-manifest.json`, `tunes/scripts/inventory-runtime-tables.ts` and its contract tests. Recognize qualified names in both schemas without counting every private relation as a table named ops. Keep the 107-table public baseline for the private-only change. Give the 18 private tables a distinct manifest. Test identical names across schemas, quoted names, missing and extra objects. Keep private rows out of creator fixture cleanup. Review `.env.music.example`, `.env.music.test.example`, deployment fixtures and runtime tests. Maintain the public schema hash and a second versioned private manifest. Preserve owner, role and function checks on repeated provisioning.
+- [x] Include backup and restore changes in the F2–F3 review unit. Amend `tunes/deployment/platform-backup.mjs`, its declaration, `tunes/shared/platformRecoveryContract.ts`, `scripts/platform-restore-drill.ts` and `scripts/platform-recovery-gate.ts`. Add a versioned private-schema count and fingerprint section, preserve old manifest reads, enumerate allowed roles and inheritance explicitly and restore grants before verifying access. Test missing roles, unavailable keys, wrong environment and unapproved grants. Restore never reactivates sessions or pending Google attempts. Invalidate them and reconcile pending work under quarantine before reopening.
 - [ ] Obtain a fresh restore receipt for the pre-upgrade database at the deployment gate. On 15 December 2026 the 27 October receipt in this checkout exceeded the 30-day freshness check. Prove a real restore of the upgraded marker and a second release before claiming compatible rollback. Never hand-edit `docs/replatform/evidence/recovery-receipt.json` to match a candidate. Exercise `tunes/server/test/contracts/platform-recovery.test.ts` and `tunes/server/test/explorers/platform-recovery.integration.test.ts`.
-- [ ] Verify `npm --prefix tunes test -- server/test/migrations/music-migration-contract.test.ts server/test/contracts/platform-runtime-smoke.test.ts server/test/deployment/music-deployment-files.test.ts`. Test an upgrade through the previous head, two concurrent starts, an unauthorized role and a missing ops constraint. Fail readiness on drift. Confirm the public runtime still has no direct access to the private schema.
+- [x] Verify `npm --prefix tunes test -- server/test/migrations/music-migration-contract.test.ts server/test/contracts/platform-runtime-smoke.test.ts server/test/deployment/music-deployment-files.test.ts`. Test an upgrade through the previous head, two concurrent starts, an unauthorized role and a missing ops constraint. Fail readiness on drift. Confirm the public runtime still has no direct access to the private schema.
 - [ ] When a task adds a database routine, field or grant after a migration ships, append a reviewed migration and repeat this checklist. A release rollback changes routing and flags first. Never rewrite the database journal or redeploy an image incompatible with the current schema.
 
 ### Task F1. Establish the release baseline and protect existing handles
@@ -175,7 +186,7 @@ Use the following checks with F2, H2 and H5. Numbers assume the reviewed 0071 he
 
 **Contract.** `checkAdminRoute(db: PoolClient): Promise<{ current: number, activeHolds: number, redirectingHolds: number }>` performs a read-only count across public and private usernames, active holds and aliases. No identifying output.
 
-- [ ] **Write the failing cases** in `tunes/server/test/admin/F1.integration.test.ts` and `explorers-earth/src/admin/__tests__/F1.test.tsx`. Use these assertions in the respective suites.
+- [x] **Write the failing cases** in `tunes/server/test/admin/F1.integration.test.ts` and `explorers-earth/src/admin/__tests__/F1.test.tsx`. Use these assertions in the respective suites.
 
 ```ts
 it('blocks a held route before deployment', async () => {
@@ -187,14 +198,14 @@ expect(isReservedHandle('SUPER-ADMIN')).toBe(true)
 expect(isReservedHandle('super-admin-walks')).toBe(false)
 ```
 
-- [ ] **Run red.** Run the focused npm test commands below. Confirm failure at the missing behavior or export for F1.
+- [x] **Run red.** Run the focused npm test commands below. Confirm failure at the missing behavior or export for F1.
 
-- [ ] Begin a read-only repeatable snapshot. Count every current `creator_accounts.handle_key = 'super-admin'`, even for private or inactive accounts. Count unexpired `account_handle_holds` by the same key. Derive the redirecting subset by joining to a currently eligible destination. A redirect is a subset of active holds in 0062. A list slug from 0066 is scoped to a category and account. A list called super-admin alone does not block the route. Test just before, exactly at and after expiry against the database clock.
-- [ ] Return exit 0 only on known zero blockers, 2 on collision and 1 on incomplete checks. Emit only the environment label, time and aggregate counts. Use the existing report as a source reference, never its identifiable output. Package a read-only operator command separately from the web server. Do not grant operator rights to the SPA or the public API.
+- [x] Begin a read-only repeatable snapshot. Count every current `creator_accounts.handle_key = 'super-admin'`, even for private or inactive accounts. Count unexpired `account_handle_holds` by the same key. Derive the redirecting subset by joining to a currently eligible destination. A redirect is a subset of active holds in 0062. A list slug from 0066 is scoped to a category and account. A list called super-admin alone does not block the route. Test just before, exactly at and after expiry against the database clock.
+- [x] Return exit 0 only on known zero blockers, 2 on collision and 1 on incomplete checks. Emit only the environment label, time and aggregate counts. Use the existing report as a source reference, never its identifiable output. Package a read-only operator command separately from the web server. Do not grant operator rights to the SPA or the public API.
 - [ ] Test taken, private, held, redirected and free variants. On a nonzero count or unknown inventory stop route activation. Preserve the old URL and escalate naming. Preflight before reservation. Roll out the exact shared reservation to all account writers, drain old writers and repeat the preflight immediately before routing. If a name was taken during transition leave its guest URL functioning and stop the cutover.
-- [ ] Test public deep links, category links and `super-admin-walks` remain reachable. Do not change the reserved `/admin` or revive the retired endpoint.
+- [x] Test public deep links, category links and `super-admin-walks` remain reachable. Do not change the reserved `/admin` or revive the retired endpoint.
 
-- [ ] **Run green.** Execute the full block. Require exit 0 for every command, including the new assertions.
+- [x] **Run green.** Execute the full block. Require exit 0 for every command, including the new assertions.
 
 ```sh
 npm --prefix tunes test -- server/test/handle-rules.test.ts server/test/publicProfile/handleRedirect.test.ts
@@ -203,7 +214,7 @@ npm --prefix explorers-earth run test:unit -- src/admin/__tests__/F1.test.tsx
 npm --prefix explorers-earth run test:unit -- src/routes/__tests__/reservedHandles.routes.test.ts
 ```
 
-- [ ] **Commit** the scoped change with `git commit -m "Reserve the verified Super Admin route without displacing profiles"`.
+- [x] **Commit** the scoped change with `git commit -m "Reserve the verified Super Admin route without displacing profiles"`.
 
 ### Task F2. Install and fingerprint the private model
 
@@ -213,7 +224,7 @@ npm --prefix explorers-earth run test:unit -- src/routes/__tests__/reservedHandl
 
 **Contract.** `inspectAdminSchema(client: PoolClient, through: string): Promise<{ready: boolean, drift: string[]}>` compares a versioned, sorted catalog projection with a reviewed manifest. Keep the existing public fingerprint and historical checksums stable.
 
-- [ ] **Write the failing cases** in `tunes/server/test/admin/F2.integration.test.ts`. Use these assertions in the respective suites.
+- [x] **Write the failing cases** in `tunes/server/test/admin/F2.integration.test.ts`. Use these assertions in the respective suites.
 
 ```ts
 it('detects drift and preserves the old chain', async () => {
@@ -225,23 +236,23 @@ it('detects drift and preserves the old chain', async () => {
 })
 ```
 
-- [ ] **Run red.** Run the focused npm test commands below. Confirm failure at the missing behavior or export for F2.
+- [x] **Run red.** Run the focused npm test commands below. Confirm failure at the missing behavior or export for F2.
 
-- [ ] 0072 creates `ops`, `admin_grants`, `admin_sessions`, `auth_attempts`, `actions`, `audit_events` and `job_runs`. Defer cross-references to tickets until 0073. Restrict table, sequence and function defaults inside each migration. Match B4 and the logical checks, including grant/session/version binding. No founder seed row.
-- [ ] Reconcile two model gaps before generating SQL. Add an explicit inspection purpose to `ops.auth_attempts` with a session, account and purpose digest, mutually exclusive with sign-in and action fields. Keep the composite action foreign key mandatory for action reauthentication through its existing check. Expire and consume each attempt once. Add the session binding, encrypted normalized preview payload and versioned digest to `ops.actions`. Bind to the grant version and session generation without preventing session expiry. Clear the temporary payload on expiry or resolution once recovery no longer needs it. Reject mixed-purpose attempts, altered previews and a lost session. Maintain 18 launch tables.
-- [ ] 0073 adds tickets, contacts, messages, events, visibility holds, lifecycle reviews, suspensions, provenance, history and verification. Install pending foreign keys after referenced tables. Include profile edition and exact hold constraints. Exclude all four outreach tables and dispatch privileges. Disable outreach commands explicitly.
-- [ ] 0074 adds `creator_milestones` and `daily_snapshots`. Reconcile the launch export against actual SQL. Cover fresh install, 0071 upgrade, repeated gate, missing object, changed constraint, rejected old app marker and failed migration rollback on disposable PostgreSQL 15.
-- [ ] Resolve the [schema changes listed in the second review](./2026-12-15-super-admin-review.md#model-changes-before-sql) in the logical design and its offline checks. The 14 December model is a baseline, not a migration input. Use fresh schemas for install tests and a separate disposable database at the previous head for upgrade tests. The standard integration setup automatically migrates its target to HEAD. A test running there cannot prove an upgrade merely by inserting old fixture rows.
-- [ ] Fingerprint tables, columns, defaults, keys, checks, indexes and routines per schema version. Verify grants independently after provisioning. Use additive follow-ups for future changes.
+- [x] 0072 creates `ops`, `admin_grants`, `admin_sessions`, `auth_attempts`, `actions`, `audit_events` and `job_runs`. Defer cross-references to tickets until 0073. Restrict table, sequence and function defaults inside each migration. Match B4 and the logical checks, including grant/session/version binding. No founder seed row.
+- [x] Reconcile two model gaps before generating SQL. Add an explicit inspection purpose to `ops.auth_attempts` with a session, account and purpose digest, mutually exclusive with sign-in and action fields. Keep the composite action foreign key mandatory for action reauthentication through its existing check. Expire and consume each attempt once. Add the session binding, encrypted normalized preview payload and versioned digest to `ops.actions`. Bind to the grant version and session generation without preventing session expiry. Clear the temporary payload on expiry or resolution once recovery no longer needs it. Reject mixed-purpose attempts, altered previews and a lost session. Maintain 18 launch tables.
+- [x] 0073 adds tickets, contacts, messages, events, visibility holds, lifecycle reviews, suspensions, provenance, history and verification. Install pending foreign keys after referenced tables. Include profile edition and exact hold constraints. Exclude all four outreach tables and dispatch privileges. Disable outreach commands explicitly.
+- [x] 0074 adds `creator_milestones` and `daily_snapshots`. Reconcile the launch export against actual SQL. Cover fresh install, 0071 upgrade, repeated gate, missing object, changed constraint, rejected old app marker and failed migration rollback on disposable PostgreSQL 15.
+- [x] Resolve the [schema changes listed in the second review](./2026-12-15-super-admin-review.md#model-changes-before-sql) in the logical design and its offline checks. The 14 December model is a baseline, not a migration input. Use fresh schemas for install tests and a separate disposable database at the previous head for upgrade tests. The standard integration setup automatically migrates its target to HEAD. A test running there cannot prove an upgrade merely by inserting old fixture rows.
+- [x] Fingerprint tables, columns, defaults, keys, checks, indexes and routines per schema version. Verify grants independently after provisioning. Use additive follow-ups for future changes.
 
-- [ ] **Run green.** Execute the full block. Require exit 0 for every command, including the new assertions.
+- [x] **Run green.** Execute the full block. Require exit 0 for every command, including the new assertions.
 
 ```sh
 npm --prefix tunes run test:integration -- server/test/admin/F2.integration.test.ts
 npm --prefix tunes run test:integration -- server/test/migrations/music-migration.integration.test.ts
 ```
 
-- [ ] **Commit** the scoped change with `git commit -m "Install the isolated Super Admin launch schema and drift checks"`.
+- [x] **Commit** the scoped change with `git commit -m "Install the isolated Super Admin launch schema and drift checks"`.
 
 ### Task F3. Prove database isolation and fail-closed audit writes
 
@@ -251,7 +262,7 @@ npm --prefix tunes run test:integration -- server/test/migrations/music-migratio
 
 **Contract.** `provisionAdminRoles(db: PoolClient): Promise<void>`, `writeAudit(tx: PoolClient, event: SafeEvent): Promise<void>` and `withAdminTx<T>(ctx: AdminContext, work: (tx: PoolClient) => Promise<T>): Promise<T>`. Define types above. `SafeEvent` is the allowlist from B7 with opaque record references.
 
-- [ ] **Write the failing cases** in `tunes/server/test/admin/F3.integration.test.ts`. Use these assertions in the respective suites.
+- [x] **Write the failing cases** in `tunes/server/test/admin/F3.integration.test.ts`. Use these assertions in the respective suites.
 
 ```ts
 it('separates creator, founder and deployment capabilities', async () => {
@@ -261,21 +272,21 @@ it('separates creator, founder and deployment capabilities', async () => {
 })
 ```
 
-- [ ] **Run red.** Run the focused npm test commands below. Confirm failure at the missing behavior or export for F3.
+- [x] **Run red.** Run the focused npm test commands below. Confirm failure at the missing behavior or export for F3.
 
-- [ ] Implement B7 with distinct logins or NOLOGIN capability roles and operator-controlled assignment. Revoke PUBLIC on each new function in its creation transaction and grant only named capabilities. Apply default privileges as the actual creating role. A per-schema revoke cannot cancel global execution defaults. See [PostgreSQL default privileges](https://www.postgresql.org/docs/15/sql-alterdefaultprivileges.html). Harden any definer function with explicit schema qualification, fixed trusted search path and explicit execute grants. Test public runtime, public support commands, admin reads, command execution and retention separately using actual roles.
-- [ ] Replace indiscriminate re-grants for protected public objects in both permission setup and its expected-permissions checks. Preserve existing required creator operations through narrowly scoped routines. In F3 isolate new private objects and deny the founder web role all direct public writes. Keep the ordinary runtime’s current signup, recovery and cleanup working. H2a must replace existing direct ownership writes before removing permission. H5–H6 must transfer worker duties before removing public execution and direct lifecycle permissions. Cut over the matching job, grants and runtime expectations as one controlled release. Verify existing app functionality and every denial after two provisions, migrations and a restore.
-- [ ] Make `fixtures.ts` expose `seedAdminScenario(db, clock)` for founder, revoked founder, independent creator, Guest, empty signup, linked, disconnected and unclaimed accounts. Use stable synthetic IDs and controlled UTC time. Do not read development secrets or real identities.
-- [ ] Bound query pools, cancellation and timeouts independently. Allow the web principal to call precise routines, never issue grants or mutate protected tables directly. Test `UPDATE`, `DELETE`, `TRUNCATE`, leaked function access, private read without an audit record and loss of privileges after restore.
+- [x] Implement B7 with distinct logins or NOLOGIN capability roles and operator-controlled assignment. Revoke PUBLIC on each new function in its creation transaction and grant only named capabilities. Apply default privileges as the actual creating role. A per-schema revoke cannot cancel global execution defaults. See [PostgreSQL default privileges](https://www.postgresql.org/docs/15/sql-alterdefaultprivileges.html). Harden any definer function with explicit schema qualification, fixed trusted search path and explicit execute grants. Test public runtime, public support commands, admin reads, command execution and retention separately using actual roles.
+- [ ] **Later cutovers with H2a and H5–H6.** Replace indiscriminate re-grants for protected public objects in both permission setup and its expected-permissions checks. Preserve existing required creator operations through narrowly scoped routines. In F3 isolate new private objects and deny the founder web role all direct public writes. Keep the ordinary runtime’s current signup, recovery and cleanup working. H2a must replace existing direct ownership writes before removing permission. H5–H6 must transfer worker duties before removing public execution and direct lifecycle permissions. Cut over the matching job, grants and runtime expectations as one controlled release. Verify existing app functionality and every denial after two provisions, migrations and a restore.
+- [x] Make `fixtures.ts` expose `seedAdminScenario(db, clock)` for founder, revoked founder, independent creator, Guest, empty signup, linked, disconnected and unclaimed accounts. Use stable synthetic IDs and controlled UTC time. Do not read development secrets or real identities.
+- [x] Bound query pools, cancellation and timeouts independently. Allow the web principal to call precise routines, never issue grants or mutate protected tables directly. Test `UPDATE`, `DELETE`, `TRUNCATE`, leaked function access, private read without an audit record and loss of privileges after restore.
 
-- [ ] **Run green.** Execute the full block. Require exit 0 for every command, including the new assertions.
+- [x] **Run green.** Execute the full block. Require exit 0 for every command, including the new assertions.
 
 ```sh
 npm --prefix tunes run test:admin-db -- server/test/admin/F3.integration.test.ts
 npm --prefix tunes run test:admin-db -- server/test/music-runtime-role.integration.test.ts
 ```
 
-- [ ] **Commit** the scoped change with `git commit -m "Constrain admin roles and require transactional audit evidence"`.
+- [x] **Commit** the scoped change with `git commit -m "Constrain admin roles and require transactional audit evidence"`.
 
 ### Task F4. Start a dedicated Google sign-in and consume it once
 

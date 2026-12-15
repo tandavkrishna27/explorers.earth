@@ -16,6 +16,7 @@ import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 import { encryptedFixture, recoveryKeys } from "../helpers/adminRecoveryFixture";
 import { capturePrivateSchema } from "../../../deployment/platform-backup.mjs";
 import { provisionAdminRoles } from "../../db/adminRoles";
+import { ensureInitialAccount } from "../../auth/initialAccount";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inspectMusicDatabase, loadMusicMigrations, migrateMusicDatabase } from "../../db/migrate";
@@ -82,6 +83,43 @@ describePostgres("platform recovery round trip", () => {
         await admin.query(`DROP DATABASE IF EXISTS ${name}`);
       }
     } finally { await admin.end(); }
+  }, 120_000);
+
+  it("creates only missing private roles from the restore plan, then rolls back the probe", async (context) => {
+    // The harness migrates its fixture but does not provision private roles.
+    // Model an incoming archive by adding only missing declarations to that
+    // cluster's globals. Never execute the globals file or alter an existing role.
+    const globals = client("pg_dumpall", ["--globals-only", "--no-role-passwords"]);
+    expect(globals.status, globals.stderr).toBe(0);
+    const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
+    const manifest = {
+      roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: "0074_super_admin_metrics",
+      migratorRole: target().username, runtimeLoginRole: "explorers_runtime",
+    };
+    const db = await admin.connect();
+    const roleNames = async () => (await db.query<{ rolname: string }>(
+      "SELECT rolname FROM pg_catalog.pg_roles ORDER BY rolname")).rows.map(row => row.rolname);
+    try {
+      const existingRoles = await roleNames();
+      const missing = capabilities.filter(role => !existingRoles.includes(role));
+      if (!missing.length) context.skip("Missing-role proof requires a fresh cluster. Run this suite separately.");
+      const capture = [globals.stdout.toString("utf8"), ...missing.map(role =>
+        `CREATE ROLE ${role};\nALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;`)].join("\n");
+      const plan = planRoleBootstrap(capture, manifest, { existingRoles });
+      expect(plan.create).toEqual(missing);
+      expect(plan.statements).toHaveLength(missing.length);
+      await db.query("BEGIN");
+      try {
+        for (const statement of plan.statements) await db.query(statement);
+        const created = await db.query(`SELECT rolname FROM pg_catalog.pg_roles
+          WHERE rolname=ANY($1::name[]) AND NOT (rolcanlogin OR rolinherit OR rolsuper OR rolcreatedb
+            OR rolcreaterole OR rolreplication OR rolbypassrls) ORDER BY rolname`, [missing]);
+        expect(created.rows).toEqual([...missing].sort().map(rolname => ({ rolname })));
+        expect(planRoleBootstrap(capture, manifest, { existingRoles: await roleNames() }))
+          .toEqual({ create: [], statements: [] });
+      } finally { await db.query("ROLLBACK"); }
+      expect(await roleNames()).toEqual(existingRoles);
+    } finally { db.release(); }
   }, 120_000);
 
   it("round-trips a migrated database through a custom-format dump with the fingerprint intact", async () => {
@@ -246,17 +284,31 @@ describePostgres("platform recovery round trip", () => {
       "app_enrichment_retention", "app_enrichment_retention_owner"];
     const loginRole = `drill_prior_runtime_${process.pid}`;
     const password = randomBytes(32).toString("base64url");
-    const manifest = await (async () => {
+    const userId = "synthetic-restore-0071", email = "restore-0071@example.invalid";
+    const handle = "river-restore", displayName = "River Studio", name = "River Owner";
+    const { manifest, accountId } = await (async () => {
       try {
         const original = await migrateMusicDatabase(source, { migrations: prior, testOnlyExpectedIds: prior.map(migration => migration.id) });
         expect(original.currentId).toBe("0071_explorers_samples");
         expect((await source.query("SELECT to_regnamespace('ops') AS n")).rows[0].n).toBeNull();
         expect(await capturePrivateSchema({ query: async sql => (await source.query(sql)).rows[0].row_counts },
           original.currentId!)).toBeUndefined();
+        await source.query("INSERT INTO public.auth_user (id,name,email,email_verified) VALUES ($1,$2,$3,true)",
+          [userId, name, email]);
+        // The real signup helper creates the owner membership and initial binding.
+        // The public username is the creator handle, independent of the login name.
+        const { accountId } = await ensureInitialAccount(source, userId);
+        await source.query(`UPDATE public.creator_accounts SET handle=$2,display_name=$3,
+          account_type='Creator',onboarding_status='complete',public_profile=true WHERE id=$1`,
+          [accountId, handle, displayName]);
+        const tableRowCounts = await tableCounts(source);
+        expect(tableRowCounts).toMatchObject({ auth_user: 1, creator_accounts: 1, account_memberships: 1, initial_account_bindings: 1 });
         return {
-          migrationMarker: original.currentId!, journalChecksum: original.currentChecksum!,
-          schemaChecksum: original.schemaChecksum!, tableRowCounts: await tableCounts(source),
-          roles, migratorRole, runtimeLoginRole: loginRole,
+          accountId,
+          manifest: {
+            migrationMarker: original.currentId!, journalChecksum: original.currentChecksum!,
+            schemaChecksum: original.schemaChecksum!, tableRowCounts, roles, migratorRole, runtimeLoginRole: loginRole,
+          },
         };
       } finally { await source.end(); }
     })();
@@ -288,6 +340,22 @@ describePostgres("platform recovery round trip", () => {
       const runtime = new URL(url(targetName)); runtime.username = loginRole; runtime.password = password;
       await expect(verifyMusicRuntimeDatabaseConnection({ connectionString: runtime.toString(), user: loginRole } as never,
         migratorRole)).resolves.toBeUndefined();
+      const creator = new pg.Pool({ connectionString: runtime.toString(), max: 1 });
+      try {
+        const restoredOwner = await creator.query(`SELECT current_user AS runtime_login,
+          u.id AS user_id,u.name,u.email,u.email_verified,m.role,a.id AS account_id,
+          a.handle,a.handle_key,a.display_name,a.account_type,a.onboarding_status,a.status,a.public_profile
+          FROM public.auth_user u
+          JOIN public.account_memberships m ON m.user_id=u.id
+          JOIN public.creator_accounts a ON a.id=m.account_id
+          JOIN public.initial_account_bindings b ON b.user_id=u.id AND b.account_id=a.id`);
+        expect(restoredOwner.rows).toEqual([{
+          runtime_login: loginRole, user_id: userId, name, email, email_verified: true, role: "owner", account_id: accountId,
+          handle, handle_key: handle, display_name: displayName, account_type: "Creator",
+          onboarding_status: "complete", status: "active", public_profile: true,
+        }]);
+        await expect(creator.query("SELECT * FROM ops.admin_grants")).rejects.toMatchObject({ code: "42501" });
+      } finally { await creator.end(); }
     } finally {
       await restored.end();
       await admin.query(`DROP DATABASE IF EXISTS ${targetName}`);
