@@ -1,0 +1,21 @@
+[
+  {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"apps keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},
+  {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"products keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},
+  {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"people keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},
+  {"id":"UAT-001","stage":"M0","spec":"regression-maps.spec.ts","variant":"ordered pins and retry","project":"chromium","fixture":"owner"},
+  {"id":"UAT-013","stage":"M0","spec":"regression-maps.spec.ts","variant":"opaque place slug","project":"chromium","fixture":"owner"},
+  {"id":"UAT-002","stage":"M0","spec":"regression-editors.spec.ts","variant":"sequential movie edits and links","project":"chromium","fixture":"owner"},
+  {"id":"UAT-007","stage":"M0","spec":"regression-editors.spec.ts","variant":"Manage round trip","project":"chromium","fixture":"owner"},
+  {"id":"UAT-009","stage":"M0","spec":"regression-editors.spec.ts","variant":"manual and catalog place save","project":"chromium","fixture":"owner"},
+  {"id":"UAT-010","stage":"M0","spec":"regression-editors.spec.ts","variant":"correct invalid place fields","project":"chromium","fixture":"owner"},
+  {"id":"UAT-017","stage":"M0","spec":"regression-editors.spec.ts","variant":"apps retains Communication across edits","project":"chromium","fixture":"owner"},
+  {"id":"UAT-017","stage":"M0","spec":"regression-editors.spec.ts","variant":"products retains Audio across edits","project":"chromium","fixture":"owner"},
+  {"id":"UAT-003","stage":"M0","spec":"regression-ui.spec.ts","variant":"list title contrast","project":"chromium","fixture":"owner"},
+  {"id":"UAT-006","stage":"M0","spec":"regression-ui.spec.ts","variant":"share and policy copy","project":"chromium","fixture":"owner"},
+  {"id":"UAT-015","stage":"M0","spec":"regression-ui.spec.ts","variant":"navigation names","project":"chromium","fixture":"owner"},
+  {"id":"UAT-016","stage":"M0","spec":"regression-ui.spec.ts","variant":"popup dismissal","project":"chromium","fixture":"owner"},
+  {"id":"UAT-018","stage":"M0","spec":"regression-ui.spec.ts","variant":"dialog keyboard loop","project":"chromium","fixture":"owner"},
+  {"id":"UAT-004","stage":"M0","spec":"regression-guides.spec.ts","variant":"hub and editor counts","project":"chromium","fixture":"owner"},
+  {"id":"UAT-005","stage":"M0","spec":"regression-guides.spec.ts","variant":"recommendation title","project":"chromium","fixture":"owner"},
+  {"id":"UAT-014","stage":"M0","spec":"regression-guides.spec.ts","variant":"exact source and back","project":"chromium","fixture":"owner"}
+]

@@ -1,0 +1,44 @@
+name: Phase 1 regression
+on:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 3 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  m0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: |
+            tunes/package-lock.json
+            explorers-earth/package-lock.json
+      - run: npm ci --prefix tunes --legacy-peer-deps
+      - run: npm ci --prefix explorers-earth
+      - run: npm --prefix tunes test -- server/test/phase1-runner.test.ts
+      - run: npx playwright install --with-deps chromium
+        working-directory: explorers-earth
+      - run: docker pull postgres:15-alpine
+      - name: Exercise existing writes in isolated PostgreSQL
+        run: npm --prefix tunes run test:phase1:sql -- server/test/phase1-existing-writes.integration.test.ts
+      - name: Require every M0 variant
+        run: npm --prefix tunes run test:phase1:e2e -- --stage M0
+      - name: Retain only redacted case outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase1-m0
+          path: .artifacts/phase1/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

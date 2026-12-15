@@ -12,13 +12,15 @@ export interface DockerContainerInspect {
   Image?: unknown;
   Config?: { Image?: unknown; Labels?: Record<string, unknown> };
   State?: { Running?: unknown; Health?: { Status?: unknown } };
-  HostConfig?: { PortBindings?: Record<string, unknown> };
+  HostConfig?: { PortBindings?: Record<string, unknown>; AutoRemove?: boolean; Tmpfs?: Record<string, string> };
+  Mounts?: { Type?: string; Destination?: string }[];
 }
 
 export interface OwnedC10StandalonePostgresAuthority extends C10StandalonePostgresAuthority {
   imageId: string;
   contextHost: string;
   owned: true;
+  disposableStorage?: true;
 }
 
 interface C10StandalonePostgresLifecycleOptions {
@@ -178,8 +180,26 @@ function readLocalDockerContext(dockerRead: (args: string[]) => string): string 
   return contextHost;
 }
 
+const PG_DATA = "/var/lib/postgresql/data";
+const TMPFS_OPTIONS = "rw,noexec,nosuid,size=2147483648";
+
+// Phase 1 allocates no data volume. Recheck that guarantee at both ends of
+// the lifecycle before removing the exact sidecar returned by docker run.
+function assertDisposableStorage(inspect: DockerContainerInspect) {
+  const tmpfs = inspect.HostConfig?.Tmpfs;
+  if (inspect.HostConfig?.AutoRemove !== true || !tmpfs || Object.keys(tmpfs).length !== 1
+      || tmpfs[PG_DATA]?.split(",").sort().join() !== TMPFS_OPTIONS.split(",").sort().join()
+      || !Array.isArray(inspect.Mounts) || inspect.Mounts.some(m => m.Type === "volume")) {
+    throw authorityError("disposable PostgreSQL storage changed");
+  }
+}
+
+function removeSidecar(host: string, id: string, disposableStorage?: true): string[] {
+  return ["--host", host, "rm", "--force", ...(disposableStorage ? ["--volumes"] : []), id];
+}
+
 export async function startC10StandalonePostgres(
-  input: { commit: string; port: number; passwordFile: string },
+  input: { commit: string; port: number; passwordFile: string; disposableStorage?: true },
   options: C10StandalonePostgresLifecycleOptions = {},
 ): Promise<OwnedC10StandalonePostgresAuthority> {
   if (!/^[a-f0-9]{40}$/.test(input.commit)) throw authorityError("commit is not an exact source commit");
@@ -200,6 +220,7 @@ export async function startC10StandalonePostgres(
   const mount = `type=bind,src=${input.passwordFile},dst=/run/secrets/music-c10-postgres-password,readonly`;
   const containerId = dockerRun([
     "--host", contextHost, "run", "--detach", "--name", containerName,
+    ...(input.disposableStorage ? ["--rm", "--tmpfs", `${PG_DATA}:${TMPFS_OPTIONS}`] : []),
     "--label", "com.explorers.music.c10-qualification=true",
     "--label", "com.explorers.music.owner=task10",
     "--label", `com.explorers.music.commit=${input.commit}`,
@@ -218,9 +239,10 @@ export async function startC10StandalonePostgres(
       ? await options.healthyInspect(authority, contextHost)
       : await defaultHealthyInspect(authority, contextHost, dockerRead);
     validateC10StandalonePostgresInspect(authority, { contextHost, imageId, inspect });
-    return { ...authority, imageId, contextHost, owned: true };
+    if (input.disposableStorage) assertDisposableStorage(inspect);
+    return { ...authority, imageId, contextHost, owned: true, ...(input.disposableStorage ? { disposableStorage: true } : {}) };
   } catch (error) {
-    dockerRun(["--host", contextHost, "rm", "--force", containerId]);
+    dockerRun(removeSidecar(contextHost, containerId, input.disposableStorage));
     throw error;
   }
 }
@@ -236,15 +258,15 @@ export async function stopC10StandalonePostgres(
     MUSIC_C10_STANDALONE_POSTGRES_PORT: String(authority.port),
     MUSIC_C10_STANDALONE_POSTGRES_CONTAINER_ID: authority.containerId,
     MUSIC_C10_STANDALONE_POSTGRES_COMMIT: authority.commit,
-  }, authority.commit, { dockerRead });
+  }, authority.commit, { dockerRead, expectedHost: authority.contextHost, disposableStorage: authority.disposableStorage });
   if (!attested || attested.imageId !== authority.imageId) throw authorityError("owned PG15 cleanup attestation changed");
-  dockerRun(["--host", authority.contextHost, "rm", "--force", authority.containerId]);
+  dockerRun(removeSidecar(authority.contextHost, authority.containerId, authority.disposableStorage));
 }
 
 export function attestC10StandalonePostgresAuthority(
   environment: NodeJS.ProcessEnv,
   expectedCommit: string,
-  options: { dockerRead?: (args: string[]) => string } = {},
+  options: { dockerRead?: (args: string[]) => string; expectedHost?: string; disposableStorage?: true } = {},
 ): (C10StandalonePostgresAuthority & { imageId: string }) | undefined {
   const authority = parseC10StandalonePostgresAuthority(environment);
   if (!authority) return undefined;
@@ -257,11 +279,13 @@ export function attestC10StandalonePostgresAuthority(
     if (!/^[A-Za-z0-9_.-]{1,64}$/.test(contextName)) throw authorityError("Docker context name is invalid");
     contextHost = JSON.parse(dockerRead(["context", "inspect", contextName, "--format", "{{json .Endpoints.docker.Host}}"]));
     requireLocalDockerHost(contextHost);
+    if (options.expectedHost !== undefined && options.expectedHost !== contextHost) throw authorityError("Docker context changed");
     inspect = JSON.parse(dockerRead(["--host", contextHost, "inspect", "--type", "container", "--format", "{{json .}}", authority.containerId]));
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("C10 standalone")) throw error;
     throw authorityError("Docker attestation returned invalid structured data");
   }
   const imageId = dockerRead(["--host", contextHost, "image", "inspect", "--format", "{{.Id}}", "postgres:15-alpine"]).trim();
+  if (options.disposableStorage) assertDisposableStorage(inspect);
   return validateC10StandalonePostgresInspect(authority, { contextHost, imageId, inspect });
 }

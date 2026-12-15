@@ -21,6 +21,8 @@
     "start:api": "node dist/server/api.js",
     "check": "tsc",
     "test": "vitest run",
+    "test:phase1:e2e": "tsx scripts/phase1-browser-fixture.ts --ack TASK4_FIXTURE_OWNED_DISPOSABLE_PG15",
+    "test:phase1:sql": "tsx scripts/phase1-sql-fixture.ts",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "test:real-tool": "vitest run --config vitest.real-tool.config.ts",

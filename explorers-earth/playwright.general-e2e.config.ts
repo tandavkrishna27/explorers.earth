@@ -4,6 +4,7 @@ const port = Number(process.env.GENERAL_E2E_PORT ?? 55241);
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: '**/phase1/**',
   outputDir: '../.artifacts/general-e2e/results',
   workers: 1,
   retries: 0,

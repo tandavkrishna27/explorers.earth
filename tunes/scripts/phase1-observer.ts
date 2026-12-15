@@ -1,0 +1,147 @@
+import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import pg from 'pg';
+import { createCanonicalApp } from '../server/auth/canonicalApp';
+import { resolveExplorersAuthConfig } from '../server/auth/betterAuth';
+import { ensureInitialAccount } from '../server/auth/initialAccount';
+import { LocalObjectStorage } from '../server/services/objectStorage';
+import { cleanup, type Disposal } from './phase1-process';
+import { title, type Entry } from './phase1-browser-guards';
+
+type App = ReturnType<typeof createCanonicalApp>;
+type Auth = ReturnType<typeof resolveExplorersAuthConfig>;
+type Inputs = {
+  runId:string; origin:string; apiPort:number; controlPort:number; secret:string; directory:string;
+  admin:pg.Pool; template:string; migratorUrl:URL; runtimeUrl:URL; expected:Entry[];
+};
+
+async function listen(server:Server, port:number) {
+  await new Promise<void>((done,reject)=>{
+    server.once('error',reject);
+    server.listen(port,'127.0.0.1',done);
+  });
+  return () => new Promise<void>((done,reject)=>server.close(error=>error?reject(error):done()));
+}
+
+// Use the same Better Auth adapter as profile-browser-fixture. Complete onboarding through
+// the product route so each newly created account has a real handle, revision and settings.
+async function onboard(db:pg.Pool, composed:App, config:Auth, api:string, origin:string) {
+  const userId='phase1-'+randomUUID();
+  const handle='p'+randomBytes(6).toString('hex');
+  await db.query('INSERT INTO auth_user(id,name,email) VALUES ($1,$2,$3)',[userId,handle,userId+'@example.invalid']);
+  await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
+    [randomUUID(),'google-'+userId,userId]);
+  const context=await composed.auth.$context;
+  const session=await context.internalAdapter.createSession(userId,false);
+  const signature=createHmac('sha256',config.secret).update(session.token).digest('base64');
+  const cookie=context.authCookies.sessionToken.name+'='+session.token+'.'+signature;
+  const {accountId}=await ensureInitialAccount(db,userId);
+  const headers={ Cookie:cookie,Origin:origin,'Content-Type':'application/json' };
+  const account=await db.query('SELECT revision FROM creator_accounts WHERE id=$1',[accountId]);
+  async function update(data:unknown) {
+    const r=await fetch(api+'/account',{method:'PATCH',headers,body:JSON.stringify(data),redirect:'error'});
+    if (r.status!==200) throw Error('Onboarding rejected ('+r.status+')');
+    await r.body?.cancel();
+  }
+  await update({expectedRevision:Number(account.rows[0].revision),handle,displayName:'Phase One',accountType:'Personal',onboardingStatus:'complete',publicProfile:true});
+  const me=await (await fetch(api+'/me',{headers,redirect:'error'})).json();
+  await update({expectedRevision:me.account.revision,categories:me.account.categories.map((row:object)=>({...row,isPublic:true}))});
+  return {userId,handle,accountId,cookie};
+}
+
+async function snapshot(db:pg.Pool, accountId:string, id:string) {
+  const notes=await db.query(`SELECT r.note->>'html' AS "savedHtml",r.revision::text,
+    (SELECT term_id FROM recommendation_taxonomy t WHERE t.recommendation_id=r.id ORDER BY term_id LIMIT 1) AS "curatedTermId"
+    FROM recommendations r WHERE r.account_id=$1 AND NOT r.is_sample AND archived_at IS NULL`,[accountId]);
+  if (['UAT-008','UAT-017'].includes(id) && notes.rowCount!==1) throw Error('Expected one owner recommendation');
+  const sections=await db.query(`SELECT id,collection_id,title,blocks,display_order FROM guide_sections WHERE account_id=$1
+    AND archived_at IS NULL ORDER BY collection_id,display_order`,[accountId]);
+  return {...notes.rows[0],sections:sections.rows};
+}
+
+// A completely new database cloned from the immutable migrated template for every
+// test prevents leakage through jobs, catalog entities, accounts and authentication.
+export async function startObserver(input:Inputs, dispose:(label:string,action:()=>unknown)=>void) {
+  const {admin,template,origin,apiPort,controlPort,secret,expected}=input;
+  const control='http://127.0.0.1:'+controlPort;
+  const api='http://127.0.0.1:'+apiPort+'/api/explorers/v1';
+  const actions:Disposal[]=[];
+  let active:Entry|undefined;
+  let composed:App|undefined;
+  let read: (()=>Promise<unknown>)|undefined;
+  let busy=false;
+  const completed=new Set<Entry>();
+  const release=async ()=>{
+    composed=undefined;
+    read=undefined;
+    await cleanup(actions.splice(0));
+    active=undefined;
+  };
+  dispose('variant',release);
+  dispose('API',await listen(createServer((req,res)=>{
+    if (!composed) {res.writeHead(503).end();return;}
+    composed.app(req,res);
+  }),apiPort));
+
+  async function prepare(entry:Entry) {
+    if (active || completed.has(entry)) throw Error('Reused variant');
+    active=entry;
+    const database='phase1_'+randomBytes(16).toString('hex');
+    await admin.query('CREATE DATABASE '+database+' TEMPLATE '+template);
+    actions.unshift(['variant database',()=>admin.query('DROP DATABASE '+database)]);
+    await admin.query('REVOKE ALL ON DATABASE '+database+' FROM PUBLIC');
+    await admin.query('GRANT CONNECT ON DATABASE '+database+' TO phase1_runtime');
+    const pool=(url:URL) => {
+      const owned=new URL(url);
+      owned.pathname=database;
+      const db=new pg.Pool({connectionString:owned.href,max:5});
+      actions.unshift(['pool',()=>db.end()]);
+      return db;
+    };
+    const db=pool(input.migratorUrl);
+    const runtime=pool(input.runtimeUrl);
+    const media=mkdtempSync(join(input.directory,'media-'));
+    actions.unshift(['media',()=>rmSync(media,{recursive:true})]);
+    const config=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:origin,EXPLORERS_AUTH_SECRET:randomBytes(32).toString('hex'),
+      GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media)});
+    const owner=await onboard(db,composed,config,api,origin);
+    const other=await onboard(db,composed,config,api,origin);
+    read=()=>snapshot(db,owner.accountId,entry.id);
+    return {owner,other};
+  }
+
+  // This private socket is never proxied or reachable through the product API.
+  const server=createServer(async (req,res)=>{
+    if (busy || req.socket.remoteAddress!=='127.0.0.1' || req.headers.host!==new URL(control).host ||
+        req.url!=='/' || req.method!=='POST' || req.headers['x-phase1-control']!==secret ||
+        req.headers.origin || Number(req.headers['content-length'])>2048) {
+      res.writeHead(403).end(); return;
+    }
+    busy=true;
+    try {
+      let body='';
+      for await (const part of req) { body+=part; if (body.length>2048) throw Error('Oversize control'); }
+      const message=JSON.parse(body);
+      const entry=expected.find(row=>row.project===message.project && title(row)===message.title);
+      if (!entry || input.runId!==message.runId) throw Error('Wrong fixture');
+      let value:unknown={};
+      if (message.action==='prepare') value=await prepare(entry);
+      else if (active===entry && message.action==='snapshot' && read) value=await read();
+      else if (active===entry && message.action==='release') {
+        await release();
+        completed.add(entry);
+      } else throw Error('Invalid fixture action');
+      res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(value));
+    } catch (error) {
+      console.error('Phase 1 observer:', error instanceof Error ? error.message : 'failed');
+      res.writeHead(409).end();
+    } finally { busy=false; }
+  });
+  dispose('observer',await listen(server,controlPort));
+  return {control, verify:()=>{
+    if (active || completed.size!==expected.length) throw Error('Not every variant completed its fixture lifecycle');
+  }};
+}

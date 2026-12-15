@@ -10,6 +10,7 @@ const musicVisualTestMatch = /profile-presentation-visual\.spec\.ts$/;
 
 export default defineConfig({
   testDir: './e2e',
+  testIgnore: '**/phase1/**',
   snapshotPathTemplate: '{testDir}/{testFilePath}-snapshots/{arg}{ext}',
   timeout: 90000, // 90 seconds test timeout
   expect: {
