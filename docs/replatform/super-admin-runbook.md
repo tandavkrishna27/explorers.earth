@@ -1,0 +1,68 @@
+# Super Admin pilot runbook
+
+The founder uses the dedicated Google entry at `/super-admin` on the main site. Regular login and signup remain separate. The dashboard never provisions a founder, creates a creator account during login, or authorizes a user based on a matching email alone. Read access and access to private content are separate decisions.
+
+## Choose the release scope
+
+| Surface | What to check | Rollout boundary |
+| --- | --- | --- |
+| Access and Settings | Enrolled email, device sessions, revoke, Lock, browser history | One active founder grant per environment. No web enrollment or team management. |
+| Today and Operations | Work that needs attention, recent decisions, health and freshness | Missing feeds must read as unavailable. Reporting does not authorize account changes. |
+| Users & accounts | Search users and accounts separately by email, username, name and URL. Inspect linked and unclaimed accounts, lists, manager, history, links and QR targets. | A login identifies the requester. An account holds the profile and content. An empty membership list does not authorize a new claim. |
+| Content | Check visibility, dates and guest projection. Choose a purpose to inspect private records, then end inspection. | No creator impersonation, edits or hold commands. Compare against an actual guest session before treating a projection as evidence. |
+| Analytics | Change the period, dimension and scope. Compare user, profile, list, traffic, QR and geography counts. | Check UTC boundaries and retention coverage. Do not infer historical onboarding events from the current profile state. |
+| Audit | Filter by UTC interval, target, action, outcome or ticket. Check pending outcomes separately. | Read-only. A recorded preview or a verification is never permission to commit a change. |
+| Inbox | Optional separate rehearsal of guest and signed-in submissions, replies, notes, follow-ups, linked investigations and appeals | Keep intake and Inbox out of the read pilot. No automated outreach or guest email delivery. |
+
+## Repeat the local rehearsal
+
+Use a clean checkout with the lockfile dependencies, pinned Node, Chromium, Docker and OpenSSL. Run the following from the repository root. Run the database jobs one at a time. The disposable runner requires a clean process environment without ambient database or release credentials. It creates its own database and roles. Do not point it at a shared instance.
+
+```sh
+npm --prefix explorers-earth run test:unit -- src/admin src/features/Support
+npm --prefix explorers-earth run test:admin:e2e
+npm --prefix tunes test -- server/test/admin server/test/deployment/admin-release.test.ts
+npm --prefix tunes run test:admin-db -- server/test/admin
+npm --prefix tunes run test:admin-uat
+npm --prefix tunes run test:admin-db -- server/test/explorers/platform-recovery.integration.test.ts
+npm --prefix tunes run test:admin-db -- server/test/music-runtime-role.integration.test.ts
+npm --prefix tunes run test:admin-db -- server/test/migrations/music-migration.integration.test.ts
+sh deploy/nginx/validate-offline.sh
+```
+
+The [browser scenarios](../../explorers-earth/e2e/admin/dashboard.pw.ts) use synthetic responses to exercise the built interface at five viewport widths. The [HTTPS rehearsal](../../tunes/server/test/uat/workspace.integration.test.ts) runs the real private Express routes with restricted PostgreSQL logins and a local identity double. It must execute one test. Treat a skipped browser suite as missing evidence. Run the broad application and operating-system checks from the [test matrix](../superpowers/plans/2026-12-14-super-admin-v1-tests.md) before promotion.
+
+## Qualify the actual release
+
+1. Confirm the exact release SHA, API digest, both static manifests, migration head and permission inventory. Repeat the [handle preflight](../operations/super-admin-route.md) before reservation and at cutover. Keep the existing public holder if there is any conflict.
+2. Rehearse installation, upgrade, backup, restore into quarantine, fallback and disablement on an isolated host. Use the [runtime guide](../operations/super-admin-runtime.md) for the reserved and enabled states. Revoke previous sessions and unfinished login attempts. Test the creator application before, during and after an unavailable admin service.
+3. On an approved test deployment, follow the [enrollment procedure](../operations/super-admin-enrollment.md). Use a distinct OAuth client. Test the actual callback with the founder, a different Google subject, a normal creator and no login. Never include credentials, provider codes, private records, inspection tokens or requester messages in evidence.
+4. Use only the qualified read capabilities. Test the optional production media adapter with a controlled object and scoped read credentials before enabling it. Verify an unavailable object falls back safely and that switching accounts or ending inspection prevents release. Verify health observations with their real producer. Keep unsupported sources visibly unavailable.
+5. Walk through [U01–U05](../superpowers/plans/2026-12-15-super-admin-uat.md#founder-walkthrough) with the founder. Capture each observation, defect and retest against the exact artifact. A passing automated run cannot fill in the founder decision.
+6. Keep the post-pilot command routes absent until Q1 acceptance and the reviewed action protocol. Rehearse [support](../operations/super-admin-support.md) separately and complete [public read enforcement](../operations/super-admin-moderation.md) before moderation. The independent Identity agreement must resolve pre-existing accounts, claims, transfers and disconnected bindings. Keep account deletion independent of login deletion. Run U06–U11 before their respective releases.
+
+## Claim conflicts
+
+The founder confirmed that the Identity plan remains in progress. A person may manage an existing profile and later claim a different, seeded account. Compare the two records using the [conflict rehearsal](../superpowers/plans/2026-12-15-super-admin-uat.md#claim-conflict-rehearsal). Keep both unchanged. Do not treat an email match as proof or an empty manager field as approval.
+
+## Stop and reverse
+
+If identity, availability or audit evidence fails, keep the workspace unavailable. Use the reserved route and emergency revocation procedure in the runtime guide. Verify old tokens and unfinished callbacks fail. Verify normal creator access remains available. Do not reopen a reserved name as a public profile. Never roll back by deleting private data or bypassing the schema compatibility gate.
+
+## Local verification on 15 December 2026
+
+This log describes the isolated `codex/super-admin-dashboard` checkout. The first dashboard checkpoint was `bf483689`, followed by the restricted production media reader in `7724d2f3` and the private release validator in `15fc4826`. The comparison checkpoint `ad3f3e4c` adds the read-only comparison screen and explicit denials of disabled routes. No deployment, website reservation, real founder grant, live credentials, production writes or external messages were involved.
+
+| Check | Observed result |
+| --- | --- |
+| Dashboard frontend | 71 Vitest checks and 16 Chromium journeys passed. The viewport set covers 320, 390, 768, 1040 and 1430 pixels. Dedicated comparison tests use 390 and 1430. |
+| Site regression | All 5,585 web tests in 542 files passed on the comparison checkpoint. The self-contained review decoded 56 screenshots at each of two widths and exported local notes without network requests. |
+| PostgreSQL 15 | Passed 124 admin checks, 6 recovery checks, 31 public role checks, 33 creator regression checks, 12 Games checks and 26 migration checks. A follow-up test denied a blocked requester while preserving the other thread. |
+| Browser and database | HTTPS on loopback with local identity verification exercised wrong-subject denial, email lookup, private inspection, Analytics, Today, Settings, a two-tab lock, and creator session isolation. Signed-in requests to disabled pilot capabilities returned 404. Reusing the previous session after Lock returned 401. |
+| Builds and host preparation | Built the site, platform, dashboard, Tunes and API targets locally. The release check initially rejected the font notice. The corrected check pins the license hash. All 12 release tests passed and the three local assembly modes included the private entry only when enabled. nginx accepted each site configuration with temporary TLS. |
+| Broader server regression | The last Linux run passed 7,490 tests, skipped 62 and failed one existing Music credential-file timing test. The Windows companion covered 61 of those skips. The remaining pool scenario passed on real disposable PostgreSQL with 50 concurrent queries and a four-connection cap. |
+| Known issue | `tunes/server/test/musicReconciliationConfig.test.ts` intermittently accepted a same-size file rewrite during its validation window. The unchanged pre-dashboard fixture also failed twice in three runs. Keep this issue visible and triage it before release. No assertion was removed or weakened. |
+| Types | Strict scoped checks and the web typecheck passed. The repository’s Tunes baseline comparator passed with 137 existing diagnostics. The unrestricted Tunes typecheck still exits with errors. |
+| Remaining evidence | U01–U05 require founder review of the actual approved release. Real Google sign-in, live storage permissions, external monitoring, production-scale performance, production recovery and feature authorization remain unverified. Real claims, profile mutations, moderation commands and account deletion remain unavailable. |
+
+Evidence is local to the checkout under `.superpowers/sdd/2026-12-14-super-admin-v1/`. Review `Dashboard-review.html` for synthetic screens, `dash-all-*.log` for the database suites, `acceptance-final.log` for the extended browser rehearsal, `comparison-web.log` for the final web regression, `lic-api.log` for the broad server run and `dash-packaged-comparison.log` for the assembly rehearsal. These files support review and do not become production artifacts.

@@ -1,6 +1,6 @@
 # Explorers.earth Super Admin v1 Implementation Plan
 
-> **Reviewed 15 December 2026.** Local implementation through F4. [Read the independent review and coordination guide](./2026-12-15-super-admin-review.md). Use one writer per change and independent review before integration.
+> **Reviewed 15 December 2026.** Local founder pilot built. Release qualification and founder acceptance remain pending. [Read the independent review and coordination guide](./2026-12-15-super-admin-review.md). Use one writer per change and independent review before integration.
 
 **Goal:** Give the founder an isolated workspace at `/super-admin` to understand operations and safely manage users, accounts, content and support. Deliver the first useful read-only slice before enabling changes.
 
@@ -20,6 +20,11 @@
 | F2 · private schema | `8edd827d`, `fe6725c9`, `483796c5` install 0072–0074 with 18 private tables, verify the public and private catalogs separately and reject stale authorization after lock waits. | Recheck the migration order on integration. Register a private catalog manifest for each later marker, including a public-only change. |
 | F3 · permissions and evidence | `d177f645` and `fe6725c9` separate the four capabilities, validate creator permissions and flush audit entries in the protected transaction. | No founder is enrolled. Owner and worker permission cutovers remain with H2a and H5–H6. |
 | F2–F3 · recovery | `dff300dd`, `fa60a55e`, `fe6725c9` and the [DB05 check](./2026-12-15-super-admin-uat.md#foundation-checks-before-a-ui-exists) cover synthetic backups, missing roles, disabled sessions and unresolved work. | Obtain fresh operator evidence on the deployment path. Keep the previous receipt unchanged. A disposable PostgreSQL test cannot authorize a release. |
+| F4–F7 · founder workspace | Dedicated sign-in, separate session cookie, inspection verification, Settings, Lock, shell and opt-in host routing. Migration 0076 adds session, record, report and support routines. | Test real Google, host secrets, storage, service outage and rollback against the selected release. |
+| R1–R4, R5a, S4 | Separate user and account search, profiles, links, content, private inspection, guest projections and filterable Audit. Manager and profile reviews explain unavailable actions. | Validate guest parity on the release artifact. The read-only claim comparison is available on eligible records. No R5b command routes. H1 evidence is informational until authorization and binding checks are complete. |
+| M1–M6 | Today, Analytics, geography, Operations, retention and worker routines are connected. | Verify production observation sources, capacity, scheduler, retention job and historical coverage. No invented data for missing integrations. |
+| S1–S3 · separate opt-in | Requester intake and personal conversations, founder Inbox, internal notes, status, linked investigations and follow-ups tested with synthetic data. | Disabled in Q1. Run U06 and qualify requester access, delivery, throttling and retention before any launch. |
+| Q1 and Q2 | [Runbook](../../replatform/super-admin-runbook.md) and [acceptance record](./2026-12-15-super-admin-uat.md) distinguish automated evidence from sign-off. | Q1 pending. Keep R5b, public moderation, profile editing, manager changes, seeding and account deletion unavailable. The separate Identity plan and Q2 remain open. |
 
 Checked tasks below describe local implementation and verification only. Pending steps include live preflight, fresh-host recovery, founder acceptance and all deployment switches. F4 was tested with synthetic signed Google responses. It has no public mount or real grant. Keep regular creator authentication independent.
 
@@ -940,6 +945,10 @@ npm --prefix explorers-earth run test:unit -- src/admin/H1.test.tsx
 - [ ] **Commit.** `git commit -m "Show current, reserved and historical login access"` after staging H1 only.
 
 ### Task H2. Integrate ownership changes after Identity approval (08–09, 32–35)
+
+**Founder update on 15 December 2026.** The username and Instagram claim plan is still in progress. Live ownership changes stay off. A search result or matching email never proves a claim.
+
+**Review proposal for a claimant who has another account.** Maya signs in to manage `@maya` and asks to claim a seeded `@maya_travels`. A login can manage only one account today. Show the profiles side by side for review and leave both records and all content unchanged. Compare current managers, names, handles and inventory. A duplicate, a separate business, and a disputed identity require different decisions. Do not detach the existing login, merge records, create a new account or transfer content. A founder decision on the conflict policy and the approved Identity contract are still required for a change. Keep the private inspection scope separate from the comparison.
 
 **Gate.** Before integration agree with the founder and Identity what the username identifies, what Instagram establishes, how existing profiles are handled and when to escalate. Identity owns the independent claim experience, proofs and final decision. Use fixtures until Identity supplies eligibility, provisioning protection, atomic handover, revocation and a retryable receipt. No Instagram client, credentials, new managers, merge or impersonation here.
 
