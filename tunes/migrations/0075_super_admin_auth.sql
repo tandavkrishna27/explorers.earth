@@ -101,6 +101,7 @@ DECLARE
   t ops.auth_attempts%ROWTYPE;
   outcome text := 'verification_failed';
   checked timestamptz;
+  pinned boolean;
   session_deadline timestamptz;
   preview_deadline timestamptz;
 BEGIN
@@ -124,18 +125,19 @@ BEGIN
   END IF;
 
   checked := clock_timestamp();
-  IF t.expires_at <= checked OR session_deadline <= checked OR preview_deadline <= checked THEN
+  -- A stale challenge can never confer access. A verified change to this
+  -- live grant's pinned address must still close access on the other devices.
+  pinned := g.google_issuer='https://accounts.google.com' AND g.pin_key_version=p_pin_version
+    AND g.google_subject_digest=p_subject AND octet_length(p_email)=32;
+  IF pinned AND g.verified_email_digest <> p_email THEN
+    outcome := 'address_changed';
+    UPDATE ops.admin_grants SET revoked_at=checked,version=version+1 WHERE id=g.id;
+    UPDATE ops.admin_sessions AS s SET revoked_at=checked WHERE s.grant_id=g.id AND s.revoked_at IS NULL;
+    DELETE FROM ops.auth_attempts AS x WHERE x.grant_id=g.id;
+  ELSIF t.expires_at <= checked OR session_deadline <= checked OR preview_deadline <= checked THEN
     outcome := 'attempt_expired';
-  ELSIF g.google_issuer='https://accounts.google.com' AND g.pin_key_version=p_pin_version
-      AND g.google_subject_digest=p_subject AND octet_length(p_email)=32 THEN
-    IF g.verified_email_digest <> p_email THEN
-      outcome := 'address_changed';
-      UPDATE ops.admin_grants SET revoked_at=checked,version=version+1 WHERE id=g.id;
-      UPDATE ops.admin_sessions AS s SET revoked_at=checked WHERE s.grant_id=g.id AND s.revoked_at IS NULL;
-      DELETE FROM ops.auth_attempts AS x WHERE x.grant_id=g.id;
-    ELSIF p_managed THEN
-      outcome := 'identity_verified';
-    END IF;
+  ELSIF pinned AND p_managed THEN
+    outcome := 'identity_verified';
   END IF;
 
   INSERT INTO ops.audit_events(environment,actor,actor_grant_id,request_id,id,event_type,

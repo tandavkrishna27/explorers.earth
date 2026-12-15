@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
+import { dirname, relative, resolve, sep } from "node:path";
 import ts from "typescript";
 import { decisionForRoute, type MusicSurfaceDecision } from "../server/policies/musicSurfacePolicy";
 import { RETIRED_MUSIC_ROUTE_RULES, type RetiredMusicRouteRule } from "../server/policies/musicRetirementPolicy";
@@ -12,7 +12,15 @@ interface RetiredSurface {
   disposition: "canonical-replacement" | "typed-410-boundary" | "canonical-replacement-or-typed-410";
   reason: string;
 }
-export interface RuntimeSurfaceInventory { schemaVersion: "music-runtime-surface-inventory/v1"; retiredSurfaces: RetiredSurface[]; retirementMatchers: RetiredMusicRouteRule[]; routes: RouteSurface[]; events: EventSurface[]; jobs: JobSurface[]; }
+type AdminDeclaration = Pick<RouteSurface, "method" | "path" | "classification" | "source" | "line">;
+const adminDeclarations = new Map([
+  ["POST /auth/start", "private-admin-auth-start"],
+  ["ALL /auth/start", "private-admin-method-guard"],
+  ["GET /auth/callback/google", "private-admin-auth-callback"],
+  ["ALL /auth/callback/google", "private-admin-method-guard"],
+]);
+
+export interface RuntimeSurfaceInventory { schemaVersion: "music-runtime-surface-inventory/v1"; retiredSurfaces: RetiredSurface[]; retirementMatchers: RetiredMusicRouteRule[]; routes: RouteSurface[]; unmountedAdminRoutes: AdminDeclaration[]; events: EventSurface[]; jobs: JobSurface[]; }
 
 const RETIRED_SURFACES: RetiredSurface[] = [
   { family: "legacy-browser-identity", disposition: "typed-410-boundary", reason: "Browser-selected identity bridges cannot establish Music ownership." },
@@ -125,12 +133,24 @@ function lifecycleFor(path: string, method: string): string {
 export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurfaceInventory {
   const serverRoot = resolve(repositoryRoot, "tunes", "server");
   const routes: RouteSurface[] = [];
+  const unmountedAdminRoutes: AdminDeclaration[] = [];
+  const adminRoot = resolve(serverRoot, "admin") + sep;
   const events: EventSurface[] = [];
   const jobs: JobSurface[] = [];
   for (const file of files(serverRoot)) {
     const sourceText = readFileSync(file, "utf8");
     const sourceFile = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     const source = relative(repositoryRoot, file).replace(/\\/g, "/");
+    // The private router has no public composition. Check imports independently
+    // of literal mounts, including re-exports, require and dynamic import.
+    const privateSource = file.startsWith(adminRoot);
+    if (!privateSource) {
+      for (const { fileName } of ts.preProcessFile(sourceText, true, true).importedFiles) {
+        if ((resolve(dirname(file), fileName) + sep).startsWith(adminRoot)) {
+          throw new Error("unreviewed admin import in " + source + ": " + fileName);
+        }
+      }
+    }
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node)) {
         const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
@@ -138,7 +158,17 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
           const method = node.expression.name.text.toLowerCase();
           const target = node.expression.expression.getText(sourceFile);
           const path = literal(node.arguments[0]);
-          if (["get", "head", "post", "put", "patch", "delete", "use", "all"].includes(method) && path?.startsWith("/")) {
+          const isRoute = ["get", "head", "post", "put", "patch", "delete", "use", "all"].includes(method) && path !== undefined && path.startsWith("/");
+          if (isRoute && privateSource) {
+            const classification = adminDeclarations.get(method.toUpperCase() + " " + path);
+            if (source !== "tunes/server/admin/router.ts" || target !== "router" || !classification) {
+              throw new Error("unreviewed admin declaration in " + source + ":" + line);
+            }
+            unmountedAdminRoutes.push({ method: method.toUpperCase(), path, classification, source, line });
+          } else if (isRoute) {
+            if (/^\/api\/explorers\/v1\/admin(?:\/|$)/i.test(path)) {
+              throw new Error("unreviewed admin mount in " + source + ":" + line);
+            }
             const middleware = node.arguments.slice(1, -1).map((argument) => argument.getText(sourceFile)).join(" ");
             const routePolicy = policyFor(middleware);
             const legacyClassification = routePolicy !== "none" ? "authenticated" : "handler-authorization-unknown";
@@ -201,6 +231,7 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
     retiredSurfaces: RETIRED_SURFACES,
     retirementMatchers: [...RETIRED_MUSIC_ROUTE_RULES],
     routes: routes.sort(compare),
+    unmountedAdminRoutes: unmountedAdminRoutes.sort(compare),
     events: events.sort(compare),
     jobs: jobs.sort(compare),
   };

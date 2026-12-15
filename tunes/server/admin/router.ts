@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Router, json, urlencoded, type Request, type Response } from "express";
+import { Router, json, urlencoded, type Request, type RequestHandler, type Response } from "express";
 import { adminApi, EntryDenied, safeReturnPath, type SessionGeneration, type VerifiedFounder,
   type createAdminAuth } from "./auth/attempts";
 
@@ -35,9 +35,7 @@ export function adminAuthRouter(options: AuthBoundary) {
       "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'" });
     next();
   });
-  router.use("/auth", urlencoded({ extended: false, limit: "2kb", parameterLimit: 3 }));
-  router.use("/auth", json({ limit: "2kb", strict: true }));
-  router.use("/auth", async (req, res) => {
+  const handle: RequestHandler = async (req, res) => {
     const requestId = randomUUID();
     const fail = (status: number) => res.status(status).json({ code: "ENTRY_UNAVAILABLE", requestId });
     try {
@@ -78,7 +76,16 @@ export function adminAuthRouter(options: AuthBoundary) {
     } catch (error) {
       if (!res.headersSent) fail(error instanceof EntryDenied ? 403 : 503);
     }
-  });
+  };
+  const wrongMethod: RequestHandler = (_req, res) => {
+    res.status(405).json({ code: "ENTRY_UNAVAILABLE", requestId: randomUUID() });
+  };
+  router.post("/auth/start",
+    urlencoded({ extended: false, limit: "2kb", parameterLimit: 3 }),
+    json({ limit: "2kb", strict: true }), handle);
+  router.all("/auth/start", wrongMethod);
+  router.get("/auth/callback/google", handle);
+  router.all("/auth/callback/google", wrongMethod);
   router.use((_: unknown, _req: Request, res: Response, _next: import("express").NextFunction) => {
     res.status(400).json({ code: "INVALID_REQUEST", requestId: randomUUID() });
   });

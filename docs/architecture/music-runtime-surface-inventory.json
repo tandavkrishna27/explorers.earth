@@ -2677,6 +2677,36 @@
       "line": 216
     }
   ],
+  "unmountedAdminRoutes": [
+    {
+      "method": "POST",
+      "path": "/auth/start",
+      "classification": "private-admin-auth-start",
+      "source": "tunes/server/admin/router.ts",
+      "line": 83
+    },
+    {
+      "method": "ALL",
+      "path": "/auth/start",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/router.ts",
+      "line": 86
+    },
+    {
+      "method": "GET",
+      "path": "/auth/callback/google",
+      "classification": "private-admin-auth-callback",
+      "source": "tunes/server/admin/router.ts",
+      "line": 87
+    },
+    {
+      "method": "ALL",
+      "path": "/auth/callback/google",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/router.ts",
+      "line": 88
+    }
+  ],
   "events": [
     {
       "direction": "emit",

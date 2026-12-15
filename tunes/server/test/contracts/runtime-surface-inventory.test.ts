@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assertNoUnclassifiedSensitiveSurfaces, inventoryRuntimeSurfaces } from "../../../scripts/inventory-runtime-surfaces.ts";
@@ -242,6 +243,36 @@ describe("runtime route/event/job inventory", () => {
       source: "server/example.ts",
       line: 1,
     }])).toThrow("unclassified sensitive surface");
+  });
+
+  it("records the private sign-in handlers and method guards separately from mounted routes", () => {
+    const inventory = inventoryRuntimeSurfaces(repositoryRoot);
+    expect(inventory.unmountedAdminRoutes.map(({ method, path, classification }) => [method, path, classification])).toEqual([
+      ["POST", "/auth/start", "private-admin-auth-start"],
+      ["ALL", "/auth/start", "private-admin-method-guard"],
+      ["GET", "/auth/callback/google", "private-admin-auth-callback"],
+      ["ALL", "/auth/callback/google", "private-admin-method-guard"],
+    ]);
+    expect(inventory.routes.some(route => route.source === "tunes/server/admin/router.ts")).toBe(false);
+  });
+
+  it.each([
+    ["api.ts", 'import { adminAuthRouter as auth } from "./admin/router"; app.use(prefix, auth(options));'],
+    ["api.ts", 'import * as admin from "./admin";'],
+    ["routes/index.ts", 'export * from "../admin/router.js";'],
+    ["auth/canonicalApp.ts", 'const auth = await import("../admin/router");'],
+    ["api.ts", 'app.use(require("./admin/router").adminAuthRouter(options));'],
+    ["api.ts", 'app.use("/api/explorers/v1/admin", handler);'],
+    ["api.ts", 'app.post("/api/explorers/v1/admin/auth/start", handler);'],
+    ["admin/router.ts", 'router.get("/auth/start", handler);'],
+  ])("rejects an unreviewed admin dependency or registration in %s (%s)", (source, code) => {
+    const root = mkdtempSync(resolve(tmpdir(), "route-inventory-"));
+    try {
+      const file = resolve(root, "tunes/server", source);
+      mkdirSync(resolve(file, ".."), { recursive: true });
+      writeFileSync(file, code);
+      expect(() => inventoryRuntimeSurfaces(root)).toThrow(/unreviewed admin/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   it("matches the committed generated matrix", () => {

@@ -213,6 +213,23 @@ describe.sequential("F4 single-use PostgreSQL founder authorization", () => {
     expect((await db.query("SELECT * FROM ops.audit_events WHERE outcome_code='denied'")).rowCount).toBe(1);
   });
 
+  it("closes other sessions when the pinned address changes during a revoked inspection", async () => {
+    const session = fixture.founder;
+    await db.query(`INSERT INTO ops.admin_sessions
+      (grant_id,grant_version,token_digest,last_activity_at,verified_at,idle_expires_at,expires_at)
+      VALUES ($1,1,sha256('other-device'),now(),now(),now()+interval '10 minutes',now()+interval '1 hour')`,
+      [session.grantId]);
+    const check = await entry({ purpose:"inspection", origin, session, accountId:fixture.linked, purposeDigest:randomBytes(32) });
+    verify.mockImplementationOnce(async () => {
+      await db.query("UPDATE ops.admin_sessions SET revoked_at=clock_timestamp() WHERE id=$1",[session.sessionId]);
+      return {...founder,email:"changed@gmail.com"};
+    });
+    await expect(check.finish()).rejects.toMatchObject({status:403});
+    expect((await db.query("SELECT FROM ops.admin_sessions WHERE revoked_at IS NULL")).rowCount).toBe(0);
+    expect((await db.query("SELECT FROM ops.admin_grants WHERE revoked_at IS NULL")).rowCount).toBe(0);
+    expect((await db.query("SELECT FROM ops.audit_events WHERE reason_code='address_changed' AND outcome_code='denied'")).rowCount).toBe(1);
+  });
+
   it("rejects a revoked inspection session when Google returns and checks the clock again", async () => {
     const intent = {purpose:"inspection",origin,session:fixture.founder,accountId:fixture.linked,purposeDigest:randomBytes(32)} as const;
     const check = await entry(intent);
