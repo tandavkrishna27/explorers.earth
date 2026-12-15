@@ -37,7 +37,7 @@ function checkInputs(filters: string[], env: NodeJS.ProcessEnv) {
   }
   for (const [name, value] of Object.entries(env)) {
     if (!value) continue;
-    if (/^(?:DATABASE_|DB_|PG|POSTGRES|DOCKER_|MUSIC_|GATE_PROD|PROD(?:UCTION)?_|NODE_OPTIONS)/i.test(name)
+    if (/^(?:(?:\w+_)?DATABASE_|DB_|PG|POSTGRES|DOCKER_|MUSIC_|GATE_PROD|PROD(?:UCTION)?_|NODE_OPTIONS)/i.test(name)
         || (/^(?:NODE_ENV|APP_ENV|ENVIRONMENT)$/i.test(name) && /^prod(?:uction)?$/i.test(value))) {
       throw new InputError("Ambient database, Docker or production authority is forbidden");
     }

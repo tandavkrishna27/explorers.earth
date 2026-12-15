@@ -74,7 +74,7 @@ describe("isolated admin PostgreSQL runner", () => {
   }, 120_000);
 
   it.each([
-    "DATABASE_URL", "Database_Url_Test", "PGHOST", "PGPASSWORD", "MUSIC_DATABASE_HOST", "PROD_DB_PASSWORD_FILE",
+    "ADMIN_ROUTE_DATABASE_URL", "DATABASE_URL", "Database_Url_Test", "PGHOST", "PGPASSWORD", "MUSIC_DATABASE_HOST", "PROD_DB_PASSWORD_FILE",
     "MUSIC_C10_STANDALONE_POSTGRES_ACK", "music_uat_database_port", "MUSIC_C3_POSTGRES_TEST",
     "DOCKER_CONTEXT", "DOCKER_HOST", "GATE_PROD", "MUSIC_DEPLOY_PRODUCTION", "MUSIC_DEPLOY_PROD", "NODE_ENV",
   ])("refuses inherited %s before starting Docker", async (name) => {
