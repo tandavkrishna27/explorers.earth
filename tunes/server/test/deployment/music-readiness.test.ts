@@ -38,7 +38,7 @@ describe("Music liveness and readiness", () => {
   it("binds current-image readiness to the approved 0038 journal marker and approved SQL checksum", async () => {
     // A current image must refuse a historical journal or a different checksum.
     // The attestation is synthetic; its checksum comes from committed SQL bytes.
-    expect(CURRENT_MIGRATION_MARKER).toBe("0071_explorers_samples");
+    expect(CURRENT_MIGRATION_MARKER).toBe("0074_super_admin_metrics");
     const currentImage = {
       ...image,
       migrationMarker: CURRENT_MIGRATION_MARKER,
@@ -95,8 +95,7 @@ describe("Music liveness and readiness", () => {
       databasePing: async () => true,
     });
 
-    expect(result.ready).toBe(false);
-    expect(result.reason).toBe("gate-attestation-mismatch");
+    expect(result).toMatchObject({ ready: false, reason: "gate-attestation-mismatch" });
   });
 
   it.each([

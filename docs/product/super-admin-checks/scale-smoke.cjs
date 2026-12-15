@@ -7,11 +7,7 @@ const { exporter } = require('@dbml/core');
 const { PGlite } = require('@electric-sql/pglite');
 
 const file = process.argv[2] || path.join(__dirname, '../super-admin-v1-schema.dbml');
-const deferred = /ops\.(outreach_recipients|invites|recommendation_mentions|delivery_attempts)\b/;
-const model = readFileSync(file, 'utf8')
-  .replace(/^Table ops\.\w+ \{[\s\S]*?^}/gm, block => deferred.test(block.split('\n')[0]) ? '' : block)
-  .split('\n').filter(line => !(/^Ref:/.test(line) && deferred.test(line))).join('\n');
-assert.equal((model.match(/^Table ops\./gm) || []).length, 18, 'Check launch table selection');
+const model = require('./launch-model.cjs')(readFileSync(file,'utf8'));
 
 const seed = `
   INSERT INTO ops.tickets (id, reference, source, type, priority, status, received_at, first_review_due_at)
@@ -21,8 +17,8 @@ const seed = `
     ts, ts + interval '4 hours'
   FROM fixture;
 
-  INSERT INTO ops.account_history (id, source_event_ref, actor, actor_user_ref, account_scope_ref, event_type, occurred_at, erase_after)
-  SELECT md5('history'||i)::uuid, md5('source'||i)::uuid, 'user', scope, scope,
+  INSERT INTO ops.account_history (id, source_event_ref, source_namespace, actor, actor_user_ref, account_scope_ref, event_type, occurred_at, erase_after)
+  SELECT md5('history'||i)::uuid, md5('source'||i)::uuid, 'profile', 'user', scope, scope,
     'profile_updated', ts, ts + interval '90 days' FROM fixture;
 
   INSERT INTO ops.audit_events (id, environment, actor, request_id, event_type, outcome_code, account_scope_ref, occurred_at)
@@ -64,7 +60,7 @@ async function main() {
   try {
     await db.exec("SET TIME ZONE 'UTC'");
     await db.exec(exporter.export(model, 'postgres'));
-    await db.exec("CREATE TEMP VIEW fixture AS SELECT i, timestamptz '2026-12-01 00:00+00' + (i/40) * interval '1 minute' AS ts, decode(md5('scope'||(i%16)), 'hex') AS scope FROM generate_series(1,12000) i");
+    await db.exec("CREATE TEMP VIEW fixture AS SELECT i, timestamptz '2026-12-01 00:00+00' + (i/40) * interval '1 minute' AS ts, sha256(convert_to('scope'||(i%16), 'UTF8')) AS scope FROM generate_series(1,12000) i");
     await db.exec(seed);
     for (const table of ['tickets','account_history','audit_events','daily_snapshots']) {
       await db.exec('ANALYZE ops.' + table);
@@ -73,7 +69,7 @@ async function main() {
       console.log(table, count);
     }
     await lookup(db, 'New urgent tickets', 'tickets', 'type', "status='new' AND priority='urgent'", 'first_review_due_at', true);
-    await lookup(db, 'One account', 'account_history', 'event_type', "account_scope_ref=decode(md5('scope3'),'hex')", 'occurred_at');
+    await lookup(db, 'One account', 'account_history', 'event_type', "account_scope_ref=sha256(convert_to('scope3','UTF8'))", 'occurred_at');
     await lookup(db, 'Latest audit', 'audit_events', 'event_type', "environment='sample'", 'occurred_at');
     const trend = "SELECT snapshot_day, sum(value) AS total FROM ops.daily_snapshots WHERE metric='lists' AND definition_version=1 AND dimension='category' AND coverage='complete' AND snapshot_day>=date '2026-10-03' AND snapshot_day<date '2027-01-01' GROUP BY snapshot_day ORDER BY snapshot_day ASC";
     const days = (await db.query(trend)).rows;

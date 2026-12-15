@@ -1,15 +1,14 @@
 Project explorers_super_admin_v1 {
   database_type: 'PostgreSQL'
   Note: '''
-    Logical design for review. The tables below are new proposals in schema ops
+    Logical design. Migrations 0072–0074 install 18 launch tables in schema ops
     in the existing application database. There are no new public tables.
     Deploy one isolated database per environment. Never share ticket data across
     environments. Scope each admin grant to its deployment.
 
     V1 sends no claim invitations or recommendation notices. Four related tables
-    describe the future model only. Keep them empty and deny runtime grants.
-    For a staged migration omit their dependent foreign keys and action types
-    until their release. Do not capture contact data or build a queue in v1.
+    describe the future model only. Omit them and their foreign keys, approval
+    fields and dispatch privileges from the launch schema. Do not capture contact data or build a queue in v1.
     Founder deactivation and scheduling affect one creator account only. They
     require purpose-specific authorization but no owner confirmation. A separate
     lifecycle command must preserve the login and all other accounts. Do not
@@ -82,6 +81,8 @@ Table ops.admin_grants {
 
   checks {
     `version > 0 AND pin_key_version > 0`
+    `length(btrim(environment)) > 0 AND length(btrim(google_issuer)) > 0`
+    `octet_length(google_subject_digest) = 32 AND octet_length(verified_email_digest) = 32 AND octet_length(verified_email_ciphertext) > 0`
     `verified_at <= provisioned_at AND (revoked_at IS NULL OR revoked_at >= provisioned_at)`
   }
 
@@ -92,6 +93,7 @@ Table ops.admin_sessions {
   id uuid [pk, default: `gen_random_uuid()`]
   grant_id uuid [not null]
   grant_version bigint [not null]
+  generation bigint [not null, default: 1, note: 'Rotate with the token on recheck without restarting the absolute clock.']
   token_digest bytea [not null, unique, note: 'Store only a digest of the random admin session token.']
   device_class text [note: 'Coarse device type only.']
   browser_family text [note: 'No raw agent or fingerprint.']
@@ -104,11 +106,12 @@ Table ops.admin_sessions {
 
   indexes {
     (grant_id, revoked_at, expires_at)
-    (id, grant_id, grant_version) [unique, name: 'session_exact_grant_version']
+    (id, grant_id, grant_version, generation) [unique, name: 'session_exact_grant_version']
   }
 
   checks {
-    `grant_version > 0 AND last_activity_at >= started_at`
+    `grant_version > 0 AND generation > 0 AND last_activity_at >= started_at`
+    `octet_length(token_digest) = 32`
     `expires_at <= started_at + interval '8 hours' AND idle_expires_at <= last_activity_at + interval '15 minutes'`
     `verified_at <= last_activity_at AND verified_at > started_at - interval '5 minutes'`
     `expires_at > started_at AND idle_expires_at <= expires_at AND idle_expires_at > last_activity_at`
@@ -122,7 +125,10 @@ Table ops.auth_attempts {
   grant_id uuid [not null]
   grant_version bigint [not null]
   session_id uuid [note: 'Required for reauthentication. Must belong to the same active grant and version.']
+  session_generation bigint
   purpose text [not null]
+  inspection_account_id uuid
+  inspection_purpose_digest bytea [note: 'Keyed digest of the approved inspection purpose. Never carry it into a decision.']
   action_id uuid
   bound_action_type text
   bound_target_id text
@@ -141,7 +147,9 @@ Table ops.auth_attempts {
   }
 
   checks {
-    `(purpose = 'sign_in' AND session_id IS NULL AND num_nonnulls(action_id,bound_action_type,bound_target_id,bound_preview_id) = 0) OR (purpose = 'reauthenticate' AND session_id IS NOT NULL AND num_nonnulls(action_id,bound_action_type,bound_target_id,bound_preview_id) = 4)`
+    `(purpose = 'sign_in' AND num_nonnulls(session_id,session_generation,inspection_account_id,inspection_purpose_digest,action_id,bound_action_type,bound_target_id,bound_preview_id) = 0) OR (purpose = 'reauthenticate' AND num_nonnulls(session_id,session_generation,action_id,bound_action_type,bound_target_id,bound_preview_id) = 6 AND num_nonnulls(inspection_account_id,inspection_purpose_digest) = 0) OR (purpose = 'inspection' AND num_nonnulls(session_id,session_generation,inspection_account_id,inspection_purpose_digest) = 4 AND num_nonnulls(action_id,bound_action_type,bound_target_id,bound_preview_id) = 0)`
+    `octet_length(state_digest) = 32 AND octet_length(nonce_digest) = 32 AND octet_length(browser_binding_digest) = 32`
+    `octet_length(inspection_purpose_digest) = 32 AND octet_length(verifier_ciphertext) > 0`
     `consumed_at IS NULL OR (consumed_at >= created_at AND consumed_at < expires_at)`
     `expires_at > created_at AND expires_at <= created_at + interval '5 minutes' AND grant_version > 0`
     `(consumed_at IS NULL AND verifier_ciphertext IS NOT NULL) OR (consumed_at IS NOT NULL AND verifier_ciphertext IS NULL)`
@@ -174,6 +182,12 @@ Table ops.tickets {
   first_review_due_at timestamptz [not null]
   first_reviewed_at timestamptz
   next_review_at timestamptz [note: 'Current follow-up or appeal deadline. Never rewrite first review history.']
+  preservation_ref uuid [unique, note: 'Retention authority receipt. Do not erase correspondence before audited release.']
+  preservation_actor_grant_id uuid
+  preservation_started_at timestamptz
+  preservation_review_at timestamptz
+  preservation_released_at timestamptz
+  preservation_released_by uuid
   resolution_code text
   resolved_at timestamptz
   updated_at timestamptz [not null, default: `now()`]
@@ -198,6 +212,9 @@ Table ops.tickets {
     `num_nonnulls(profile_request_kind,submitted_account_id,submitted_publication_id) = 0 OR (source IN ('contact','dashboard') AND num_nonnulls(profile_request_kind,submitted_account_id,submitted_publication_id) = 3)`
     `primary_ticket_id IS NULL OR primary_ticket_id <> id`
     `last_reviewed_version BETWEEN 0 AND version`
+    `num_nonnulls(preservation_ref,preservation_actor_grant_id,preservation_started_at,preservation_review_at) IN (0,4)`
+    `preservation_review_at > preservation_started_at`
+    `(preservation_released_at IS NULL AND preservation_released_by IS NULL) OR (preservation_ref IS NOT NULL AND preservation_released_at IS NOT NULL AND preservation_released_by IS NOT NULL AND preservation_released_at >= preservation_started_at)`
     `version > 0 AND first_review_due_at >= received_at`
     `(status <> 'waiting' AND NOT escalated) OR next_review_at IS NOT NULL`
     `(status = 'resolved' AND resolved_at IS NOT NULL AND resolution_code IS NOT NULL AND NOT escalated) OR (status <> 'resolved' AND resolved_at IS NULL AND resolution_code IS NULL)`
@@ -219,7 +236,7 @@ Table ops.ticket_contacts {
   auth_user_id text [note: 'Only from an authenticated request. Never auto-link an email to an account.']
   guest_name_ciphertext bytea [note: 'Optional encrypted display name for support only. Erase with the contact.']
   reply_address_ciphertext bytea [note: 'Optional guest or reply address. Encrypted with associated ticket ID and key version.']
-  requester_read_at timestamptz [note: 'Server-side watermark for requester-visible replies only.']
+  acknowledged_sequence bigint [note: 'Highest requester-visible sequence explicitly read on this ticket. Null before acknowledgement.']
   address_verified_at timestamptz
   created_at timestamptz [not null, default: `now()`]
   erase_after timestamptz
@@ -246,6 +263,8 @@ Table ops.ticket_messages {
   sender_grant_id uuid [note: 'Founder author only. Requester identity is determined from the ticket contact.']
   audience text [not null, default: 'internal']
   body_ciphertext bytea [note: 'Protected message or short summary. No raw mailbox imports, credentials or proof material.']
+  opening_intent_digest bytea [unique, note: 'A single submission intent survives retries with different delivery keys. Required for the first message.']
+  requester_sequence bigint [note: 'Allocated under ticket lock only for messages visible to this requester.']
   dedupe_digest bytea [not null, unique, note: 'Keyed digest of source, verified submitter or guest submission scope and stable client or external message reference. Never deduplicate by body alone.']
   payload_digest bytea [not null, note: 'Separate keyed fingerprint to detect a changed payload under the same delivery key.']
   received_at timestamptz [not null]
@@ -255,6 +274,8 @@ Table ops.ticket_messages {
 
   indexes {
     (ticket_id, audience, created_at, id)
+    (ticket_id, requester_sequence) [unique]
+    (ticket_id, `CASE WHEN opening_intent_digest IS NOT NULL THEN 1 ELSE NULL END`) [unique, name: 'one_opening_per_ticket']
     erase_after
   }
 
@@ -263,6 +284,9 @@ Table ops.ticket_messages {
     `sender IN ('requester','founder','system')`
     `(sender = 'founder') = (sender_grant_id IS NOT NULL)`
     `audience IN ('internal','requester')`
+    `(audience = 'requester') = (requester_sequence IS NOT NULL) AND (requester_sequence IS NULL OR requester_sequence > 0)`
+    `octet_length(opening_intent_digest) = 32`
+    `octet_length(dedupe_digest) = 32 AND octet_length(payload_digest) = 32`
     `(body_ciphertext IS NULL) = (redacted_at IS NOT NULL)`
   }
 
@@ -275,6 +299,10 @@ Table ops.ticket_events {
   ticket_version bigint [not null]
   actor text [not null]
   actor_grant_id uuid
+  actor_scope_digest bytea [not null, note: 'Keyed scope for the actual submitter, founder or system process.']
+  request_key uuid [not null]
+  payload_digest bytea [not null]
+  preservation_ref uuid [note: 'Retain authority reference on preservation events after release.']
   event_type text [not null, note: 'Opening, triage, follow-up, grouping, target confirmation, escalation, resolution, reopening, appeal or notice.']
   previous_status text
   resulting_status text [not null]
@@ -284,10 +312,15 @@ Table ops.ticket_events {
 
   indexes {
     (ticket_id, ticket_version) [unique]
+    (actor_scope_digest, request_key) [unique]
+    (actor_grant_id, request_key) [unique]
     (event_type, occurred_at)
   }
 
   checks {
+    `octet_length(actor_scope_digest) = 32 AND octet_length(payload_digest) = 32`
+    `(event_type IN ('preservation_started','preservation_reviewed','preservation_released')) = (preservation_ref IS NOT NULL)`
+    `preservation_ref IS NULL OR (actor = 'founder' AND review_due_at IS NOT NULL)`
     `ticket_version > 0 AND actor IN ('requester','founder','system')`
     `(actor = 'founder') = (actor_grant_id IS NOT NULL)`
     `previous_status IN ('new','in_review','waiting','resolved')`
@@ -302,7 +335,12 @@ Table ops.actions {
   id uuid [pk, default: `gen_random_uuid()`]
   ticket_id uuid [note: 'Optional context. Direct founder intervention needs no ticket.']
   actor_grant_id uuid [not null]
+  grant_version bigint [not null]
+  session_id uuid [not null, note: 'Checked under lock when previewing and dispatching. Retain receipts after session erasure.']
+  session_generation bigint [not null]
   request_key uuid [not null, unique]
+  digest_version integer [not null, note: 'Version of the canonical encoding and keyed digest.']
+  preview_ciphertext bytea [note: 'Versioned authenticated encryption of normalized input. Clear on resolution, cancellation or expiry.']
   request_digest bytea [not null, note: 'Canonical input fingerprint for safe replays.']
   action_type text [not null]
   reason_code text [not null]
@@ -325,6 +363,7 @@ Table ops.actions {
   prior_user_id text [note: 'Current manager or reserved former user. Absent only on first connection.']
   proposed_user_id text [note: 'Existing eligible user who will manage this account. No manager on disconnect.']
   selected_hold_id uuid [note: 'For a restore, identify the precise active hold. Validate target and owner in the same transaction.']
+  selected_hold_version bigint
   proof_ref uuid [note: 'Identity decision verifying the proposed login and entitlement to this exact account and operation. No evidence, token or founder check.']
   proof_expires_at timestamptz
   receipt_state text [not null, default: 'previewed']
@@ -339,12 +378,15 @@ Table ops.actions {
     (ticket_id, created_at)
     (target_type, target_id, created_at)
     (receipt_state, requested_at)
+    (subject_uuid, `CASE WHEN receipt_state = 'pending' AND expected_binding_version IS NOT NULL THEN 1 ELSE NULL END`) [unique, name: 'pending_transfer_account']
+    (prior_user_id, `CASE WHEN receipt_state = 'pending' THEN 1 ELSE NULL END`) [unique, name: 'pending_transfer_prior_user']
+    (proposed_user_id, `CASE WHEN receipt_state = 'pending' THEN 1 ELSE NULL END`) [unique, name: 'pending_transfer_proposed_user']
     explanation_erase_after
-    (id, selected_hold_id) [unique, name: 'one_specific_restore']
+    (id, selected_hold_id, selected_hold_version) [unique, name: 'one_specific_restore']
     (proof_ref, `CASE WHEN receipt_state IN ('pending','applied') THEN 1 ELSE NULL END`) [unique, name: 'one_grant_per_identity_proof']
     (authority_receipt_ref, `CASE WHEN action_type IN ('connect','disconnect','reconnect','replace_login') AND receipt_state = 'applied' THEN 1 ELSE NULL END`) [unique, name: 'one_applied_link_per_receipt']
     (id, expected_target_version) [unique]
-    (id, actor_grant_id, action_type, target_id, preview_id) [unique, name: 'actions_exact_reauth']
+    (id, actor_grant_id, grant_version, session_id, session_generation, action_type, target_id, preview_id) [unique, name: 'actions_exact_reauth']
     (id, action_type, receipt_state, subject_uuid, target_type) [unique, name: 'actions_exact_decision']
     (id, action_type, receipt_state, subject_uuid, authority_receipt_ref) [unique, name: 'actions_exact_authority_receipt']
     (id, action_type, receipt_state, subject_uuid, approved_recipient_id) [unique, name: 'actions_exact_destination']
@@ -352,10 +394,15 @@ Table ops.actions {
 
   checks {
     `(explanation_ciphertext IS NULL) = (explanation_erase_after IS NULL)`
-    `action_type IN ('revoke_sessions','connect','disconnect','reconnect','replace_login','hide','restore','edit_profile','change_type','change_handle','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed','verify','revoke_verification','invite','cancel_invite','approve_outreach')`
+    `grant_version > 0 AND session_generation > 0 AND digest_version > 0 AND octet_length(request_digest) = 32`
+    `(receipt_state IN ('previewed','pending')) = (preview_ciphertext IS NOT NULL) AND (preview_ciphertext IS NULL OR octet_length(preview_ciphertext) > 0)`
+    `length(btrim(reason_code)) > 0 AND length(btrim(target_id)) > 0 AND length(btrim(expected_target_version)) > 0`
+    `(receipt_state IN ('previewed','pending')) = (completed_at IS NULL)`
+    `receipt_state <> 'previewed' OR requested_at IS NULL`
+    `action_type IN ('revoke_sessions','connect','disconnect','reconnect','replace_login','hide','restore','edit_profile','change_type','change_handle','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed','verify','revoke_verification')`
     `(ticket_id IS NULL) = (expected_ticket_version IS NULL)`
     `subject_uuid IS NULL OR subject_uuid::text = target_id`
-    `action_type NOT IN ('connect','disconnect','reconnect','replace_login','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed','verify','revoke_verification','invite') OR (target_type = 'account' AND subject_uuid IS NOT NULL)`
+    `action_type NOT IN ('connect','disconnect','reconnect','replace_login','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed','verify','revoke_verification') OR (target_type = 'account' AND subject_uuid IS NOT NULL)`
     `action_type NOT IN ('deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed') OR receipt_state NOT IN ('pending','applied') OR (reauth_ref IS NOT NULL AND verified_at >= created_at AND requested_at < verified_at + interval '5 minutes')`
     `action_type NOT IN ('connect','disconnect','reconnect','replace_login','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed') OR receipt_state <> 'applied' OR (authority_receipt_ref IS NOT NULL AND length(btrim(authority_receipt_ref)) > 0)`
     `action_type NOT IN ('invite','cancel_invite','approve_outreach')`
@@ -368,7 +415,8 @@ Table ops.actions {
     `preview_expires_at > created_at AND (requested_at IS NULL OR (requested_at >= created_at AND requested_at < preview_expires_at))`
     `receipt_state NOT IN ('pending','applied') OR (verified_at IS NOT NULL AND requested_at IS NOT NULL AND verified_at <= requested_at)`
     `completed_at IS NULL OR completed_at >= COALESCE(requested_at, created_at)`
-    `(action_type = 'restore') = (selected_hold_id IS NOT NULL)`
+    `(action_type = 'restore') = (selected_hold_id IS NOT NULL) AND (selected_hold_id IS NULL) = (selected_hold_version IS NULL)`
+    `selected_hold_version > 0`
     `action_type NOT IN ('hide','restore') OR (target_type IN ('profile','list','guide','recommendation') AND subject_uuid IS NOT NULL)`
     `reverses_action_id IS NULL OR reverses_action_id <> id`
     `CASE WHEN action_type IN ('connect','disconnect','reconnect','replace_login') THEN num_nonnulls(expected_binding_version,prior_binding_state,proposed_binding_state) = 3 AND length(btrim(expected_binding_version)) > 0 ELSE num_nonnulls(expected_binding_version,prior_binding_state,proposed_binding_state,prior_user_id,proposed_user_id) = 0 END`
@@ -381,7 +429,8 @@ Table ops.actions {
     `(action_type IN ('connect','reconnect','replace_login')) = (proof_ref IS NOT NULL)`
     `(proof_ref IS NULL) = (proof_expires_at IS NULL)`
     `proof_ref IS NULL OR (proof_expires_at > created_at AND (requested_at IS NULL OR requested_at < proof_expires_at))`
-    `receipt_state <> 'applied' OR completed_at IS NOT NULL`
+    `action_type <> 'revoke_sessions' OR target_type = 'user'`
+    `action_type NOT IN ('edit_profile','change_type','change_handle') OR (target_type = 'account' AND subject_uuid IS NOT NULL)`
   }
 
   Note: '''
@@ -404,6 +453,9 @@ Table ops.visibility_holds {
   target_type text [not null]
   target_id uuid [not null]
   owner_account_id uuid [not null]
+  version bigint [not null, default: 1]
+  review_event_id uuid [unique]
+  reviewed_version bigint [note: 'Version active before the most recent approved renewal.']
   imposed_by_action_id uuid [not null, unique]
   impose_type text [not null, default: 'hide']
   release_type text [not null, default: 'restore']
@@ -423,6 +475,7 @@ Table ops.visibility_holds {
 
   checks {
     `target_type IN ('profile','list','guide','recommendation')`
+    `version > 0 AND ((version = 1 AND num_nonnulls(review_event_id,reviewed_version) = 0) OR (version > 1 AND num_nonnulls(review_event_id,reviewed_version) = 2 AND reviewed_version = version - 1))`
     `impose_type = 'hide' AND release_type = 'restore' AND receipt_state = 'applied'`
     `review_due_at > imposed_at`
     `(released_by_action_id IS NULL) = (released_at IS NULL)`
@@ -441,6 +494,11 @@ Table ops.audit_events {
   action_id uuid
   ticket_id uuid
   request_id uuid [not null]
+  request_key uuid [unique, note: 'Idempotency key reserved for a hold review.']
+  payload_digest bytea
+  hold_id uuid
+  hold_version bigint
+  review_due_at timestamptz
   event_type text [not null]
   target_type text
   account_scope_ref bytea [note: 'Keyed opaque scope for a founder action affecting this account. Never infer from current ownership.']
@@ -460,6 +518,8 @@ Table ops.audit_events {
     (target_type, target_ref, occurred_at)
     (ticket_id, occurred_at)
     request_id
+    (id, hold_id, hold_version, review_due_at) [unique]
+    (hold_id, hold_version) [unique]
     (action_id, `CASE WHEN event_type = 'decision_applied' THEN 1 ELSE NULL END`) [unique, name: 'audit_one_applied_per_action']
   }
 
@@ -467,6 +527,7 @@ Table ops.audit_events {
     `actor IN ('founder','operator','requester','system','unidentified')`
     `actor <> 'founder' OR actor_grant_id IS NOT NULL`
     `event_type <> 'decision_applied' OR action_id IS NOT NULL`
+    `(event_type = 'hold_reviewed' AND num_nonnulls(request_key,payload_digest,hold_id,hold_version,review_due_at) = 5 AND actor = 'founder' AND action_id IS NULL AND reason_code IS NOT NULL AND length(btrim(reason_code)) > 0 AND outcome_code = 'renewed' AND octet_length(payload_digest) = 32 AND hold_version > 0 AND review_due_at > occurred_at) OR (event_type <> 'hold_reviewed' AND num_nonnulls(request_key,payload_digest,hold_id,hold_version,review_due_at) = 0)`
   }
 
   Note: 'Append-only. Deny application updates and deletes. Record grant changes, successful decisions, denied access, sensitive reads, failures and reconciliation. Enforce a single applied receipt per action. For login changes also record a separate scoped history event per affected user without identifying the other party. Exclude secrets, raw queries, free text, proof data and addresses.'
@@ -481,6 +542,7 @@ Table ops.job_runs {
   finished_at timestamptz
   processed_count integer
   failed_count integer
+  skipped_count integer
   error_code text
   reference uuid [not null, unique, default: `gen_random_uuid()`]
 
@@ -493,7 +555,7 @@ Table ops.job_runs {
     `state IN ('running','succeeded','partial','failed','paused')`
     `finished_at IS NULL OR finished_at >= started_at`
     `state IN ('running','paused') OR finished_at IS NOT NULL`
-    `processed_count >= 0 AND failed_count >= 0`
+    `processed_count >= 0 AND failed_count >= 0 AND skipped_count >= 0`
   }
 
   Note: 'Bounded operational observations. A skipped maintenance tick can record paused. No observation means unknown. Last success and duration are derived. Measure backlog separately from the current batch. No raw errors or customer data.'
@@ -512,12 +574,14 @@ Table ops.account_lifecycle_reviews {
   occurred_at timestamptz [not null]
   eligible_at timestamptz [note: 'Earliest finalization instant. Computed from accepted scheduling time in UTC.']
   prior_id uuid [unique]
+  prior_operation_ref uuid
   prior_transition text
   prior_at timestamptz
 
   indexes {
     (account_id, `CASE WHEN prior_id IS NULL THEN 1 ELSE NULL END`) [unique, name: 'one_account_lifecycle_origin']
-    (account_id, id, transition, occurred_at) [unique, name: 'account_lifecycle_exact_step']
+    (operation_ref, `CASE WHEN transition = 'schedule_account_deletion' THEN 1 ELSE NULL END`) [unique, name: 'one_lifecycle_schedule_per_operation']
+    (account_id, id, transition, occurred_at, operation_ref) [unique, name: 'account_lifecycle_exact_step']
     (account_id, occurred_at, id)
     (transition, eligible_at)
     operation_ref
@@ -527,6 +591,8 @@ Table ops.account_lifecycle_reviews {
     `receipt_state = 'applied'`
     `(transition IN ('deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion') AND action_id IS NOT NULL) OR (transition IN ('finalization_started','deletion_completed') AND action_id IS NULL)`
     `(num_nonnulls(prior_id,prior_transition,prior_at) = 0 AND transition = 'deactivate_account') OR (num_nonnulls(prior_id,prior_transition,prior_at) = 3 AND prior_id <> id AND occurred_at > prior_at)`
+    `(prior_id IS NULL) = (prior_operation_ref IS NULL)`
+    `transition NOT IN ('cancel_account_deletion','finalization_started','deletion_completed') OR operation_ref = prior_operation_ref`
     `prior_id IS NULL OR (transition = 'deactivate_account' AND prior_transition = 'reactivate_account') OR (transition IN ('reactivate_account','schedule_account_deletion') AND prior_transition IN ('deactivate_account','cancel_account_deletion')) OR (transition IN ('cancel_account_deletion','finalization_started') AND prior_transition = 'schedule_account_deletion') OR (transition = 'deletion_completed' AND prior_transition = 'finalization_started')`
     `(transition = 'schedule_account_deletion') = (eligible_at IS NOT NULL)`
     `eligible_at IS NULL OR eligible_at = occurred_at + interval '720 hours'`
@@ -635,7 +701,9 @@ Table ops.profile_provenance {
 // Bounded history is a read projection. Founder decisions already exist in audit_events.
 Table ops.account_history {
   id uuid [pk, default: `gen_random_uuid()`]
-  source_event_ref uuid [not null, unique, note: 'Stable deduplication ID from an authoritative non-admin command. Ignore founder-originated events already represented in audit.']
+  source_namespace text [not null, note: 'Stable producing authority, independent of the current assignment.']
+  recovery_outcome text
+  source_event_ref uuid [not null, note: 'Stable deduplication ID from an authoritative non-admin command. Ignore founder-originated events already represented in audit.']
   actor text [not null]
   actor_user_ref bytea [note: 'Keyed opaque user reference. Resolve a current label only after authorization.']
   account_scope_ref bytea [note: 'Explicit event-time account scope. A current owner link must never expand this history.']
@@ -650,6 +718,7 @@ Table ops.account_history {
   indexes {
     (account_scope_ref, occurred_at, id)
     (user_scope_ref, occurred_at, id)
+    (source_namespace, source_event_ref) [unique]
     (previous_member_ref, occurred_at, id)
     (next_member_ref, occurred_at, id)
     erase_after
@@ -657,8 +726,11 @@ Table ops.account_history {
 
   checks {
     `actor IN ('user','system') AND (actor = 'user') = (actor_user_ref IS NOT NULL)`
-    `event_type IN ('sign_in','sign_out','login_updated','profile_updated','handle_changed','type_changed','onboarding_completed','content_created','content_updated','content_archived','published','unpublished','member_added','member_removed','membership_changed','ownership_changed','claim_completed','owner_deactivated','owner_reactivated','owner_deletion_scheduled','owner_deletion_cancelled','deletion_completed')`
-    `(event_type IN ('sign_in','sign_out','login_updated') AND user_scope_ref IS NOT NULL AND account_scope_ref IS NULL AND resource_ref IS NULL) OR (event_type NOT IN ('sign_in','sign_out','login_updated') AND account_scope_ref IS NOT NULL AND user_scope_ref IS NULL)`
+    `source_namespace ~ '^[a-z][a-z0-9_.-]{0,62}$'`
+    `(event_type = 'recovery') = (recovery_outcome IS NOT NULL) AND (recovery_outcome IS NULL OR recovery_outcome IN ('succeeded','failed'))`
+    `event_type IN ('recovery','sign_in','sign_out','login_updated','profile_updated','handle_changed','type_changed','onboarding_completed','content_created','content_updated','content_archived','published','unpublished','member_added','member_removed','membership_changed','ownership_changed','claim_completed','owner_deactivated','owner_reactivated','owner_deletion_scheduled','owner_deletion_cancelled','deletion_completed')`
+    `(event_type = 'recovery' AND user_scope_ref IS NOT NULL AND account_scope_ref IS NOT NULL AND resource_ref IS NULL) OR (event_type IN ('sign_in','sign_out','login_updated') AND user_scope_ref IS NOT NULL AND account_scope_ref IS NULL AND resource_ref IS NULL) OR (event_type NOT IN ('recovery','sign_in','sign_out','login_updated') AND account_scope_ref IS NOT NULL AND user_scope_ref IS NULL)`
+    `octet_length(user_scope_ref) = 32 AND octet_length(account_scope_ref) = 32 AND octet_length(actor_user_ref) = 32 AND octet_length(previous_member_ref) = 32 AND octet_length(next_member_ref) = 32`
     `user_scope_ref IS NULL OR actor <> 'user' OR user_scope_ref = actor_user_ref`
     `(event_type IN ('member_added','claim_completed') AND previous_member_ref IS NULL AND next_member_ref IS NOT NULL) OR (event_type = 'member_removed' AND previous_member_ref IS NOT NULL AND next_member_ref IS NULL) OR (event_type IN ('membership_changed','ownership_changed') AND num_nonnulls(previous_member_ref,next_member_ref) > 0) OR (event_type NOT IN ('member_added','member_removed','membership_changed','ownership_changed','claim_completed') AND num_nonnulls(previous_member_ref,next_member_ref) = 0)`
     `event_type <> 'ownership_changed' OR previous_member_ref IS DISTINCT FROM next_member_ref`
@@ -895,8 +967,11 @@ Table ops.daily_snapshots {
 
 Ref: ops.admin_sessions.grant_id > ops.admin_grants.id
 Ref: ops.auth_attempts.grant_id > ops.admin_grants.id
-Ref: ops.auth_attempts.(session_id, grant_id, grant_version) > ops.admin_sessions.(id, grant_id, grant_version)
-Ref: ops.auth_attempts.(action_id, grant_id, bound_action_type, bound_target_id, bound_preview_id) > ops.actions.(id, actor_grant_id, action_type, target_id, preview_id)
+Ref: ops.auth_attempts.(session_id, grant_id, grant_version, session_generation) > ops.admin_sessions.(id, grant_id, grant_version, generation)
+Ref: ops.auth_attempts.(action_id, grant_id, grant_version, session_id, session_generation, bound_action_type, bound_target_id, bound_preview_id) > ops.actions.(id, actor_grant_id, grant_version, session_id, session_generation, action_type, target_id, preview_id)
+Ref: ops.tickets.preservation_actor_grant_id > ops.admin_grants.id
+Ref: ops.tickets.preservation_released_by > ops.admin_grants.id
+Ref: ops.ticket_contacts.(ticket_id, acknowledged_sequence) > ops.ticket_messages.(ticket_id, requester_sequence)
 Ref: ops.tickets.primary_ticket_id > ops.tickets.id
 Ref: ops.tickets.(submitted_account_id, submitted_publication_id) > ops.profile_provenance.(account_id, publication_id)
 Ref: ops.tickets.id - ops.ticket_contacts.ticket_id
@@ -911,12 +986,14 @@ Ref: ops.actions.reverses_action_id > ops.actions.id
 Ref: ops.visibility_holds.ticket_id > ops.tickets.id
 Ref: ops.visibility_holds.(imposed_by_action_id, impose_type, receipt_state, target_id, target_type) > ops.actions.(id, action_type, receipt_state, subject_uuid, target_type)
 Ref: ops.visibility_holds.(released_by_action_id, release_type, receipt_state, target_id, target_type) > ops.actions.(id, action_type, receipt_state, subject_uuid, target_type)
-Ref: ops.visibility_holds.(released_by_action_id, id) > ops.actions.(id, selected_hold_id)
+Ref: ops.visibility_holds.(released_by_action_id, id, version) > ops.actions.(id, selected_hold_id, selected_hold_version)
+Ref: ops.audit_events.hold_id > ops.visibility_holds.id
+Ref: ops.visibility_holds.(review_event_id, id, reviewed_version, review_due_at) > ops.audit_events.(id, hold_id, hold_version, review_due_at)
 Ref: ops.audit_events.actor_grant_id > ops.admin_grants.id
 Ref: ops.audit_events.action_id > ops.actions.id
 Ref: ops.audit_events.ticket_id > ops.tickets.id
 Ref: ops.account_lifecycle_reviews.(action_id, transition, receipt_state, account_id, authority_receipt_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)
-Ref: ops.account_lifecycle_reviews.(account_id, prior_id, prior_transition, prior_at) > ops.account_lifecycle_reviews.(account_id, id, transition, occurred_at)
+Ref: ops.account_lifecycle_reviews.(account_id, prior_id, prior_transition, prior_at, prior_operation_ref) > ops.account_lifecycle_reviews.(account_id, id, transition, occurred_at, operation_ref)
 Ref: ops.account_suspensions.(suspended_by_action_id, suspend_type, receipt_state, account_id, suspension_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)
 Ref: ops.account_suspensions.(reinstated_by_action_id, reinstate_type, receipt_state, account_id, reinstatement_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)
 Ref: ops.profile_provenance.(action_id, event_type, receipt_state, account_id, authority_receipt_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)

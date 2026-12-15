@@ -1,41 +1,55 @@
 # Super Admin database review
 
-**14 December 2026 · Offline design validation**
+**15 December 2026 · Offline model and migration validation**
 
-Start the founder-only read pilot. Live ownership changes wait for the Identity contract, including how the username and Instagram claim journey handles existing and automatically created accounts. Read [section 36 of the PRD](../super-admin-v1-prd.md#36-start-the-founder-pilot) and [architecture B8–B11](../super-admin-v1-architecture.md#b8-migration-and-launch-review).
+Keep the founder-only read pilot disabled until the release gates pass. Live ownership changes wait for the Identity contract, including how the username and Instagram claim journey handles existing and automatically created accounts. Read [section 36 of the PRD](../super-admin-v1-prd.md#36-start-the-founder-pilot) and [architecture B8–B11](../super-admin-v1-architecture.md#b8-migration-and-launch-review).
 
 ## Reproduce
 
-Run inside this directory. The package is independent of the main app. Node 24.14.0, @dbml/core 13.1.1 and @electric-sql/pglite 0.6.3 were used for this review.
+Run inside this directory. The package is independent of the main app. Node 24.22.1, @dbml/core 13.1.1 and @electric-sql/pglite 0.6.3 were used for this review.
 
 ```sh
-npm install --ignore-scripts --no-audit --no-fund
+npm install --ignore-scripts --no-audit --no-fund --package-lock=false
 npm test
 ```
 
-Both scripts load [the proposed model](../super-admin-v1-schema.dbml) into temporary, in-memory databases and close them after testing. They require no application credentials, production connection or database migration. Pass a DBML file path as the first argument to either script for a different revision. Use trusted local input only. Dependencies must be available before running offline.
+Both scripts use temporary, in-memory PGlite databases and close them after testing. They need only local dependencies and the checked-in files. Pass a trusted local DBML file as the first argument to either script to compare a candidate model.
 
 ## Results from this revision
 
 | Variant | Tables | Foreign keys | Explicit checks | Passing cases |
 |---|---:|---:|---:|---:|
-| V1 | 18 | 31 | 122 | 91 |
-| Full design | 22 | 39 | 151 | 91 |
+| Launch model | 18 | 36 | 146 | 156 |
+| Migrations 0072–0074 | 18 | 36 | 146 | 198 |
+| Full design | 22 | 44 | 179 | 156 |
 
-The v1 test removes the four outreach tables and their foreign keys. The full test exercises the same rules with those tables present. Outreach commands remain blocked in both. These are logical exports. Production migrations must explicitly omit deferred dispatch permissions, jobs and dependencies.
+[Launch selection](launch-model.cjs) removes the four deferred outreach tables, related foreign keys and unused approval fields. Both designs reject outreach commands. [Schema checks](schema-check.cjs) install the reviewed SQL independently and compare its columns, defaults, keys, checks and indexes against the launch export. They verify the empty grant store and the absence of PUBLIC execution grants on private routines.
 
 | Cases per variant | What is exercised |
 |---|---|
-| 20 login changes | Allowed pair transitions, incorrect users, expired proof, replay and mismatched receipts |
+| 20 login changes | Pair transitions, incorrect users, expired proof, replay and mismatched receipts |
 | 17 publication changes | Private drafting, review, withdrawal, republication, changed source and removal |
-| 5 ticket contexts | Public profile assistance keeps the submitted publication and account together |
-| 15 independent claim outcomes | No founder action or ticket required for a valid external completion. Reject draft, withdrawn, stale, conflicting and repeated outcomes. Keep the claimant’s history scope. |
-| 12 founder access cases | Single grant per deployment, session limits and exact session, grant version, preview and target for confirmation |
-| 8 verification cases | Evidence locator required at issue, erasure, invalidation and a fresh decision |
-| 9 moderation cases | Exact applied action, resource type, resource ID and selected restriction. Restoring one leaves another in force. |
-| 5 audit and outreach cases | Founder attribution, one applied receipt per decision and disabled outreach |
+| 5 ticket contexts | The submitted publication and account stay together |
+| 15 independent claim outcomes | External completion without a founder action or ticket, stale and conflicting outcomes, claimant history |
+| 12 founder access cases | Grant limits, session clocks and exact grant, preview and target checks |
+| 26 intent cases | Distinct sign-in, inspection and action attempts, generation, digest, encrypted payload and pending account conflicts |
+| 15 support cases | Submission intent replay, visible sequence, internal notes, acknowledgement bounds, scoped keys and preservation fields |
+| 8 recovery cases | Explicit results, verified login and account scopes and namespaced event references |
+| 8 verification cases | Evidence, erasure, invalidation and new decisions |
+| 9 moderation cases | Exact applied action, resource, selected restriction and independent overlapping holds |
+| 8 hold reviews | Keyed audit receipt, exact version and stale release refusal |
+| 8 lifecycle cases | Matched predecessor and operation reference at cancellation |
+| 5 audit and outreach cases | Founder attribution, one applied receipt and disabled outreach |
+| 42 additional SQL cases | Session rotation, expiry and revocation, frozen intents, single use, crossed pending transfer users, ticket grouping and preservation, stale reviews and reconciliation after session erasure |
 
-The case counts include successful and rejected statements. A separate assertion checks that erasure and invalidation succeeded. The scripts do not exercise a live authentication provider.
+Counts include successful statements and expected rejections. The SQL checks use synthetic encrypted values and digest bytes. The application must authenticate ciphertext and verify the versioned digest against the normalized request. Identity must enforce its own reservation across public and private transfers. Public schema changes, provider verification, concurrent PostgreSQL 15 sessions, effective role permissions and restore checks belong to the integration suites.
+
+## Transaction boundaries
+
+- Insert actions as previews. A successful action check consumes its exact attempt. In the same transaction defer the attempt foreign keys, rotate the session token and generation, bind the approved preview to that generation using the attempt ID and updated verification time, then delete spent and invalidated attempts. Confirm separately. Keep pending payloads for reconciliation and clear them on resolution.
+- Insert the versioned preservation event before changing the matching ticket in the same transaction. Redaction locks the ticket and checks the current preservation state. Replies advance only the requester-visible sequence. Internal notes never advance it.
+- A `hold_reviewed` audit insert renews the exact active hold atomically. A stale version or a prior release rejects that event. A restore command identifies the selected hold and the version it reviewed.
+- The launch SQL creates no founder or public-domain data. Migration 0072 revokes default PUBLIC execution for this migrator’s future routines across schemas. Existing grants stay intact. Every private routine explicitly revokes PUBLIC execution in its creation transaction.
 
 ## Query exercise
 

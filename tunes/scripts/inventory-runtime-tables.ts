@@ -13,6 +13,8 @@ export interface RuntimeTableManifestInput {
 export interface RuntimeTableInventory {
   drizzleTables: string[];
   migrationTables: string[];
+  privateMigrationTables: string[];
+  privateSqlTables: string[];
   rawSqlTables: string[];
   applicationTables: string[];
   systemTables: string[];
@@ -81,6 +83,21 @@ function sqlStatements(file: string, source: string): string[] {
   return statements;
 }
 
+// Keep private identifiers qualified. Only unquoted identifiers fold to lower case.
+function relationName(schema: string | undefined, name: string): string {
+  const normalize = (token: string) => token.startsWith('"') ? token.slice(1,-1) : token.toLowerCase();
+  const space = schema ? normalize(schema) : "public";
+  return (space === "public" ? "" : space + ".") + normalize(name);
+}
+export function validatePrivateInventory(inventory: RuntimeTableInventory, tables: string[]): void {
+  const expected = sorted(tables.map(name => "ops." + name));
+  if (expected.length !== tables.length ||
+      JSON.stringify(expected) !== JSON.stringify(inventory.privateMigrationTables) ||
+      inventory.privateSqlTables.some(name => !expected.includes(name))) {
+    throw new Error("private inventory differs from the reviewed migration tables");
+  }
+}
+
 export function inventoryRuntimeTables(repositoryRoot: string): RuntimeTableInventory {
   const shared = join(repositoryRoot, "tunes", "shared");
   const schema = ["schema.ts", "authSchema.ts", "explorersSchema.ts"]
@@ -92,11 +109,14 @@ export function inventoryRuntimeTables(repositoryRoot: string): RuntimeTableInve
   // Database-owned relations and private trigger queues are runtime authority
   // even when application code has no direct grant or query for them.
   const migrations = join(repositoryRoot, "tunes", "migrations");
-  const migrationTables = existsSync(migrations) ? sorted(readdirSync(migrations)
+  const relations = existsSync(migrations) ? sorted(readdirSync(migrations)
     .filter(file => /^\d{4}_[a-z0-9_]+\.sql$/.test(file)).flatMap(file => {
       const sql = readFileSync(join(migrations, file), "utf8").replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
-      return [...sql.matchAll(/\bCREATE TABLE(?: IF NOT EXISTS)?\s+(?:public\.)?"?([a-z_][a-z0-9_]*)"?/gi)].map(match => match[1]);
+      return [...sql.matchAll(/\bCREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:("[^"]+"|[a-z_][a-z0-9_]*)\s*\.\s*)?("[^"]+"|[a-z_][a-z0-9_]*)/gi)]
+        .map(match => relationName(match[1], match[2]));
     })) : [];
+  const migrationTables = relations.filter(name => !name.startsWith("ops."));
+  const privateMigrationTables = relations.filter(name => name.startsWith("ops."));
   const rawSqlTables = new Set<string>();
   for (const file of sourceFiles(join(repositoryRoot, "tunes", "server"))) {
     const source = readFileSync(file, "utf8");
@@ -105,24 +125,28 @@ export function inventoryRuntimeTables(repositoryRoot: string): RuntimeTableInve
       const commonTableExpressions = new Set(
         [...statement.matchAll(/(?:\bWITH\s+(?:RECURSIVE\s+)?|,\s*)([a-z_][a-z0-9_]*)\s*(?:\([^)]*\)\s*)?AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\(/gi)].map((match) => match[1].toLowerCase()),
       );
-      for (const match of statement.matchAll(/\b(?:DELETE\s+FROM|FROM|JOIN|UPDATE(?!\s+(?:OF|SKIP|SET)\b)|INTO)\s+(?:LATERAL\s+)?(?:"?public"?\.)?["']?([a-z_][a-z0-9_]*)["']?/gi)) {
-        const table = match[1].toLowerCase();
+      for (const match of statement.matchAll(/\b(?:DELETE\s+FROM|FROM|JOIN|UPDATE(?!\s+(?:OF|SKIP|SET)\b)|INTO)\s+(?:LATERAL\s+)?(?:("(?:public|ops)"|public|ops)\s*\.\s*)?("[a-z_][a-z0-9_]*"|[a-z_][a-z0-9_]*)/gi)) {
+        const table = relationName(match[1], match[2]);
         const statementOffset = statement.lastIndexOf(";", match.index ?? 0) + 1;
         const statementPrefix = statement.slice(statementOffset, match.index);
         if (/^\s*(?:GRANT|REVOKE|ALTER\s+DEFAULT\s+PRIVILEGES)\b/i.test(statementPrefix)) continue;
+        if (/^FROM\b/i.test(match[0]) && /\bIS\s+(?:NOT\s+)?DISTINCT\s*$/i.test(statementPrefix)) continue;
         if (/^FROM\b/i.test(match[0]) && /\bextract\s*\(\s*[a-z_]+\s*$/i.test(statementPrefix)) continue;
         const following = statement.slice((match.index ?? 0) + match[0].length).trimStart();
-        if (table === "public" && following.startsWith(".")) continue;
+        if ((table === "public" || table === "ops") && following.startsWith(".")) continue;
         const tableFunction = /^(?:FROM|JOIN)\b/i.test(match[0]) && following.startsWith("(");
         if (!commonTableExpressions.has(table) && !tableFunction) rawSqlTables.add(table);
       }
     }
   }
   const systemTables = sorted([...rawSqlTables].filter((table) => table.startsWith("pg_") || table.startsWith("information_schema")));
-  const applicationRawSqlTables = sorted([...rawSqlTables].filter((table) => !systemTables.includes(table)));
+  const privateSqlTables = sorted([...rawSqlTables].filter(table => table.startsWith("ops.")));
+  const applicationRawSqlTables = sorted([...rawSqlTables].filter((table) => !systemTables.includes(table) && !table.startsWith("ops.")));
   return {
     drizzleTables,
     migrationTables,
+    privateMigrationTables,
+    privateSqlTables,
     rawSqlTables: applicationRawSqlTables,
     applicationTables: sorted([...drizzleTables, ...migrationTables, ...applicationRawSqlTables]),
     systemTables,

@@ -1,0 +1,85 @@
+import pg from "pg";
+import manifest from "../../../../fixtures/db/music-runtime-table-manifest.json";
+import { randomUUID } from "node:crypto";
+import { describe, it, expect, afterAll } from "vitest";
+import { inspectAdminSchema } from "../../db/adminSchema";
+import { createMigrationDefinition, loadMusicMigrations, migrateMusicDatabase, verifyMusicDatabase } from "../../db/migrate";
+import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
+import { adminTables } from "../../../deployment/admin-schema.mjs";
+
+const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
+const cluster = new pg.Pool({connectionString: target.href, max: 1});
+afterAll(() => cluster.end());
+const head = "0074_super_admin_metrics";
+const migrations = loadMusicMigrations();
+const prior = migrations.filter(m => m.id < "0072");
+const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
+
+async function isolated(work: (pool: pg.Pool) => Promise<void>) {
+  const name = "ops_f2_" + randomUUID().replaceAll("-", "");
+  const uri = new URL(target);
+  uri.pathname = "/" + name;
+  await cluster.query("CREATE DATABASE " + name + " TEMPLATE template0");
+  const pool = new pg.Pool({ connectionString: uri.href, max: 4 });
+  try { await work(pool); } finally {
+    await pool.end();
+    await cluster.query("DROP DATABASE " + name);
+  }
+}
+
+describe.sequential("F2 private migrations on PostgreSQL 15", () => {
+  it("installs from empty, serializes two starters and verifies repeat readiness", () => isolated(async pool => {
+    const starts = await Promise.all([migrateMusicDatabase(pool), migrateMusicDatabase(pool)]);
+    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,74]);
+    expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
+    const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
+    expect(tables).toEqual(adminTables(head));
+    expect(tables).toHaveLength(18);
+    expect(tables.filter(name => /outreach|invites|recommendation_mentions|delivery_attempts/.test(name))).toEqual([]);
+    expect((await pool.query("SELECT count(*)::int AS n FROM ops.admin_grants")).rows[0].n).toBe(0);
+    const publicTables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(row=>row.tablename);
+    expect(manifest.tables).toHaveLength(107);
+    expect(publicTables).toEqual(expect.arrayContaining(manifest.tables.map(t=>t.name)));
+  }), 120000);
+  it("upgrades an actual 0071 journal, preserves history and blocks stale binaries and drift", () => isolated(async pool => {
+    const previous = await migrateMusicDatabase(pool, options(prior));
+    expect(previous.currentId).toBe("0071_explorers_samples");
+    const history = "SELECT * FROM music_schema_migrations WHERE id < '0072' ORDER BY id";
+    const original = (await pool.query(history)).rows;
+    expect((await pool.query("SELECT to_regnamespace('ops') AS name")).rows[0].name).toBeNull();
+    const upgraded = await migrateMusicDatabase(pool);
+    expect(upgraded.appliedIds).toEqual(["0072_super_admin_foundation","0073_super_admin_operations",head]);
+    expect(upgraded.schemaChecksum).toBe(previous.schemaChecksum);
+    expect((await pool.query(history)).rows).toEqual(original);
+    await expect(verifyMusicDatabase(pool, options(prior))).rejects.toThrow(/future migration/);
+    const client = await pool.connect();
+    try {
+      for (const change of [
+        "DROP INDEX ops.admin_one_current_founder",
+        "ALTER TABLE ops.admin_sessions ADD CONSTRAINT altered CHECK (generation < 3000)",
+        "ALTER TABLE ops.admin_sessions ALTER COLUMN generation SET DEFAULT 4",
+        "ALTER TABLE ops.admin_sessions DROP CONSTRAINT admin_sessions_pkey CASCADE",
+        "ALTER FUNCTION ops.expire_admin_attempts() SECURITY INVOKER",
+        "CREATE FUNCTION ops.unknown() RETURNS int LANGUAGE SQL AS 'SELECT 1'",
+        "CREATE TABLE ops.extra (id uuid)",
+      ]) {
+        await client.query("BEGIN");
+        try {
+          await client.query(change);
+          expect((await inspectAdminSchema(client, head)).ready, change).toBe(false);
+        } finally { await client.query("ROLLBACK"); }
+      }
+    } finally { client.release(); }
+    await pool.query("DROP INDEX ops.admin_one_current_founder");
+    await expect(verifyMusicDatabase(pool)).rejects.toThrow(/private schema drift/);
+    await expect(migrateMusicDatabase(pool)).rejects.toThrow(/private schema drift/);
+  }), 120000);
+  it("rolls back a mismatched private version before recording its marker", () => isolated(async pool => {
+    const next = migrations[prior.length];
+    await migrateMusicDatabase(pool, options(prior));
+    const invalid = createMigrationDefinition(next.id, next.sql + "\nCREATE TABLE ops.unexpected(id uuid);");
+    await expect(migrateMusicDatabase(pool, options([...prior,invalid]))).rejects.toThrow(/private schema drift/);
+    expect((await pool.query("SELECT to_regnamespace('ops') AS name")).rows[0].name).toBeNull();
+    expect((await verifyMusicDatabase(pool, options(prior))).currentId).toEqual(prior.at(-1)?.id);
+  }),120000);
+});
