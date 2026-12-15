@@ -955,6 +955,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/PublicHome/components/publicPlaceMedia.ts
 !explorers-earth/src/features/PublicHome/components/useMapsUsable.ts
 !explorers-earth/src/features/PublicHome/utils/accentInk.ts
+!explorers-earth/src/features/PublicHome/utils/guideStops.ts
 !explorers-earth/src/features/PublicHome/utils/publicGuidePhotoViewModel.ts
 !explorers-earth/src/features/PublicHome/utils/publicProfileContent.ts
 !explorers-earth/src/features/Settings/Settings.tsx
@@ -981,6 +982,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/shared/addItem/index.ts
 !explorers-earth/src/features/shared/addItem/nearbyCache.ts
 !explorers-earth/src/features/shared/addItem/parseCoordinates.ts
+!explorers-earth/src/features/shared/addItem/readEditorNote.ts
 !explorers-earth/src/features/shared/addItem/useAddItemMode.ts
 !explorers-earth/src/features/shared/category/CategoryPage.tsx
 !explorers-earth/src/features/shared/category/ListCard.tsx
