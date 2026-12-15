@@ -5,6 +5,9 @@ import type { PoolClient } from "pg";
 const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention"] as const;
 const principals = [...capabilities, ...capabilities.map(name => name + "_login")];
 const functions = {
+  "ops.begin_admin_auth(text,uuid,bytea,bytea,bytea,bytea,text,text,uuid,bigint,bytea,uuid,uuid,uuid,bytea)": ["ops_command"],
+  "ops.take_admin_auth(text,bytea,bytea,uuid,bigint,bytea)": ["ops_command"],
+  "ops.finish_admin_auth(text,uuid,bytea,bytea,bytea,integer,bytea,bytea,boolean)": ["ops_command"],
   "ops.admin_session_projection(uuid,bigint,uuid,bigint,bytea,text,uuid)": ["ops_reader"],
   "ops.append_admin_audit(uuid,bigint,uuid,bigint,bytea,text,uuid,text,text,text)": ["ops_reader", "ops_command"],
   "ops.expire_admin_attempts()": ["ops_retention"],

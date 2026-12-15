@@ -10,7 +10,7 @@ describe("F2 private inventory", () => {
     const { requireAdminSchema } = await import("../../db/adminSchema");
     const client = { query: () => { throw new Error("unexpected catalog access"); } };
     await expect(requireAdminSchema(client, "0071_explorers_samples")).resolves.toBeUndefined();
-    for (const marker of ["0075_unregistered", "0070_unknown"]) {
+    for (const marker of ["0075_unregistered", "0076_unregistered", "0070_unknown"]) {
       await expect(requireAdminSchema(client, marker)).rejects.toThrow(/unrecognized private schema/);
     }
   });
@@ -33,7 +33,7 @@ describe("F2 private inventory", () => {
     } finally { rmSync(root, {recursive: true, force: true}); }
   });
   it("pins 18 private tables separately from 107 creator tables", async () => {
-    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0074_super_admin_metrics");
+    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0075_super_admin_auth");
     const { adminTables } = await import("../../../deployment/admin-schema.mjs");
     const data = inventoryRuntimeTables(resolve(import.meta.dirname, "../../../.."));
     expect(data.applicationTables.some(name => name === "ops" || name.startsWith("ops."))).toBe(false);

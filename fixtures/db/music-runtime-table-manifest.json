@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0074_super_admin_metrics",
+    "expectedId": "0075_super_admin_auth",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -77,7 +77,8 @@
       "0071_explorers_samples.sql",
       "0072_super_admin_foundation.sql",
       "0073_super_admin_operations.sql",
-      "0074_super_admin_metrics.sql"
+      "0074_super_admin_metrics.sql",
+      "0075_super_admin_auth.sql"
     ],
     "controlTables": [
       "music_schema_migrations",

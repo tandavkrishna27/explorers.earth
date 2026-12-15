@@ -660,7 +660,7 @@ describe("role bootstrap", () => {
   });
 
   const adminRoles = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
-  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0074_super_admin_metrics" };
+  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0075_super_admin_auth" };
   const privateGlobals = [globals, ...adminRoles.map(role =>
     `CREATE ROLE ${role};\nALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;`)].join("\n");
 
@@ -947,7 +947,7 @@ import { adminTables, expectedAdminFingerprint } from "../../../deployment/admin
 import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-drill";
 
 describe("private backup evidence", () => {
-  const marker = "0074_super_admin_metrics";
+  const marker = "0075_super_admin_auth";
   const makePrivate = () => ({
     ...manifest(), migrationMarker: marker, roles: [...PERMITTED_RESTORE_ROLES],
     privateSchema: {
@@ -962,7 +962,7 @@ describe("private backup evidence", () => {
   });
   const makeReceipt = (proof: object) => ({
     ...receipt(), migrationMarker: marker,
-    proofs: { ...receipt().proofs, journal: { rows: 74, currentId: marker }, privateSchema: proof },
+    proofs: { ...receipt().proofs, journal: { rows: 75, currentId: marker }, privateSchema: proof },
   });
   const privateGate = (proof: object) => evaluateGate({
     manifest: makePrivate(), receipt: makeReceipt(proof), candidate: { ...candidate(), migrationMarker: marker },
@@ -1025,7 +1025,7 @@ describe("private backup evidence", () => {
     const source = migrationMarker === marker ? makePrivate() : { ...manifest(), migrationMarker };
     const verified = makeReceipt(makeProof());
     const proof = { ...verified, migrationMarker,
-      proofs: { ...verified.proofs, journal: { currentId: migrationMarker, rows: migrationMarker === marker ? 74 : 71 } } };
+      proofs: { ...verified.proofs, journal: { currentId: migrationMarker, rows: migrationMarker === marker ? 75 : 71 } } };
     const input = { now, candidate: { ...candidate(), migrationMarker: marker },
       manifest: { ...source, completedAt: atGate }, receipt: { ...proof, drilledAt: atGate } };
     expect(evaluateGate(input)).toEqual({ exitCode: 0 });
@@ -1047,6 +1047,27 @@ describe("private backup evidence", () => {
     };
     expect(evaluateGate({ ...input, receipt: verified })).toEqual({ exitCode: 0 });
     expect(evaluateGate({ ...input, receipt: makeReceipt(makeProof()) })).toEqual({ exitCode: 1, code: "DRILL_MARKER_MISMATCH" });
+  });
+
+  it("preserves 0074 backup evidence but requires a fresh private proof through 0075 for an upgrade", () => {
+    const prior = "0074_super_admin_metrics";
+    const priorChecksum = "efd6f306d366aa85466aa0b6d575d87d9dca7ab85ce7cf9e0841340231da9d27";
+    const source = makePrivate();
+    const input = {
+      manifest: { ...source, migrationMarker: prior, privateSchema: { ...source.privateSchema, schemaChecksum: priorChecksum } },
+      candidate: { ...candidate(), migrationMarker: marker }, now: Date.parse("2026-10-18T02:05:00.000Z"),
+    };
+    const drill = (privateSchema: object) => ({
+      ...receipt(), migrationMarker: prior,
+      proofs: { ...receipt().proofs, journal: { rows: 74, currentId: prior }, privateSchema },
+    });
+    const historical = drill({ ...makeProof(), migrationMarker: prior, schemaChecksum: priorChecksum });
+    expect(evaluateGate({ ...input, candidate: { ...candidate(), migrationMarker: prior }, receipt: historical }))
+      .toEqual({ exitCode: 0 });
+    expect(evaluateGate({ ...input, receipt: historical })).toEqual({ exitCode: 1, code: "DRILL_PRIVATE_MISMATCH" });
+    expect(evaluateGate({ ...input, receipt: drill({ ...makeProof(), schemaChecksum: priorChecksum }) }))
+      .toEqual({ exitCode: 1, code: "DRILL_PRIVATE_MISMATCH" });
+    expect(evaluateGate({ ...input, receipt: drill(makeProof()) })).toEqual({ exitCode: 0 });
   });
 
   it("preserves historical reads but requires private restore proof on a forward migration", () => {

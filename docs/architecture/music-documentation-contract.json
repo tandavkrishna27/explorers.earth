@@ -103,7 +103,8 @@
     "0071_explorers_samples",
     "0072_super_admin_foundation",
     "0073_super_admin_operations",
-    "0074_super_admin_metrics"
+    "0074_super_admin_metrics",
+    "0075_super_admin_auth"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",
