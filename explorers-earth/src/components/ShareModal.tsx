@@ -51,8 +51,8 @@ const ShareModal: React.FC<ShareModalProps> = ({
 
   // Apply UTM parameters to the URL if provided
   const finalUrl = utmParams ? appendUtmParams(url, utmParams) : url;
-  // The QR always carries the QR tags (not the share tags) so scans count as QR Code traffic
-  const qrUrl = buildQrUrl(url);
+  // Keep the QR destination identical to the canonical public page.
+  const qrUrl = buildQrUrl(url, true);
 
   // Create platform-specific UTM parameters for social media sharing
   const createSocialMediaUrl = (platform: string) => {

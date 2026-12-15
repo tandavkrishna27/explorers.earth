@@ -55,6 +55,8 @@ export type MusicSurfaceDecision =
   | "admin-tombstone"
   | "owner-or-guest"
   | "explorers-auth"
+  | "explorers-proof"
+  | "explorers-recipient"
   | "explorers-notifications"
   | "explorers-viewer"
   | "explorers-publisher"
@@ -143,6 +145,21 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
       route.source === "tunes/server/routes/phase1Identity.ts") {
     if (route.method === "GET" && route.path === "/api/explorers/v1/viewer") return "explorers-viewer";
     if (route.method === "POST" && route.path === "/api/explorers/v1/publisher") return "explorers-publisher";
+  }
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/phase1Sharing.ts") {
+    switch (route.method + " " + route.path) {
+      case "GET /api/explorers/v1/targets/:id/invitations":
+      case "POST /api/explorers/v1/targets/:id/links":
+      case "POST /api/explorers/v1/targets/:id/invitations": return "explorers-owner";
+      case "POST /api/explorers/v1/invitations/:id/preview":
+      case "POST /api/explorers/v1/invitations/:id/decision":
+      case "POST /api/explorers/v1/grants/:id/revoke": return "explorers-recipient";
+      case "GET /api/explorers/v1/targets/:id/view":
+      case "POST /api/explorers/v1/links/exchange":
+      case "POST /api/explorers/v1/invitations/:id/exchange": return "explorers-proof";
+      default: return "tombstone";
+    }
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/phase1Notifications.ts" &&
@@ -306,7 +323,7 @@ function allowedFor(decision: MusicSurfaceDecision) {
   const identityFlow = decision === "explorers-viewer" || decision === "explorers-auth" || decision === "explorers-recovery";
   return {
     unauthenticated: decision === "public" || decision === "guest" || decision === "native-session" || decision === "explorers-auth" || decision === "explorers-recovery",
-    owner: decision === "explorers-notifications" || decision === "explorers-viewer" || decision === "explorers-publisher" || decision === "owner" || decision === "paid-owner" || decision === "owner-or-guest" || decision === "explorers-owner" || decision === "explorers-auth",
+    owner: decision === "explorers-recipient" || decision === "explorers-notifications" || decision === "explorers-viewer" || decision === "explorers-publisher" || decision === "owner" || decision === "paid-owner" || decision === "owner-or-guest" || decision === "explorers-owner" || decision === "explorers-auth",
     otherUser: false,
     suspended: identityFlow,
     pendingDeletion: identityFlow,
@@ -347,7 +364,8 @@ export function authorizationMatrixFromInventory(inventory: {
           : undefined;
       return {
         method: route.method, path: route.path, source: route.source, decision, allowed,
-        ...((decision === "explorers-notifications" || decision === "explorers-viewer" || decision === "explorers-publisher") && { requiresOwnGoogleSession: true }),
+        ...((decision === "explorers-recipient" || decision === "explorers-notifications" || decision === "explorers-viewer" || decision === "explorers-publisher") && { requiresOwnGoogleSession: true }),
+        ...(decision === "explorers-proof" && { requiresProofOrGrant: true }),
         ...(flowAccess ? { flowAccess } : {}),
       };
     }),

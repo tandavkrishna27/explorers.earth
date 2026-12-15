@@ -12,6 +12,7 @@ export function buildListPublicUrl(username: string | undefined | null, category
 }
 
 /** The URL encoded in a QR code: the public URL tagged so scans count as QR Code traffic. */
-export function buildQrUrl(url: string): string {
+export function buildQrUrl(url: string, exact = false): string {
+  if (exact || url.includes("/recommendations/access/")) return url;
   return url ? appendUtmParams(url, createUtmParams.qrCode()) : url;
 }

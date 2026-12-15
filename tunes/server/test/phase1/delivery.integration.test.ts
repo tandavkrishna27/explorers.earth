@@ -206,6 +206,6 @@ describe.sequential("M2.4 committed delivery",()=>{
     await db.owner.query("INSERT INTO invitations(id,target_id,role,address_digest,address_ciphertext,key_version,token_digest,expires_at) SELECT $2,target_id,role,address_digest,address_ciphertext,key_version,$3,expires_at FROM invitations WHERE id=$1",[invite,other,createHash('sha256').update(fresh).digest()]);
     await queue([id],false,other);
     await worker({...sender,invitation:{origin:"https://example.invalid",open:()=>({address,token:fresh,digestKey:secret})}}).tick();
-    expect(sent[0]).toMatchObject({to:address,invitationUrl:"https://example.invalid/invite#"+fresh});
+    expect(sent[0]).toMatchObject({to:address,invitationUrl:"https://example.invalid/recommendations/invite#"+fresh});
   });
 });

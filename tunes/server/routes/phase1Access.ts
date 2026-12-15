@@ -86,7 +86,7 @@ async function detach(client:PoolClient, list:Policy, edge:Connection) {
   await client.query("UPDATE recommendations SET revision=revision+1,updated_at=now() WHERE id=$1",[edge.parentId]);
 }
 
-export function setupPhase1Access(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean) {
+export function setupPhase1Access(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean,sharingEnabled=false) {
   app.get("/api/explorers/v1/targets/collection/:collectionId/access",async(req,res)=>{
     res.set("Cache-Control","private, no-store").set("X-Request-Id",requestIdFor(req));
     if (!enabled) return void res.status(404).json({error:{code:"ACCESS_DISABLED"}});
@@ -101,7 +101,7 @@ export function setupPhase1Access(app:Express,pool:Pool,auth:ExplorersAuth,confi
         const edges=list ? await restricted(client,actor,list) : [];
         await client.query("COMMIT");
         if (!list) return void res.sendStatus(404);
-        res.json({...describe(list),ownerId:list.ownerId,collectionId:list.parentId,
+        res.json({...describe(list),sharingEnabled,ownerId:list.ownerId,collectionId:list.parentId,
           connections:edges.map(({targetId,revision,title,canRemove,canChangeVisibility})=>
             ({targetId,revision,title,canRemove,canChangeVisibility}))});
       } catch (error) {

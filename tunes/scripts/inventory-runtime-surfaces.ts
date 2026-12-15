@@ -70,6 +70,8 @@ function classificationFor(method: string, path: string, priorClassification: st
     "owner-or-guest": "c5-or-guest-handshake",
     unclassified: "unclassified",
     "explorers-auth": "canonical-explorers-auth",
+    "explorers-proof": "canonical-explorers-proof",
+    "explorers-recipient": "canonical-explorers-recipient",
     "explorers-notifications": "canonical-explorers-viewer",
     "explorers-viewer": "canonical-explorers-viewer",
     "explorers-publisher": "canonical-explorers-publisher",
@@ -94,6 +96,8 @@ function ownerFor(path: string, classification: string): string {
     : "hashed-guest-capability";
   if (classification === "admin-tombstone" || classification === "tombstone") return "none-fail-closed";
   if (classification === "native-session") return "native-session-only";
+  if (classification === "canonical-explorers-proof") return "restricted-proof-or-live-grant";
+  if (classification === "canonical-explorers-recipient") return "verified-google-session";
   if (classification === "canonical-explorers-viewer" || classification === "canonical-explorers-publisher") return "verified-google-session";
   if (classification === "canonical-explorers-owner") return "verified-google-session+active-initial-account-binding";
   if (classification === "canonical-explorers-auth") return "better-auth-session-or-provider-flow";
@@ -160,6 +164,8 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
               : "authoritative-strapi-bearer+immutable-binding+lifecycle-state";
             else if (classification === "native-session") policy = "standalone-native-only";
             else if (classification === "canonical-explorers-auth") policy = "better-auth-handler+trusted-origin-for-mutations";
+            else if (classification === "canonical-explorers-proof") policy = path.endsWith("/view") ? "live-link-or-grant+parent-access" : "origin+bounded-exchange";
+            else if (classification === "canonical-explorers-recipient") policy = "recipient-proof-or-grant-or-target-owner+origin";
             else if (classification === "canonical-explorers-viewer") policy = path.startsWith("/api/explorers/v1/viewer/notifications")
               ? "own-login+live-target-access+origin-on-mutation" : "own-session+lifecycle-state-only";
             else if (classification === "canonical-explorers-publisher") policy = "active-session+trusted-origin+explicit-intent+claim-check";

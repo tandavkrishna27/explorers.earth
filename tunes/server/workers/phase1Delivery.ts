@@ -28,7 +28,7 @@ function invitation(input:Prepared,adapter:Sender["invitation"]){
   const tokenDigest=createHash("sha256").update(token).digest("hex");
   if(!/^[A-Za-z0-9_-]{32,256}$/.test(token) || tokenDigest!==input.tokenDigest || addressDigest!==input.addressDigest)
     throw Error("Invalid invitation");
-  return {address:email,addressDigest,tokenDigest,invitationUrl:origin.origin+"/invite#"+token};
+  return {address:email,addressDigest,tokenDigest,invitationUrl:origin.origin+"/recommendations/invite#"+token};
 }
 
 export function createDeliveryWorker(pool:Pool,sender:Sender,env:Record<string,string|undefined>){

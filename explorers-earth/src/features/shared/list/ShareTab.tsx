@@ -61,7 +61,7 @@ export default function ShareTab({ adapter, active = true }: { adapter: ListPage
       </div>
       <div className="grid justify-items-start gap-2">
         <div ref={card} data-testid="list-qr-card" className="grid w-[240px] justify-items-center gap-2 rounded-2xl bg-gradient-to-b from-slate-900 to-blue-900 p-5 text-white">
-          <QRCodeSVG value={buildQrUrl(list.publicUrl)} size={160} includeMargin bgColor="#ffffff" fgColor="#000000" />
+          <QRCodeSVG value={buildQrUrl(list.publicUrl, true)} size={160} includeMargin bgColor="#ffffff" fgColor="#000000" />
           <b className="text-center text-sm">{list.title}</b>
           <QrCardTagline className="text-xs" category={adapter.category} />
         </div>
@@ -69,9 +69,6 @@ export default function ShareTab({ adapter, active = true }: { adapter: ListPage
           {t("dashboard.wp3b.downloadQr", "Download QR")}
         </button>
       </div>
-      <p className="text-xs text-gray-400">
-        {t("dashboard.wp3b.privateSharingSoon", "Private sharing — coming soon: only people you invite by email.")}
-      </p>
     </div>
   );
   return <CollectionAccess list={list} key={list.status}>{content}</CollectionAccess>;

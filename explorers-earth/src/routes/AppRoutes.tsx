@@ -1,3 +1,4 @@
+import { InvitationDecision } from "../features/Phase1/InvitationDecision";
 import { Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 import RouteFallback from "../components/RouteFallback";
@@ -19,6 +20,8 @@ const AppRoutes = () => {
   return (
     <Suspense fallback={<RouteFallback />}>
     <Routes>
+      <Route path="/recommendations/access/:id" element={<InvitationDecision />} />
+      <Route path="/recommendations/invite" element={<InvitationDecision />} />
       {/* Legacy Redirect Routes (handled before PublicRoutes :username/* matching).
           StatePreservingRedirect forwards location.state to the target page.
           /music stays registered after Music's removal so it is not read as a

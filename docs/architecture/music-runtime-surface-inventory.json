@@ -394,7 +394,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 81
+      "line": 83
     },
     {
       "method": "USE",
@@ -404,7 +404,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 83
+      "line": 85
     },
     {
       "method": "ALL",
@@ -414,7 +414,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 90
+      "line": 92
     },
     {
       "method": "ALL",
@@ -424,7 +424,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 91
+      "line": 93
     },
     {
       "method": "GET",
@@ -434,7 +434,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 95
+      "line": 97
     },
     {
       "method": "GET",
@@ -444,7 +444,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 98
+      "line": 100
     },
     {
       "method": "POST",
@@ -454,7 +454,7 @@
       "policy": "trusted-origin+signed-short-lived-recovery-intent",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 131
+      "line": 133
     },
     {
       "method": "GET",
@@ -464,7 +464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 149
+      "line": 151
     },
     {
       "method": "GET",
@@ -2685,6 +2685,96 @@
       "lifecycle": "request",
       "source": "tunes/server/routes/phase1Notifications.ts",
       "line": 42
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/targets/:id/links",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 45
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/links/exchange",
+      "classification": "canonical-explorers-proof",
+      "ownerSource": "restricted-proof-or-live-grant",
+      "policy": "origin+bounded-exchange",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 48
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/targets/:id/view",
+      "classification": "canonical-explorers-proof",
+      "ownerSource": "restricted-proof-or-live-grant",
+      "policy": "live-link-or-grant+parent-access",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 52
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/targets/:id/invitations",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 59
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/targets/:id/invitations",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 63
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/invitations/:id/exchange",
+      "classification": "canonical-explorers-proof",
+      "ownerSource": "restricted-proof-or-live-grant",
+      "policy": "origin+bounded-exchange",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 67
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/invitations/:id/preview",
+      "classification": "canonical-explorers-recipient",
+      "ownerSource": "verified-google-session",
+      "policy": "recipient-proof-or-grant-or-target-owner+origin",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 82
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/invitations/:id/decision",
+      "classification": "canonical-explorers-recipient",
+      "ownerSource": "verified-google-session",
+      "policy": "recipient-proof-or-grant-or-target-owner+origin",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 85
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/grants/:id/revoke",
+      "classification": "canonical-explorers-recipient",
+      "ownerSource": "verified-google-session",
+      "policy": "recipient-proof-or-grant-or-target-owner+origin",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Sharing.ts",
+      "line": 90
     },
     {
       "method": "POST",

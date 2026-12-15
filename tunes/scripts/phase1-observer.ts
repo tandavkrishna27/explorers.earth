@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import pg from 'pg';
+import { sharingKeys } from '../server/application/phase1/invitations';
 import { createCanonicalApp } from '../server/auth/canonicalApp';
 import { resolveExplorersAuthConfig } from '../server/auth/betterAuth';
 import { ensureInitialAccount } from '../server/auth/initialAccount';
@@ -83,7 +84,7 @@ async function freshGoogleLogin(db:pg.Pool, composed:App) {
       (SELECT json_build_object('id',a.id,'handle',a.handle,'accountType',a.account_type,'publicProfile',a.public_profile)
         FROM visitor JOIN initial_account_bindings b USING(user_id)
         JOIN creator_accounts a ON a.id=b.account_id) AS publisher`,[subject])).rows[0];
-  return {code,read};
+  return {code,read,subject};
 }
 
 async function snapshot(db:pg.Pool, accountId:string, id:string) {
@@ -107,11 +108,13 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
   let composed:App|undefined;
   let responses=responseTracker();
   let read: (()=>Promise<unknown>)|undefined;
+  let expire:(()=>Promise<void>)|undefined;
   let busy=false;
   const completed=new Set<Entry>();
   const release=async ()=>{
     composed=undefined;
     read=undefined;
+    expire=undefined;
     try { await responses.drain(); }
     finally { await cleanup(actions.splice(0)); }
     active=undefined;
@@ -147,19 +150,40 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     actions.unshift(['media',()=>rmSync(media,{recursive:true})]);
     const config=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:origin,EXPLORERS_AUTH_SECRET:randomBytes(32).toString('hex'),
       GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
-    // Enable policy enforcement only in the disposable A03 clone, before the
+    // Enable policy enforcement only in the disposable privacy clones, before the
     // first publisher exists. The runtime login cannot change this switch.
-    const accessRehearsal=entry.id==='A03';
+    const sharing=['A04','A05','A06'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
+    const accessRehearsal=entry.id==='A03'||!!sharing;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing});
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
-    if (entry.id==='A01' || entry.id==='A02') {
+    if (sharing) {
+      await db.query('UPDATE auth_user SET email_verified=true WHERE id=ANY($1::text[])',[[owner.userId,other.userId]]);
+      // Resolve only synthetic pending mail. No provider, secret key or raw
+      // envelope leaves the observer and no action goes through the public API.
+      read=async()=>{
+        const pending=await db.query("SELECT * FROM invitations WHERE state='pending' ORDER BY issued_at DESC");
+        const {rows:[counts]}=await db.query("SELECT count(*)::integer AS grants FROM access_grants WHERE revoked_at IS NULL");
+        return {...counts,pending:pending.rows.map(row=>({
+          id:row.id,role:row.role,generation:row.generation,
+          token:sharing.open(row.address_ciphertext,row.key_version,row.id,row.generation).token,
+        }))};
+      };
+      if (entry.id==='A05') {
+        const visitor=await freshGoogleLogin(db,composed);
+        return {owner,other,callbackCode:visitor.code,visitorId:visitor.subject};
+      }
+      if (entry.id==='A06') expire=async()=>{
+        const changed=await db.query("UPDATE invitations SET issued_at=now()-interval '336 hours', expires_at=now()");
+        if (changed.rowCount!==2) throw Error('Expected one pending and one accepted invitation');
+      };
+    } else if (entry.id==='A01' || entry.id==='A02') {
       const visitor=await freshGoogleLogin(db,composed);
       read=visitor.read;
       return {owner,other,callbackCode:visitor.code};
     }
-    read=()=>snapshot(db,owner.accountId,entry.id);
+    if (!sharing) read=()=>snapshot(db,owner.accountId,entry.id);
     return {owner,other};
   }
 
@@ -180,6 +204,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       let value:unknown={};
       if (message.action==='prepare') value=await prepare(entry);
       else if (active===entry && message.action==='snapshot' && read) value=await read();
+      else if (active===entry && message.action==='expire' && expire) await expire();
       else if (active===entry && message.action==='release') {
         await release();
         completed.add(entry);

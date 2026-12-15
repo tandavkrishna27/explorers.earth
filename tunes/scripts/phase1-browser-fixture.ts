@@ -87,7 +87,7 @@ async function run(args:string[]) {
 
       const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--config','e2e/phase1/vite.config.ts'],{
         cwd:frontend,windowsHide:true,stdio:'inherit',env:{...child,NODE_ENV:'development',
-          PHASE1_SHARE_PAGES:ids.some(id=>id==='G01'||id==='A03')?'1':'0',
+          PHASE1_SHARE_PAGES:ids.some(id=>['G01','A03','A04','A05','A06'].includes(id))?'1':'0',
           PROFILE_E2E_LOCAL_AUTHORITY:'owned-disposable-pg15',PROFILE_E2E_WEB_PORT:String(webPort),PROFILE_E2E_API_PORT:String(apiPort)}
       });
       dispose('Vite',async ()=>{

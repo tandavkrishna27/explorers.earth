@@ -33,10 +33,11 @@ describe("ShareTab", () => {
     expect(screen.getByRole("button", { name: "Copy link" })).toBeDisabled();
   });
 
-  it("shows Private as coming soon (LP-10)", async () => {
+  it("leaves the private-sharing placeholder out of published lists", async () => {
     mockDisabledAccess("list_1");
     render(<ShareTab adapter={adapterFixture({ status: "public" })} />);
-    expect(await screen.findByText(/Private sharing — coming soon/)).toBeInTheDocument();
+    await screen.findByRole("button", {name:"Copy link"});
+    expect(screen.queryByText(/Private sharing/)).toBeNull();
   });
 
   it("renders nothing without a list", () => {

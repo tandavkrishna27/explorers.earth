@@ -1,3 +1,4 @@
+import { restrictedRoute } from "../features/Phase1/shareEntry";
 import { useEffect } from "react";
 import { useLocation } from "react-router-dom";
 import { hasAnalyticsConsent } from "../services/explorersAnalyticsClient";
@@ -16,7 +17,7 @@ const usePageTracking = () => {
   const location = useLocation();
 
   useEffect(() => {
-    if (!hasAnalyticsConsent()) return;
+    if (restrictedRoute(location.pathname) || !hasAnalyticsConsent()) return;
     window.gtag?.("config", GA_MEASUREMENT_ID, {
       page_path: location.pathname,
     });

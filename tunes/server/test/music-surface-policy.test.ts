@@ -43,6 +43,15 @@ describe("Music surface authorization policy", () => {
     expect(decisionForRoute({...route,classification:'tombstone'})).toBe('tombstone');
   });
   it.each([
+    ["phase1Sharing", "GET", "/api/explorers/v1/targets/:id/invitations", "explorers-owner"],
+    ["phase1Sharing", "POST", "/api/explorers/v1/targets/:id/links", "explorers-owner"],
+    ["phase1Sharing", "POST", "/api/explorers/v1/targets/:id/invitations", "explorers-owner"],
+    ["phase1Sharing", "POST", "/api/explorers/v1/invitations/:id/preview", "explorers-recipient"],
+    ["phase1Sharing", "POST", "/api/explorers/v1/invitations/:id/decision", "explorers-recipient"],
+    ["phase1Sharing", "POST", "/api/explorers/v1/grants/:id/revoke", "explorers-recipient"],
+    ["phase1Sharing", "GET", "/api/explorers/v1/targets/:id/view", "explorers-proof"],
+    ["phase1Sharing", "POST", "/api/explorers/v1/links/exchange", "explorers-proof"],
+    ["phase1Sharing", "POST", "/api/explorers/v1/invitations/:id/exchange", "explorers-proof"],
     ["phase1Notifications", "GET", "/api/explorers/v1/viewer/notifications", "explorers-notifications"],
     ["phase1Notifications", "POST", "/api/explorers/v1/viewer/notifications/:id/read", "explorers-notifications"],
     ["phase1Identity", "GET", "/api/explorers/v1/viewer", "explorers-viewer"],

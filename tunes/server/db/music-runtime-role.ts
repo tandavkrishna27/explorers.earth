@@ -42,6 +42,7 @@ const phase1RuntimeFunctions = [
   "phase1_legacy_edit(text,uuid)",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
+  "phase1_share(text,text,text,uuid,jsonb)",
 ];
 const expectedRuntimeTables = [
   "access_grants",
@@ -317,6 +318,7 @@ const expectedRuntimeFunctions = [
   "phase1_mirror_trigger()",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
+  "phase1_share(text,text,text,uuid,jsonb)",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",
   "purge_expired_analytics_events(integer)",

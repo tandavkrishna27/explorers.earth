@@ -1,3 +1,4 @@
+import { restrictedRoute } from "./features/Phase1/shareEntry";
 import { isCanonicalRuntime } from "./lib/publicRuntimeConfig";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -44,7 +45,7 @@ const client = new ApolloClient({
   cache: new InMemoryCache({ typePolicies }),
 });
 
-initAnalytics();
+if (!restrictedRoute(location.pathname) && location.pathname !== "/google-auth/callback") initAnalytics();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,3 +1,4 @@
+import { SharePanel } from "./SharePanel";
 import { useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -12,7 +13,7 @@ const access = z.object({
   targetId: z.uuid(), revision, audience: audienceSchema, published: z.boolean(), publiclyVisible: z.boolean(),
 });
 const preview = access.extend({
-  ownerId: z.uuid(), collectionId: z.uuid(),
+  sharingEnabled:z.boolean().optional(), ownerId: z.uuid(), collectionId: z.uuid(),
   connections: z.array(z.object({
     targetId: z.uuid(), revision, title: z.string().trim().min(1), canChangeVisibility: z.boolean(), canRemove: z.boolean(),
   })),
@@ -103,12 +104,13 @@ function AccessPanel({ list, review, children, ownerId, generation }: Props & { 
   if (!data) return <p role="status" className="p-5 text-sm">{t("access.loading", "Checking visibility…")}</p>;
 
   const isPublic = data.published && data.audience === "public";
-  if (!review && (!isPublic || !data.publiclyVisible)) return <p className="p-4 text-sm" role="status">
+  if (!review && (!isPublic || !data.publiclyVisible)) return <><p className="p-4 text-sm" role="status">
     {isPublic
       ? t("access.limited", "This collection has no public link. Check profile and category visibility.")
       : t("access.restricted", "This collection has no public link. Review visibility before sharing.")}
-  </p>;
-  if (!review && !data.connections.length) return <>{children}</>;
+  </p>{data.sharingEnabled && <SharePanel data={data} reload={reload} />}</>;
+  const share = data.sharingEnabled ? <SharePanel data={data} reload={reload}>{children}</SharePanel> : children;
+  if (!review && !data.connections.length) return share;
 
   const publishing = review?.next !== "draft";
   const connections = publishing ? data.connections.flatMap(item => {
@@ -200,6 +202,6 @@ function AccessPanel({ list, review, children, ownerId, generation }: Props & { 
         </button>}
       </div>
     </div>
-    {!review && !connections.length && children}
+    {!review && !connections.length && share}
   </>;
 }

@@ -1,3 +1,6 @@
+import { checkViewer, signIn } from './google';
+import { readFile } from 'node:fs/promises';
+import jsQR from 'jsqr';
 import type { BrowserContext, Page } from '@playwright/test';
 import { base, command, expect, test } from './fixtures';
 
@@ -145,4 +148,163 @@ test('[A03] list access review and revocation', async ({session, owner}) => {
   await expect(visitor.getByText('List not found or not published.')).toBeVisible();
   expect(await visitor.content()).not.toContain(published);
   assertOmissions(await visitor.content());
+});
+
+async function shareList(ctx:BrowserContext, audience:'invited'|'link') {
+  const {list}=await seed(ctx);
+  const page=await ctx.newPage();
+  await page.goto('/recommendations/apps/'+list.id);
+  await page.getByRole('tab',{name:'Share',exact:true}).click();
+  await page.getByLabel('Audience',{exact:true}).selectOption(audience);
+  await page.getByRole('button',{name:'Save audience'}).click();
+  await expect(page.getByRole('button',{name:audience==='link'?'Get link':'Invite by email'})).toBeVisible();
+  return {page,list};
+}
+
+async function openRestricted(ctx:BrowserContext,url:string) {
+  const page=await ctx.newPage();
+  const response=await page.goto(url);
+  expect(response?.status()).toBe(200);
+  expect(await response!.text()).not.toContain('Field tools');
+  await expect.poll(()=>new URL(page.url()).hash.length).toBe(0);
+  return page;
+}
+
+async function unavailable(page:Page) {
+  await expect(page.getByText(/Access unavailable/)).toBeVisible();
+  expect(await page.content()).not.toContain('Field tools');
+}
+
+test('[A04] restricted list QR rotation',async({session})=>{
+  const author=await session('owner');
+  const {page}=await shareList(author,'link');
+  const link=page.getByLabel('Restricted link');
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('Get link').click();
+  const url=await link.inputValue();
+  expect(new URL(url).search).toBe('');
+  const pending=page.waitForEvent('download');
+  await button('Download QR').click();
+  const download=await pending;
+  const png=await readFile(await download.path());
+  const image=await page.evaluate(async bytes=>{
+    const img=new Image();
+    img.src='data:image/png;base64,'+bytes;
+    await img.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=img.width;
+    canvas.height=img.height;
+    const ctx=canvas.getContext('2d')!;
+    ctx.drawImage(img,0,0);
+    return {rgba:Array.from(ctx.getImageData(0,0,img.width,img.height).data),size:img.width};
+  },png.toString('base64'));
+  expect(jsQR(new Uint8ClampedArray(image.rgba),image.size,image.size)?.data===url).toBe(true);
+
+  const guest=await session('guest');
+  const visitor=await openRestricted(guest,url);
+  await expect(visitor.getByRole('heading',{name:'Field tools'})).toBeVisible();
+  assertOmissions(await visitor.content());
+  await button('Rotate link').click();
+  await expect.poll(async()=> (await link.inputValue())!==url).toBe(true);
+  const rotated=await link.inputValue();
+  await unavailable(await openRestricted(guest,url));
+  await page.getByLabel('Audience',{exact:true}).selectOption('private');
+  await expect(button('Download QR')).toHaveCount(0);
+  await expect(button('Copy link')).toHaveCount(0);
+  await button('Save audience').click();
+  await expect(button('Save audience')).toHaveCount(0);
+  await page.getByLabel('Audience',{exact:true}).selectOption('link');
+  await button('Save audience').click();
+  await button('Get link').click();
+  await expect(link).toBeVisible();
+  await unavailable(await openRestricted(guest,rotated));
+  await unavailable(await openRestricted(guest,url));
+  await visitor.reload();
+  await unavailable(visitor);
+});
+
+async function sendInvite(page:Page,userId:string,role:'viewer'|'editor'){
+  await page.getByLabel('Email address').fill(userId+'@example.invalid');
+  await page.getByLabel('Invitation role').selectOption(role);
+  await page.getByRole('button',{name:'Invite by email'}).click();
+  await expect(page.getByText(role+' · pending',{exact:false})).toBeVisible();
+}
+const inviteUrl=(token:string)=>'/recommendations/invite#'+token;
+
+test('[A05] individual list invitations',async({session,accounts,mail})=>{
+  const author=await session('owner');
+  const other=await session('other');
+  const {page}=await shareList(author,'invited');
+  // A new recipient only needs a verified login. Return to preview without
+  // putting the secret in the callback or granting access implicitly.
+  if (!accounts.visitorId) throw Error('Missing synthetic recipient');
+  await sendInvite(page,accounts.visitorId,'viewer');
+  const first=(await mail()).pending[0];
+  const visitor=await openRestricted(await session('guest'),inviteUrl(first.token));
+  await signIn(visitor,visitor.getByRole('button',{name:'Sign in with Google'}),accounts.callbackCode,
+    '/recommendations/access/'+first.id+'?ref=invite');
+  await expect(visitor.getByText(/invited as a viewer/)).toBeVisible();
+  expect(await visitor.evaluate(()=>Object.keys(sessionStorage).some(k=>k.startsWith('invite-return-')))).toBe(false);
+  const identity=await (await visitor.request.get(base+'/viewer')).json();
+  await checkViewer(visitor,identity.loginId);
+  expect((await mail()).grants).toBe(0);
+  await visitor.getByRole('button',{name:'Accept'}).click();
+  await visitor.getByRole('button',{name:'Give up viewer access'}).click();
+  await expect(visitor.getByText(/You gave up this role/)).toBeVisible();
+  await page.getByRole('button',{name:'Manage invitations'}).click();
+  await expect(page.getByText(/viewer · revoked/)).toBeVisible();
+  expect((await mail()).grants).toBe(0);
+  await sendInvite(page,accounts.other.userId,'viewer');
+  const original=(await mail()).pending[0];
+  const guest=await session('guest');
+  const unsigned=await openRestricted(guest,inviteUrl(original.token));
+  await expect(unsigned.getByRole('button',{name:'Sign in with Google'})).toBeVisible();
+  expect(await unsigned.content()).not.toContain('Field tools');
+  await unavailable(await openRestricted(author,inviteUrl(original.token)));
+  expect((await mail()).grants).toBe(0);
+  await page.getByRole('button',{name:'Resend'}).click();
+  await expect.poll(async()=> (await mail()).pending[0]?.generation).toBe(2);
+  await unavailable(await openRestricted(other,inviteUrl(original.token)));
+  const valid=await openRestricted(other,inviteUrl((await mail()).pending[0].token));
+  await valid.getByRole('button',{name:'Decline'}).click();
+  await expect(valid.getByText('Invitation declined.')).toBeVisible();
+  expect((await mail()).grants).toBe(0);
+  await sendInvite(page,accounts.other.userId,'editor');
+  const editor=(await mail()).pending[0];
+  const accept=await openRestricted(other,inviteUrl(editor.token));
+  await expect(accept.getByText(/invited as an editor/)).toBeVisible();
+  await accept.getByRole('button',{name:'Accept'}).click();
+  await expect(accept).toHaveURL(/\/recommendations\/access\/[a-f0-9-]+$/);
+  await expect(accept.getByRole('heading',{name:'Field tools'})).toBeVisible();
+  await unavailable(await openRestricted(other,inviteUrl(editor.token)));
+  expect((await mail()).grants).toBe(1);
+  await page.getByRole('button',{name:'Manage invitations'}).click();
+  await expect(page.getByText(/editor · accepted/)).toBeVisible();
+  await page.getByRole('button',{name:'Revoke',exact:true}).click();
+  await expect.poll(async()=> (await mail()).grants).toBe(0);
+  await accept.reload();
+  await unavailable(accept);
+});
+
+test('[A06] list invitation deadline',async({session,accounts,mail,expireInvitations})=>{
+  const author=await session('owner');
+  const other=await session('other');
+  const {page}=await shareList(author,'invited');
+  await sendInvite(page,accounts.other.userId,'editor');
+  await sendInvite(page,accounts.other.userId,'viewer');
+  const {pending}=await mail();
+  const editor=await openRestricted(other,inviteUrl(pending.find(row=>row.role==='editor')!.token));
+  await editor.getByRole('button',{name:'Accept'}).click();
+  await expect(editor).toHaveURL(/\/recommendations\/access\/[a-f0-9-]+$/);
+  const viewer=await openRestricted(other,inviteUrl(pending.find(row=>row.role==='viewer')!.token));
+  await expect(viewer.getByRole('button',{name:'Accept'})).toBeVisible();
+  await expireInvitations();
+  await viewer.getByRole('button',{name:'Accept'}).click();
+  await unavailable(viewer);
+  await editor.reload();
+  await expect(editor.getByRole('heading',{name:'Field tools'})).toBeVisible();
+  await page.getByRole('button',{name:'Manage invitations'}).click();
+  await expect(page.getByText(/viewer · expired/)).toBeVisible();
+  await expect(page.getByText(/editor · accepted/)).toBeVisible();
+  expect((await mail()).grants).toBe(1);
 });

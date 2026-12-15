@@ -48,7 +48,8 @@ describe("runtime route/event/job inventory", () => {
     // 236 includes session state and explicit publisher creation.
     // The access review and change command both require owner authority.
     // The viewer bell adds a private page and a read acknowledgement.
-    expect(inventory.routes).toHaveLength(240);
+    // Sharing adds three owner actions, three recipient checks and three proof routes.
+    expect(inventory.routes).toHaveLength(249);
     expect(inventory.routes).toEqual(expect.arrayContaining([
       expect.objectContaining({method:"GET",path:"/api/explorers/v1/targets/collection/:collectionId/access",classification:"canonical-explorers-owner"}),
       expect.objectContaining({method:"PATCH",path:"/api/explorers/v1/targets/:id/access",classification:"canonical-explorers-owner"}),

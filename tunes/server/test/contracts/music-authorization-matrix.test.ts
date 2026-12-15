@@ -23,7 +23,16 @@ describe("generated full Music authorization matrix", () => {
       "utf8",
     ));
     expect(committed).toEqual(matrix);
-    expect(matrix.routes.filter(entry => entry.requiresOwnGoogleSession)).toEqual([
+    expect(matrix.routes.filter(entry => entry.requiresProofOrGrant).map(entry=>entry.path).sort()).toEqual([
+      "/api/explorers/v1/invitations/:id/exchange","/api/explorers/v1/links/exchange","/api/explorers/v1/targets/:id/view",
+    ]);
+    const signedIn=matrix.routes.filter(entry => entry.requiresOwnGoogleSession);
+    expect(signedIn).toHaveLength(7);
+    expect(signedIn).toEqual(expect.arrayContaining([
+      ...["/api/explorers/v1/invitations/:id/preview","/api/explorers/v1/invitations/:id/decision","/api/explorers/v1/grants/:id/revoke"].map(path=>
+        expect.objectContaining({path,decision:"explorers-recipient",allowed:expect.objectContaining({
+          owner:true,unauthenticated:false,otherUser:false,suspended:false,pendingDeletion:false,
+        })})),
       expect.objectContaining({decision:"explorers-viewer", allowed:expect.objectContaining({
         owner:true, unauthenticated:false, otherUser:false, suspended:true, pendingDeletion:true,
       }), flowAccess:{purpose:"own-signed-in-session-state",grantsApplicationAuthority:false}}),
@@ -34,7 +43,7 @@ describe("generated full Music authorization matrix", () => {
         expect.objectContaining({path,decision:"explorers-notifications",allowed:expect.objectContaining({
           owner:true,unauthenticated:false,otherUser:false,suspended:false,pendingDeletion:false,
         })})),
-    ]);
+    ]));
     expect(matrix.routes).toHaveLength(inventory.routes.length);
     expect(matrix.events).toHaveLength(inventory.events.length);
     expect(matrix.routes).toEqual(expect.arrayContaining([

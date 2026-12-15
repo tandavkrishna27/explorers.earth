@@ -1,3 +1,5 @@
+import {setupPhase1Sharing} from "../routes/phase1Sharing";
+import type {SharingKeys} from "../application/phase1/invitations";
 import {createAppsEnrichmentRegistryBinding,type AppsEnrichmentRegistryBinding} from '../../scripts/apps-enrichment-browser-support';
 import {createCanonicalHandlerCustody} from './canonicalHandlerCustody';
 import {createCanonicalSessionNodeHandler} from './canonicalSessionNodeHandler';
@@ -58,7 +60,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -170,7 +172,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   });
 
   setupPhase1Identity(app, pool, auth, config);
-  setupPhase1Access(app, pool, auth, config, options.accessRehearsal === true);
+  setupPhase1Access(app, pool, auth, config, options.accessRehearsal === true, !!options.sharing);
+  setupPhase1Sharing(app,pool,auth,config,options.accessRehearsal ? options.sharing : undefined);
   setupPhase1Notifications(app, pool, auth, config, options.accessRehearsal === true);
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();

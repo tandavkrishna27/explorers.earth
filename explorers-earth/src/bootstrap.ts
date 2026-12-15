@@ -1,3 +1,5 @@
+import { captureFragment } from "./features/Phase1/shareEntry";
+captureFragment();
 import { bootstrapPublicRuntime, isCanonicalRuntime } from './lib/publicRuntimeConfig';
 // Optional remote typography never participates in the application CSS preload.
 // Existing system/serif fallback stacks render when the font network is unavailable.

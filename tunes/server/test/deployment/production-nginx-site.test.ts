@@ -90,6 +90,13 @@ describe("production nginx site", () => {
     ]));
   });
 
+  it.each(["= /recommendations/invite", "^~ /recommendations/access/"])("serves a neutral restricted shell at %s", path => {
+    expect(location(path)?.directives).toEqual(expect.arrayContaining([
+      "try_files /index.html =404", 'add_header Referrer-Policy "no-referrer" always',
+      'add_header Cache-Control "private, no-store" always', 'add_header X-Robots-Tag "noindex, nofollow" always', "access_log off",
+    ]));
+  });
+
   it("serves the release through the current symlink, with headers.conf outside the served root", () => {
     expect(tls!.directives).toContain("root /srv/explorers/current/dist");
     expect(HEADERS_INCLUDE.includes("/current/dist/")).toBe(false);

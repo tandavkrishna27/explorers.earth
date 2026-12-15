@@ -13,7 +13,7 @@ export function command(request:APIRequestContext, method:'post'|'put'|'patch'|'
 
 type Account = { userId:string; accountId:string; handle:string };
 type Role = 'owner'|'other'|'guest';
-type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string};
+type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string; visitorId?:string};
 type IdentitySnapshot = {
   loginId:string|null; sessions:number; publishers:number; memberships:number; samples:number;
   publisher:{id:string;handle:string|null;accountType:string;publicProfile:boolean}|null;
@@ -33,9 +33,19 @@ async function observe(action:string, title:string, project:string) {
 }
 
 export const test=playwright.extend<{
+  mail:()=>Promise<{grants:number; pending:{id:string;role:string;generation:number;token:string}[]}>;
+  expireInvitations:()=>Promise<void>;
   accounts:Accounts; owner:Account; session:(role:Role)=>Promise<BrowserContext>;
   snapshot:<Id extends string>(id:Id,variant:string)=>Promise<Id extends 'A01'|'A02' ? IdentitySnapshot : CaseSnapshot>;
 }>({
+  mail:async ({accounts},use,info)=>{
+    if (!accounts.other || !/^\[A0[56]\]/.test(info.title)) throw Error('Wrong invitation fixture');
+    await use(()=>observe('snapshot',info.title,info.project.name));
+  },
+  expireInvitations:async ({accounts},use,info)=>{
+    if (!accounts.other || !info.title.startsWith('[A06]')) throw Error('Wrong deadline fixture');
+    await use(()=>observe('expire',info.title,info.project.name));
+  },
   accounts:[async ({},use,info)=>{
     const accounts=await observe('prepare',info.title,info.project.name);
     try { await use(accounts); }
