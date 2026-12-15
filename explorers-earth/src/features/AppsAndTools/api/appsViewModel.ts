@@ -22,6 +22,7 @@ export function appViewModel(detail:Readonly<EditableOwnerRecommendation>,member
  const parsed=appEntityDetailsSchema.safeParse(detail.effectiveAppDetails);
  if(!parsed.success)throw new ExplorersApiError(409,'CONFLICT','Apps details are unavailable');
  const facts=parsed.data;
+ const term=detail.curatedTerm?.term;
  const selectedPin=pin?.recommendationId===membership.recommendationId&&pin.collectionId===membership.collectionId?pin:undefined;
  return {
   documentId:detail.id,
@@ -45,9 +46,7 @@ export function appViewModel(detail:Readonly<EditableOwnerRecommendation>,member
    ?detail.appScreenshots.screenshotMediaIds.map(id=>`/api/explorers/v1/media/${id}/content`)
    :null,
   app_list:null,
-  // Taxonomy is out of 4.3's scope and has no seeded vocabulary, so this stays null
-  // rather than inventing one.
-  app_category:null,
+  app_category:term?{documentId:term.id,name:term.label??term.slug,slug:term.slug}:null,
  };
 }
 

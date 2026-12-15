@@ -24,6 +24,7 @@ export function productViewModel(detail:Readonly<EditableOwnerRecommendation>,me
  const offer=productOfferSchema.safeParse(detail.productOffer);
  if(!offer.success)throw new ExplorersApiError(409,'CONFLICT','Product offer is unavailable');
  const facts=parsed.data,recorded=offer.data;
+ const term=detail.curatedTerm?.term;
  const selectedPin=pin?.recommendationId===membership.recommendationId&&pin.collectionId===membership.collectionId?pin:undefined;
  return {
   documentId:detail.id,
@@ -48,8 +49,7 @@ export function productViewModel(detail:Readonly<EditableOwnerRecommendation>,me
   display_order:membership.displayOrder,
   images:facts.imageUrls.length?[...facts.imageUrls]:null,
   product_list:null,
-  // Taxonomy is out of 4.4's scope and has no seeded vocabulary.
-  product_category:null,
+  product_category:term?{documentId:term.id,name:term.label??term.slug,slug:term.slug}:null,
  };
 }
 

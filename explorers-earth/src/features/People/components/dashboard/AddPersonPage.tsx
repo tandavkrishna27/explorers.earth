@@ -13,6 +13,7 @@ import { invalidatePeople, usePeopleOwner } from '../../hooks/usePeopleOwner';
 import type { PersonPlatform } from '../../../../../../tunes/shared/explorersPersonContract';
 import type { LinkPreview } from '../../../../../../tunes/shared/explorersLinkPreviewContract';
 import { richNoteFromEditor } from '../../../../../../tunes/shared/explorersRichNoteContract';
+import { noteSignature, readEditorNote } from '../../../shared/addItem/readEditorNote';
 import TiptapEditor from '../../../Favorites/components/TiptapEditor';
 import { useOriginBack } from "../../../../lib/navigation/useOriginBack";
 import { listPath } from "../../../../lib/navigation/categoryRoutes";
@@ -82,6 +83,7 @@ export default function AddPersonPage() {
  const [locationText, setLocationText] = useState('');
  const [tags, setTags] = useState<string[]>([]), [tagDraft, setTagDraft] = useState('');
  const [note, setNote] = useState('');
+ const savedNote = useRef('');
  const [media, setMedia] = useState<{ id: string; url: string }[]>([]), [pending, setPending] = useState(0);
  const [importing, setImporting] = useState(false), [filled, setFilled] = useState<Set<Field>>(new Set());
  const [saving, setSaving] = useState(false), [error, setError] = useState('');
@@ -108,6 +110,9 @@ export default function AddPersonPage() {
   const person = owner.content.view.lists.find(list => list.documentId === listId)?.recommended_people.find(row => row.documentId === personId);
   const observed = owner.content.details.get(personId);
   if (!person || !observed) return;
+  const initialNote = readEditorNote(person.user_recommendation_note);
+  if (initialNote.state !== 'ready') return;
+  savedNote.current = noteSignature(initialNote.html);
   initialized.current = scope; draftObservation.current = observed;
   const stored=observed.detail.peopleSector?.sector??null;setExistingSector(stored);setSectorId(stored?.id??'');setSectorTouched(false);
   setName(person.name); setHandle(person.username_handle ?? ''); setHeadline(person.headline ?? '');
@@ -120,7 +125,7 @@ export default function AddPersonPage() {
   const social = (person.social_urls ?? {}) as Record<string, string | undefined>;
   setExtraLinks(Object.entries(social).filter(([key, url]) => url && key !== 'primary' && !(url === primaryUrl && (key === storedPlatform || storedPlatform === null))).map(([, url]) => url as string).slice(0, EXTRA_LINK_LIMIT));
   setTags(person.skills_tags ?? []);
-  setNote(typeof person.user_recommendation_note === 'string' ? person.user_recommendation_note : '');
+  setNote(initialNote.html);
   // Without this the form starts empty and save() sends mediaIds: [], silently detaching
   // every snapshot the owner already uploaded.
   setMedia((observed.detail.mediaIds ?? []).map(id => ({ id, url: `/api/explorers/v1/media/${id}/content` })));
@@ -196,7 +201,7 @@ export default function AddPersonPage() {
    const facts = { usernameHandle: blank(handle), headline: blank(headline), locationText: blank(locationText),
     avatarUrl: null, primaryPlatform, socialUrls: keyed.socialUrls,
     skillsTags: tags, externalFollowerCountText: null };
-   const draft = { title: name.trim(), ...facts, note: richNoteFromEditor(note), userRating: null, mediaIds: media.map(item => item.id),...sectorPatch };
+   const draft = { title: name.trim(), ...facts, note: richNoteFromEditor(noteSignature(note)), userRating: null, mediaIds: media.map(item => item.id),...sectorPatch };
    const signature = JSON.stringify(draft);
    assertCurrent(captured, operation);
    if (personId) {
@@ -207,7 +212,7 @@ export default function AddPersonPage() {
     // usernameHandle is absent here on purpose: it is not in the override vocabulary,
     // because a handle is how a person is identified on a platform.
     const {usernameHandle: _handle, ...overridable} = facts;
-    await PeopleClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...overridable }, note: draft.note, userRating: null, mediaIds: draft.mediaIds,...sectorPatch }, updateKey.current.key, signal);
+    await PeopleClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...overridable }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: null, mediaIds: draft.mediaIds,...sectorPatch }, updateKey.current.key, signal);
     assertCurrent(captured, operation);
    } else {
     if (intent.current?.scope !== captured || intent.current.signature !== signature) {
@@ -291,7 +296,7 @@ export default function AddPersonPage() {
    </ul>}
   </div>
 
-  <div><h3>My Thoughts</h3><TiptapEditor value={note} onChange={setNote} placeholder="Why do you recommend this person?" /></div>
+  <div><h3>My Thoughts</h3><TiptapEditor preserveQuillMarkup value={note} onChange={setNote} placeholder="Why do you recommend this person?" /></div>
 
   <label className={uploadButton}><Upload aria-hidden="true" size={16} className="text-dashboard-muted" /><span>Photos</span><input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={saving || pending > 0} onChange={event => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label>
   {pending > 0 && <p role="status">Uploading photos…</p>}

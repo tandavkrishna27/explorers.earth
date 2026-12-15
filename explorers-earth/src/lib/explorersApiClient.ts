@@ -221,8 +221,37 @@ async function completeCategory(input:Pick<OwnerCollectionsRequest,'category'|'s
     const memberships=await collect(`/categories/${query.category}/memberships`,{collectionStatus:'all',recommendationStatus:query.status},ownerMembershipPageSchema);
     const parents=new Map<string,OwnerCollectionDto>(),children=new Map<string,OwnerRecommendationDto>();
     for(const item of collections) {if(item.accountId!==initial.accountId||item.category!==query.category||parents.has(item.id)) return invalid();parents.set(item.id,item);}
-    for(const item of recommendations) {
+    const indexChild=(item:OwnerRecommendationDto)=>{
       if(item.accountId!==initial.accountId||item.category!==query.category||children.has(item.id)||(query.status!=='all'&&item.archived!==(query.status==='archived'))) return invalid();children.set(item.id,item);
+    };
+    recommendations.forEach(indexChild);
+    // All Recommendations deliberately omits sample items. Their memberships and
+    // pins are still present, so read only the affected lists at this same snapshot.
+    // collect() shares the request, byte and cursor guards with the category read.
+    const samples=new Map<string,Set<string>>();
+    for(const {collectionId,recommendationId} of memberships) {
+      if(!parents.get(collectionId)?.isSample)continue;
+      const expected=samples.get(collectionId)??new Set<string>();
+      expected.add(recommendationId);
+      samples.set(collectionId,expected);
+    }
+    for(const [collectionId,expected] of samples) {
+      if([...expected].every(id=>children.has(id)))continue;
+      const rows=await collect('/recommendations',{category:query.category,status:query.status,collectionId},ownerRecommendationPageSchema);
+      if(recommendations.length+rows.length>JOINT_STREAM_ROWS)fail('READ_BUDGET_EXCEEDED','Category stream exceeds the row budget',413);
+      for(const item of rows) {
+        if(!expected.delete(item.id))return invalid();
+        // A real draft inside a sample list is also returned by All Recommendations.
+        // Both streams must yield the same validated DTO at this snapshot.
+        const known=children.get(item.id);
+        if(known) {
+          if(JSON.stringify(known)!==JSON.stringify(item))return invalid();
+          continue;
+        }
+        indexChild(item);
+        recommendations.push(item);
+      }
+      if(expected.size)return invalid();
     }
     const tuples=new Set<string>(),placePinPositions=new Map<string,Set<number>>();
     for(const item of memberships) {

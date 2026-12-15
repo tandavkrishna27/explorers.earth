@@ -10,6 +10,7 @@ import { AppsClient, type ManualAppIntent } from '../../api/appsClient';
 import { useAppsCommands } from '../../api/query';
 import { invalidateApps, useAppsOwner } from '../../hooks/useAppsOwner';
 import { richNoteFromEditor } from '../../../../../../tunes/shared/explorersRichNoteContract';
+import { noteSignature, readEditorNote } from '../../../shared/addItem/readEditorNote';
 import type { LinkPreview } from '../../../../../../tunes/shared/explorersLinkPreviewContract';
 import TiptapEditor from '../../../Favorites/components/TiptapEditor';
 import AppEnrichmentPanel from './AppEnrichmentPanel';
@@ -82,11 +83,11 @@ export default function AddAppPage() {
  const [priceTier, setPriceTier] = useState<PriceTier | ''>('');
  const [platforms, setPlatforms] = useState<string[]>([]);
  const [note, setNote] = useState(''), [rating, setRating] = useState<number | null>(null);
+ const savedNote = useRef('');
  const [icon, setIcon] = useState<{ id: string; url: string } | null>(null), [importing, setImporting] = useState(false);
  const [linkImage, setLinkImage] = useState<string | null>(null);
  const [filled, setFilled] = useState<Set<Field>>(new Set());
- // Curated category (WP7). The editable read does not carry the stored term, so an edit sends
- // one only when the owner picks it; otherwise the stored assignment is left alone.
+ // The saved assignment comes from the owner read, independently of the available options.
  const catalog = useCuratedCatalog('apps');
  const [curatedTermId, setCuratedTermId] = useState<string | null>(null), [curatedTouched, setCuratedTouched] = useState(false);
  const [screenshots, setScreenshots] = useState<{ id: string; url: string }[]>([]), [pending, setPending] = useState(0);
@@ -94,12 +95,10 @@ export default function AddAppPage() {
  const [enrichmentBusy, setEnrichmentBusy] = useState(false);
  useEffect(() => { setEnrichmentBusy(false); }, [scope]);
  const initialized = useRef(''), draftObservation = useRef<RecommendationObservation>();
+ const storedTerm = draftObservation.current?.detail.curatedTerm?.term;
  const savedDraft = useRef<{scope:string;signature:string}>();
- // Quill's empty document can be emitted during StrictMode initialization.
- // Compare that exact empty representation without changing the saved payload.
- const noteSignature=(value:string)=>value==='<p></p>'||value==='<p><br></p>'?'':value;
  const draftSignature=(values:unknown[])=>JSON.stringify(values);
- const manualDirty=Boolean(appId&&savedDraft.current?.scope===scope&&savedDraft.current.signature!==draftSignature([title,developer,description,otherLinks,priceTier,platforms,noteSignature(note),rating,screenshots.map(item=>item.id)]));
+ const manualDirty=Boolean(appId&&savedDraft.current?.scope===scope&&savedDraft.current.signature!==draftSignature([title,developer,description,otherLinks,priceTier,platforms,noteSignature(note),rating,screenshots.map(item=>item.id),curatedTermId]));
  const intent = useRef<{ scope: string; signature: string; value: ManualAppIntent }>();
  const updateKey = useRef<{ signature: string; key: string }>();
  const mounted = useRef(true);
@@ -112,16 +111,20 @@ export default function AddAppPage() {
   const app = owner.content.view.lists.find(list => list.documentId === listId)?.recommended_apps.find(row => row.documentId === appId);
   const observed = owner.content.details.get(appId);
   if (!app || !observed) return;
+  const initialNote = readEditorNote(app.user_recommendation_note);
+  if (initialNote.state !== 'ready') return;
+  savedNote.current = noteSignature(initialNote.html);
   initialized.current = scope; draftObservation.current = observed;
+  setCuratedTermId(app.app_category?.documentId ?? null);
   // An old row's separate download link becomes an other link; it is saved back as one.
   const links: OtherLink[] = (app.other_links ?? []).map(link => ({ ...link }));
   if (app.download_url && app.download_url !== app.app_url && !links.some(link => link.url === app.download_url) && links.length < OTHER_LINK_LIMIT) links.push({ label: otherLinkLabel(app.download_url), url: app.download_url });
   const shots = (observed.detail.category === 'apps' ? observed.detail.appScreenshots?.screenshotMediaIds ?? [] : []);
-  savedDraft.current={scope,signature:draftSignature([app.title,app.developer??'',app.description??'',links,app.price_tier??'',app.platforms??[],noteSignature(typeof app.user_recommendation_note==='string'?app.user_recommendation_note:''),app.user_rating,shots])};
+  savedDraft.current={scope,signature:draftSignature([app.title,app.developer??'',app.description??'',links,app.price_tier??'',app.platforms??[],savedNote.current,app.user_rating,shots,app.app_category?.documentId??null])};
   setTitle(app.title); setAppUrl(app.app_url); setDeveloper(app.developer ?? ''); setLogoUrl(app.logo_url ?? '');
   setDescription(app.description ?? ''); setOtherLinks(links);
   setPriceTier(app.price_tier ?? ''); setPlatforms(app.platforms ?? []);
-  setNote(typeof app.user_recommendation_note === 'string' ? app.user_recommendation_note : '');
+  setNote(initialNote.html);
   setRating(app.user_rating);
   setScreenshots(shots.map(id => ({ id, url: `/api/explorers/v1/media/${id}/content` })));
  }, [owner.content, scope, appId, listId]);
@@ -198,7 +201,7 @@ export default function AddAppPage() {
    const links = otherLinks.map(link => ({ label: link.label, url: link.url.trim() })).filter(link => link.url);
    const facts = { developer: blank(developer), logoUrl: blank(logoUrl), description: blank(description), downloadUrl: null, priceTier: priceTier === '' ? null : priceTier, platforms, otherLinks: links };
    const screenshotMediaIds = screenshots.map(item => item.id);
-   const draft = { title: title.trim(), appUrl: appUrl.trim(), ...facts, note: richNoteFromEditor(note), userRating: rating, mediaIds: icon ? [icon.id] : [], screenshotMediaIds, curatedTermId };
+   const draft = { title: title.trim(), appUrl: appUrl.trim(), ...facts, note: richNoteFromEditor(noteSignature(note)), userRating: rating, mediaIds: icon ? [icon.id] : [], screenshotMediaIds, curatedTermId };
    const signature = JSON.stringify(draft);
    assertCurrent(captured, operation);
    if (appId) {
@@ -207,7 +210,7 @@ export default function AddAppPage() {
     if (updateKey.current?.signature !== signature) updateKey.current = { signature, key: crypto.randomUUID() };
     assertCurrent(captured, operation);
     // appUrl is absent here on purpose: it is not in the override vocabulary.
-    await AppsClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...facts }, note: draft.note, userRating: rating, appScreenshots: { screenshotMediaIds }, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
+    await AppsClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...facts }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: rating, appScreenshots: { screenshotMediaIds }, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
     assertCurrent(captured, operation);
    } else {
     if (intent.current?.scope !== captured || intent.current.signature !== signature) {
@@ -272,7 +275,9 @@ export default function AddAppPage() {
   </fieldset>
 
   <div><label htmlFor="app-title">App title</label>{fromLink('title')}<input id="app-title" value={title} onChange={event => { setTitle(event.target.value); touched('title'); }} disabled={saving} className={input} /></div>
-  {!catalog.unconfigured && catalog.terms.length > 0 && <TaxonomyCombobox levels={1}
+  {(storedTerm || (!catalog.unconfigured && catalog.terms.length > 0)) && <TaxonomyCombobox levels={1}
+   loading={catalog.loading && !storedTerm?.unavailable}
+   storedLabels={storedTerm ? { [storedTerm.id]: storedTerm.label ?? storedTerm.slug } : undefined}
    terms={catalog.terms.map((term, position) => ({ id: term.id, parentId: null, position, label: term.label }))}
    value={{ categoryId: curatedTermId, subcategoryId: null }}
    onChange={value => { setCuratedTermId(value.categoryId); setCuratedTouched(true); }} />}
@@ -294,7 +299,7 @@ export default function AddAppPage() {
 
   <StarRating label="Your rating" value={rating} onChange={setRating} disabled={saving} />
 
-  <div><h3>My Thoughts</h3><TiptapEditor value={note} onChange={setNote} placeholder="Why do you recommend this app?" /></div>
+  <div><h3>My Thoughts</h3><TiptapEditor preserveQuillMarkup value={note} onChange={setNote} placeholder="Why do you recommend this app?" /></div>
 
   <label className={uploadButton}><Upload aria-hidden="true" size={16} className="text-dashboard-muted" /><span>Screenshots</span><input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={saving || pending > 0} onChange={event => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label>
   {pending > 0 && <p role="status">Uploading screenshots…</p>}

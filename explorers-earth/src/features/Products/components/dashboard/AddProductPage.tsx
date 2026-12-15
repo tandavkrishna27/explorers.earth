@@ -16,6 +16,7 @@ import { invalidateProducts, useProductsOwner } from '../../hooks/useProductsOwn
 import { PRODUCT_SPEC_WRITE_LIMIT, productAmountSchema, whereToBuy } from '../../../../../../tunes/shared/explorersProductContract';
 import type { LinkPreview } from '../../../../../../tunes/shared/explorersLinkPreviewContract';
 import { richNoteFromEditor } from '../../../../../../tunes/shared/explorersRichNoteContract';
+import { noteSignature, readEditorNote } from '../../../shared/addItem/readEditorNote';
 import TiptapEditor from '../../../Favorites/components/TiptapEditor';
 import { useOriginBack } from "../../../../lib/navigation/useOriginBack";
 import { listPath } from "../../../../lib/navigation/categoryRoutes";
@@ -69,15 +70,16 @@ export default function AddProductPage() {
  const [price, setPrice] = useState(''), [currency, setCurrency] = useState<string | null>(null);
  const [specifications, setSpecifications] = useState<{ key: string; value: string }[]>([]);
  const [note, setNote] = useState(''), [rating, setRating] = useState<number | null>(null);
+ const savedNote = useRef('');
  const [media, setMedia] = useState<{ id: string; url: string }[]>([]), [pending, setPending] = useState(0);
  const [filled, setFilled] = useState<Set<Field>>(new Set());
- // Curated category (WP7). The editable read does not carry the stored term, so an edit sends
- // one only when the owner picks it; otherwise the stored assignment is left alone.
+ // The saved assignment comes from the owner read, independently of the available options.
  const catalog = useCuratedCatalog('products');
  const [curatedTermId, setCuratedTermId] = useState<string | null>(null), [curatedTouched, setCuratedTouched] = useState(false);
  const [linkImage, setLinkImage] = useState<string | null>(null), [importing, setImporting] = useState(false);
  const [saving, setSaving] = useState(false), [error, setError] = useState('');
  const initialized = useRef(''), draftObservation = useRef<RecommendationObservation>();
+ const storedTerm = draftObservation.current?.detail.curatedTerm?.term;
  const intent = useRef<{ scope: string; signature: string; value: ManualProductIntent }>();
  const updateKey = useRef<{ signature: string; key: string }>();
  const mounted = useRef(true);
@@ -93,14 +95,18 @@ export default function AddProductPage() {
   const product = owner.content.view.lists.find(list => list.documentId === listId)?.recommended_products.find(row => row.documentId === productId);
   const observed = owner.content.details.get(productId);
   if (!product || !observed) return;
+  const initialNote = readEditorNote(product.user_recommendation_note);
+  if (initialNote.state !== 'ready') return;
+  savedNote.current = noteSignature(initialNote.html);
   initialized.current = scope; draftObservation.current = observed;
+  setCuratedTermId(product.product_category?.documentId ?? null);
   // The exact decimal is read back from the observation, not from the display number.
   const offer = observed.detail.category === 'products' ? observed.detail.productOffer : undefined;
   setTitle(product.title); setBrand(product.brand ?? ''); setDescription(product.description ?? '');
   setLink(whereToBuy({ buyUrl: offer?.buyUrl ?? product.buy_url ?? null }, { productUrl: product.product_url }));
   setPrice(offer?.price ?? ''); setCurrency(offer?.currencyCode ?? null); setAffiliateDisclosed(offer?.affiliateDisclosed ?? false);
   setSpecifications(product.specification_list ? product.specification_list.map(entry => ({ ...entry })) : Object.entries(product.specifications ?? {}).map(([key, value]) => ({ key, value })));
-  setNote(typeof product.user_recommendation_note === 'string' ? product.user_recommendation_note : '');
+  setNote(initialNote.html);
   setRating(product.user_rating);
   // Without this the form starts empty and save() sends mediaIds: [], detaching every photo.
   setMedia((observed.detail.mediaIds ?? []).map(id => ({ id, url: `/api/explorers/v1/media/${id}/content` })));
@@ -172,7 +178,7 @@ export default function AddProductPage() {
    const facts = { brand: blank(brand), logoUrl: null, description: blank(description), specifications: specs, imageUrls: [] as string[] };
    const amount = blank(price);
    const offer = { price: amount, currencyCode: amount === null ? null : currency, buyUrl: link.trim(), affiliateDisclosed };
-   const draft = { title: title.trim(), productUrl: link.trim(), ...facts, offer, note: richNoteFromEditor(note), userRating: rating, mediaIds: media.map(item => item.id), curatedTermId };
+   const draft = { title: title.trim(), productUrl: link.trim(), ...facts, offer, note: richNoteFromEditor(noteSignature(note)), userRating: rating, mediaIds: media.map(item => item.id), curatedTermId };
    const signature = JSON.stringify(draft);
    assertCurrent(captured, operation);
    if (productId) {
@@ -181,7 +187,7 @@ export default function AddProductPage() {
     if (updateKey.current?.signature !== signature) updateKey.current = { signature, key: crypto.randomUUID() };
     assertCurrent(captured, operation);
     // productUrl is absent here on purpose: it is the shared identity, not an override.
-    await ProductsClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...facts }, note: draft.note, userRating: rating, mediaIds: draft.mediaIds, productOffer: offer, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
+    await ProductsClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...facts }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: rating, mediaIds: draft.mediaIds, productOffer: offer, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
     assertCurrent(captured, operation);
    } else {
     if (intent.current?.scope !== captured || intent.current.signature !== signature) {
@@ -231,7 +237,9 @@ export default function AddProductPage() {
   </div>}
 
   <div><label htmlFor="product-title">Title</label>{fromLink('title')}<input id="product-title" value={title} onChange={event => { setTitle(event.target.value); touched('title'); }} disabled={saving} className={input} /></div>
-  {!catalog.unconfigured && catalog.terms.length > 0 && <TaxonomyCombobox levels={1}
+  {(storedTerm || (!catalog.unconfigured && catalog.terms.length > 0)) && <TaxonomyCombobox levels={1}
+   loading={catalog.loading && !storedTerm?.unavailable}
+   storedLabels={storedTerm ? { [storedTerm.id]: storedTerm.label ?? storedTerm.slug } : undefined}
    terms={catalog.terms.map((term, position) => ({ id: term.id, parentId: null, position, label: term.label }))}
    value={{ categoryId: curatedTermId, subcategoryId: null }}
    onChange={value => { setCuratedTermId(value.categoryId); setCuratedTouched(true); }} />}
@@ -267,7 +275,7 @@ export default function AddProductPage() {
 
   <StarRating label="Your rating" value={rating} onChange={setRating} disabled={saving} />
 
-  <div><h3>My Thoughts</h3><TiptapEditor value={note} onChange={setNote} placeholder="Share why you recommend this product..." /></div>
+  <div><h3>My Thoughts</h3><TiptapEditor preserveQuillMarkup value={note} onChange={setNote} placeholder="Share why you recommend this product..." /></div>
 
   <label className={uploadButton}><Upload aria-hidden="true" size={16} className="text-dashboard-muted" /><span>Photos</span><input type="file" className="sr-only" accept="image/jpeg,image/png,image/webp,image/gif" multiple disabled={saving || pending > 0} onChange={event => { void upload(Array.from(event.target.files ?? [])); event.target.value = ''; }} /></label>
   {pending > 0 && <p role="status">Uploading photos…</p>}

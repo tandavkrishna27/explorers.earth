@@ -87,6 +87,48 @@ it('joins 27 lists, 53 children and the late pin at one validated immutable revi
   expect(()=>assertCompleteMyCategoryContent({complete:true,items:[]} as any)).toThrow();
   streams.assertExercised(['content-snapshot','collections','recommendations','memberships','validate']);
 });
+it('joins sample-only memberships to real recommendations using one snapshot, without querying empty samples',async()=>{
+  const scopes:string[]=[];
+  server((stream,_cursor,body,url)=>{
+    if(stream==='collections')return response(page([collection(0),{...collection(1),isSample:true},{...collection(2),isSample:true}]));
+    // An owner draft inside a sample list also belongs to the unscoped read.
+    if(stream==='memberships')return response(page([membership(0,0),membership(0,1),membership(1,1),membership(2,1)]));
+    if(stream==='recommendations'){
+      const scope=url.searchParams.get('collectionId');
+      if(scope)scopes.push(scope);
+      return response(page(scope?[child(0),child(1),child(2)]:[child(0)]));
+    }
+    return response(body);
+  });
+  const observed=await explorersApiClient.getCompleteMyCategoryContent({category:'books'});
+  expect(scopes).toEqual([id(1)]);
+  expect(observed.recommendations.map(row=>row.id)).toEqual([child(0).id,child(1).id,child(2).id]);
+  expect(observed.memberships).toHaveLength(4);
+  streams.assertExercised(['validate']);
+});
+it('rejects inconsistent versions of an owner draft also present in the sample list',async()=>{
+  server((stream,_cursor,body,url)=>{
+    if(stream==='collections')return response(page([{...collection(1),isSample:true}]));
+    if(stream==='memberships')return response(page([membership(0,1),membership(1,1)]));
+    if(stream==='recommendations')return response(page(url.searchParams.has('collectionId')
+      ?[{...child(0),revision:2},child(1)]:[child(0)]));
+    return response(body);
+  });
+  await expect(explorersApiClient.getCompleteMyCategoryContent({category:'books'})).rejects.toMatchObject({code:'INVALID_OWNER_CONTENT'});
+});
+it.each(['wrong-child','wrong-snapshot','duplicate'])('rejects a %s in a sample-only recommendation stream',async(kind)=>{
+  server((stream,_cursor,body,url)=>{
+    if(stream==='collections')return response(page([{...collection(1),isSample:true}]));
+    if(stream==='memberships')return response(page([membership(1,1)]));
+    if(stream==='recommendations'){
+      if(!url.searchParams.has('collectionId'))return response(page([]));
+      if(kind==='wrong-snapshot')return response({...page([child(1)]),snapshot:'9'});
+      return response(page(kind==='duplicate'?[child(1),child(1)]:[child(1),child(2)]));
+    }
+    return response(body);
+  });
+  await expect(explorersApiClient.getCompleteMyCategoryContent({category:'books'})).rejects.toMatchObject({code:'INVALID_OWNER_CONTENT'});
+});
 it.each(['recommendations','validate'])('rejects a committed change before %s and grants no joint marker',async(stream)=>{
   server((s)=>s===stream?response({error:{code:'CONFLICT',message:'Changed'}},409):undefined);
   await expect(explorersApiClient.getCompleteMyCategoryContent({category:'books'})).rejects.toMatchObject({status:409});

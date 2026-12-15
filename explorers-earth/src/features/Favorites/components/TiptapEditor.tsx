@@ -11,6 +11,8 @@ interface TiptapEditorProps {
   value: string;
   initalValue?: string;
   onChange: (value: string) => void;
+  /** Use Quill's authoring HTML and ignore programmatic changes made while loading a saved document. */
+  preserveQuillMarkup?: boolean;
   placeholder?: string;
 }
 
@@ -18,6 +20,7 @@ const TiptapEditor: React.FC<TiptapEditorProps> = ({
   value,
   onChange,
   initalValue,
+  preserveQuillMarkup = false,
   placeholder = "Tell us about yourself...",
 }) => {
   const quillRef = useRef<ReactQuill>(null);
@@ -265,8 +268,9 @@ const TiptapEditor: React.FC<TiptapEditorProps> = ({
       <ReactQuill
         ref={quillRef}
         value={value || initalValue}
-        onChange={(content) => {
-          onChange(content);
+        useSemanticHTML={!preserveQuillMarkup}
+        onChange={(content, _delta, source) => {
+          if (!preserveQuillMarkup || source === "user") onChange(content);
         }}
         modules={modules}
         formats={formats}
