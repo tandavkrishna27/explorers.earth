@@ -247,6 +247,8 @@ describe('recommendation repository transactions', () => {
     const list=await repository.createCollection(a,{category:'books',title:'Read',slug:'read',visibility:'public',publicationState:'published'},randomUUID());
     await pool.query("UPDATE creator_accounts SET onboarding_status='complete',public_profile=true,handle=$2,display_name='Owner',account_type='Creator' WHERE id=$1",[a,`t${randomUUID().replaceAll('-','').slice(0,12)}`]);
     await pool.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'books',true,0)",[a]);
+    expect(await repository.getPublicCollection(list.id)).toBeNull();
+    await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)",[a]);
     expect((await repository.getPublicCollection(list.id))?.id).toBe(list.id);
     await pool.query("UPDATE account_category_settings SET is_public=false WHERE account_id=$1",[a]);
     expect(await repository.getPublicCollection(list.id)).toBeNull();

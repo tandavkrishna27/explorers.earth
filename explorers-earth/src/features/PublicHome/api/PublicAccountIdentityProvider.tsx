@@ -1,18 +1,8 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { useContext, useMemo, type ReactNode } from "react";
+import { useLocation, useParams } from "react-router-dom";
 import { usePublicProfileShell, type PublicProfileShellState } from "./usePublicProfileShell";
-
-export type PublicAccountIdentity = {
-  usernameKey: string;
-  status: "loading" | "ready" | "terminal-error";
-  account?: Record<string, any>;
-  error?: unknown;
-  refetch?: () => Promise<void>;
-};
-
-type PublicAccountShell = { identity: PublicAccountIdentity; shell: PublicProfileShellState };
-
-const PublicAccountShellContext = createContext<PublicAccountShell | null>(null);
+import { PublicAccountShellContext, type PublicAccountIdentity } from "./publicAccountShellContext";
+export type { PublicAccountIdentity } from "./publicAccountShellContext";
 
 /**
  * The public profile shell's username and loading state for the whole `/:username`
@@ -22,7 +12,8 @@ const PublicAccountShellContext = createContext<PublicAccountShell | null>(null)
 export function PublicAccountIdentityProvider({ children }: { children: ReactNode }) {
   const { username } = useParams();
   const usernameKey = (username ?? "").trim().toLowerCase();
-  const shell = usePublicProfileShell(usernameKey);
+  const { pathname } = useLocation();
+  const shell = usePublicProfileShell(usernameKey, pathname);
   const { data, loading, error, refetch } = shell;
   const account = data as Record<string, any> | undefined;
   const accountMatches = typeof account?.username === "string"

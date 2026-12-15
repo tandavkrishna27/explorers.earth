@@ -121,6 +121,10 @@ it('category24 retains a signed list preview12 and does not confuse its continua
  expect(payload).toMatchObject({purpose:'games-list',limit:12,listId:collection});
  discardGamePublicResult(result);
  await expect(publicGamesProjection(pool as any,'owner',24,result.gameLists[0].nextCursor,'games','test-only-'.repeat(5))).rejects.toThrow('continuation');
+ // No owner edit, but the set of eligible rows changed between pages.
+ reply.scope[0].guest_revision='held';
+ await expect(publicGamesProjection(pool as any,'owner',12,result.gameLists[0].nextCursor,'games','test-only-'.repeat(5)))
+  .rejects.toThrow('continuation');
 });
 it('returns actual native Games collections rather than a successful empty compatibility response',async()=>{
  const id='00000000-0000-4000-8000-000000000001';

@@ -147,6 +147,7 @@ describePg("Apps typed storage on a real PostgreSQL", () => {
     const handle = `appowner${randomUUID().slice(0, 8)}`;
     await pool.query(`UPDATE creator_accounts SET handle=$2,display_name='App owner',account_type='Creator',
       public_profile=true,onboarding_status='complete',status='active' WHERE id=$1`, [accountId, handle]);
+    await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)", [accountId]);
     await pool.query(`INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'apps',true,0)
       ON CONFLICT(account_id,category) DO UPDATE SET is_public=true`, [accountId]);
 

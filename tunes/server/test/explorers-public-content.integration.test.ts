@@ -15,6 +15,7 @@ afterAll(async()=>{await pool.end();});
 async function fixture(count=5) {
   const handle=`p${randomUUID().replaceAll('-','').slice(0,20)}`;
   const account=(await pool.query("INSERT INTO creator_accounts(handle,display_name,account_type,public_profile,onboarding_status) VALUES($1,'Public','Personal',true,'complete') RETURNING id",[handle])).rows[0].id;
+  await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)",[account]);
   await pool.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'books',true,0)",[account]);
   const collection=(await pool.query("INSERT INTO collections(account_id,category,title,slug,display_order,visibility,publication_state) VALUES($1,'books','Reading','reading',0,'public','published') RETURNING id",[account])).rows[0].id;
   const entity=(await pool.query("INSERT INTO entities(kind,title,origin) VALUES('book','Public title','manual') RETURNING id")).rows[0].id;
@@ -146,8 +147,8 @@ it('keeps category/path inputs exact and unavailable parity uniform for guests',
 });
 it('records fixture query plans without claiming production scale',async()=>{
   const f=await fixture(53);
-  const lists=await pool.query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT id,title,slug,description,heading,display_order FROM collections WHERE account_id=$1 AND category='books' AND archived_at IS NULL AND visibility='public' AND publication_state='published' AND (display_order,id)>(0,$2::uuid) ORDER BY display_order,id LIMIT 3`,[f.account,f.collection]);
-  const children=await pool.query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT r.id,e.title,e.kind,r.user_rating,ci.display_order FROM collection_items ci JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category JOIN entities e ON e.id=r.entity_id WHERE ci.collection_id=$1 AND ci.account_id=$2 AND ci.category='books' AND r.archived_at IS NULL AND r.publication_state='published' AND (ci.display_order,r.id)>(0,$3::uuid) ORDER BY ci.display_order,r.id LIMIT 3`,[f.collection,f.account,f.ids[0]]);
+  const lists=await pool.query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT id,title,slug,description,heading,display_order FROM public.guest_collections WHERE account_id=$1 AND category='books' AND (display_order,id)>(0,$2::uuid) ORDER BY display_order,id LIMIT 3`,[f.account,f.collection]);
+  const children=await pool.query(`EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) SELECT r.id,e.title,e.kind,r.user_rating,ci.display_order FROM collection_items ci JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category JOIN entities e ON e.id=r.entity_id WHERE ci.collection_id=$1 AND ci.account_id=$2 AND ci.category='books' AND r.archived_at IS NULL AND r.publication_state='published' AND (ci.display_order,r.id)>(0,$3::uuid) ORDER BY ci.display_order,r.id LIMIT 3`,[f.collection,f.account,f.ids[0]]);
   for(const [label,result] of [['collections',lists],['children',children]] as const) {const plan=result.rows[0]['QUERY PLAN'][0];expect(plan.Plan['Node Type']).toBe('Limit');expect(plan.Plan['Actual Rows']).toBeLessThanOrEqual(3);writeFileSync(join(tmpdir(),`task-3-1-public-${label}-explain.json`),JSON.stringify(plan,null,2));}
 });
 it('serves only validated rich note detail through every live public ancestor',async()=>{
@@ -173,4 +174,17 @@ it('never calls a reserved handle available (P5-2)',async()=>{
   // went through five onboarding steps and two uploads, and the final write returned 422.
   for(const handle of ['music','Recommendations','admin'])
     expect((await request(app).get(availability(handle))).body).toEqual({available:false});
+});
+
+it('withdraws a missing profile from public pages, direct detail and exact-entity search while retaining its handle',async()=>{
+  const f=await fixture(2);
+  await pool.query("UPDATE recommendations SET note=NULL WHERE account_id=$1",[f.account]);
+  const paths=[f.path,f.children,f.children+'/'+f.ids[0]];
+  const lookup=()=>request(app).get('/api/explorers/v1/public/recommendations/search').query({category:'books',entityIds:f.entity});
+  for(const path of paths)expect((await request(app).get(path)).status).toBe(200);
+  expect((await lookup()).body.items).toHaveLength(2);
+  await pool.query('DELETE FROM account_presentation WHERE account_id=$1',[f.account]);
+  for(const path of paths)expect((await request(app).get(path)).status).toBe(404);
+  expect((await lookup()).body).toMatchObject({items:[],nextCursor:null});
+  expect((await request(app).get(availability(f.handle))).body).toEqual({available:false});
 });

@@ -37,9 +37,9 @@ export async function readPublicPlaceEligibility(db:Pick<Pool,'query'>,account:s
  const canonical=`r.account_id::text||chr(10)||ci.collection_id::text||chr(10)||r.id::text||chr(10)||r.entity_id::text||chr(10)||coalesce(pp.position::text,'unpinned')||chr(10)||ci.display_order::text||chr(10)`;
  const lanes=Array.from({length:4},(_,n)=>`coalesce(sum(('x'||substr(fingerprint.hash,${1+n*16},16))::bit(64)::bigint),0)::text AS lane_${n}`).join(',');
  const result=await db.query(`/* public_places_eligibility_aggregate */ SELECT count(*)::text AS item_count,count(pp.recommendation_id)::text AS pin_count,${lanes}
-  FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
-  JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
-  JOIN creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
+  FROM collection_items ci JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
+  JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
+  JOIN public.guest_creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
   ${placePinJoin('ci')} CROSS JOIN LATERAL(SELECT encode(sha256(convert_to(${canonical},'UTF8')),'hex') AS hash) fingerprint
   WHERE a.id=$1 AND c.id=$2 AND c.category='places' AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public
   AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
@@ -60,7 +60,7 @@ export async function publicPlaceRowsStillEligible(pool:Pool,account:string,rows
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout='2000ms'");
   for(const observed of lists){
    const currentList=(await db.query(`/* public_places_current_list */ SELECT c.id,c.revision::text AS collection_revision,coalesce(cs.revision::text,'0') AS category_revision
-    FROM collections c JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
+    FROM public.guest_collections c JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
     LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category=c.category
     WHERE c.id=$2 AND c.account_id=$1 AND c.category='places' AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public
     AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`,[account,observed.collectionId])).rows[0];
@@ -71,10 +71,10 @@ export async function publicPlaceRowsStillEligible(pool:Pool,account:string,rows
   }
   const current=rows.length?(await db.query(`/* public_places_current_eligibility */ SELECT r.id,r.entity_id,c.id AS collection_id
    FROM unnest($2::uuid[],$3::uuid[],$4::uuid[]) observed(id,entity_id,collection_id)
-   JOIN recommendations r ON r.id=observed.id AND r.entity_id=observed.entity_id AND r.account_id=$1 AND r.category='places'
+   JOIN public.guest_recommendations r ON r.id=observed.id AND r.entity_id=observed.entity_id AND r.account_id=$1 AND r.category='places'
    JOIN collection_items ci ON ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category AND ci.collection_id=observed.collection_id
-   JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
-   JOIN creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
+   JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
+   JOIN public.guest_creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
    WHERE a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public
    AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
    AND r.archived_at IS NULL AND r.publication_state='published' AND ${publicPlaceSuppressionGate}`,

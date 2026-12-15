@@ -53,6 +53,7 @@ async function publish(accountId: string, recommendationId: string, handle: stri
   return withClient(async client => {
     await client.query(`UPDATE creator_accounts SET handle=$2,display_name='Place owner',account_type='Creator',
       public_profile=true,onboarding_status='complete',status='active' WHERE id=$1`, [accountId, handle]);
+    await client.query("INSERT INTO account_presentation(account_id) VALUES($1) ON CONFLICT DO NOTHING", [accountId]);
     await client.query(`INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'places',true,0)
       ON CONFLICT(account_id,category) DO UPDATE SET is_public=true`, [accountId]);
     const collectionId = (await client.query(`INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order)
@@ -237,6 +238,8 @@ describePg("Places storage against PostgreSQL", () => {
     });
     await publish(b.accountId, b.recommendationId, `ownerb${randomUUID().slice(0, 8)}`);
     expect(await publicPlaceLookup(pool, a.entityId)).toEqual({found: true, creators: 2});
+    await pool.query("DELETE FROM account_presentation WHERE account_id=$1",[a.accountId]);
+    expect(await publicPlaceLookup(pool, a.entityId)).toEqual({found: true, creators: 1});
   });
 
   // Owner decision, 2026-10-07: all photos and media are stored in S3, so a place

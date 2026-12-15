@@ -9,13 +9,14 @@ import {publicContentRequestSchema,publicRecommendationDetailSchema,publicRecomm
 
 const account='10000000-0000-4000-8000-000000000001',id=(n:number)=>`20000000-0000-4000-8000-${String(n+1).padStart(12,'0')}`,handle='public-parity-a';
 function fixture(mutant?:'private-id'|'extra-field'|'missing-row'){
- let visible=true;const lists=Array.from({length:53},(_,n)=>({id:id(n),accountId:account,title:'People list '+n,slug:'people-list-'+n,description:null,heading:null,displayOrder:n,control:null,visibility:'public',publicationState:'published',archived:false}));
+ let visible=true,guestRevision="baseline",changeDuringRead=false;const lists=Array.from({length:53},(_,n)=>({id:id(n),accountId:account,title:'People list '+n,slug:'people-list-'+n,description:null,heading:null,displayOrder:n,control:null,visibility:'public',publicationState:'published',archived:false}));
  const query=vi.fn(async(sql:string,params:unknown[]=[])=>{
-  if(sql.includes('SELECT a.id FROM creator_accounts'))return {rows:[{id:account}]};
-  if(sql.includes('SELECT c.id,c.revision::text FROM collections'))return {rows:visible?[{id:id(0),revision:'1'}]:[]};
-  if(sql.includes('SELECT coalesce((SELECT revision::text'))return {rows:[{revision:'7'}]};
-  if(sql.includes('SELECT id,title,slug,description,heading,display_order FROM collections'))return {rows:lists.filter(r=>(visible||r.id!==id(0))&&(params[2]===null||r.displayOrder>Number(params[2]))).slice(0,Number(params[4])).map(r=>({id:r.id,title:r.title,slug:r.slug,description:null,heading:null,display_order:r.displayOrder}))};
-  if(sql.includes('SELECT r.id,'))return {rows:Array.from({length:53},(_,n)=>({id:`30000000-0000-4000-8000-${String(n+1).padStart(12,'0')}`,canonical_title:'Person '+n,kind:'person',user_rating:null,title_bytes:20,content_category:'people',override_schema_version:null,display_values:{},display_order:n})).filter(r=>params[3]===null||r.display_order>Number(params[3])).slice(0,Number(params[5]))};
+  if(sql.includes('FROM public.guest_creator_accounts a')&&sql.includes('JOIN account_category_settings s'))return {rows:[{id:account,guest_revision:guestRevision,category_revision:'7'}]};
+  if(sql==='COMMIT'&&changeDuringRead)guestRevision='held';
+  if(sql.includes('FROM public.guest_collections c')&&sql.includes('collection_slug_redirects'))return {rows:visible?[{id:id(0),revision:'1'}]:[]};
+  if(sql.includes('cardinality($4::uuid[])'))return {rows:[{visible}]};
+  if(sql.includes('FROM public.guest_collections WHERE account_id=$1'))return {rows:lists.filter(r=>(visible||r.id!==id(0))&&(params[2]===null||r.displayOrder>Number(params[2]))).slice(0,Number(params[4])).map(r=>({id:r.id,title:r.title,slug:r.slug,description:null,heading:null,display_order:r.displayOrder}))};
+  if(sql.includes('FROM collection_items ci')&&sql.includes('JOIN public.guest_recommendations r'))return {rows:Array.from({length:53},(_,n)=>({id:`30000000-0000-4000-8000-${String(n+1).padStart(12,'0')}`,canonical_title:'Person '+n,kind:'person',user_rating:null,title_bytes:20,content_category:'people',override_schema_version:null,display_values:{},display_order:n})).filter(r=>params[3]===null||r.display_order>Number(params[3])).slice(0,Number(params[5]))};
   if(/^(BEGIN|COMMIT|ROLLBACK)/.test(sql))return {rows:[]};throw Error('Unexpected native statement');
  });
  const service=new PublicContentService({connect:async()=>({query,release(){}})} as never,'fixed-resource-free-cursor-secret'),calls:string[]=[],disposed=vi.fn();
@@ -26,7 +27,7 @@ function fixture(mutant?:'private-id'|'extra-field'|'missing-row'){
  }
  const support=readFileSync(new URL('../../../../explorers-earth/e2e/replatform/public-parity-spec-support.ts',import.meta.url),'utf8'),supportAst=ts.createSourceFile('support.ts',support,ts.ScriptTarget.Latest,true),consumeNode=supportAst.statements.find((n):n is ts.FunctionDeclaration=>ts.isFunctionDeclaration(n)&&n.name?.text==='consume')!;
  const consume=Function('expect','PUBLIC_PARITY_QUALIFICATION_POLICY',ts.transpileModule(consumeNode.getText(supportAst).replace(/^export /,'')+';return consume;',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText)(expect,PUBLIC_PARITY_QUALIFICATION_POLICY);
- return {service,lists,calls,disposed,read,hide(){visible=false;}};
+ return {service,lists,calls,disposed,read,hide(){visible=false;},hold(){guestRevision='held';},holdOnCommit(){changeDuringRead=true;}};
 }
 function actualFinalProbe(){const source=readFileSync(new URL('../../../../explorers-earth/e2e/replatform/public-parity.spec.ts',import.meta.url),'utf8'),ast=ts.createSourceFile('spec.ts',source,ts.ScriptTarget.Latest,true);let clause:ts.CaseClause|undefined;function visit(n:ts.Node){if(ts.isCaseClause(n)&&n.expression.getText(ast)==='5')clause=n;ts.forEachChild(n,visit);}visit(ast);const block=clause!.statements.find(ts.isBlock)!,start=block.statements.findIndex(n=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>d.name.getText(ast)==='first')),tail=block.statements.slice(start).filter(n=>!ts.isBreakStatement(n)),schemas=ast.statements.filter(n=>ts.isVariableStatement(n)&&n.declarationList.declarations.some(d=>['livePublicCollectionPageSchema','livePublicRecommendationPageSchema'].includes(d.name.getText(ast))));
  const code=ts.transpileModule(schemas.map(n=>n.getText(ast)).join(';')+';return async(scope,anonymous,a,owner,list,people)=>{'+tail.map(n=>n.getText(ast)).join(';')+'};',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
@@ -34,3 +35,17 @@ function actualFinalProbe(){const source=readFileSync(new URL('../../../../explo
 }
 it('actual service and actual case5 probe distinguish live category continuation from hidden parent cursor denial',async()=>{const f=fixture();await expect(actualFinalProbe()({read:f.read,hide:f.hide}, {},{handle,accountId:account},{},f.lists[0],{lists:f.lists})).resolves.toBeUndefined();expect(f.calls).toHaveLength(4);expect(f.disposed).toHaveBeenCalledTimes(4);expect(f.calls.filter(p=>p.includes('/people-list-0/recommendations'))).toHaveLength(2);});
 it.each(['private-id','extra-field','missing-row'] as const)('actual case5 strict live-page oracle refuses %s rather than weakening privacy or page completeness',async mutant=>{const f=fixture(mutant);await expect(actualFinalProbe()({read:f.read,hide:f.hide},{},{handle,accountId:account},{},f.lists[0],{lists:f.lists})).rejects.toThrow();});
+
+it.each([undefined,'people-list-0'])('requires a fresh page for %s if a hold changes without an owner edit',async slug=>{
+ const f=fixture(),input={username:handle,category:'people',slug,limit:'2'};
+ const first=await f.service.page(input);
+ expect(first?.items).toHaveLength(2);
+ expect(first?.nextCursor).toEqual(expect.any(String));
+ f.hold();
+ await expect(f.service.page({...input,cursor:first!.nextCursor})).rejects.toMatchObject({status:409});
+});
+it('withholds the in-flight page if a hold commits while its database snapshot is open',async()=>{
+ const f=fixture();
+ f.holdOnCommit();
+ await expect(f.service.page({username:handle,category:'people',limit:'2'})).rejects.toMatchObject({status:409});
+});

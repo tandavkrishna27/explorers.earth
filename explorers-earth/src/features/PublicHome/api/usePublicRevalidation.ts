@@ -1,30 +1,57 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 
 export const PUBLIC_REVALIDATE_INTERVAL_MS = 60_000;
-export const PUBLIC_REVALIDATE_MIN_GAP_MS = 15_000;
+type Trigger = "suspend" | "resume" | "interval";
 
 /**
- * Calls `run` when the tab becomes visible or the window regains focus (at most once per
- * MIN_GAP), and every INTERVAL while the tab is visible. Nothing runs while hidden. This is how a
- * visitor in another browser notices that an owner hid a category, list or item without a reload.
- * The reads it triggers are conditional (ETag), so an unchanged page costs 304s.
+ * A return visit needs a new eligibility check even if the visitor was away for
+ * only a moment. Visibility and focus often arrive as separate events for
+ * the same visit. A blur or hidden tab begins another return cycle.
  */
-export function usePublicRevalidation(run: () => void, active: boolean) {
+export function usePublicRevalidation(run: (trigger: Trigger) => void, active: boolean) {
   const runRef = useRef(run);
-  runRef.current = run;
+  useLayoutEffect(() => { runRef.current = run; });
   useEffect(() => {
     if (!active || typeof document === "undefined") return;
     let last = Date.now();
+    let resumed = false;
     const visible = () => document.visibilityState !== "hidden";
-    const fire = () => { last = Date.now(); runRef.current(); };
-    const onResume = () => { if (visible() && Date.now() - last >= PUBLIC_REVALIDATE_MIN_GAP_MS) fire(); };
-    const timer = window.setInterval(() => { if (visible() && Date.now() - last >= PUBLIC_REVALIDATE_INTERVAL_MS - 1_000) fire(); }, PUBLIC_REVALIDATE_INTERVAL_MS);
-    document.addEventListener("visibilitychange", onResume);
+    const onLeave = () => { resumed = false; };
+    const onResume = () => {
+      if (!visible() || resumed) return;
+      resumed = true;
+      last = Date.now();
+      runRef.current("resume");
+    };
+    const onVisibility = () => { if (visible()) onResume(); else onLeave(); };
+    const onBack = () => { onLeave(); onResume(); };
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) onResume(); };
+    const onPageHide = (event: PageTransitionEvent) => {
+      onLeave();
+      // The browser can paint a saved DOM snapshot before pageshow fires.
+      if (event.persisted) flushSync(() => runRef.current("suspend"));
+    };
+    const timer = window.setInterval(() => {
+      if (visible() && Date.now() - last >= PUBLIC_REVALIDATE_INTERVAL_MS - 1_000) {
+        last = Date.now();
+        runRef.current("interval");
+      }
+    }, PUBLIC_REVALIDATE_INTERVAL_MS);
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onResume);
+    window.addEventListener("blur", onLeave);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("popstate", onBack);
+    window.addEventListener("pageshow", onPageShow);
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onResume);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onResume);
+      window.removeEventListener("blur", onLeave);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("popstate", onBack);
+      window.removeEventListener("pageshow", onPageShow);
     };
   }, [active]);
 }

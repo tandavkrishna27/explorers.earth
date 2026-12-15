@@ -60,6 +60,16 @@ describe("public profile routes for a handle that moved", () => {
     const detail = await request.get("/api/explorers/v1/profiles/old/recommendations/places/my-list").redirects(0).expect(308);
     expect(detail.headers.location).toBe("/api/explorers/v1/profiles/new/recommendations/places/my-list");
   });
+  it("does not redirect a printed link to a list or category that is now hidden", async () => {
+    const app = express();
+    setupExplorersPublicProfileRoutes(app, { ...dependencies(), category: async () => undefined, detail: async () => undefined });
+    const { request } = await loopback.open({ app });
+    for (const path of ["places", "places/private-list"]) {
+      const response = await request.get("/api/explorers/v1/profiles/old/recommendations/" + path).redirects(0).expect(404);
+      expect(response.headers.location).toBeUndefined();
+    }
+  });
+
   it("follows to the new profile, and never redirects the new handle or an unknown one", async () => {
     const app = express();
     setupExplorersPublicProfileRoutes(app, dependencies());

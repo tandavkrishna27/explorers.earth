@@ -24,11 +24,10 @@ const RULES={
  // OwnerContentService.snapshot(): the only read that touches account_category_pin_state
  // with the account/category pair directly in its WHERE.
  ownerSnapshotState:(s:string)=>s.includes('FROM account_category_pin_state WHERE account_id=$1 AND category=$2'),
- // PublicContentService.page(): the category content revision on its own.
- publicCategoryState:(s:string)=>s.includes('FROM account_category_content_state WHERE account_id=$1 AND category=$2')&&!s.includes('account_category_pin_state'),
  ownerCollectionParent:(s:string)=>s.includes('FROM collections WHERE id=$1 AND account_id=$2 AND category=$3'),
- publicCollectionBySlug:(s:string)=>s.includes('FROM collections c WHERE c.account_id=$1 AND c.category=$2 AND (c.slug=$3 OR'),
- publicAccountScope:(s:string)=>s.includes('FROM creator_accounts a JOIN account_category_settings s')&&s.includes('a.handle_key=$1'),
+ publicCollectionBySlug:(s:string)=>s.includes('FROM public.guest_collections c WHERE c.account_id=$1 AND c.category=$2 AND (c.slug=$3 OR'),
+ publicAccountScope:(s:string)=>s.includes('FROM public.guest_creator_accounts a JOIN account_category_settings s')&&s.includes('JOIN account_category_content_state cs')&&s.includes('a.handle_key=$1'),
+ publicCurrentRecommendations:(s:string)=>s.includes('FROM public.guest_recommendations r')&&s.includes('r.id=ANY($4)'),
  publicEligibilityAggregate:(s:string)=>s.includes('/* public_places_eligibility_aggregate */'),
  publicCurrentList:(s:string)=>s.includes('/* public_places_current_list */'),
  publicCurrentEligibility:(s:string)=>s.includes('/* public_places_current_eligibility */'),
@@ -37,7 +36,7 @@ const RULES={
  ownerPlaceCounts:(s:string)=>s.includes('AS item_count')&&s.includes('FROM recommendations r '),
  ownerRecommendationRows:(s:string)=>s.includes('FROM recommendations r ')&&s.includes('AS page_order'),
  publicPlaceRows:(s:string)=>s.includes('FROM collection_items ci')&&s.includes('collection_place_pins pp')&&s.includes('AS pin_bucket'),
- publicCollectionRows:(s:string)=>s.includes('FROM collection_items ci')&&!s.includes('collection_place_pins'),
+ publicCollectionRows:(s:string)=>s.includes('FROM collection_items ci JOIN public.guest_recommendations r')&&!s.includes('collection_place_pins'),
  // ownerContent.ts:103 - the lateral media read that had no key.
  ownerMediaLateral:(s:string)=>s.includes('FROM recommendation_media WHERE recommendation_id=parent.id'),
  // ownerContent.ts:104 - the category pin read that had no key.
@@ -53,13 +52,13 @@ function fixture(category='places'){
  const seek=(values:any[])=>values.length===7?{bucket:values[3] as number|null,position:values[4] as number,last:values[5] as string}:{bucket:null,position:0,last:''};
  const query=vi.fn(async(sql:string,values:any[]=[])=>{
   if(isTransactionControl(sql)){if(/^\s*COMMIT/i.test(sql))committed=true;return {rows:[]};}
-  const kind=recorder.kind(sql);
+  const kind=recorder.kind(sql.replace(/\s+/g,' ').trim());
   switch(kind){
    case 'ownerSnapshotState':return {rows:recorder.serve(kind,[{revision:categoryRevision,pin_revision:'3'}])};
-   case 'publicCategoryState':return {rows:recorder.serve(kind,[{revision:categoryRevision}])};
    case 'ownerCollectionParent':return {rows:recorder.serve(kind,[{id:collection,revision:String(collectionRevision)}])};
    case 'publicCollectionBySlug':return {rows:recorder.serve(kind,values[2]==='synthetic'?[{id:collection,revision:String(collectionRevision)}]:[])};
-   case 'publicAccountScope':return {rows:recorder.serve(kind,[{id:account}])};
+   case 'publicAccountScope':return {rows:recorder.serve(kind,[{id:account,category_revision:categoryRevision,guest_revision:'3'}])};
+   case 'publicCurrentRecommendations':return {rows:recorder.serve(kind,[{visible:values[1]===account&&values[2]===collection&&values[3].every((value:string)=>all.some(row=>row.id===value&&row.publication_state==='published'))}])};
    case 'publicCurrentList':return {rows:recorder.serve(kind,[{id:collection,collection_revision:String(collectionRevision),category_revision:categoryRevision}])};
    case 'publicCurrentEligibility':return {rows:recorder.serve(kind,(values[1]??[]).map((row:string,n:number)=>({id:row,entity_id:values[2][n],collection_id:values[3][n]})))};
    case 'publicEligibilityAggregate':
@@ -156,13 +155,13 @@ describe('Places coherent reader contracts without database resources',()=>{
   expect([...first!.items,...next!.items,...terminal!.items].map(i=>i.id)).toEqual(Array.from({length:29},(_,n)=>id(n+1)));
   expect(terminal!.nextCursor).toBeNull();f.setCategoryRevision('10');await expect(service.page({...base,cursor:first!.nextCursor})).rejects.toMatchObject({status:409});
   await expect(service.page({...base,slug:'other',cursor:first!.nextCursor})).rejects.toBeInstanceOf(PublicContentFailure);
-  f.assertExercised([],['publicAccountScope','publicCollectionBySlug','publicCategoryState','publicEligibilityAggregate','publicPlaceRows','publicCurrentList','publicCurrentEligibility']);
+  f.assertExercised([],['publicAccountScope','publicCollectionBySlug','publicEligibilityAggregate','publicPlaceRows','publicCurrentList','publicCurrentEligibility']);
  });
  it('other-category membership and canonical public payload omit Places-only metadata',async()=>{
   const f=fixture('books'),owner=new OwnerContentService(f.pool,'synthetic-test-secret');
   const membership=await owner.listMemberships({accountId:account} as never,{category:'books'});expect(membership.items[0]).not.toHaveProperty('placePinPosition');
   const page=await new PublicContentService(f.pool,'synthetic-test-secret').page({username:'alice',category:'books',slug:'synthetic',limit:'12'});expect(page).not.toHaveProperty('placePins');
   expect(f.query.mock.calls.find(c=>c[0].includes('FROM collection_items ci'))![0]).not.toContain('collection_place_pins');
-  f.assertExercised([],['ownerMemberships','publicCollectionRows']);
+  f.assertExercised([],['ownerMemberships','publicCollectionRows','publicCurrentRecommendations']);
  });
 });

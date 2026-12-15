@@ -56,6 +56,9 @@ async function read<T>(ctx: AdminContext, operation: Read, input: object, scope?
   const filter = scope ? {...input,accountId:scope.accountId,purpose:scope.purpose,
     scope:createHash("sha256").update(scope.id).digest("hex")} : input;
   const result = await withAdminTx(ctx, async tx => {
+    // A short directory read can spend its statement budget compiling the
+    // full search plan. Scope this to the lookup transaction, even on a pool.
+    if (operation === "lookup") await tx.query("SET LOCAL jit = off");
     await tx.query("SET LOCAL TIME ZONE 'UTC'");
     const response = await tx.query<{data:T & {error?: string}}>(
       "SELECT ops.read_admin_records($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS data",

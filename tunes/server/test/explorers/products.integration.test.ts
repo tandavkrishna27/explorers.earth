@@ -251,6 +251,7 @@ describePg("Products storage against PostgreSQL", () => {
       await writeProductOffer(client, recommendationId, accountId, {price: "19.90", currencyCode: "USD", buyUrl: "https://example.com/buy"});
       await client.query(`UPDATE creator_accounts SET handle=$2,display_name='Product owner',account_type='Creator',
         public_profile=true,onboarding_status='complete',status='active' WHERE id=$1`, [accountId, handle]);
+      await client.query("INSERT INTO account_presentation(account_id) VALUES($1)", [accountId]);
       await client.query(`INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'products',true,0)
         ON CONFLICT(account_id,category) DO UPDATE SET is_public=true`, [accountId]);
       const collectionId = (await client.query(`INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order)

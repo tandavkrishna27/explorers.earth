@@ -48,15 +48,15 @@ describe("usePublicRecommendationCategory", () => {
     expect(category).not.toHaveBeenCalled();
   });
 
-  it("shows cached category data while it revalidates through the gateway", async () => {
+  it("withholds cached category data while it revalidates through the gateway", async () => {
     let settleRequest: ((value: { appLists: never[] }) => void) | undefined;
-    peekCategory.mockReturnValue({ appLists: [] });
+    peekCategory.mockReturnValue({ appLists: [{ documentId: "previous" }] });
     category.mockImplementationOnce(() => new Promise((resolve) => { settleRequest = resolve; }));
 
     const { result } = renderHook(() => usePublicRecommendationCategory("tk2727", "apps", true));
 
     await waitFor(() => expect(category).toHaveBeenCalledTimes(1));
-    expect(result.current.data).toEqual({ appLists: [] });
+    expect(result.current.data).toBeUndefined();
     expect(result.current.loading).toBe(true);
 
     await act(async () => { settleRequest?.({ appLists: [] }); });

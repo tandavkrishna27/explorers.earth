@@ -1,4 +1,6 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { PublicAccountIdentityProvider, usePublicAccountIdentity } from "../PublicAccountIdentityProvider";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { shell } = vi.hoisted(() => ({ shell: vi.fn() }));
@@ -7,11 +9,68 @@ vi.mock("../publicProfileGatewayClient", () => ({
   publicProfileGatewayClient: { shell },
 }));
 
+import { usePublicPagedResource } from "../usePublicPagedResource";
 import { usePublicProfileShell } from "../usePublicProfileShell";
 import { publishPublicProfileInvalidation } from "../publicProfileInvalidation";
 
 describe("usePublicProfileShell", () => {
   beforeEach(() => shell.mockReset());
+
+  it("checks the shell once on return before reloading a public category", async () => {
+    let release!: (account: unknown) => void;
+    shell.mockResolvedValueOnce({ username: "alice", display: "initial" })
+      .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const rows = vi.fn().mockResolvedValueOnce({ rows: ["old"] }).mockResolvedValueOnce({ rows: ["fresh"] });
+    function Page() {
+      const profile = usePublicProfileShell("alice");
+      const page = usePublicPagedResource({
+        enabled: true, scope: "alice/apps", readFirst: rows, readNext: rows,
+        readRows: data => data.rows, merge: (_prior, next) => next,
+      });
+      return <output>{String(profile.data?.display)} {String(page.data?.rows[0])}</output>;
+    }
+    function Gate() {
+      return usePublicAccountIdentity().status === "ready" ? <Page /> : <span>Checking</span>;
+    }
+    render(<MemoryRouter initialEntries={["/alice/apps"]}><Routes>
+      <Route path="/:username/*" element={<PublicAccountIdentityProvider><Gate /></PublicAccountIdentityProvider>} />
+    </Routes></MemoryRouter>);
+    await screen.findByText("initial old");
+    expect(shell).toHaveBeenCalledTimes(1);
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    expect(screen.getByText("Checking")).toBeInTheDocument();
+    expect(rows).toHaveBeenCalledTimes(1);
+    await act(async () => { release({ username: "alice", display: "renewed" }); });
+    await screen.findByText("renewed fresh");
+    expect(shell).toHaveBeenCalledTimes(2);
+    expect(rows).toHaveBeenCalledTimes(2);
+  });
+
+  it("requires fresh profile eligibility on page navigation and Back within one username", async () => {
+    let deny!: (error: Error) => void;
+    shell.mockResolvedValueOnce({ username: "alice", display: "initial" })
+      .mockResolvedValueOnce({ username: "alice", display: "fresh" })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { deny = reject; }));
+    function Identity() {
+      const identity = usePublicAccountIdentity();
+      const navigate = useNavigate();
+      return <>
+        <output>{identity.account?.display ?? identity.status}</output>
+        <button onClick={() => navigate("/alice/apps")}>Apps</button>
+        <button onClick={() => navigate(-1)}>Back</button>
+      </>;
+    }
+    render(<MemoryRouter initialEntries={["/alice"]}><Routes>
+      <Route path="/:username/*" element={<PublicAccountIdentityProvider><Identity /></PublicAccountIdentityProvider>} />
+    </Routes></MemoryRouter>);
+    await screen.findByText("initial");
+    fireEvent.click(screen.getByText("Apps"));
+    await screen.findByText("fresh");
+    fireEvent.click(screen.getByText("Back"));
+    expect(screen.getByRole("status")).toHaveTextContent("loading");
+    await act(async () => { deny(new Error("PUBLIC_PROFILE_404")); });
+    expect(screen.getByRole("status")).toHaveTextContent("terminal-error");
+  });
 
   it("loads the shell only from the public-profile gateway", async () => {
     shell.mockResolvedValueOnce({ Account_Name: "Alice" });

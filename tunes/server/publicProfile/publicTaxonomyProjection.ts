@@ -8,7 +8,7 @@ export const samePublicCatalog=(a:any,b:any)=>JSON.stringify(a)===JSON.stringify
 /** Public compatibility shapes derive only from active owned assignments and approved default labels. */
 export async function publicAssignedTaxonomy(db:Pick<Pool,'query'>,recommendation:string,account:string,category:'people'|'places'){
  const rows=(await db.query(`SELECT t.id,t.slug,t.parent_id,x.label FROM recommendation_taxonomy rt
- JOIN recommendations r ON r.id=rt.recommendation_id AND r.account_id=rt.account_id AND r.category=rt.category
+ JOIN public.guest_recommendations r ON r.id=rt.recommendation_id AND r.account_id=rt.account_id AND r.category=rt.category
  JOIN taxonomy_catalogs catalog ON catalog.category=rt.category AND catalog.state='CONFIGURED'
  JOIN taxonomy_terms t ON t.id=rt.term_id AND t.category=rt.category AND t.active
  JOIN taxonomy_term_translations x ON x.term_id=t.id AND x.locale=catalog.default_locale

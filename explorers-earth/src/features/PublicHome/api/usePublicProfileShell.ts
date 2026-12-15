@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { PublicAccountShellContext } from "./publicAccountShellContext";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { publicProfileGatewayClient } from "./publicProfileGatewayClient";
 import { subscribePublicProfileInvalidation } from "./publicProfileInvalidation";
-import { isPublicProfileNotFound } from "./publicProfileGatewayClient";
 import { usePublicRevalidation } from "./usePublicRevalidation";
 
 export type PublicProfileShellState = {
@@ -11,12 +11,17 @@ export type PublicProfileShellState = {
   refetch: () => Promise<void>;
 };
 
-export function usePublicProfileShell(username: string | undefined): PublicProfileShellState {
+export function usePublicProfileShell(requestedUsername: string | undefined, pathname?: string): PublicProfileShellState {
+  // Nested routes share the eligibility decision made by the public shell.
+  // Standalone readers still make their own request.
+  const parent = useContext(PublicAccountShellContext);
+  const inherited = parent?.identity.usernameKey === requestedUsername?.trim().toLowerCase() ? parent?.shell : undefined;
+  const username = inherited ? undefined : requestedUsername;
   const [attempt, setAttempt] = useState(0);
   const requestGeneration = useRef(0);
   const bypassCacheRef = useRef(false);
-  const [state, setState] = useState<Omit<PublicProfileShellState, "refetch"> & { username?: string }>({
-    username,
+  const [state, setState] = useState<Omit<PublicProfileShellState, "refetch"> & { username?: string; pathname?: string }>({
+    username, pathname,
     data: undefined,
     loading: Boolean(username),
     error: null,
@@ -26,6 +31,7 @@ export function usePublicProfileShell(username: string | undefined): PublicProfi
   const refetch = useCallback(async () => {
     if (!username) return;
     bypassCacheRef.current = true;
+    ++requestGeneration.current;
     const settled = new Promise<void>((resolve) => retryResolvers.current.push(resolve));
     setAttempt((value) => value + 1);
     await settled;
@@ -34,22 +40,24 @@ export function usePublicProfileShell(username: string | undefined): PublicProfi
     const controller = new AbortController();
     const generation = ++requestGeneration.current;
     if (!username) {
-      setState({ username, data: undefined, loading: false, error: null });
+      setState({ username, pathname, data: undefined, loading: false, error: null });
       return () => controller.abort();
     }
-    setState((previous) => previous.username === username
+    setState((previous) => previous.username === username && previous.pathname === pathname
       ? { ...previous, loading: previous.data === undefined, error: null }
-      : { username, data: undefined, loading: true, error: null });
+      : { username, pathname, data: undefined, loading: true, error: null });
     const bypassCache = bypassCacheRef.current;
     bypassCacheRef.current = false;
     publicProfileGatewayClient.shell(username, controller.signal, bypassCache)
-      .then((data) => { if (!controller.signal.aborted && requestGeneration.current === generation) { setState({ username, data: data as Record<string, unknown>, loading: false, error: null }); settleRetries(); } })
-      .catch((error: unknown) => { if (!controller.signal.aborted && requestGeneration.current === generation) { setState((previous) => ({ username, data: previous.username === username && !isPublicProfileNotFound(error) ? previous.data : undefined, loading: false, error })); settleRetries(); } });
+      .then((data) => { if (!controller.signal.aborted && requestGeneration.current === generation) { setState({ username, pathname, data: data as Record<string, unknown>, loading: false, error: null }); settleRetries(); } })
+      .catch((error: unknown) => { if (!controller.signal.aborted && requestGeneration.current === generation) { setState({ username, pathname, data: undefined, loading: false, error }); settleRetries(); } });
     return () => controller.abort();
-  }, [attempt, settleRetries, username]);
-  // Focus/visibility/interval revalidation: a conditional read (no cache bypass). A 404 clears the
-  // data (the profile became private or was removed); other failures keep what is on screen.
-  usePublicRevalidation(() => setAttempt((value) => value + 1), Boolean(username) && state.data !== undefined);
+  }, [attempt, pathname, settleRetries, username]);
+  usePublicRevalidation((trigger) => {
+    ++requestGeneration.current;
+    if (trigger !== "interval") setState({ username, pathname, data: undefined, loading: true, error: null });
+    if (trigger !== "suspend") setAttempt((value) => value + 1);
+  }, Boolean(username));
   useEffect(() => {
     const normalizedUsername = username?.trim().toLowerCase();
     if (!normalizedUsername) return;
@@ -57,10 +65,11 @@ export function usePublicProfileShell(username: string | undefined): PublicProfi
       if (event.username.trim().toLowerCase() === normalizedUsername) void refetch();
     });
   }, [refetch, username]);
+  if (inherited) return inherited;
   // Effects clear stale data after a username change, but descendants also render
   // once before that effect runs. Never expose the previous user's shell during
   // that frame or validators can incorrectly commit a terminal 404.
-  if (state.username !== username) {
+  if (state.username !== username || state.pathname !== pathname) {
     return { data: undefined, loading: Boolean(username), error: null, refetch };
   }
   return { data: state.data, loading: state.loading, error: state.error, refetch };

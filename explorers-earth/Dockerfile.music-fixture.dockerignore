@@ -954,6 +954,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Profile/types/types.ts
 !explorers-earth/src/features/Profile/utils/bio.ts
 !explorers-earth/src/features/PublicHome/api/PublicAccountIdentityProvider.tsx
+!explorers-earth/src/features/PublicHome/api/publicAccountShellContext.ts
 !explorers-earth/src/features/PublicHome/api/publicProfileGatewayClient.ts
 !explorers-earth/src/features/PublicHome/api/publicProfileInvalidation.ts
 !explorers-earth/src/features/PublicHome/api/publicProfilePagination.ts

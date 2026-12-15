@@ -158,7 +158,9 @@ describe("PublicLayout route readiness", () => {
 
   it("dismisses the route overlay when a terminal map-unavailable state is usable", async () => {
     gateway.client = createPublicProfileGatewayClient("https://gateway.test", async input => {
-      expect(new URL(String(input)).pathname).toBe("/api/explorers/v1/profiles/alice/recommendations/places");
+      const path = new URL(String(input)).pathname;
+      if (path === "/api/explorers/v1/profiles/alice") return Response.json({ username: "alice", public_recommendations: "Yes" });
+      expect(path).toBe("/api/explorers/v1/profiles/alice/recommendations/places");
       return Response.json({
           recommendationLists: [{
             documentId: "list-1",

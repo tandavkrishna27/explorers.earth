@@ -340,6 +340,7 @@ describePg("first-visit samples", () => {
     it("samples never reach a public endpoint, and a converted list does (positive control)", async () => {
       const accountId = await account();
       await pool.query("UPDATE creator_accounts SET public_profile=true WHERE id=$1", [accountId]);
+      await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)", [accountId]);
       for (const [index, category] of ["places", "guides", "movies", "books", "games", "apps", "products", "people"].entries())
         await pool.query(`INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,$2,true,$3)
           ON CONFLICT(account_id,category) DO UPDATE SET is_public=true`, [accountId, category, index]);

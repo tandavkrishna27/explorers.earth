@@ -27,19 +27,18 @@ const PublicNav = memo(() => {
   const accountData = identity.account;
   const loading = identity.status === "loading" && !accountData;
 
-  // revalidate:false - the nav keeps its counts fresh through the shell (public_navigation_counts),
-  // which revalidates on focus; eight more category re-reads a minute would be wasted volume.
-  // Category projections are the only anonymous source of published list data.
-  // Their bounded result sizes are sufficient for auto-pin ranking while avoiding
-  // a broad anonymous Strapi aggregate query.
-  const places = usePublicRecommendationCategory(username, "places", accountData?.public_recommendations === "Yes", { revalidate: false });
-  const movies = usePublicRecommendationCategory(username, "movies", accountData?.public_movie === "Yes", { revalidate: false });
-  const books = usePublicRecommendationCategory(username, "books", accountData?.public_books === "Yes", { revalidate: false });
-  const games = usePublicRecommendationCategory(username, "games", accountData?.public_games === "Yes", { revalidate: false });
-  const apps = usePublicRecommendationCategory(username, "apps", accountData?.public_apps === "Yes", { revalidate: false });
-  const products = usePublicRecommendationCategory(username, "products", accountData?.public_products === "Yes", { revalidate: false });
-  const people = usePublicRecommendationCategory(username, "people", accountData?.public_people === "Yes", { revalidate: false });
-  const guides = usePublicRecommendationCategory(username, "guides", accountData?.public_guides === "Yes", { revalidate: false });
+  // The shell revalidates all counts together. Only older or incomplete
+  // responses need category reads to fill in the missing public counts.
+  const needsCount = (tabId: string) =>
+    accountData?.[tabId] === "Yes" && navigationCount(accountData, tabId, -1) < 0;
+  const places = usePublicRecommendationCategory(username, "places", needsCount("public_recommendations"), { revalidate: false });
+  const movies = usePublicRecommendationCategory(username, "movies", needsCount("public_movie"), { revalidate: false });
+  const books = usePublicRecommendationCategory(username, "books", needsCount("public_books"), { revalidate: false });
+  const games = usePublicRecommendationCategory(username, "games", needsCount("public_games"), { revalidate: false });
+  const apps = usePublicRecommendationCategory(username, "apps", needsCount("public_apps"), { revalidate: false });
+  const products = usePublicRecommendationCategory(username, "products", needsCount("public_products"), { revalidate: false });
+  const people = usePublicRecommendationCategory(username, "people", needsCount("public_people"), { revalidate: false });
+  const guides = usePublicRecommendationCategory(username, "guides", needsCount("public_guides"), { revalidate: false });
 
   // Helper function to normalize paths by removing trailing slashes
   const normalizePath = (path: string | undefined) => {

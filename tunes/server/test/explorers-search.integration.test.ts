@@ -190,3 +190,21 @@ it('measures actual selective/common/no-match title queries at 1k and 10k withou
  }
  mkdirSync('.superpowers/shared-search',{recursive:true});writeFileSync('.superpowers/shared-search/scale.json',JSON.stringify(evidence,null,2));
 },60000);
+
+it('withholds global search when a lookahead row is withdrawn during the read',async()=>{
+ const f=await fixture(2);
+ const duringCommit={connect:async()=>{
+  const db=await pool.connect();
+  return {release:()=>db.release(),query:async(sql:string,values:unknown[])=>{
+   const result=await db.query(sql,values);
+   if(sql==='COMMIT')await pool.query("UPDATE recommendations SET publication_state='draft' WHERE id=$1",[f.ids[1]]);
+   return result;
+  }};
+ }} as unknown as pg.Pool;
+ const visible={category:'books',entityIds:f.entity,limit:1};
+ expect((await pub(visible)).body.nextCursor).toEqual(expect.any(String));
+ await expect(new PublicContentService(duringCommit,config.secret).searchRecommendations({...visible,scope:'public',entityIds:[f.entity]}))
+  .rejects.toMatchObject({status:409});
+ expect((await pub(visible)).body).toMatchObject({items:[{id:f.ids[0]}],nextCursor:null});
+ expect((await owner(f)).body.items).toHaveLength(2);
+});

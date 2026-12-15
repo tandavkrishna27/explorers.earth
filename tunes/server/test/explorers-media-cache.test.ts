@@ -59,6 +59,10 @@ describe("media content cache policy", () => {
     expect(afterUnpublish.headers["cache-control"]).toBe("no-store");
     const nowPrivate = await request(app(object(false))).get(url).set("if-none-match", served.headers.etag!);
     expect(nowPrivate.headers["cache-control"]).toBe("no-store");
+    // A signed-in owner can still read the bytes, but cannot revalidate a public cache entry.
+    expect(nowPrivate.status).toBe(200);
+    expect(nowPrivate.headers.etag).toBe(served.headers.etag);
+    expect(nowPrivate.body).toEqual(png);
   });
 
   it("keeps owner-only bytes out of every cache", async () => {

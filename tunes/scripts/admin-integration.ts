@@ -162,6 +162,45 @@ export async function runAdminIntegration(
   }
 }
 
+// These suites have different explicit opt-ins. Do not forward the flags
+// to arbitrary filters or accept environment-provided database targets.
+export function runGuestVisibilityTests(ambient: NodeJS.ProcessEnv=process.env, deps=defaults) {
+  const files = [
+    "server/test/admin/S5.integration.test.ts",
+    "server/test/explorers/personSuppression.integration.test.ts",
+    "server/test/explorers-analytics-events.integration.test.ts",
+    "server/test/explorers-analytics-owner-read.integration.test.ts",
+    "server/test/explorers-media.integration.test.ts",
+    "server/test/explorers-media-cover.integration.test.ts",
+    "server/test/explorers-search.integration.test.ts",
+    "server/test/explorers-public-content.integration.test.ts",
+    "server/test/explorers-recommendations.integration.test.ts",
+    "server/test/explorers-recommendation-api.integration.test.ts",
+    "server/test/explorers/collectionCoverVisibility.integration.test.ts",
+    "server/test/explorers/guideMediaVisibility.integration.test.ts",
+    "server/test/explorers/recommendation-media-batch.integration.test.ts",
+    "server/test/explorers/publicVisibility.integration.test.ts",
+    "server/test/explorers/publicAccountIdLeak.integration.test.ts",
+    "server/test/explorers/apps.integration.test.ts",
+    "server/test/explorers/guides.integration.test.ts",
+    "server/test/explorers/places.integration.test.ts",
+    "server/test/explorers/people.integration.test.ts",
+    "server/test/explorers/products.integration.test.ts",
+    "server/test/explorers/listLinks.integration.test.ts",
+    "server/test/explorers/publicPeopleSector.integration.test.ts",
+    "server/test/explorers/samples.integration.test.ts",
+    "server/test/movies-public-gateway.integration.test.ts",
+    "server/test/games-public-gateway.integration.test.ts",
+    "server/test/books-public-gateway.integration.test.ts",
+  ];
+  return runAdminIntegration(files,ambient,{
+    ...deps,
+    run:(command,environment,options)=>deps.run(command,{
+      ...environment, MUSIC_C5_POSTGRES_TEST:"1", MUSIC_C6_POSTGRES_TEST:"1", EXPLORERS_T3_POSTGRES_TEST:"1",
+    },options),
+  });
+}
+
 // Keep the manual switch outside the filtered child environment. Standard
 // integration and CI runs cannot open a visible browser via ambient values.
 export function runFounderWalkthrough(ambient:NodeJS.ProcessEnv=process.env,deps=defaults){
@@ -173,7 +212,8 @@ export function runFounderWalkthrough(ambient:NodeJS.ProcessEnv=process.env,deps
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
-  const result = args.length===1 && args[0]==="--walkthrough" ? runFounderWalkthrough() : runAdminIntegration(args);
+  const result = args.length===1 && args[0]==="--walkthrough" ? runFounderWalkthrough()
+    : args.length===1 && args[0]==="--visibility" ? runGuestVisibilityTests() : runAdminIntegration(args);
   result.then(code => { process.exitCode = code; }).catch(error => {
     console.error(error instanceof InputError ? error.message
       : "Admin integration failed. Check the local Docker context, postgres:15-alpine image and C10 cleanup.");

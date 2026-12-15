@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0076_super_admin_workspace" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0077_super_admin_visibility" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -75,6 +75,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0073_super_admin_operations",
   "0074_super_admin_metrics",
   "0075_super_admin_auth",
+  "0076_super_admin_workspace",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -155,6 +156,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0073_super_admin_operations",
   "0074_super_admin_metrics",
   "0075_super_admin_auth",
+  "0076_super_admin_workspace",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

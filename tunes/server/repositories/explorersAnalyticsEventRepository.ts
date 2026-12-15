@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod/v3';
 import type { AnalyticsQuery } from '../../shared/explorersContract';
 import type { AnalyticsAggregateRow } from '../application/analytics';
+import { listSlugPredicate } from '../application/collectionSlug';
 import { AuthorizationError } from '../application/authorization';
 import { IdempotencyConflictError, type ExplorersAnalyticsInput } from '../services/explorers-analytics-service';
 export interface AnalyticsRequestContext {
@@ -34,7 +35,8 @@ export class ExplorersAnalyticsEventRepository {
         const account = (await db.query(`SELECT id,handle_key,public_profile,onboarding_status,status FROM creator_accounts WHERE id=$1 FOR SHARE`, [input.accountId])).rows[0];
         if (!account || account.status !== 'active' || account.onboarding_status !== 'complete')
             throw unavailable();
-        const segments = input.event.canonicalPath.split('/').filter(Boolean).map(v => decodeURIComponent(v).toLowerCase());
+        const path = input.event.canonicalPath.split('/').filter(Boolean).map(decodeURIComponent);
+        const segments = path.map(v => v.toLowerCase());
         if (!account.public_profile || segments[0] !== account.handle_key)
             throw unavailable();
         if (category) {
@@ -44,6 +46,22 @@ export class ExplorersAnalyticsEventRepository {
         }
         if (!category && (input.locationId || input.recommendationId))
             throw unavailable();
+        // A page view may arrive before the client has loaded the list UUID.
+        // Resolve the URL (including an old printed slug) independently of the
+        // clicked target. Facets and the global Places map are category reads.
+        // PlaceMapView also accepts the original, case-sensitive list title.
+        const legacyMap = segments.length === 4 && category === 'places' && segments[3] === 'placesmap';
+        const listPath = legacyMap || (segments.length === 3 && !(category === 'places' && segments[2] === 'map'))
+            || (segments.length === 4 && category === 'places' && segments[3] === 'map');
+        let pathCollection: string | null = null;
+        if (listPath) {
+            const match = await db.query<{id:string}>(`SELECT c.id FROM collections c
+                WHERE c.account_id=$1 AND c.category=$2 AND c.archived_at IS NULL
+                  AND (${listSlugPredicate('c','$3')} OR c.title=$4)
+                ORDER BY c.id LIMIT 2 FOR SHARE OF c`, [input.accountId, category, segments[2], legacyMap ? path[2] : null]);
+            if (match.rows.length !== 1) throw unavailable();
+            pathCollection = match.rows[0].id;
+        }
         if (input.locationId) {
             if (!uuid.safeParse(input.locationId).success)
                 throw unavailable();
@@ -56,10 +74,27 @@ export class ExplorersAnalyticsEventRepository {
                 throw unavailable();
             if (!(await db.query(`SELECT id FROM recommendations WHERE id=$1 AND account_id=$2 AND category=$3 AND publication_state='published' AND archived_at IS NULL FOR SHARE`, [input.recommendationId, input.accountId, category])).rows.length)
                 throw unavailable();
-            const eligible = await db.query(`SELECT ci.collection_id FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category WHERE ci.recommendation_id=$1 AND ci.account_id=$2 AND ci.category=$3 AND ($4::uuid IS NULL OR ci.collection_id=$4) AND c.visibility='public' AND c.publication_state='published' AND c.archived_at IS NULL ORDER BY c.id FOR SHARE OF c,ci`, [input.recommendationId, input.accountId, category, input.locationId ?? null]);
+            const eligible = await db.query(`SELECT ci.collection_id FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category WHERE ci.recommendation_id=$1 AND ci.account_id=$2 AND ci.category=$3 AND ($4::uuid IS NULL OR ci.collection_id=$4) AND c.visibility='public' AND c.publication_state='published' AND c.archived_at IS NULL ORDER BY c.id FOR SHARE OF c,ci`, [input.recommendationId, input.accountId, category, input.locationId ?? pathCollection]);
             if (!eligible.rows.length)
                 throw unavailable();
         }
+        // Keep locks on canonical rows. The read-only views supply visibility
+        // after lock acquisition, including a hold that committed while waiting
+        // on the account. A hidden retry must not disclose or change its receipt.
+        const visible = await db.query(`SELECT 1 FROM public.guest_creator_accounts a
+            WHERE a.id=$1
+              AND ($2::uuid IS NULL OR EXISTS (
+                SELECT 1 FROM public.guest_collections c
+                WHERE c.id=$2 AND c.account_id=a.id AND c.category=$4))
+              AND ($5::uuid IS NULL OR EXISTS (
+                SELECT 1 FROM public.guest_collections c
+                WHERE c.id=$5 AND c.account_id=a.id AND c.category=$4))
+              AND ($3::uuid IS NULL OR EXISTS (
+                SELECT 1 FROM public.guest_recommendations r
+                WHERE r.id=$3 AND r.account_id=a.id AND r.category=$4))`,
+            [input.accountId, input.locationId ?? null, input.recommendationId ?? null, category, pathCollection]);
+        if (!visible.rows.length)
+            throw unavailable();
         return category;
     }
     async record(input: ExplorersAnalyticsInput, hash: Buffer, context: AnalyticsRequestContext) {

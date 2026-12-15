@@ -69,7 +69,7 @@ export type ShareRoute =
   | { kind: "notFound" }
   | { kind: "profile"; handle: string }
   | { kind: "category"; handle: string; category: PublicCategory }
-  | { kind: "list"; handle: string; category: PublicCategory; slug: string };
+  | { kind: "list"; handle: string; category: PublicCategory; slug: string; legacyMap?: true };
 
 function isCategory(value: string): value is PublicCategory {
   return (PUBLIC_RECOMMENDATION_CATEGORIES as readonly string[]).includes(value);
@@ -104,7 +104,9 @@ export function classifySharePath(requestUri: string): ShareRoute {
   if (facet && third === facet) return fourth !== undefined && segments.length === 4 ? { kind: "category", handle, category } : { kind: "notFound" };
   if (category === "places") {
     if (third === "map" && fourth === undefined) return { kind: "category", handle, category };
-    if (fourth === "placesmap") return { kind: "category", handle, category };
+    // Older single-list maps accept a slug or the exact list title.
+    if (fourth === "placesmap") return third.length <= 256 && !/[\u0000-\u001f]/.test(third)
+      ? { kind: "list", handle, category, slug: third, legacyMap: true } : { kind: "notFound" };
     if (fourth === "map") return SLUG_PATTERN.test(third) ? { kind: "list", handle, category, slug: third } : { kind: "notFound" };
   }
   if (fourth !== undefined || !SLUG_PATTERN.test(third)) return { kind: "notFound" };
@@ -157,23 +159,25 @@ const ACCOUNT_GATE = "a.status='active' AND a.onboarding_status='complete' AND a
 export const SHARE_PROFILE_SQL = `SELECT a.id,a.handle,a.display_name,a.bio_plain,
     (SELECT pm.media_id FROM profile_media pm JOIN media_assets m ON m.id=pm.media_id AND m.account_id=pm.account_id
       WHERE pm.account_id=a.id AND pm.slot='profile' AND m.status='ready') AS profile_media_id
-  FROM creator_accounts a JOIN account_presentation p ON p.account_id=a.id
+  FROM public.guest_creator_accounts a JOIN account_presentation p ON p.account_id=a.id
   WHERE a.handle_key=lower($1) AND ${ACCOUNT_GATE}`;
 
 export const SHARE_CATEGORY_SQL = `SELECT 1 FROM account_category_settings s
+  JOIN public.guest_creator_accounts a ON a.id=s.account_id
   WHERE s.account_id=$1 AND s.category=$2 AND s.is_public`;
 
 /** The projections' listGate, plus isPublicAttachment's collection-cover arm for the image. */
-export const SHARE_LIST_SQL = `SELECT c.title,c.description,
+export const SHARE_LIST_SQL = `SELECT c.slug,c.title,c.description,
     (SELECT cm.media_id FROM collection_media cm JOIN media_assets m ON m.id=cm.media_id AND m.account_id=cm.account_id
       WHERE cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND m.purpose='collection'
         AND m.status='ready') AS cover_media_id
-  FROM collections c JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
-  WHERE c.account_id=$1 AND c.category=$2 AND ${listSlugPredicate('c','$3')} AND s.is_public
+  FROM public.guest_collections c JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
+  WHERE c.account_id=$1 AND c.category=$2 AND s.is_public
+    AND (${listSlugPredicate('c','$3')} OR ($4::boolean AND c.category='places' AND c.title=$3))
     AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
 
 type ProfileRow = { id: string; handle: string; display_name: string | null; bio_plain: string | null; profile_media_id: string | null };
-type ListRow = { title: string; description: string | null; cover_media_id: string | null };
+type ListRow = { slug: string; title: string; description: string | null; cover_media_id: string | null };
 
 export type SharePage = { status: 200 | 404; meta: ShareMeta };
 
@@ -222,10 +226,12 @@ export class SharePageService {
         title: `${name}'s ${label} · ${SITE_NAME}`, description: `${label} recommended by ${name} on ${SITE_NAME}.` } };
     }
 
-    const list = (await this.pool.query<ListRow>(SHARE_LIST_SQL, [profile.id, route.category, route.slug])).rows[0];
-    if (!list) return { status: 404, meta: this.site("/404") };
+    const lists = (await this.pool.query<ListRow>(SHARE_LIST_SQL,
+      [profile.id, route.category, route.slug, route.legacyMap === true])).rows;
+    if (lists.length !== 1) return { status: 404, meta: this.site("/404") };
+    const list = lists[0];
     const title = plain(list.title, 120) || label;
-    return { status: 200, meta: { type: "website", url: this.absolute(`${base}/${route.category}/${encodeURIComponent(route.slug)}`),
+    return { status: 200, meta: { type: "website", url: this.absolute(`${base}/${route.category}/${encodeURIComponent(list.slug ?? route.slug)}`),
       image: this.media(list.cover_media_id) ?? profileImage,
       title: `${title} · ${name} · ${SITE_NAME}`,
       description: plain(list.description, DESCRIPTION_LIMIT) || `${label} recommended by ${name} on ${SITE_NAME}.` } };

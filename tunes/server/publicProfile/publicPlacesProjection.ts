@@ -45,15 +45,15 @@ import {publicLinkedProductsLists} from './publicProductsProjection';
 const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
 const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
 const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
-const membershipJoin=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
- JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
- JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
+const membershipJoin=`FROM collection_items ci JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
+ JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
+ JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
 
-async function scope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision
- FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='places'
+async function scope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,a.guest_revision,coalesce(cs.revision::text,'0') AS content_revision
+ FROM public.guest_creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='places'
  LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='places'
  WHERE a.handle_key=lower($1) AND ${gate}`,[username])).rows[0];}
-const sameScope=(a:any,b:any)=>!!a&&!!b&&a.id===b.id&&a.account_revision===b.account_revision&&a.content_revision===b.content_revision;
+const sameScope=(a:any,b:any)=>!!a&&!!b&&a.id===b.id&&a.account_revision===b.account_revision&&a.content_revision===b.content_revision&&a.guest_revision===b.guest_revision;
 
 const mediaUrl=(id:string)=>`/api/explorers/v1/media/${id}/content`;
 
@@ -132,8 +132,8 @@ export async function publicPlacesProjection(pool:Pool,username:string,limit:num
  try{
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout='2000ms'");
   catalog=await publicCatalogFence(db,'places');peopleCatalog=await publicCatalogFence(db,'people');peopleScope=await publicPeopleScope(db,username);observed=await scope(db,username);if(!observed){await db.query('COMMIT');return undefined;}
-  const rows=(await db.query(`SELECT c.id,c.revision::text AS collection_revision,c.title,c.description,c.slug,c.heading,c.display_order,cm.media_id AS cover_media_id FROM collections c
-   JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
+  const rows=(await db.query(`SELECT c.id,c.revision::text AS collection_revision,c.title,c.description,c.slug,c.heading,c.display_order,cm.media_id AS cover_media_id FROM public.guest_collections c
+   JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
    LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready')
    WHERE a.id=$1 AND c.category='places' AND ${gate} AND ${listGate} AND ($2::text IS NULL OR ${listSlugPredicate('c','$2')})
    ORDER BY c.pin_order NULLS LAST,c.display_order,c.id LIMIT $3 OFFSET $4`,[observed.id,slug??null,slug?1:limit+1,slug?0:offset])).rows;
@@ -168,5 +168,27 @@ export async function publicPlacesProjection(pool:Pool,username:string,limit:num
   if(Buffer.byteLength(JSON.stringify(result),'utf8')>4*1024*1024)throw new Error('Public Places page exceeds read bound');
   await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw publicPlaceReadFailure(e);}finally{db.release();}
- return sameScope(observed,await scope(pool,username))&&samePublicCatalog(catalog,await publicCatalogFence(pool,'places'))&&samePublicCatalog(peopleCatalog,await publicCatalogFence(pool,'people'))&&((!peopleScope&&!await publicPeopleScope(pool,username))||samePeopleScope(peopleScope,await publicPeopleScope(pool,username)))&&await publicPeopleResultEligible(pool,observed.id,result)&&await publicPlaceRowsStillEligible(pool,observed.id,result.recommendationLists.flatMap((list:any)=>list.recommended_places.map((place:any)=>{const entityId=projectedPlaceEntities.get(place);if(!entityId)throw Error('Public Places eligibility identity unavailable');return {id:place.documentId,entityId,collectionId:list.documentId};})),result.recommendationLists.map((list:any)=>({collectionId:list.documentId,collectionRevision:list.collection_revision,categoryContentRevision:list.category_content_revision,eligibleItemCount:list.eligible_item_count,eligiblePinCount:list.eligible_pin_count,eligibilityFingerprint:list.eligibility_fingerprint})))?result:undefined;
+ // Check continuation membership first. A hidden parent has no page, while
+ // a changed pin or eligible child requires the existing 409 restart response.
+ const rows = result.recommendationLists.flatMap((list:any) =>
+  list.recommended_places.map((place:any) => {
+   const entityId = projectedPlaceEntities.get(place);
+   if (!entityId) throw Error('Public Places eligibility identity unavailable');
+   return {id:place.documentId,entityId,collectionId:list.documentId};
+  }));
+ const lists = result.recommendationLists.map((list:any) => ({
+  collectionId:list.documentId,
+  collectionRevision:list.collection_revision,
+  categoryContentRevision:list.category_content_revision,
+  eligibleItemCount:list.eligible_item_count,
+  eligiblePinCount:list.eligible_pin_count,
+  eligibilityFingerprint:list.eligibility_fingerprint,
+ }));
+ if (!await publicPlaceRowsStillEligible(pool, observed.id, rows, lists)) return undefined;
+ if (!samePublicCatalog(catalog, await publicCatalogFence(pool, 'places'))
+  || !samePublicCatalog(peopleCatalog, await publicCatalogFence(pool, 'people'))) return undefined;
+ const currentPeople = await publicPeopleScope(pool, username);
+ if ((peopleScope || currentPeople) && !samePeopleScope(peopleScope, currentPeople)) return undefined;
+ if (!await publicPeopleResultEligible(pool, observed.id, result)) return undefined;
+ return sameScope(observed, await scope(pool, username)) ? result : undefined;
 }

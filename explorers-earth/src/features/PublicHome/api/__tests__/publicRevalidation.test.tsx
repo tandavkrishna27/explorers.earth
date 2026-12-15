@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { usePublicRevalidation, PUBLIC_REVALIDATE_INTERVAL_MS, PUBLIC_REVALIDATE_MIN_GAP_MS } from "../usePublicRevalidation";
+import { usePublicRevalidation, PUBLIC_REVALIDATE_INTERVAL_MS } from "../usePublicRevalidation";
+import { createPublicProfileGatewayClient } from "../publicProfileGatewayClient";
 import { usePublicPagedResource } from "../usePublicPagedResource";
 
 let visibility: "visible" | "hidden" = "visible";
@@ -27,15 +28,27 @@ describe("usePublicRevalidation", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  it("fires when the tab becomes visible again, but not more than once per minimum gap", () => {
+  it("coalesces the same resume event even for a short visit away", () => {
     const run = vi.fn();
     renderHook(() => usePublicRevalidation(run, true));
     setVisibility("hidden");
-    vi.advanceTimersByTime(PUBLIC_REVALIDATE_MIN_GAP_MS + 1);
     act(() => setVisibility("visible"));
     expect(run).toHaveBeenCalledTimes(1);
     act(() => { window.dispatchEvent(new Event("focus")); });
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("coalesces focus after visibility even in separate tasks and still checks a rapid second visit", async () => {
+    const run = vi.fn();
+    renderHook(() => usePublicRevalidation(run, true));
+    setVisibility("hidden");
+    setVisibility("visible");
+    await Promise.resolve();
+    window.dispatchEvent(new Event("focus"));
+    expect(run).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it("does nothing when inactive and cleans up on unmount", () => {
@@ -60,11 +73,98 @@ describe("usePublicPagedResource revalidation", () => {
   afterEach(() => vi.useRealTimers());
 
   const setup = (readFirst: () => Promise<unknown>) => renderHook(() => usePublicPagedResource({
-    scope: "u\u0000apps", enabled: true, revalidate: true, retainOnFirst: false,
+    scope: "u\u0000apps", enabled: true, revalidate: true,
     readFirst, readNext: readFirst, readRows: (d) => d.rows, merge: (_p, n) => n,
   }));
 
-  it("removes content that became private (404) without a reload, keeps it on a transient 429", async () => {
+  it.each(["changed", "missing", "failed"])("checks a multi-page display on the timer and removes it on a %s revision", async mode => {
+    const page = (start: number, digest?: string) => Response.json({ rows: Array.from({ length: 12 }, (_, i) => start + i) },
+      { headers: digest ? { "X-Explorers-Revision": digest.repeat(64) } : {} });
+    const transport = vi.fn()
+      .mockResolvedValueOnce(page(0, "a")).mockResolvedValueOnce(page(12, "a"))
+      .mockResolvedValueOnce(page(0, "a")).mockResolvedValueOnce(page(24, "a"))
+      .mockResolvedValueOnce(mode === "failed" ? new Response(null, { status: 503 }) : page(100, mode === "changed" ? "b" : undefined));
+    const client = createPublicProfileGatewayClient("https://gateway.example", transport);
+    const { result } = renderHook(() => usePublicPagedResource({
+      scope: "alice/apps", enabled: true,
+      readFirst: signal => client.category("alice", "apps", signal),
+      readNext: (offset, signal) => client.categoryPage("alice", "apps", { cursor: "o" + offset }, signal),
+      readRows: data => data.rows,
+      merge: (prior, next) => prior === next ? next : { rows: [...prior.rows, ...next.rows] },
+    }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(() => result.current.loadMore());
+    const expanded = result.current.data;
+    expect(expanded?.rows).toHaveLength(24);
+    await act(async () => { await vi.advanceTimersByTimeAsync(PUBLIC_REVALIDATE_INTERVAL_MS); });
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(result.current.data).toBe(expanded);
+    await act(() => result.current.loadMore());
+    expect(transport.mock.calls[3][0]).toContain("cursor=o24");
+    expect(result.current.data?.rows).toHaveLength(36);
+    await act(async () => { await vi.advanceTimersByTimeAsync(PUBLIC_REVALIDATE_INTERVAL_MS); });
+    if (mode === "failed") {
+      expect(result.current.data).toBeUndefined();
+      expect(result.current.error).toMatchObject({ status: 503 });
+    } else {
+      expect(result.current.data?.rows).toHaveLength(12);
+      expect(result.current.data?.rows[0]).toBe(100);
+    }
+  });
+
+  it.each(["focus", "popstate", "pageshow", "visibilitychange"])("rechecks on %s even during a stalled continuation", async event => {
+    let release!: (page: unknown) => void;
+    let deny!: (error: Error) => void;
+    const readFirst = vi.fn()
+      .mockResolvedValueOnce({ rows: Array(12).fill("old") })
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { deny = reject; }));
+    const { result } = renderHook(() => usePublicPagedResource({
+      scope: "alice/apps", enabled: true, revalidate: true, readFirst,
+      readNext: () => new Promise(resolve => { release = resolve; }),
+      readRows: data => data.rows, merge: (_previous, next) => next,
+    }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.hasMore).toBe(true);
+    act(() => { void result.current.loadMore(); });
+    act(() => {
+      if (event === "visibilitychange") { setVisibility("hidden"); setVisibility("visible"); }
+      else window.dispatchEvent(Object.assign(new Event(event), { persisted: true }));
+    });
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.loading).toBe(true);
+    await act(async () => {
+      deny(new Error("PUBLIC_PROFILE_503"));
+      release({ rows: ["delayed"] });
+    });
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.error).toEqual(new Error("PUBLIC_PROFILE_503"));
+  });
+
+  it("clears rows before the browser takes its history snapshot and waits until return to fetch", async () => {
+    const read = vi.fn().mockResolvedValueOnce({ rows: ["old"] }).mockResolvedValueOnce({ rows: ["fresh"] });
+    const { result } = setup(read);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.data).toEqual({ rows: ["old"] });
+    act(() => { window.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true })); });
+    expect(result.current.data).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => { window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true })); });
+    expect(result.current.data).toEqual({ rows: ["fresh"] });
+  });
+
+  it("checks again even after the visitor has reached page two", async () => {
+    const first = vi.fn().mockResolvedValueOnce({ rows: Array(12).fill("old") })
+      .mockResolvedValueOnce({ rows: ["page two"] })
+      .mockResolvedValueOnce({ rows: ["fresh"] });
+    const { result } = setup(first);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    await act(async () => { await result.current.loadMore(); });
+    expect(result.current.data).toEqual({ rows: ["page two"] });
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(result.current.data).toEqual({ rows: ["fresh"] });
+  });
+
+  it("removes content on failed checks and preserves the correct retryable vs missing error", async () => {
     const reads = [
       async () => ({ rows: [1, 2] }),
       async () => { throw Object.assign(new Error("PUBLIC_PROFILE_429"), { status: 429 }); },
@@ -77,7 +177,8 @@ describe("usePublicPagedResource revalidation", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(PUBLIC_REVALIDATE_INTERVAL_MS); });
     expect(i).toBe(2);
-    expect(result.current.data).toEqual({ rows: [1, 2] });
+    expect(result.current.data).toBeUndefined();
+    expect((result.current.error as Error).message).toBe("PUBLIC_PROFILE_429");
     expect(result.current.loading).toBe(false);
 
     await act(async () => { await vi.advanceTimersByTimeAsync(PUBLIC_REVALIDATE_INTERVAL_MS); });

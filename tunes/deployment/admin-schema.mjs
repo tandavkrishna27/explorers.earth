@@ -14,6 +14,7 @@ const versions = new Map([
   ["0074_super_admin_metrics", [metrics, "efd6f306d366aa85466aa0b6d575d87d9dca7ab85ce7cf9e0841340231da9d27"]],
   ["0075_super_admin_auth", [metrics, "e3e0a4c45749994c55c44d660d63c49be64120a97f22c35a37649ae524dbd39b"]],
   ["0076_super_admin_workspace", [metrics, "c513daa92b4db97d59736bb39ff19100c0c422e1b5e73eaf23f77e7e7b1907cd"]],
+  ["0077_super_admin_visibility", [metrics, "f0490f5cc21e50baa5a1b44b36d7e243bf2257106b3bbfd73e228abf8241f3ae"]],
 ]);
 
 export function adminTables(marker) {
@@ -59,6 +60,11 @@ WITH objects AS (
   UNION ALL
   SELECT jsonb_build_array('routine',p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid))
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname='ops'
+  UNION ALL
+  SELECT jsonb_build_array('guest_view',c.relname,c.reloptions,pg_catalog.pg_get_viewdef(c.oid,false))
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname='public' AND c.relkind='v'
+    AND c.relname IN ('guest_creator_accounts','guest_collections','guest_recommendations')
   UNION ALL
   SELECT jsonb_build_array('enum',t.typname,e.enumsortorder,e.enumlabel)
   FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace

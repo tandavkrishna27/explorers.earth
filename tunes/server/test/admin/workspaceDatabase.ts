@@ -12,7 +12,7 @@ export function workspaceDatabase(){
   const name="admin_workspace_"+randomUUID().replaceAll("-","");
   const url=validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST??"");
   const cluster=new pg.Pool({connectionString:url.href,max:1});
-  let db:pg.Pool,command:pg.Pool,reader:pg.Pool;
+  let db:pg.Pool,guest:pg.Pool,command:pg.Pool,reader:pg.Pool;
   let fixture:Awaited<ReturnType<typeof seedAdminScenario>>;
   const roles:string[]=[];
   beforeAll(async()=>{
@@ -21,7 +21,12 @@ export function workspaceDatabase(){
     db=new pg.Pool({connectionString:conn.href,max:3});
     await migrateMusicDatabase(db);
     const runtime="session_fixture_"+process.pid;
-    await provisionMusicRuntimeLogin(db,{loginRole:runtime,password:randomBytes(32).toString("base64url")});
+    const runtimePassword=randomBytes(32).toString("base64url");
+    await provisionMusicRuntimeLogin(db,{loginRole:runtime,password:runtimePassword});
+    const publicConnection = new URL(conn);
+    publicConnection.username=runtime;
+    publicConnection.password=runtimePassword;
+    guest=new pg.Pool({connectionString:publicConnection.href,max:4});
     roles.push(runtime);
     const c=await db.connect();
     try{await provisionAdminRoles(c);}finally{c.release();}
@@ -37,7 +42,7 @@ export function workspaceDatabase(){
 
   },120000);
   afterAll(async()=>{
-    await reader?.end();await command?.end();await db?.end();
+    await guest?.end();await reader?.end();await command?.end();await db?.end();
     await cluster.query("DROP DATABASE IF EXISTS "+name);
     for(const role of roles)await cluster.query("DROP ROLE "+role);
     await cluster.end();
@@ -47,6 +52,6 @@ export function workspaceDatabase(){
     const c=await db.connect();
     try{fixture=await seedAdminScenario(c,()=>new Date(Date.now()-1200));}finally{c.release();}
   });
-  return ()=>({db,reader,command,fixture,ctx:()=>createAdminContext(reader,{...fixture.founder,requestId:randomUUID(),
+  return ()=>({db,guest,reader,command,fixture,ctx:()=>createAdminContext(reader,{...fixture.founder,requestId:randomUUID(),
     now:new Date(),signal:new AbortController().signal})});
 }

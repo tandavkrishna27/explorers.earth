@@ -105,7 +105,8 @@
     "0073_super_admin_operations",
     "0074_super_admin_metrics",
     "0075_super_admin_auth",
-    "0076_super_admin_workspace"
+    "0076_super_admin_workspace",
+    "0077_super_admin_visibility"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

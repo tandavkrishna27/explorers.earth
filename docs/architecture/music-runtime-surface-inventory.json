@@ -964,7 +964,7 @@
       "policy": "ready-media+owner-or-live-public-profile-or-book-recommendation-attachment",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersMediaRoutes.ts",
-      "line": 191
+      "line": 192
     },
     {
       "method": "HEAD",
@@ -974,7 +974,7 @@
       "policy": "ready-media+owner-or-live-public-profile-or-book-recommendation-attachment",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersMediaRoutes.ts",
-      "line": 192
+      "line": 193
     },
     {
       "method": "POST",
@@ -1154,7 +1154,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 70
+      "line": 108
     },
     {
       "method": "USE",
@@ -1164,7 +1164,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 71
+      "line": 109
     },
     {
       "method": "GET",
@@ -1174,7 +1174,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 75
+      "line": 113
     },
     {
       "method": "GET",
@@ -1184,7 +1184,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 93
+      "line": 131
     },
     {
       "method": "GET",
@@ -1194,7 +1194,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 119
+      "line": 158
     },
     {
       "method": "GET",
@@ -1204,7 +1204,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 124
+      "line": 165
     },
     {
       "method": "GET",
@@ -1214,7 +1214,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 129
+      "line": 172
     },
     {
       "method": "GET",
@@ -2134,7 +2134,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSeoRoutes.ts",
-      "line": 115
+      "line": 106
     },
     {
       "method": "GET",
@@ -2144,7 +2144,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSeoRoutes.ts",
-      "line": 140
+      "line": 126
     },
     {
       "method": "GET",
@@ -2154,7 +2154,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSeoRoutes.ts",
-      "line": 141
+      "line": 127
     },
     {
       "method": "GET",
@@ -2164,7 +2164,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSharePageRoutes.ts",
-      "line": 241
+      "line": 247
     },
     {
       "method": "GET",
@@ -3458,7 +3458,7 @@
       "kind": "setTimeout",
       "lifecycle": "scheduled-callback",
       "source": "tunes/server/publicProfile/publicGamesProjection.ts",
-      "line": 184
+      "line": 188
     },
     {
       "kind": "setTimeout",

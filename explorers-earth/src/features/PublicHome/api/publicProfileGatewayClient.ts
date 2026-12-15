@@ -1,3 +1,4 @@
+import { checkPublicPageRevision } from './publicProfilePagination';
 import {adaptPublicGamesPage} from '../utils/publicProfileContent';
 import { runtimeOrigin } from "../../../lib/publicRuntimeConfig";
 export type PublicCategory = "places" | "movies" | "books" | "games" | "guides" | "apps" | "products" | "people";
@@ -25,7 +26,7 @@ export function publicProfileRetryAfterMs(error: unknown): number | undefined {
 }
 
 type FetchLike = typeof fetch;
-async function gameBounded<T>(work:Promise<T>,signal:AbortSignal):Promise<T>{
+async function awaitWithSignal<T>(work:Promise<T>,signal:AbortSignal):Promise<T>{
  void work.catch(()=>{});
  if(signal.aborted)throw Error('PUBLIC_PROFILE_ABORTED');
  let abort!:()=>void;const stopped=new Promise<never>((_resolve,reject)=>{abort=()=>reject(Error('PUBLIC_PROFILE_ABORTED'));signal.addEventListener('abort',abort,{once:true});});
@@ -36,7 +37,7 @@ async function readGamesResponse(response:Response,username:string,signal:AbortS
  if(declared!==null&&(!/^\d{1,16}$/.test(declared)||Number(declared)>limit)){void response.body?.cancel().catch(()=>{});throw Error('PUBLIC_PROFILE_READ_LIMIT');}
  const reader=response.body?.getReader(),chunks:Uint8Array[]=[];let bytes=0;
  try{
-  if(reader)while(true){const part=await gameBounded(reader.read(),signal);if(part.done)break;bytes+=part.value.byteLength;if(bytes>limit)throw Error('PUBLIC_PROFILE_READ_LIMIT');chunks.push(part.value);}
+  if(reader)while(true){const part=await awaitWithSignal(reader.read(),signal);if(part.done)break;bytes+=part.value.byteLength;if(bytes>limit)throw Error('PUBLIC_PROFILE_READ_LIMIT');chunks.push(part.value);}
   if(signal.aborted)throw Error('PUBLIC_PROFILE_ABORTED');const joined=new Uint8Array(bytes);let offset=0;for(const chunk of chunks){joined.set(chunk,offset);offset+=chunk.byteLength;}
   try{return adaptPublicGamesPage(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(joined)),username);}catch{throw Error('PUBLIC_PROFILE_INVALID_RESPONSE');}
  }finally{if(reader){void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{/* Best-effort cleanup must not replace the read result or its original error/cancellation. */}}}
@@ -52,7 +53,7 @@ async function readPeopleResponse(response:Response,signal:AbortSignal):Promise<
  const reader=response.body?.getReader(),chunks:Uint8Array[]=[];let bytes=0;
  try{
   if(reader)while(true){
-   const part=await gameBounded(reader.read(),signal);if(part.done)break;
+   const part=await awaitWithSignal(reader.read(),signal);if(part.done)break;
    bytes+=part.value.byteLength;if(bytes>limit)throw Error('PUBLIC_PROFILE_READ_LIMIT');
    chunks.push(part.value);
   }
@@ -83,100 +84,109 @@ export function resolvePublicProfileGatewayOrigin(environment: PublicProfileGate
 
 export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: FetchLike = fetch) {
   const origin = baseUrl.replace(/\/$/, "");
-  const cache = new Map<string, { etag?: string; value: unknown }>();
+  // Validators let the origin confirm an unchanged response. A stored body is
+  // never available to the UI before that round trip, including after Back.
+  type Read = { resource: string; order: number; invalid: boolean };
+  const cache = new Map<string, { etag: string; value: unknown; read: Read }>();
+  const pending = new Set<Read>();
+  let sequence = 0;
+  function withdraw(read: Read) {
+    // A failed profile check also invalidates its categories, lists and cursors.
+    // A failed continuation invalidates the same list's earlier pages.
+    const affected = (other: Read) => other.order < read.order &&
+      (other.resource === read.resource || other.resource.startsWith(read.resource + "/"));
+    for (const other of pending) if (affected(other)) other.invalid = true;
+    for (const [url, entry] of cache) if (affected(entry.read)) cache.delete(url);
+  }
   const categoryPath = (username: string, category: PublicCategory) =>
     `/api/explorers/v1/profiles/${encodeURIComponent(username)}/recommendations/${category}`;
-  const requestOnce = async (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?:string, bounded = false): Promise<unknown> => {
+  type Answer = { value: unknown; revision: string | null };
+  const requestOnce = async (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?:string, shell = false): Promise<Answer> => {
     const url = `${origin}${path}`;
+    const read: Read = { resource: path.split("?")[0].toLowerCase(), order: ++sequence, invalid: false };
     const people = /\/recommendations\/people(?:\/|\?|$)/.test(path);
-    // Deliberately independent of the cache predicate below. Both used to be the SAME
-    // expression, so bounding a read also made it uncached -- and the shell is the most
-    // requested read in the product. `bounded` is opt-in per call site instead.
-    // AbortController + setTimeout rather than AbortSignal.any: `.any` needs Safari 17.4,
-    // there is no browserslist, and esbuild cannot polyfill a runtime API, so on the shell
-    // path that would hard-error every public profile on an older Safari.
-    const deadline = gamesUsername === undefined && !people && !bounded ? undefined : new AbortController();
-    const expiry = deadline ? setTimeout(() => deadline.abort(), bounded ? 12_000 : 15_000) : undefined;
-    // The caller-abort link is deliberately NOT torn down in the finally. AbortSignal.any
-    // produced a dependent signal that stayed linked for the caller signal's whole life, and
-    // publicPeopleTransport.test.ts:71 pins that: it aborts the caller AFTER the read settles
-    // and asserts the signal handed to fetch aborted too. Removing the listener broke it.
-    let forward: (() => void) | undefined;
-    if (deadline && signal) {
-      if (signal.aborted) deadline.abort();
-      else { forward = () => deadline.abort(); signal.addEventListener("abort", forward, { once: true }); }
-    }
-    const boundedSignal = deadline?.signal;
+    // Bound every required check, including validation of a previously
+    // displayed category. Keep caller cancellation linked after settlement.
+    const deadline = new AbortController();
+    const expiry = setTimeout(() => deadline.abort(), shell ? 12_000 : 15_000);
+    if (signal?.aborted) deadline.abort();
+    else signal?.addEventListener("abort", () => deadline.abort(), { once: true });
+    const boundedSignal = deadline.signal;
+    pending.add(read);
     try {
       const cached = gamesUsername===undefined&&!people?cache.get(url):undefined;
       const fetching = fetchImpl(url, {
-        // Owner-controlled visibility and pinning must not be hidden behind a
-        // browser's fresh/stale HTTP response after a public-page reload. This
-        // still permits conditional ETag validation and the gateway's cache.
-        cache: people ? "no-store" : "no-cache",
+        cache: "no-store",
         ...(people ? { credentials: "omit" as const } : {}),
-        signal:boundedSignal??signal,
+        signal: boundedSignal,
         headers: {
           Accept: "application/json",
           ...(cached?.etag ? { "If-None-Match": cached.etag } : {}),
           ...(bypassCache ? { "Cache-Control": "no-cache" } : {}),
         },
       });
-      if(boundedSignal)void fetching.then(late=>{if(boundedSignal.aborted)void late.body?.cancel().catch(()=>{});},()=>{});
+      void fetching.then(late=>{if(boundedSignal.aborted)void late.body?.cancel().catch(()=>{});},()=>{});
       const response=people
-        ? await gameBounded(fetching,boundedSignal!).catch(()=>{throw Error(boundedSignal!.aborted?'PUBLIC_PROFILE_ABORTED':'PUBLIC_PROFILE_UNAVAILABLE');})
-        : boundedSignal?await gameBounded(fetching,boundedSignal):await fetching;
+        ? await awaitWithSignal(fetching,boundedSignal).catch(()=>{throw Error(boundedSignal.aborted?'PUBLIC_PROFILE_ABORTED':'PUBLIC_PROFILE_UNAVAILABLE');})
+        : await awaitWithSignal(fetching, boundedSignal);
+      if (read.invalid || signal?.aborted) {
+        void response.body?.cancel().catch(() => {});
+        throw Error("PUBLIC_PROFILE_ABORTED");
+      }
+      const revision = response.headers.get("X-Explorers-Revision");
       if (response.status === 304) {
-        if (cached) return cached.value;
+        const validator = response.headers.get("etag");
+        if (cached && cache.get(url) === cached && (!validator || validator === cached.etag)) return { value: cached.value, revision };
         if(people)void response.body?.cancel().catch(()=>{});
         throw new Error("PUBLIC_PROFILE_304");
       }
-      if (!response.ok) {if(gamesUsername!==undefined)cache.delete(url);if(people)void response.body?.cancel().catch(()=>{});throw publicProfileHttpError(response.status,response.headers.get('retry-after'));}
+      if (!response.ok) {if(people)void response.body?.cancel().catch(()=>{});throw publicProfileHttpError(response.status,response.headers.get('retry-after'));}
       if (response.headers.get("content-type")?.toLowerCase().includes("text/html")) {
         if(people)void response.body?.cancel().catch(()=>{});
         throw new Error("PUBLIC_PROFILE_INVALID_RESPONSE");
       }
-      const value=gamesUsername!==undefined?await readGamesResponse(response,gamesUsername,boundedSignal!):people?await readPeopleResponse(response,boundedSignal!):bounded?await gameBounded(response.json(),boundedSignal!):await response.json();
-      const etag = response.headers.get("etag") ?? undefined;
-      if(gamesUsername===undefined&&!people)cache.set(url, { etag, value });
-      return value;
+      const value = gamesUsername !== undefined ? await readGamesResponse(response, gamesUsername, boundedSignal)
+        : people ? await readPeopleResponse(response, boundedSignal)
+        : await awaitWithSignal(response.json(), boundedSignal);
+      if (read.invalid || signal?.aborted) throw Error("PUBLIC_PROFILE_ABORTED");
+      const etag = response.headers.get("etag");
+      if (gamesUsername === undefined && !people && (cache.get(url)?.read.order ?? 0) < read.order) {
+        if (etag) cache.set(url, { etag, value, read });
+        else cache.delete(url);
+      }
+      return { value, revision };
+    } catch (error) {
+      if (!read.invalid && !signal?.aborted) withdraw(read);
+      throw error;
     } finally {
-      // Seven exit paths and no previous finally: a bare setTimeout is ref'd (unlike
-      // AbortSignal.timeout), so clearing it anywhere else would leak a pending timer on
-      // every throw -- including PUBLIC_PROFILE_404, the most common outcome.
-      if (expiry !== undefined) clearTimeout(expiry);
+      pending.delete(read);
+      clearTimeout(expiry);
     }
   };
 
-  // One public profile page mounts the nav (a request per category) and the page body (the same
-  // category again, plus per-list previews), and StrictMode mounts twice. Identical GETs share one
-  // in-flight request, so a page load costs each distinct URL once against the per-IP rate limit.
-  // Settled answers are not reused here (the ETag cache above handles that with a conditional
-  // request), so owner changes are never hidden. Explicit revalidation (bypassCache) never joins. Each caller keeps its own AbortSignal: the shared fetch aborts only when every
-  // caller has aborted.
-  type Shared = { promise: Promise<unknown>; controller: AbortController; subscribers: number };
+  // Coalesce consumers mounted together (nav, body and StrictMode). A later
+  // navigation must never inherit an old in-flight prefetch. Each caller can
+  // still cancel independently after the sharing window closes.
+  type Shared = { promise: Promise<Answer>; controller: AbortController; subscribers: number };
   const shared = new Map<string, Shared>();
-  const request = (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?: string, bounded = false): Promise<unknown> => {
+  const transport = (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?: string, shell = false): Promise<Answer> => {
     const key = `${origin}${path}`;
-    if (bypassCache) { shared.delete(key); return requestOnce(path, signal, bypassCache, gamesUsername, bounded); }
+    if (bypassCache) { shared.delete(key); return requestOnce(path, signal, bypassCache, gamesUsername, shell); }
     let entry = shared.get(key);
     if (entry?.controller.signal.aborted) { shared.delete(key); entry = undefined; }
     if (!entry) {
       const controller = new AbortController();
-      const created: Shared = { controller, subscribers: 0, promise: undefined as unknown as Promise<unknown> };
-      created.promise = requestOnce(path, controller.signal, false, gamesUsername, bounded).then(
-        (value) => { if (shared.get(key) === created) shared.delete(key); return value; },
-        (error) => { if (shared.get(key) === created) shared.delete(key); throw error; },
-      );
+      const created: Shared = { controller, subscribers: 0, promise: requestOnce(path, controller.signal, false, gamesUsername, shell) };
       created.promise.catch(() => undefined);
       shared.set(key, created);
+      queueMicrotask(() => { if (shared.get(key) === created) shared.delete(key); });
       entry = created;
     }
     const mine = entry;
     mine.subscribers += 1;
     if (!signal) return mine.promise;
     // Deliberately not detached once settled (see requestOnce): a late abort still reaches the fetch signal.
-    return new Promise<unknown>((resolve, reject) => {
+    return new Promise<Answer>((resolve, reject) => {
       const onAbort = () => {
         mine.subscribers -= 1;
         if (mine.subscribers <= 0) mine.controller.abort();
@@ -186,6 +196,11 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
       signal.addEventListener("abort", onAbort, { once: true });
       mine.promise.then(resolve, reject);
     });
+  };
+  const request = async (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?: string, shell = false) => {
+    const answer = await transport(path, signal, bypassCache, gamesUsername, shell);
+    if (path.includes("/recommendations/")) checkPublicPageRevision(signal, answer.revision);
+    return answer.value;
   };
   const pageQuery = (page: PublicProfilePage = {}): string => {
     const params = new URLSearchParams();
@@ -202,9 +217,6 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
     },
     async category(username: string, category: PublicCategory, signal?: AbortSignal, bypassCache = false): Promise<unknown> {
       return request(categoryPath(username, category), signal, bypassCache,category==='games'?username:undefined);
-    },
-    peekCategory(username: string, category: PublicCategory): unknown | undefined {
-      return category==='games'||category==='people'?undefined:cache.get(`${origin}${categoryPath(username, category)}`)?.value;
     },
     async detail(username: string, category: PublicCategory, slug: string, signal?: AbortSignal, bypassCache = false): Promise<unknown> {
       return request(`/api/explorers/v1/profiles/${encodeURIComponent(username)}/recommendations/${category}/${encodeURIComponent(slug)}`, signal, bypassCache,category==='games'?username:undefined);

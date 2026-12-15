@@ -27,6 +27,8 @@
     "build:admin-uat": "npm --prefix ../explorers-earth run build:admin && node ../deploy/host/admin-release.mjs check ../explorers-earth/dist/super-admin",
     "test:admin-uat": "npm run build:admin-uat && npm run test:admin-db -- server/test/uat",
     "admin:walkthrough": "npm run build:admin-uat && tsx scripts/admin-integration.ts --walkthrough",
+    "test:admin-visibility-browser": "node scripts/admin-visibility-browser.cjs",
+    "test:admin-visibility": "tsx scripts/admin-integration.ts --visibility",
     "test:admin-db": "tsx scripts/admin-integration.ts",
     "test:real-tool": "vitest run --config vitest.real-tool.config.ts",
     "music:test:uat-database": "tsx scripts/music-uat-database.ts",

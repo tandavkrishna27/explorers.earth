@@ -14,7 +14,7 @@ export const gamesPublicRules:StatementRules={
  /** The public Games account scope: creator_accounts + the games category settings join. */
  scope:sql=>isPublicAccountScope(sql,'games'),
  /** The public Games collection page: collections as the driving table, Games category. */
- lists:sql=>sql.includes('FROM collections c')&&sql.includes("c.category='games'"),
+ lists:sql=>sql.includes('FROM public.guest_collections c')&&sql.includes("c.category='games'"),
  /** One collection's member rows: membership join, bound to a single collection by `c.id=$2`. */
  children:sql=>sql.includes('FROM collection_items ci')&&sql.includes('c.id=$2'),
  /** Top picks: the same membership join plus the category pin join. */
@@ -31,7 +31,7 @@ export const gamesPublicRules:StatementRules={
  * Transaction control and `SET LOCAL` carry no rows and are exempt.
  */
 export const gamesPublicStructural=(sql:string):boolean=>
- !isTransactionControl(sql)&&/FROM (creator_accounts a|collections c|collection_items ci|recommendations r|recommendation_media rm)\b/.test(sql);
+ !isTransactionControl(sql)&&/FROM (public\.guest_creator_accounts a|public\.guest_collections c|collection_items ci|recommendations r|recommendation_media rm)\b/.test(sql);
 
 /** The keys `boundedRows` wraps in its `WITH candidate` sizing envelope. */
 const BOUNDED_KINDS=['lists','children','hero'];

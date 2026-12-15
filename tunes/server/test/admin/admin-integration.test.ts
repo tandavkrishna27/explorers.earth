@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, it } from "vitest";
-import { runAdminIntegration, runFounderWalkthrough } from "../../../scripts/admin-integration";
+import { runAdminIntegration, runFounderWalkthrough, runGuestVisibilityTests } from "../../../scripts/admin-integration";
 import type { OwnedC10StandalonePostgresAuthority } from "../../../scripts/music-qualification-postgres";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 
@@ -38,6 +38,18 @@ function fixture() {
 }
 
 describe("isolated admin PostgreSQL runner", () => {
+  it("confines category-only fixture flags to a fixed guest visibility run",async()=>{
+    const {children,dependencies,stops}=fixture();
+    await runGuestVisibilityTests(environment,dependencies);
+    expect(children[0].args.slice(4)).toEqual(expect.arrayContaining([
+      "server/test/admin/S5.integration.test.ts","server/test/explorers/publicPeopleSector.integration.test.ts",
+      "server/test/explorers/places.integration.test.ts","server/test/games-public-gateway.integration.test.ts",
+    ]));
+    expect(children[0].args.join(" ")).not.toMatch(/role\.integration|migration\.integration|interactive/);
+    expect(children[0].env).toMatchObject({MUSIC_C5_POSTGRES_TEST:"1",MUSIC_C6_POSTGRES_TEST:"1",EXPLORERS_T3_POSTGRES_TEST:"1"});
+    expect(children[0].env.EE_ADMIN_WALKTHROUGH).toBeUndefined();
+    expect(stops).toHaveLength(1);
+  });
   it("confines visible walkthroughs to one approved fixture and never inherits the manual switch in CI",async()=>{
     const {children,dependencies,stops}=fixture();
     const ambient={...environment,EE_ADMIN_WALKTHROUGH:"interactive"};

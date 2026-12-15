@@ -1,4 +1,4 @@
-import {publicAccountRef,publicAccountRefSchema} from './publicAccountRef';
+import {guestCursorKey,publicAccountRef,publicAccountRefSchema} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {createHmac,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod/v3';
@@ -12,14 +12,14 @@ import {normalizeRichNote} from '../application/richNote';
 const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
 const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
 const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
-const membershipJoin=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
- JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
- JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
-async function scope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision
- FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='movies'
+const membershipJoin=`FROM collection_items ci JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
+ JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
+ JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
+async function scope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,a.guest_revision,coalesce(cs.revision::text,'0') AS content_revision
+ FROM public.guest_creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='movies'
  LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='movies'
  WHERE a.handle_key=lower($1) AND ${gate}`,[username])).rows[0];}
-const sameScope=(a:any,b:any)=>!!a&&!!b&&a.id===b.id&&a.account_revision===b.account_revision&&a.content_revision===b.content_revision;
+const sameScope=(a:any,b:any)=>!!a&&!!b&&a.id===b.id&&a.account_revision===b.account_revision&&a.content_revision===b.content_revision&&a.guest_revision===b.guest_revision;
 export class PublicMovieCursorError extends Error {constructor(){super('Invalid Movie continuation');}}
 const cursorPayload=z.object({v:z.literal(1),account:publicAccountRefSchema,username:z.string().max(64),category:z.literal('movies'),kind:z.enum(['category','list','genre']),slug:z.string().max(160).nullable(),accountRevision:z.string().regex(/^\d+$/),contentRevision:z.string().regex(/^\d+$/),offset:z.number().int().min(0).max(99999),limit:z.number().int().min(1).max(24)}).strict();
 function binding(observed:any,username:string,kind:'category'|'list'|'genre',slug:string|null,limit:number){return {v:1 as const,account:publicAccountRef(observed.id),username:username.toLowerCase(),category:'movies' as const,kind,slug,accountRevision:observed.account_revision,contentRevision:observed.content_revision,limit};}
@@ -59,8 +59,9 @@ export async function publicMoviesProjection(pool:Pool,username:string,limit:num
  try{
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout='2000ms'");
   observed=await scope(db,username);if(!observed){await db.query('COMMIT');return undefined;}
+  const cursorKey=guestCursorKey(secret,observed.guest_revision);
   const kind=genreSlug?'genre':slug?'list':'category',cursorBinding=binding(observed,username,kind,genreSlug??slug??null,limit);
-  offset=cursorOffset(cursor,secret,cursorBinding);
+  offset=cursorOffset(cursor,cursorKey,cursorBinding);
   if(genreSlug){
    const term=(await db.query("SELECT t.id,x.label FROM taxonomy_terms t JOIN taxonomy_term_translations x ON x.term_id=t.id AND x.locale='en' WHERE t.category='movies' AND t.active AND t.slug=$1 LIMIT 2",[genreSlug])).rows;
    if(term.length!==1){await db.query('COMMIT');return undefined;}
@@ -69,16 +70,17 @@ export async function publicMoviesProjection(pool:Pool,username:string,limit:num
     JOIN recommendation_taxonomy rt ON rt.recommendation_id=r.id AND rt.account_id=r.account_id AND rt.category=r.category
     LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
     WHERE a.id=$1 AND c.category='movies' AND rt.term_id=$2 AND ${gate} AND ${listGate} AND ${recommendationGate}
-     AND c.id=(SELECT c2.id FROM collection_items ci2 JOIN collections c2 ON c2.id=ci2.collection_id AND c2.account_id=ci2.account_id AND c2.category=ci2.category WHERE ci2.recommendation_id=r.id AND c2.archived_at IS NULL AND c2.visibility='public' AND c2.publication_state='published' ORDER BY c2.display_order,c2.id LIMIT 1)
+     AND c.id=(SELECT c2.id FROM collection_items ci2 JOIN public.guest_collections c2 ON c2.id=ci2.collection_id AND c2.account_id=ci2.account_id AND c2.category=ci2.category WHERE ci2.recommendation_id=r.id AND c2.archived_at IS NULL AND c2.visibility='public' AND c2.publication_state='published' ORDER BY c2.display_order,c2.id LIMIT 1)
     ORDER BY c.display_order,c.id,ci.display_order,r.id LIMIT $3 OFFSET $4`,[observed.id,term[0].id,limit+1,offset])).rows;
-   result={genre:{documentId:term[0].id,slug:genreSlug,genre_name:term[0].label},recommended_movies:await projectRows(db,rows.slice(0,limit)),nextCursor:rows.length>limit?signCursor(secret,{...cursorBinding,offset:offset+limit}):null};
+   result={genre:{documentId:term[0].id,slug:genreSlug,genre_name:term[0].label},recommended_movies:await projectRows(db,rows.slice(0,limit)),nextCursor:rows.length>limit?signCursor(cursorKey,{...cursorBinding,offset:offset+limit}):null};
    if(Buffer.byteLength(JSON.stringify(result))>4*1024*1024)throw new Error('Public Movies page exceeds read bound');
    await db.query('COMMIT');
-   return sameScope(observed,await scope(pool,username))?result:undefined;
+   // Use the borrowed connection after COMMIT for a fresh snapshot even when the pool is full.
+   return sameScope(observed,await scope(db,username))?result:undefined;
   }
 
-  const rows=(await db.query(`SELECT c.id,c.title,c.description,c.slug,c.heading,c.display_order,cm.media_id AS cover_media_id FROM collections c
-   JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
+  const rows=(await db.query(`SELECT c.id,c.title,c.description,c.slug,c.heading,c.display_order,cm.media_id AS cover_media_id FROM public.guest_collections c
+   JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
    LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready')
    WHERE a.id=$1 AND c.category='movies' AND ${gate} AND ${listGate} AND ($2::text IS NULL OR ${listSlugPredicate('c','$2')})
    ORDER BY c.display_order,c.id LIMIT $3 OFFSET $4`,[observed.id,slug??null,slug?1:limit+1,slug?0:offset])).rows;
@@ -86,7 +88,7 @@ export async function publicMoviesProjection(pool:Pool,username:string,limit:num
   const lists=[];
   for(const row of rows.slice(0,slug?1:limit)){
    if(Buffer.byteLength(JSON.stringify(row),'utf8')>32768)throw new Error('Public list exceeds read bound');
-   const page=await children(db,observed.id,row.id,slug?limit:12,slug?offset:0,next=>signCursor(secret,{...binding(observed,username,'list',row.slug,slug?limit:12),offset:next}));
+   const page=await children(db,observed.id,row.id,slug?limit:12,slug?offset:0,next=>signCursor(cursorKey,{...binding(observed,username,'list',row.slug,slug?limit:12),offset:next}));
    lists.push({documentId:row.id,List_Name:row.title,list_description:row.description,slug:row.slug,Visibility:true,display_order:row.display_order,top_picks_heading:row.heading,
     cover_image:row.cover_media_id?{documentId:row.cover_media_id,url:`/api/explorers/v1/media/${row.cover_media_id}/content`}:null,
     account:{documentId:observed.id,username:observed.handle},recommended_movies:page.books,recommended_movies_next_cursor:page.nextCursor});
@@ -98,7 +100,7 @@ export async function publicMoviesProjection(pool:Pool,username:string,limit:num
    WHERE a.id=$1 AND c.category='movies' AND ${gate} AND ${listGate} AND ${recommendationGate}
    ORDER BY tp.position,r.id LIMIT 16`,[observed.id])).rows;
   if(heroRows.length>15)throw new Error('Invalid public Movies pin bound');
-  result={movieLists:lists,...(!slug?{topPicks:await projectRows(db,heroRows),nextCursor:rows.length>limit?signCursor(secret,{...cursorBinding,offset:offset+limit}):null}:{})};
+  result={movieLists:lists,...(!slug?{topPicks:await projectRows(db,heroRows),nextCursor:rows.length>limit?signCursor(cursorKey,{...cursorBinding,offset:offset+limit}):null}:{})};
   if(Buffer.byteLength(JSON.stringify(result),'utf8')>4*1024*1024)throw new Error('Public Movies page exceeds read bound');
   await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}

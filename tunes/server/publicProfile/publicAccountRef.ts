@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { z } from "zod/v3";
 
 /**
@@ -11,6 +11,30 @@ export const publicAccountRef = (accountId: string): string =>
   createHash("sha256").update("explorers-public-account-ref/v1\n").update(accountId).digest("base64url");
 
 export const publicAccountRefSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+// Keep the validation token separate from the response body, including
+// signed cursor payloads. It lives only as long as the verified page.
+const pageRevisions = new WeakMap<object, string>();
+
+export function rememberGuestRevision(page: unknown, revision: string): void {
+  if (page && typeof page === "object") {
+    pageRevisions.set(page, createHash("sha256").update("explorers-guest-page/v1\n").update(revision).digest("hex"));
+  }
+}
+
+export function guestPageRevision(page: unknown): string | undefined {
+  return page && typeof page === "object" ? pageRevisions.get(page) : undefined;
+}
+
+// A moderation hold changes eligible rows independently of creator revisions.
+// Bind signed continuations without putting a hold identifier or digest in
+// the readable payload. Preserve existing tokens for unrestricted accounts.
+const unrestricted = createHash("sha256").digest("hex");
+export function guestCursorKey(secret: string, revision: string): string {
+  // Leave the original minimum-key checks in each codec effective.
+  if (secret.length < 32 || !revision || revision === unrestricted) return secret;
+  return createHmac("sha256", secret).update("explorers-guest-cursor/v1\n").update(revision).digest("base64url");
+}
 
 /**
  * Drops internal account ids from an anonymous public payload: the profile shell's own

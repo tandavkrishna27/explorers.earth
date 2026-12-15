@@ -168,6 +168,7 @@ describePg("People storage against PostgreSQL", () => {
       await insertPersonDetails(client, entityId, details());
       await client.query(`UPDATE creator_accounts SET handle=$2,display_name='People owner',account_type='Creator',
         public_profile=true,onboarding_status='complete',status='active' WHERE id=$1`, [accountId, handle]);
+      await client.query("INSERT INTO account_presentation(account_id) VALUES($1)", [accountId]);
       await client.query(`INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'people',true,0)
         ON CONFLICT(account_id,category) DO UPDATE SET is_public=true`, [accountId]);
       const collectionId = (await client.query(`INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order)
@@ -187,7 +188,10 @@ describePg("People storage against PostgreSQL", () => {
     expect(row.skills_tags).toEqual(["design", "type"]);
 
     // Suppression is an operator action through the migrator role.
+    const observedRevision = async () => (await pool.query("SELECT guest_revision FROM public.guest_creator_accounts WHERE id=$1",[accountId])).rows[0].guest_revision;
+    const pageOne = await observedRevision();
     await pool.query("UPDATE person_entity_details SET suppressed_at=now() WHERE entity_id=$1", [entityId]);
+    expect(await observedRevision()).not.toEqual(pageOne);
     expect(await personSuppressed(pool, entityId)).toBe(true);
     const after = await publicPeopleProjection(pool, handle, 12) as {personLists: any[]};
     expect(after.personLists[0].recommended_people).toEqual([]);

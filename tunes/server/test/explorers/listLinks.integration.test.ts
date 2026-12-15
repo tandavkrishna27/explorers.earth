@@ -34,6 +34,7 @@ async function account(handle?: string) {
   // creator_accounts_complete_valid), so every account here gets one.
   await pool.query(`UPDATE creator_accounts SET status='active',handle=$2,display_name='Owner',account_type='Creator',
     public_profile=true,onboarding_status='complete' WHERE id=$1`, [accountId, handle ?? `owner-${randomUUID().slice(0, 8)}`]);
+  await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)", [accountId]);
   return accountId;
 }
 

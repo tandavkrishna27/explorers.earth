@@ -24,7 +24,7 @@ describe("public profile gateway client", () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ username: "tk2727" }), { status: 200 }));
     const client = createPublicProfileGatewayClient("https://localtunes.example", fetchImpl);
     await client.shell("tk2727");
-    expect(fetchImpl).toHaveBeenCalledWith("https://localtunes.example/api/explorers/v1/profiles/tk2727", { cache: "no-cache", headers: { Accept: "application/json" }, signal: expect.any(AbortSignal) });
+    expect(fetchImpl).toHaveBeenCalledWith("https://localtunes.example/api/explorers/v1/profiles/tk2727", { cache: "no-store", headers: { Accept: "application/json" }, signal: expect.any(AbortSignal) });
   });
 
   it("uses a cached ETag and returns its cached body for a 304 response", async () => {
@@ -37,13 +37,92 @@ describe("public profile gateway client", () => {
     expect(fetchImpl.mock.calls[1][1].headers).toEqual({ Accept: "application/json", "If-None-Match": '"apps-v1"' });
   });
 
-  it("retains a successful category response for warm rendering even when the gateway has no ETag", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue(new Response(JSON.stringify({ appLists: [] }), { status: 200 }));
-    const client = createPublicProfileGatewayClient("https://localtunes.example", fetchImpl);
+  it("bounds a stalled category check and forgets its validator", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn()
+        .mockResolvedValueOnce(Response.json({ appLists: [] }, { headers: { ETag: '"prior"' } }))
+        .mockImplementationOnce(() => new Promise<Response>(() => {}))
+        .mockResolvedValueOnce(new Response(null, { status: 304 }));
+      const client = createPublicProfileGatewayClient("https://gateway.example", fetchImpl);
+      await client.category("alice", "apps");
+      const stalled = client.category("alice", "apps").then(() => "visible", () => "blocked");
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await Promise.race([stalled, Promise.resolve("pending")])).toBe("blocked");
+      await expect(client.category("alice", "apps")).rejects.toThrow("PUBLIC_PROFILE_304");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
-    await client.category("tk2727", "apps");
+  it("checks the revision on a 304 before attaching a cached child page", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(Response.json({ appLists: [] }, { headers: { ETag: '"same"', "X-Explorers-Revision": "a".repeat(64) } }))
+      .mockResolvedValueOnce(Response.json({ appLists: [] }, { headers: { "X-Explorers-Revision": "a".repeat(64) } }))
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"same"', "X-Explorers-Revision": "b".repeat(64) } }));
+    const client = createPublicProfileGatewayClient("https://gateway.example", fetchImpl);
+    const signal = new AbortController().signal;
+    await client.detailPage("alice", "apps", "tools", { cursor: "o12" });
+    await client.category("alice", "apps", signal);
+    await expect(client.detailPage("alice", "apps", "tools", { cursor: "o12" }, signal)).rejects.toThrow("PUBLIC_PROFILE_409");
+  });
 
-    expect(client.peekCategory("tk2727", "apps")).toEqual({ appLists: [] });
+  it("rejects a 304 when the previous answer had no validator", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(Response.json({ appLists: [{ documentId: "old" }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const client = createPublicProfileGatewayClient("https://gateway.example", fetchImpl);
+    await client.category("alice", "apps");
+    await expect(client.category("alice", "apps")).rejects.toThrow("PUBLIC_PROFILE_304");
+  });
+
+  it("rejects a 304 with a different validator", async () => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(Response.json({ username: "alice" }, { headers: { ETag: '"old"' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 304, headers: { ETag: '"other"' } }));
+    const client = createPublicProfileGatewayClient("https://gateway.example", fetchImpl);
+    await client.shell("alice");
+    await expect(client.shell("alice")).rejects.toThrow("PUBLIC_PROFILE_304");
+  });
+
+  it.each([403, 404, 429, 503])("forgets validators after a %i, including child pages", async (status) => {
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(Response.json({ appLists: [{ documentId: "old" }] }, { headers: { ETag: '"old"' } }))
+      .mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const client = createPublicProfileGatewayClient("https://gateway.example", fetchImpl);
+    await client.detail("alice", "apps", "tools");
+    await expect(client.shell("alice")).rejects.toMatchObject({ status });
+    await expect(client.detail("alice", "apps", "tools")).rejects.toThrow("PUBLIC_PROFILE_304");
+    expect(fetchImpl.mock.calls[2][1].headers).not.toHaveProperty("If-None-Match");
+  });
+
+  it("a delayed page cannot restore a category after a newer denial", async () => {
+    let release!: (value: Response) => void;
+    const fetchImpl = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const client = createPublicProfileGatewayClient("https://gateway.example", fetchImpl);
+    const stale = client.categoryPage("alice", "apps", { cursor: "o12" });
+    await expect(client.category("alice", "apps", undefined, true)).rejects.toThrow("PUBLIC_PROFILE_404");
+    release(Response.json({ appLists: [{ documentId: "old" }] }, { headers: { ETag: '"stale"' } }));
+    await expect(stale).rejects.toThrow("PUBLIC_PROFILE_ABORTED");
+    await expect(client.categoryPage("alice", "apps", { cursor: "o12" })).rejects.toThrow("PUBLIC_PROFILE_304");
+  });
+
+  it("a later visit never joins an old in-flight prefetch", async () => {
+    let release!: (value: Response) => void;
+    const fetchImpl = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve; }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }));
+    const client = createPublicProfileGatewayClient("https://gateway.example", fetchImpl);
+    const prefetch = client.category("alice", "apps").catch(error => error);
+    await Promise.resolve();
+    const opening = client.category("alice", "apps");
+    release(Response.json({ appLists: [{ documentId: "old" }] }));
+    await expect(opening).rejects.toThrow("PUBLIC_PROFILE_404");
+    await prefetch;
   });
 
   it("asks the gateway to bypass its cache for creator revalidation", async () => {
@@ -104,7 +183,7 @@ describe("public profile gateway client", () => {
 });
 
 const nativeGamesPage={version:'explorers-manual-games-page/v1',gameLists:[],topPicks:[],nextCursor:null};
-it('Games never exposes warm cached privacy authority and clears a fresh denied page',async()=>{const fetchImpl=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(nativeGamesPage),{status:200,headers:{etag:'"games-v1"'}})).mockResolvedValueOnce(new Response('{}',{status:404}));const client=createPublicProfileGatewayClient('https://localtunes.example',fetchImpl);expect(await client.category('owner','games')).toMatchObject({gameLists:[]});expect(client.peekCategory('owner','games')).toBeUndefined();await expect(client.category('owner','games')).rejects.toThrow('PUBLIC_PROFILE_404');});
+it('Games never exposes warm cached privacy authority and clears a fresh denied page',async()=>{const fetchImpl=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(nativeGamesPage),{status:200,headers:{etag:'"games-v1"'}})).mockResolvedValueOnce(new Response('{}',{status:404}));const client=createPublicProfileGatewayClient('https://localtunes.example',fetchImpl);expect(await client.category('owner','games')).toMatchObject({gameLists:[]});await expect(client.category('owner','games')).rejects.toThrow('PUBLIC_PROFILE_404');});
 it('Games strict public projection rejects provider-fact forgery and old compatibility empty responses',async()=>{for(const page of [{gameLists:[]},{...nativeGamesPage,authority:true}]){const client=createPublicProfileGatewayClient('https://localtunes.example',vi.fn().mockResolvedValue(new Response(JSON.stringify(page),{status:200})));await expect(client.category('owner','games')).rejects.toThrow();}});
 it('Games bounded response denies oversized bytes before JSON projection',async()=>{const client=createPublicProfileGatewayClient('https://localtunes.example',vi.fn().mockResolvedValue(new Response('x'.repeat(4*1024*1024+1),{status:200})));await expect(client.category('owner','games')).rejects.toThrow('PUBLIC_PROFILE_READ_LIMIT');});
 it('Games caller abort settles a stalled native body even when stream cancellation never acknowledges',async()=>{

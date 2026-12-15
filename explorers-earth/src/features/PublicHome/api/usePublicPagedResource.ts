@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { PublicAccountShellContext } from "./publicAccountShellContext";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePublicRevalidation } from "./usePublicRevalidation";
-import { PUBLIC_PROFILE_PAGE_SIZE, validatePublicPageSize, type PublicProfilePageSize } from "./publicProfilePagination";
+import { bindPublicPageRevision, type PublicPageRevision, PUBLIC_PROFILE_PAGE_SIZE, validatePublicPageSize, type PublicProfilePageSize } from "./publicProfilePagination";
 
 export type PublicPagePayload = Record<string, unknown[]>;
 export type PublicPageContinuation = {
@@ -20,18 +21,16 @@ export type PublicPagedOptions = {
   scope: string | undefined;
   enabled: boolean;
   readFirst: (signal: AbortSignal, bypassCache: boolean) => Promise<unknown>;
+  /** Rebuild cursors and previews only after the new page has passed the revision check. */
+  prepareFirst?: (page: unknown, signal: AbortSignal, bypassCache: boolean) => unknown | Promise<unknown>;
   readNext: (offset: number, signal: AbortSignal, bypassCache: boolean) => Promise<unknown>;
-  peek?: () => PublicPagePayload | undefined;
   readRows: (data: PublicPagePayload) => unknown[];
   readHasMore?: (data: PublicPagePayload) => boolean;
   merge: (previous: PublicPagePayload, next: PublicPagePayload) => PublicPagePayload;
   refreshVersion?: number;
   bypassFirst?: boolean;
-  showLoadingOnRevalidation?: boolean;
-  retainOnFirst?: boolean;
-  restartOnConflict?: boolean;
   cursorTraversal?: boolean;
-  /** Re-read the first page on focus / every 60 s while visible, silently. Default off. */
+  /** Recheck on return and every minute while visible. The navigation menu uses shell counts instead. */
   revalidate?: boolean;
 };
 type Snapshot = Omit<PublicPagedState, "loadMore" | "refetch"> & { scope: string | undefined; partialError: Error | null };
@@ -39,13 +38,14 @@ type Request = { controller: AbortController; settle: () => void };
 const empty = (scope: string | undefined, loading = false): Snapshot => ({
   scope, data: undefined, loading, error: null, partialError: null, hasMore: false, loadingMore: false, loadMoreError: null,
 });
-const blocking = (error: unknown) => error instanceof Error && /^PUBLIC_PROFILE_(401|403|404)$/.test(error.message);
+const localLimit = (error: unknown) => error instanceof Error && /^PUBLIC_PROFILE_(READ|PAGINATION)_LIMIT$/.test(error.message);
 
 export function canContinuePublicTraversal(offset:number,cursorTraversal=false):boolean {return Number.isSafeInteger(offset)&&offset>=0&&(cursorTraversal||offset<=99999);}
 
 export function usePublicPagedResource(options: PublicPagedOptions): PublicPagedState {
+  const shell = useContext(PublicAccountShellContext);
   const pageSize = options.pageSize ?? PUBLIC_PROFILE_PAGE_SIZE;
-  options = { ...options, scope: options.scope ? `${options.scope}\u0000${pageSize}` : undefined };
+  options = { ...options, enabled: options.enabled && (!shell || shell.identity.status === "ready"), scope: options.scope ? `${options.scope}\u0000${pageSize}` : undefined };
   const callbacks = useRef(options);
   // Only committed renders can replace the visible scope's readers. A suspended
   // transition must not redirect actions on the still-visible previous profile.
@@ -56,6 +56,7 @@ export function usePublicPagedResource(options: PublicPagedOptions): PublicPaged
   const generation = useRef(0);
   const request = useRef<Request>();
   const offset = useRef(0);
+  const revision = useRef<PublicPageRevision>({});
   const bypassGeneration = useRef(false);
 
   const publish = useCallback((value: Snapshot) => {
@@ -76,13 +77,13 @@ export function usePublicPagedResource(options: PublicPagedOptions): PublicPaged
     if (!mounted.current || !config.enabled || !scope) return Promise.resolve();
     if (!first && (request.current || current.current.scope !== scope || !current.current.hasMore || !current.current.data)) return Promise.resolve();
     if (first && silent && request.current) return Promise.resolve();
+    const priorDigest = revision.current.digest;
     if (first) {
       cancel();
-      offset.current = 0;
-      bypassGeneration.current = bypass;
+      revision.current = {};
     }
     const token = generation.current;
-    const requestedOffset = offset.current;
+    const requestedOffset = first ? 0 : offset.current;
     const previous = current.current.scope === scope ? current.current : empty(scope);
     if (!first && !canContinuePublicTraversal(requestedOffset,config.cursorTraversal)) {
       publish({ ...previous, loadMoreError: new Error("PUBLIC_PROFILE_PAGINATION_LIMIT") });
@@ -90,6 +91,7 @@ export function usePublicPagedResource(options: PublicPagedOptions): PublicPaged
     }
 
     const controller = new AbortController();
+    bindPublicPageRevision(controller.signal, revision.current);
     let settle!: () => void;
     const settled = new Promise<void>((resolve) => { settle = resolve; });
     const pending = { controller, settle };
@@ -104,28 +106,33 @@ export function usePublicPagedResource(options: PublicPagedOptions): PublicPaged
       return { data, rows };
     };
 
-    const dropOnFirst = first && !silent && config.retainOnFirst === false;
-    let retained = dropOnFirst ? undefined : previous.data;
-    let retainedPartialError = dropOnFirst ? null : previous.partialError;
-    if (first && !bypass && !retained && config.peek) {
-      try {
-        const cached = config.peek();
-        if (cached !== undefined) {
-          const { data, rows } = validate(cached);
-          retained = config.merge(data, data);
-          if (rows.includes(null)) retainedPartialError = new Error("PUBLIC_PROFILE_PARTIAL_RESPONSE");
-        }
-      } catch { /* Invalid cached data must never become visible. Revalidate it. */ }
-    }
-    publish(first
-      ? { ...empty(scope), data: retained, partialError: retainedPartialError, loading: silent ? retained === undefined : (config.showLoadingOnRevalidation ?? true) || retained === undefined }
-      : { ...previous, loadingMore: true, loadMoreError: null });
+    // An uninterrupted display can stay visible during a background poll.
+    // A return visit or invalidation always starts with an empty display.
+    const keepVisible = silent && previous.data !== undefined;
+    if (!first) publish({ ...previous, loadingMore: true, loadMoreError: null });
+    else if (!keepVisible) publish(empty(scope, true));
     const bypassCache = first ? bypass : bypassGeneration.current || previous.loadMoreError !== null;
     void (async () => {
+      let receivedPage = false;
       try {
         const requestedSize = validatePublicPageSize(config.pageSize ?? PUBLIC_PROFILE_PAGE_SIZE);
-        const value = await (first ? config.readFirst(controller.signal, bypassCache) : config.readNext(requestedOffset, controller.signal, bypassCache));
+        let value = await (first ? config.readFirst(controller.signal, bypassCache) : config.readNext(requestedOffset, controller.signal, bypassCache));
         if (!isCurrent()) return;
+        if (first) {
+          // A server-confirmed unchanged traversal keeps the same rows, scroll
+          // position, cursor map and byte budget. A missing digest proves nothing.
+          if (keepVisible && priorDigest && revision.current.digest === priorDigest) {
+            validate(value);
+            return;
+          }
+          bypassGeneration.current = bypass;
+          if (config.prepareFirst) {
+            if (keepVisible) publish(empty(scope, true));
+            value = await config.prepareFirst(value, controller.signal, bypassCache);
+            if (!isCurrent()) return;
+          }
+        }
+        receivedPage = true;
         const { data, rows } = validate(value);
         // Raw null slots are evidence of missing data even after merge filters them.
         // A continuation keeps that evidence; only a first-page replacement resets it.
@@ -137,14 +144,14 @@ export function usePublicPagedResource(options: PublicPagedOptions): PublicPaged
         publish({ ...empty(scope), data: merged, partialError, hasMore: config.readHasMore ? config.readHasMore(data) : rows.length === requestedSize });
       } catch (error: unknown) {
         if (!isCurrent()) return;
-        if (!first && config.restartOnConflict && error instanceof Error && error.message==='PUBLIC_PROFILE_409') {
+        if (!first && error instanceof Error && error.message==='PUBLIC_PROFILE_409') {
           publish(empty(scope));
           if(request.current===pending)request.current=undefined;
           void start(true,true);
         }
-        else if (blocking(error)) publish({ ...empty(scope), error });
-        else if (first && silent) publish({ ...previous, loading: false });
-        else if (first) publish({ ...empty(scope), data: retained, partialError: retainedPartialError, error });
+        // Local limits and malformed rows can report a continuation error. A failed gateway
+        // request has no visibility decision, so abandon the whole traversal.
+        else if (first || (!receivedPage && !localLimit(error)) || (error instanceof Error && error.message === "PUBLIC_PROFILE_404")) publish({ ...empty(scope), error });
         else publish({ ...previous, loadingMore: false, loadMoreError: error });
       } finally {
         if (request.current === pending) request.current = undefined;
@@ -166,12 +173,20 @@ export function usePublicPagedResource(options: PublicPagedOptions): PublicPaged
   }, [options.scope, options.enabled, options.refreshVersion, cancel, publish, start]);
 
   const loadMore = useCallback(() => start(false), [start]);
-  // Silent revalidation re-reads only the first page, so it is skipped once the visitor has paged
-  // further (their extra pages would be dropped) or while a read is in flight.
-  usePublicRevalidation(() => {
-    if (request.current || offset.current > (callbacks.current.pageSize ?? PUBLIC_PROFILE_PAGE_SIZE)) return;
-    void start(true, false, true);
-  }, Boolean(options.revalidate && options.enabled && options.scope));
+  usePublicRevalidation((trigger) => {
+    const background = trigger === "interval";
+    // The shell closes its child routes on resume and checks them in order.
+    // Starting another page request before it resolves would immediately abort.
+    if (!background && shell) return;
+    if (trigger === "suspend") {
+      cancel();
+      publish(empty(callbacks.current.scope, true));
+      return;
+    }
+    // Recheck page one even after scrolling. A foreground return always
+    // cancels earlier work, including pages still in flight.
+    void start(true, false, background);
+  }, Boolean(options.revalidate !== false && options.enabled && options.scope));
   const refetch = useCallback(() => start(true, true), [start]);
   // Effects run after render: never expose another scope's data in that gap.
   // An idle snapshot (published while disabled) is not a settled read: once enabled it is

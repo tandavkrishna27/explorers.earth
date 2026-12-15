@@ -11,7 +11,7 @@ import {placeDisplayFieldsSchema} from '../../shared/explorersPlaceContract';
 import {readMovieEntity,readMovieContext,readMovieTerms,effectiveMovieDetails} from '../repositories/movieCatalogRepository';
 import {readBookCovers} from '../repositories/bookCovers';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod/v3';
 import { publicContentRequestSchema, type PublicContentPage, type PublicContentRequest,
   type PublicCollectionSummary, type PublicRecommendationSummary } from '../../shared/explorersPublicContentContract';
@@ -21,7 +21,7 @@ import { normalizeRichNote } from './richNote';
 import {publicSearchRequestSchema,publicSearchPageSchema,publicCollectionByIdSchema} from '../../shared/explorersSearchContract';
 import {contentIdSchema} from '../../shared/explorersContract';
 import {readBookEntity,readBookContext,effectiveBookDetails} from '../repositories/bookCatalogRepository';
-import {SearchQuery,SearchFailure,searchError,publicAccountGate,publicCollectionGate} from './searchQuery';
+import {SearchQuery,SearchFailure,searchError} from './searchQuery';
 
 export class PublicContentFailure extends Error {
   constructor(readonly status:400|409|413) {super(status===400?'Invalid public content request':status===413?'Public detail exceeds the response bound':'Collection changed; restart pagination');}
@@ -45,6 +45,41 @@ function effectiveTitle(row:any) {
  else if(row.content_category!=='books'&&Object.keys(overrides.data).some(k=>k!=='title'))throw new PublicContentFailure(400);
  return Object.hasOwn(overrides.data,'title')?overrides.data.title:title.data;
 }
+type GuestScope = { id:string; guest_revision:string; category_revision:string };
+
+async function guestScope(db:PoolClient,handle:string,category:string):Promise<GuestScope|undefined> {
+  const {rows:[scope]}=await db.query<GuestScope>(`SELECT a.id,a.guest_revision,coalesce(cs.revision::text,'0') AS category_revision
+    FROM public.guest_creator_accounts a
+    JOIN account_category_settings s ON s.account_id=a.id AND s.category=$2 AND s.is_public
+    LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category=s.category
+    WHERE a.handle_key=$1`,[handle,category]);
+  return scope;
+}
+
+function scopeRevision(scope:GuestScope) {
+  return `${scope.category_revision}:${scope.guest_revision}`;
+}
+
+// Recheck the bounded result (including the lookahead row) against a fresh
+// statement snapshot. A recommendation may be valid through a different list,
+// so a scoped request must also retain this specific membership and parent.
+async function recommendationsStillVisible(db:PoolClient, category:string, account:string|null, collection:string|null, ids:string[]) {
+  if(!collection&&!ids.length)return true;
+  const {rows:[result]}=await db.query<{visible:boolean}>(`SELECT
+    ($3::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM public.guest_collections c
+      WHERE c.id=$3 AND c.category=$1 AND ($2::uuid IS NULL OR c.account_id=$2)
+    )) AND cardinality($4::uuid[]) = (
+      SELECT count(*) FROM public.guest_recommendations r
+      WHERE r.id=ANY($4) AND r.category=$1 AND ($2::uuid IS NULL OR r.account_id=$2)
+        AND ($3 IS NULL OR EXISTS (
+          SELECT 1 FROM collection_items ci WHERE ci.collection_id=$3 AND ci.recommendation_id=r.id
+            AND ci.account_id=r.account_id AND ci.category=r.category
+        ))
+    ) AS visible`,[category,account,collection,ids]);
+  return result?.visible===true;
+}
+
 /** Live public pages, never a complete-set owner read. Each page has one consistent database snapshot. */
 export class PublicContentService {
   private readonly key:Buffer;
@@ -90,11 +125,12 @@ export class PublicContentService {
     const row=(await db.query(`SELECT c.id,c.category,${size} AS item_bytes,
      CASE WHEN ${size}<=32768 THEN c.title END AS title,CASE WHEN ${size}<=32768 THEN c.slug END AS slug,
      CASE WHEN ${size}<=32768 THEN c.description END AS description,CASE WHEN ${size}<=32768 THEN c.heading END AS heading
-     FROM collections c JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
-     WHERE c.id=$1 AND ${publicAccountGate} AND ${publicCollectionGate}`,[parsed.data])).rows[0];
+     FROM public.guest_collections c WHERE c.id=$1`,[parsed.data])).rows[0];
     if(row&&Number(row.item_bytes)>32768)throw new SearchFailure(413,'Collection exceeds read bound');
     const result=row?publicCollectionByIdSchema.parse({id:row.id,category:row.category,title:row.title,slug:row.slug,description:row.description,heading:row.heading}):undefined;
-    await db.query('COMMIT');return result;
+    await db.query('COMMIT');
+    if(result&&!(await db.query('SELECT 1 FROM public.guest_collections WHERE id=$1',[parsed.data])).rows.length)return undefined;
+    return result;
    }catch(error){await db.query('ROLLBACK');searchError(error);}finally{db.release();}
   }
   async searchRecommendations(raw:unknown){
@@ -102,15 +138,25 @@ export class PublicContentService {
    const input=parsed.data,query=new SearchQuery(this.key.toString('hex')),db=await this.pool.connect();
    try{
     await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout = '2000ms'");
-    let account:string|null=null,revision:string|null=null;
-    if(input.creatorHandle){const row=(await db.query(`SELECT a.id FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category=$2 WHERE a.handle_key=$1 AND ${publicAccountGate}`,[input.creatorHandle,input.category])).rows[0];if(!row)throw new SearchFailure(404,'Resource unavailable');account=row.id;
-     revision=(await db.query("SELECT coalesce((SELECT revision::text FROM account_category_content_state WHERE account_id=$1 AND category=$2),'0') AS revision",[account,input.category])).rows[0].revision;
-    }
-    if(input.collectionId&&!(await db.query(`SELECT c.id FROM collections c JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category WHERE c.id=$1 AND c.category=$2 AND ($3::uuid IS NULL OR c.account_id=$3) AND ${publicAccountGate} AND ${publicCollectionGate}`,[input.collectionId,input.category,account])).rows.length)throw new SearchFailure(404,'Resource unavailable');
+    const scope=input.creatorHandle?await guestScope(db,input.creatorHandle,input.category):undefined;
+    if(input.creatorHandle&&!scope)throw new SearchFailure(404,'Resource unavailable');
+    const account=scope?.id??null,revision=scope?scopeRevision(scope):null;
+    if(input.collectionId&&!(await db.query(`SELECT id FROM public.guest_collections
+      WHERE id=$1 AND category=$2 AND ($3::uuid IS NULL OR account_id=$3)`,[input.collectionId,input.category,account])).rows.length)
+      throw new SearchFailure(404,'Resource unavailable');
     const binding=query.binding(input,account),cursor=query.decode(input.cursor);query.validate(cursor,binding,account,revision);
     const issued=cursor?.issued??Date.now(),expires=cursor?.expires??issued+600000;
-    const result=publicSearchPageSchema.parse(query.page(await query.rows(db,input,account,cursor),input,{version:'explorers-search/v1',scope:'public',consistency:account?'category-fenced':'live',expiresAt:expires},{v:1,binding,account,revision,issued,expires}));
-    await db.query('COMMIT');return result;
+    const rows=await query.rows(db,input,account,cursor);
+    const result=publicSearchPageSchema.parse(query.page(rows,input,{version:'explorers-search/v1',scope:'public',consistency:account?'category-fenced':'live',expiresAt:expires},{v:1,binding,account,revision,issued,expires}));
+    await db.query('COMMIT');
+    if(input.creatorHandle){
+      const current=await guestScope(db,input.creatorHandle,input.category);
+      if(!current||current.id!==account)throw new SearchFailure(404,'Resource unavailable');
+      if(scopeRevision(current)!==revision)throw new SearchFailure(409,'Content changed; restart pagination');
+    }
+    if(!await recommendationsStillVisible(db,input.category,account,input.collectionId??null,rows.map(row=>row.id)))
+      throw new SearchFailure(409,'Content changed; restart pagination');
+    return result;
    }catch(error){await db.query('ROLLBACK');if(error instanceof SearchFailure&&error.status===422)throw new SearchFailure(400,error.message);searchError(error);}finally{db.release();}
   }
   private binding(input:PublicContentRequest) {return JSON.stringify([input.username,input.category,input.slug??null,input.limit,input.category==='places'&&input.slug!==undefined?'pinBucket,sortPosition,id/places-v1':'display_order,id/v1']);}
@@ -132,13 +178,12 @@ export class PublicContentService {
     const input=parsed.data,db=await this.pool.connect();
     try {
       await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-      const eligible=`FROM recommendations r JOIN collection_items ci ON ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category
-        JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
-        JOIN creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
-        JOIN entities e ON e.id=r.entity_id ${overrideJoin} WHERE a.handle_key=$1 AND r.category=$2 AND ${listSlugPredicate('c','$3')} AND r.id=$4
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public
-        AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published' AND NOT c.is_sample
-        AND r.archived_at IS NULL AND r.publication_state='published' AND NOT r.is_sample`;
+      const eligible=`FROM public.guest_recommendations r
+        JOIN collection_items ci ON ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category
+        JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
+        JOIN public.guest_creator_accounts a ON a.id=r.account_id
+        JOIN entities e ON e.id=r.entity_id ${overrideJoin}
+        WHERE a.handle_key=$1 AND r.category=$2 AND ${listSlugPredicate('c','$3')} AND r.id=$4`;
       const values=[input.username,input.category,input.slug,input.id];
       const size=(await db.query(`SELECT coalesce(octet_length(r.note::text),0) AS bytes,${titleBytes} AS title_bytes ${eligible}`,values)).rows[0];
       if(!size){await db.query('COMMIT');return undefined;}
@@ -147,7 +192,8 @@ export class PublicContentService {
       const book=row.kind==='book'?await readBookEntity(db,row.entity_id):undefined;const movie=row.kind==='movie'&&(await db.query('SELECT 1 FROM movie_entity_details WHERE entity_id=$1',[row.entity_id])).rowCount?await readMovieEntity(db,row.entity_id):undefined;
       const value=publicRecommendationDetailSchema.parse({version:'explorers-public-content/v1',recommendation:{id:row.id,title:effectiveTitle(row),kind:row.kind,userRating:row.user_rating,note:normalizeRichNote(row.note),...(row.kind==='game'?{gamePresentation:await readManualGamePresentation(db,row.id,row.account_id)}:{}),...(book?{bookCovers:await readBookCovers(db,row.id),bookDetails:effectiveBookDetails(book.details,displayOverridesReadSchema.parse(row.display_values??{})),bookContext:await readBookContext(db,row.id,row.account_id)}:{}),...(movie?{movieDetails:effectiveMovieDetails(movie.details,displayOverridesReadSchema.parse(row.display_values??{})),movieContext:await readMovieContext(db,row.id,row.account_id),movieTerms:await readMovieTerms(db,row.id,row.account_id),providerMedia:await readMovieProviderMedia(db,row.id,row.account_id)}:{})}});
       if(Buffer.byteLength(JSON.stringify(value))>4*1024*1024)throw new PublicContentFailure(413);
-      await db.query('COMMIT');return value;
+      await db.query('COMMIT');
+      return (await db.query(`SELECT 1 ${eligible}`,values)).rows.length?value:undefined;
     }catch(error){await db.query('ROLLBACK');if((error as {status?:number}).status===413)throw new PublicContentFailure(413);throw error;}finally{db.release();}
   }
   async page(raw:unknown):Promise<PublicContentPage<PublicCollectionSummary|PublicRecommendationSummary>|undefined> {
@@ -158,43 +204,45 @@ export class PublicContentService {
     try {
       await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
       if(input.category==='places')await db.query("SET LOCAL statement_timeout='2000ms'");
-      const account=(await db.query(`SELECT a.id FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category=$2
-        WHERE a.handle_key=$1 AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`,[input.username,input.category])).rows[0];
+      const account=await guestScope(db,input.username,input.category);
       if(!account) {await db.query('COMMIT');return undefined;}
       if(cursor&&cursor.account!==account.id) throw new PublicContentFailure(400);
-      let revision:string|null=null,rows:any[],placePins:PublicContentPage<never>['placePins'];
+      // Category pages remain live across owner edits, but a moderation change
+      // invalidates both list and child continuations independently of edits.
+      let revision=account.guest_revision,collectionId:string|null=null,rows:any[],placePins:PublicContentPage<never>['placePins'];
       if(input.slug!==undefined) {
-        const collection=(await db.query(`SELECT c.id,c.revision::text FROM collections c WHERE c.account_id=$1 AND c.category=$2 AND ${listSlugPredicate('c','$3')}
-          AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published' AND NOT c.is_sample`,[account.id,input.category,input.slug])).rows[0];
+        const collection=(await db.query(`SELECT c.id,c.revision::text FROM public.guest_collections c
+          WHERE c.account_id=$1 AND c.category=$2 AND ${listSlugPredicate('c','$3')}`,[account.id,input.category,input.slug])).rows[0];
         if(!collection) {await db.query('COMMIT');return undefined;}
-        const categoryState=(await db.query("SELECT coalesce((SELECT revision::text FROM account_category_content_state WHERE account_id=$1 AND category=$2),'0') revision",[account.id,input.category])).rows[0];
-        revision=`${collection.revision}:${categoryState.revision}`;if(cursor&&cursor.revision!==revision) throw new PublicContentFailure(409);
+        collectionId=collection.id;
+        revision=`${collection.revision}:${scopeRevision(account)}`;
+        if(cursor&&cursor.revision!==revision) throw new PublicContentFailure(409);
         if(input.category==='places'){
           const bucket=placePinBucket(),position=placeSortPosition('ci');
           const observation=await readPublicPlaceEligibility(db,account.id,collection.id);
           if(cursor&&cursor.eligibilityFingerprint!==observation.eligibilityFingerprint)throw new PublicContentFailure(409);
-          placePins=publicPlacePinsReadSchema.parse({collectionId:collection.id,collectionRevision:collection.revision,categoryContentRevision:categoryState.revision,...observation});
+          placePins=publicPlacePinsReadSchema.parse({collectionId:collection.id,collectionRevision:collection.revision,categoryContentRevision:account.category_revision,...observation});
           rows=(await db.query(`SELECT r.id,r.entity_id,${boundedTitle},e.kind,r.user_rating,${position} AS display_order,${bucket} AS pin_bucket FROM collection_items ci
-            JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
+            JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
             JOIN entities e ON e.id=r.entity_id ${overrideJoin} ${placePinJoin('ci')}
             WHERE ci.collection_id=$1 AND ci.account_id=$2 AND ci.category=$3 AND r.archived_at IS NULL AND r.publication_state='published' AND NOT r.is_sample AND ${publicPlaceSuppressionGate}
             AND ($4::integer IS NULL OR (${bucket},${position},r.id)>($4,$5::bigint,$6::uuid)) ORDER BY ${bucket},${position},r.id LIMIT $7`,
             [collection.id,account.id,input.category,cursor?.pinBucket??null,cursor?.order??null,cursor?.id??null,input.limit+1])).rows;
         }else{
           rows=(await db.query(`SELECT r.id,${boundedTitle},e.kind,r.user_rating,ci.display_order FROM collection_items ci
-            JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
+            JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
             JOIN entities e ON e.id=r.entity_id ${overrideJoin}
             WHERE ci.collection_id=$1 AND ci.account_id=$2 AND ci.category=$3 AND r.archived_at IS NULL AND r.publication_state='published' AND NOT r.is_sample
             AND ($4::integer IS NULL OR (ci.display_order,r.id)>($4,$5::uuid)) ORDER BY ci.display_order,r.id LIMIT $6`,
             [collection.id,account.id,input.category,cursor?.order??null,cursor?.id??null,input.limit+1])).rows;
         }
       } else {
-        if(cursor&&cursor.revision!==null) throw new PublicContentFailure(400);
-        rows=(await db.query(`SELECT id,title,slug,description,heading,display_order FROM collections WHERE account_id=$1 AND category=$2
-          AND archived_at IS NULL AND visibility='public' AND publication_state='published' AND NOT is_sample
+        if(cursor&&cursor.revision!==revision) throw new PublicContentFailure(409);
+        rows=(await db.query(`SELECT id,title,slug,description,heading,display_order FROM public.guest_collections WHERE account_id=$1 AND category=$2
           AND ($3::integer IS NULL OR (display_order,id)>($3,$4::uuid)) ORDER BY display_order,id LIMIT $5`,
           [account.id,input.category,cursor?.order??null,cursor?.id??null,input.limit+1])).rows;
       }
+      const observedIds=rows.map(row=>row.id);
       const hasMore=rows.length>input.limit;rows=rows.slice(0,input.limit);const last=rows.at(-1);
       const result:PublicContentPage<PublicCollectionSummary|PublicRecommendationSummary>={version:'explorers-public-content/v1',
         items:rows.map(row=>input.slug!==undefined?publicRecommendationSummarySchema.parse({id:row.id,title:effectiveTitle(row),kind:row.kind,userRating:row.user_rating}):
@@ -203,6 +251,11 @@ export class PublicContentService {
       if(placePins&&Buffer.byteLength(JSON.stringify(result),'utf8')>4*1024*1024)throw new PublicContentFailure(413);
       await db.query('COMMIT');
       if(placePins&&!await publicPlaceRowsStillEligible(this.pool,account.id,rows.map(row=>({id:row.id,entityId:row.entity_id,collectionId:placePins!.collectionId})),[placePins],db))return undefined;
+      const current=await guestScope(db,input.username,input.category);
+      if(!current||current.id!==account.id)return undefined;
+      if(scopeRevision(current)!==scopeRevision(account))throw new PublicContentFailure(409);
+      if(collectionId&&!placePins&&!await recommendationsStillVisible(db,input.category,account.id,collectionId,observedIds))
+        throw new PublicContentFailure(409);
       return result;
     } catch(error) {await db.query('ROLLBACK');if(error instanceof PublicPlaceRestartConflict)throw new PublicContentFailure(409);throw input.category==='places'?publicPlaceReadFailure(error):error;} finally {db.release();}
   }
