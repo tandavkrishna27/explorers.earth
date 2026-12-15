@@ -3,6 +3,7 @@
 // fixture and the contract tests.
 import type { SpawnSyncOptions } from "node:child_process";
 
+export const PERMITTED_GLOBAL_ROLES: readonly string[];
 export type RunCommand = (file: string, args: string[], options?: SpawnSyncOptions & { encoding?: string }) => any;
 export interface Command { file: string; args: string[] }
 export interface TarEntry { name: string; bytes: Buffer; mode?: number; uid?: number; gid?: number; mtime?: number }

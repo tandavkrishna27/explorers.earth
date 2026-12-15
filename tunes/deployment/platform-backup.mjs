@@ -667,8 +667,8 @@ export function resolveRunningImage(project, run = runCommand) {
   return { digest, commit: revision };
 }
 
-const PERMITTED_GLOBAL_ROLES = ["music_runtime", "app_enrichment_worker", "app_enrichment_worker_owner",
-  "app_enrichment_retention", "app_enrichment_retention_owner"];
+export const PERMITTED_GLOBAL_ROLES = ["music_runtime", "app_enrichment_worker", "app_enrichment_worker_owner",
+  "app_enrichment_retention", "app_enrichment_retention_owner", "phase1_delivery"];
 
 /* --------------------------------------------------------------- entry point */
 

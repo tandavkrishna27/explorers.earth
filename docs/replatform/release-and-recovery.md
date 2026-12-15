@@ -68,7 +68,7 @@ Gated on GitHub access only for the deploy credentials (`EXPLORERS_DEPLOY_*` sec
 
 1. A new host with Docker, Docker Compose v2, nginx, curl and Node 24.
 2. Restore `host/configuration.tar` from the newest backup to `/` on the new host (it holds `/opt/explorers/production.env`, `production.compose.yml` and the secret files with their modes and numeric owners). Check `root:root 0600` on each.
-3. `docker compose … up -d postgres`, wait healthy, then restore the dump as in steps 3-5 above **into `DB_NAME` directly** (the database is new and empty). The four `app_enrichment_*` roles and `music_runtime` must exist first: create them exactly as `planRoleBootstrap` does from `database/globals.sql`.
+3. `docker compose … up -d postgres`, wait healthy, then restore the dump as in steps 3-5 above **into `DB_NAME` directly** (the database is new and empty). Create the manifest's declared capability roles before restoring the dump, following `planRoleBootstrap` and `database/globals.sql`. These include `music_runtime`, the four `app_enrichment_*` roles and, from migration 0076, `phase1_delivery`. Keep the delivery role NOLOGIN with no members. If a post-0076 backup omits that capability, take a fresh backup with the corrected tooling before relying on it. Preserve the old archive unchanged.
 4. Set `EXPLORERS_MAINTENANCE_PAUSED=RESTORE_IN_PROGRESS` in `explorers-production` before running `explorers.yml`. Its backup and gate run against the restored database and its migration gate provisions the runtime login password from the secret file. Verify the restored system and resume maintenance as in steps 8 and 9 above.
 5. Install the cron fragment and verify the next scheduled backup.
 

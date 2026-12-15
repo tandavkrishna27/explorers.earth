@@ -105,22 +105,21 @@ export function parseDrillCommand(args: string[]): DrillCommand {
 
 /* ------------------------------------------------------------ role bootstrap */
 
-/** The only capability roles a restore may create. Five NOLOGIN roles, nothing
- *  more: music_runtime from migrations/0010, and the four Apps roles that
- *  prepareAppWorkerCustody creates around 0056 and that 0056 then asserts exist
- *  with exact attributes. */
+/** Only restore known NOLOGIN capabilities declared by the backup. */
 export const PERMITTED_RESTORE_ROLES = [
   "music_runtime",
   "app_enrichment_worker",
   "app_enrichment_worker_owner",
   "app_enrichment_retention",
   "app_enrichment_retention_owner",
+  "phase1_delivery",
 ] as const;
 
 /** prepareAppWorkerCustody creates the four Apps roles NOINHERIT; 0010 creates
  *  music_runtime with INHERIT. Getting this wrong fails the Apps capability matrix. */
 const ROLE_INHERITANCE: Record<string, "INHERIT" | "NOINHERIT"> = {
   music_runtime: "INHERIT",
+  phase1_delivery: "INHERIT", // migration 0076 uses the PostgreSQL default
   app_enrichment_worker: "NOINHERIT",
   app_enrichment_worker_owner: "NOINHERIT",
   app_enrichment_retention: "NOINHERIT",
@@ -619,15 +618,30 @@ export async function runRestoreDrill(argv: string[], environment: Record<string
         `SELECT (SELECT count(*)::int FROM auth_user) AS users, (SELECT count(*)::int FROM auth_session) AS sessions,
            (SELECT count(*)::int FROM creator_accounts) AS accounts`)).rows[0];
       proofs.identity = { authUsers: counts.users, authSessions: counts.sessions, creatorAccounts: counts.accounts };
-      const session = (await ownerPool!.query<{ token: string }>(
-        "SELECT token FROM auth_session WHERE expires_at > now() ORDER BY updated_at DESC LIMIT 1")).rows[0];
-      if (session) {
+      // Probe both account shapes. Never create a profile to authenticate a restored login.
+      const sessions = (await ownerPool!.query<{ token: string; user_id: string; account_id: string | null }>(`
+        SELECT DISTINCT ON (b.account_id IS NULL) s.token, s.user_id, b.account_id
+        FROM auth_session s LEFT JOIN initial_account_bindings b ON b.user_id=s.user_id
+        WHERE s.expires_at > now()
+        ORDER BY (b.account_id IS NULL), s.updated_at DESC, s.id`)).rows;
+      for (const session of sessions) {
         const cookie = signSessionCookie(auth.context.authCookies.sessionToken.name, session.token, auth.secret);
-        const me = await fetch(`${baseUrl}/api/explorers/v1/me`, { headers: { cookie }, signal: AbortSignal.timeout(15_000) });
-        await me.arrayBuffer();
-        if (me.status !== 200) throw new Error(`a restored session did not authenticate with the restored secret: ${me.status}`);
-        log({ phase: "probe", restoredSessionAuthenticated: true });
-      } else {
+        const probe = (path: string) => fetch(baseUrl + "/api/explorers/v1/" + path, {
+          headers: { cookie }, redirect: "error", signal: AbortSignal.timeout(15_000),
+        });
+        const response = await probe("viewer");
+        if (response.status !== 200) throw new Error("Restored session authentication failed: " + response.status);
+        const viewer = await response.json() as { loginId: string; publisherId: string | null };
+        if (viewer.loginId !== session.user_id || viewer.publisherId !== session.account_id)
+          throw new Error("Restored session identity mismatch");
+        if (session.account_id) {
+          const me = await probe("me");
+          if (me.status !== 200 || (await me.json() as { account?: { id?: string } }).account?.id !== session.account_id)
+            throw new Error("Restored publisher mismatch");
+        }
+        log({ phase: "probe", restoredSessionAuthenticated: true, publisher: !!session.account_id });
+      }
+      if (!sessions.length) {
         log({ phase: "probe", restoredSessionAuthenticated: false, reason: "the backup holds no unexpired session" });
       }
     });

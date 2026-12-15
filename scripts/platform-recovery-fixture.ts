@@ -106,8 +106,7 @@ async function up(): Promise<void> {
   }
 }
 
-/** Seeds through the real application where it can: the account is provisioned by
- *  /me for a real Better Auth session, exactly as a first sign-in does. */
+/** Explicitly provision publishers. A login alone no longer creates a profile. */
 async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaRoot: string, secret: string) {
   const { createCanonicalApp } = await import("../tunes/server/auth/canonicalApp");
   const { resolveExplorersAuthConfig } = await import("../tunes/server/auth/betterAuth");
@@ -117,6 +116,7 @@ async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaR
   const storage = new LocalObjectStorage(mediaRoot);
   const config = resolveExplorersAuthConfig({ EXPLORERS_PUBLIC_ORIGIN: "http://127.0.0.1:51474", EXPLORERS_AUTH_SECRET: secret,
     GOOGLE_CLIENT_ID: "fixture-google-client-id", GOOGLE_CLIENT_SECRET: "fixture-google-client-secret" });
+  const { ensureInitialAccount } = await import("../tunes/server/auth/initialAccount");
   const composed = createCanonicalApp(pool, config, { mediaStorage: storage });
   const server = createServer(composed.app);
   await new Promise<void>(done => server.listen(0, "127.0.0.1", () => done()));
@@ -124,16 +124,19 @@ async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaR
   try {
     const context = await composed.auth.$context;
     const people = [];
-    for (const [index, handle] of ["drillowner", "drillfriend"].entries()) {
+    for (const [index, handle] of ["drillowner", "drillfriend", "drillviewer"].entries()) {
       const userId = `recovery-fixture-${handle}`;
       await pool.query("INSERT INTO auth_user(id,name,email) VALUES($1,$2,$3)", [userId, `Recovery ${index}`, `${handle}@example.invalid`]);
       await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",
         [`fixture-account-${handle}`, `google-${handle}`, userId]);
       const session = await context.internalAdapter.createSession(userId, false);
+      // Keep the newest session login-only to catch publisher-only recovery probes.
+      if (handle === "drillviewer") continue;
+      const { accountId } = await ensureInitialAccount(pool, userId);
       const me = await fetch(`http://127.0.0.1:${address.port}/api/explorers/v1/me`,
         { headers: { cookie: signSessionCookie(context.authCookies.sessionToken.name, session.token, secret) } });
       const body = await me.json() as { account?: { id?: string } };
-      if (me.status !== 200 || !body.account?.id) throw new Error(`fixture sign-in failed: ${me.status}`);
+      if (me.status !== 200 || body.account?.id !== accountId) throw new Error(`fixture sign-in failed: ${me.status}`);
       await pool.query(`UPDATE creator_accounts SET handle=$2, display_name=$3, account_type='Personal', public_profile=true,
         onboarding_status='complete' WHERE id=$1`, [body.account.id, handle, `Recovery ${index}`]);
       await pool.query("INSERT INTO account_presentation(account_id) VALUES($1) ON CONFLICT DO NOTHING", [body.account.id]);

@@ -194,7 +194,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  assertDumpIsRestorable, buildConfigurationEntries, buildDumpCommand, buildGlobalsCommand, readTar, writeTar,
+  PERMITTED_GLOBAL_ROLES, assertDumpIsRestorable, buildConfigurationEntries, buildDumpCommand, buildGlobalsCommand, readTar, writeTar,
 } from "../../../deployment/platform-backup.mjs";
 
 const backupScript = resolve(import.meta.dirname, "../../../deployment/platform-backup.mjs");
@@ -599,6 +599,7 @@ describe("role bootstrap", () => {
     "CREATE ROLE app_enrichment_worker_owner;",
     "CREATE ROLE app_enrichment_retention;",
     "CREATE ROLE app_enrichment_retention_owner;",
+    "CREATE ROLE phase1_delivery;",
     "CREATE ROLE explorers_migrator;",
     "ALTER ROLE explorers_migrator WITH SUPERUSER INHERIT CREATEROLE CREATEDB LOGIN REPLICATION BYPASSRLS;",
     "CREATE ROLE explorers_runtime;",
@@ -606,12 +607,13 @@ describe("role bootstrap", () => {
 
   const manifest = { roles: [...PERMITTED_RESTORE_ROLES], migratorRole: "explorers_migrator", runtimeLoginRole: "explorers_runtime" };
 
-  it("creates exactly the five capability roles plus a stand-in for the production migrator", () => {
+  it("creates exactly the six capability roles plus a stand-in for the production migrator", () => {
     const plan = planRoleBootstrap(globals, manifest, { existingRoles: ["music_migrator"] });
     expect(plan.create).toEqual([
       "music_runtime", "app_enrichment_worker", "app_enrichment_worker_owner",
-      "app_enrichment_retention", "app_enrichment_retention_owner", "explorers_migrator",
+      "app_enrichment_retention", "app_enrichment_retention_owner", "phase1_delivery", "explorers_migrator",
     ]);
+    expect(plan.statements).toContain("CREATE ROLE phase1_delivery NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOREPLICATION NOBYPASSRLS");
     // prepareAppWorkerCustody creates the four Apps roles NOINHERIT and 0056 asserts it.
     expect(plan.statements.join("\n")).toContain("CREATE ROLE app_enrichment_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS");
     expect(plan.statements.join("\n")).toContain("CREATE ROLE music_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOREPLICATION NOBYPASSRLS");
@@ -632,7 +634,7 @@ describe("role bootstrap", () => {
     const rendered = statements.join("\n");
     expect(rendered).not.toMatch(/PASSWORD/);
     expect(rendered).not.toMatch(/ LOGIN/);
-    expect(statements.slice(0, 5).join("\n")).not.toMatch(/ SUPERUSER| CREATEROLE| CREATEDB| BYPASSRLS/);
+    expect(statements.slice(0, PERMITTED_RESTORE_ROLES.length).join("\n")).not.toMatch(/ SUPERUSER| CREATEROLE| CREATEDB| BYPASSRLS/);
     // 0056 refuses if app_enrichment_worker has any member.
     expect(rendered).not.toMatch(/GRANT /);
   });
@@ -642,7 +644,15 @@ describe("role bootstrap", () => {
       { ...manifest, roles: [...manifest.roles, "attacker"] }, { existingRoles: [] }))
       .toThrow(/not a permitted restore role/);
     expect(PERMITTED_RESTORE_ROLES).toEqual(["music_runtime", "app_enrichment_worker",
-      "app_enrichment_worker_owner", "app_enrichment_retention", "app_enrichment_retention_owner"]);
+      "app_enrichment_worker_owner", "app_enrichment_retention", "app_enrichment_retention_owner", "phase1_delivery"]);
+  });
+
+  it("keeps backup and restore capabilities aligned without adding delivery to pre-0076 backups", () => {
+    expect(PERMITTED_GLOBAL_ROLES).toEqual(PERMITTED_RESTORE_ROLES);
+    const legacy = { ...manifest, roles: manifest.roles.filter(role => role !== "phase1_delivery") };
+    const plan = planRoleBootstrap(globals.replace("CREATE ROLE phase1_delivery;", ""), legacy, { existingRoles: [] });
+    expect(plan.create).not.toContain("phase1_delivery");
+    expect(plan.create).toHaveLength(6);
   });
 
   it("refuses a manifest role the globals capture does not declare", () => {
