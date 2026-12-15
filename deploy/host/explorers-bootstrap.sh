@@ -157,6 +157,11 @@ nginx_site() {
 tools
 directories
 check_env
+if [[ -e "$OPT/admin-enabled" || -e "$OPT/admin-revoke-required" ]]; then
+  source "$(dirname "${BASH_SOURCE[0]}")/admin-runtime.sh"
+  check_admin_config || problem "invalid admin.env or private configuration ownership"
+  [[ ! -e "$OPT/admin-revoke-required" ]] || problem "private session revocation is pending"
+fi
 nginx_site
 if (( problems > 0 )); then echo "$problems problem(s); not ready" >&2; exit 1; fi
 echo "host is ready for the first deploy"

@@ -1,0 +1,180 @@
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+import { RESERVED_HANDLES } from "../../shared/explorersReservedHandles";
+import type {
+  RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
+} from "../../shared/admin/support";
+import { openSupport, sealSupport, type SupportKeys } from "./supportCrypto";
+
+type Source = "contact" | "dashboard";
+export type SupportCaller = {userId:string;sessionToken:string} | {guest:string};
+export type SupportOptions = {
+  pool: { query(sql:string,parameters:unknown[]):Promise<{rows:{result:unknown}[]}> };
+  origin:string;
+  keys:SupportKeys;
+  bindingKey:string;
+  inbox:boolean;
+  intake:boolean;
+};
+export class SupportError extends Error {
+  constructor(readonly status:number) { super("Support request unavailable"); }
+}
+function fail(status:number):never { throw new SupportError(status); }
+function bounded(max:number) {
+  return z.string().trim().min(1).refine(value=>Array.from(value).length<=max && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value));
+}
+const topic=z.enum(["account_access","broken_link_or_qr","incorrect_content","harmful_content",
+  "technical","appeal","privacy","verification","complaint","feedback","feature_request","other"]);
+const ticket=z.strictObject({
+  requestKey:z.uuid(),topic,subject:bounded(100).refine(s=>!/[\r\n]/.test(s)),body:bounded(2000),
+  link:z.string().trim().min(1).max(2048).optional(),sensitive:z.boolean().default(false),
+  name:bounded(100).optional(),email:z.string().trim().max(254).pipe(z.email()).optional(),
+});
+const reply=z.strictObject({requestKey:z.uuid(),body:bounded(2000),version:z.number().int().positive(),appeal:z.boolean().default(false)});
+const reserved:ReadonlySet<string>=new Set(RESERVED_HANDLES);
+
+function cleanLink(raw:string,origin:string) {
+  if(z.uuid().safeParse(raw).success)return raw;
+  if(!/^(?:https?:\/\/|\/(?!\/))/i.test(raw)||/[\\\s]/.test(raw)||/%|\/\.{1,2}(?:\/|$)/.test(raw.split(/[?#]/)[0]))fail(422);
+  let url:URL;
+  try{url=new URL(raw,origin);}catch{return fail(422);}
+  const route=url.pathname.match(/^\/([a-z][a-z0-9-]{2,29})(?:\/(places|guides|movies|books|games|apps|products|people)(?:\/([a-z0-9]+(?:-[a-z0-9]+)*)(\/map)?)?)?\/?$/i);
+  if(!route||reserved.has(route[1].toLowerCase())||route[4]&&route[2]!=="places"||
+    url.username||url.password||url.origin!==origin)fail(422);
+  return url.origin+url.pathname;
+}
+
+export function validateTicket(raw:unknown,origin:string,signedIn:boolean) {
+  const result=ticket.safeParse(raw);
+  if(!result.success)fail(422);
+  const value=result.data;
+  if(signedIn ? value.email!==undefined||value.name!==undefined : !value.email)fail(422);
+  return {...value,link:value.link&&cleanLink(value.link,origin)};
+}
+
+type EncodedSummary = TicketSummary & {id:string};
+type EncodedThread = EncodedSummary & {
+  messages:(TicketThread["messages"][number]&{id:string})[];
+  next:string|null;
+};
+const page=z.string().regex(/^[1-9]\d{0,7}$/).optional();
+
+export function createSupport(options:SupportOptions) {
+  const {keys,origin,pool}=options;
+  if(!/^[a-f0-9]{64}$/.test(options.bindingKey)||Object.values(keys.encryption).includes(options.bindingKey)||
+    !/^[a-f0-9]{64}$/.test(keys.encryption[keys.encryptionVersion]??"")||new URL(origin).origin!==origin) {
+    throw new Error("Invalid support settings");
+  }
+  const secret=Buffer.from(options.bindingKey,"hex");
+  const mac=(...fields:unknown[])=>createHmac("sha256",secret).update(JSON.stringify(["support/v1",keys.environment,origin,...fields])).digest("hex");
+  const identity=(caller:SupportCaller)=>"userId" in caller ? ["user",caller.userId] : ["guest",caller.guest];
+  const binding=(caller:SupportCaller)=>mac("session",identity(caller),"userId" in caller ? caller.sessionToken : "");
+  const same=(actual:string,expected:string)=>/^[a-f0-9]{64}$/.test(actual)&&timingSafeEqual(Buffer.from(actual,"hex"),Buffer.from(expected,"hex"));
+  const open=(field:Parameters<typeof openSupport>[1],id:string,hex:string|null)=>
+    hex===null?null:openSupport(keys,field,id,Buffer.from(hex,"hex"));
+
+  async function command<T>(caller:SupportCaller,op:string,data:object):Promise<T>{
+    if(!options.inbox)fail(503);
+    const user="userId" in caller?caller.userId:null;
+    const session="sessionToken" in caller ? createHash("sha256").update(caller.sessionToken).digest("hex"):null;
+    const {rows}=await pool.query(
+      "SELECT ops.requester_support($1,$2,$3,$4,$5,$6::jsonb) AS result WHERE current_user='ops_support_login' AND current_user=session_user",
+      [keys.environment,user,session,op,randomUUID(),JSON.stringify(data)]).catch((error:unknown)=>{
+        if((error as {code?:string})?.code==="28000")fail(401);
+        throw error;
+      });
+    const result=rows[0]?.result as T & {error?:string};
+    if(!result)fail(503);
+    switch(result.error){
+      case "missing":fail(404);
+      case "invalid":fail(422);
+      case "signed_out":fail(401);
+      case "conflict":fail(409);
+      case undefined:return result;
+      default:fail(503);
+    }
+  }
+  function parseIntent(caller:SupportCaller,intent:string,forSubmission=false){
+    const parts=/^(dashboard|contact)\.(\d{13})\.([a-f0-9]{48})\.([a-f0-9]{64})$/.exec(intent);
+    if(!parts)fail(401);
+    const [,source,expiry,nonce,signature]=parts;
+    if(!same(signature,mac("intent",binding(caller),source,expiry,nonce)))fail(401);
+    // The database checks the expiry for new deliveries, after resolving
+    // matching receipts. This preserves retries after a lost response.
+    if(!forSubmission && Number(expiry)<=Date.now())fail(401);
+    return {source,expires:Number(expiry)};
+  }
+  function authorized(caller:SupportCaller,intent:string,reference?:string,cursor?:string) {
+    if(!("userId" in caller))fail(404);
+    parseIntent(caller,intent);
+    if(reference!==undefined&&!z.uuid().safeParse(reference).success)fail(404);
+    if(!page.safeParse(cursor).success)fail(422);
+  }
+  function summary(row:EncodedSummary):TicketSummary{
+    return {reference:row.reference,subject:open("tickets.subject_ciphertext",row.id,row.subject),
+      status:row.status,updatedAt:row.updatedAt,unread:row.unread,version:row.version};
+  }
+  function thread(row:EncodedThread,caller:SupportCaller):TicketThread{
+    const messages=row.messages.map(m=>({sender:m.sender,sequence:m.sequence,at:m.at,
+      body:open("ticket_messages.body_ciphertext",m.id,m.body)}));
+    const last=messages.at(-1)?.sequence;
+    return {...summary(row),messages,next:row.next,
+      acknowledgement:last?last+"."+mac("ack",binding(caller),row.reference,last):""};
+  }
+  return {
+    async context(caller:SupportCaller,source:Source):Promise<SupportContext>{
+      if(!options.inbox)fail(503);
+      const signedIn="userId" in caller;
+      if(!signedIn&&source!=="contact")fail(401);
+      if(signedIn)await command(caller,"context",{});
+      const expiry=String(Date.now()+15*60_000), nonce=randomBytes(24).toString("hex");
+      const intent=[source,expiry,nonce,mac("intent",binding(caller),source,expiry,nonce)].join(".");
+      return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake};
+    },
+    async submitTicket(caller:SupportCaller,intent:string,input:unknown):Promise<TicketReceipt>{
+      if(!options.intake)fail(503);
+      const {source,expires}=parseIntent(caller,intent,true);
+      const data=validateTicket(input,origin,"userId" in caller);
+      const actor=mac("submission",identity(caller),source);
+      const ticketId=randomUUID(), messageId=randomUUID();
+      const body=data.link?data.body+"\n\nRelated link or reference\n"+data.link:data.body;
+      const priority=data.sensitive||/\b(?:account takeover|hacked|exposed (?:private|personal) information)\b/i.test(data.subject+" "+data.body)?"urgent":"routine";
+      return command(caller,"submit",{
+        actor,source,expires,ticketId,messageId,priority,requestKey:data.requestKey,topic:data.topic,
+        intent:mac("opening",intent),dedupe:mac("key",actor,data.requestKey),payload:mac("payload",actor,intent,data),
+        body:sealSupport(keys,"ticket_messages.body_ciphertext",messageId,body).toString("hex"),
+        subject:sealSupport(keys,"tickets.subject_ciphertext",ticketId,data.subject).toString("hex"),
+        name:data.name&&sealSupport(keys,"ticket_contacts.guest_name_ciphertext",ticketId,data.name).toString("hex"),
+        email:data.email&&sealSupport(keys,"ticket_contacts.reply_address_ciphertext",ticketId,data.email).toString("hex"),
+      });
+    },
+    async listTickets(caller:SupportCaller,intent:string,cursor?:string):Promise<RequesterTickets>{
+      authorized(caller,intent,undefined,cursor);
+      const rows=await command<{items:EncodedSummary[];next:string|null}>(caller,"list",{cursor});
+      return {items:rows.items.map(summary),next:rows.next};
+    },
+    async readThread(caller:SupportCaller,intent:string,reference:string,cursor?:string):Promise<TicketThread>{
+      authorized(caller,intent,reference,cursor);
+      return thread(await command(caller,"read",{reference,cursor}),caller);
+    },
+    async acknowledge(caller:SupportCaller,intent:string,reference:string,ack:string){
+      authorized(caller,intent,reference);
+      const receipt=/^([1-9]\d{0,14})\.([a-f0-9]{64})$/.exec(ack);
+      if(!receipt||!same(receipt[2],mac("ack",binding(caller),reference,Number(receipt[1]))))fail(422);
+      return command(caller,"ack",{reference,sequence:Number(receipt[1])});
+    },
+    async appendReply(caller:SupportCaller,intent:string,reference:string,input:unknown):Promise<TicketThread>{
+      authorized(caller,intent,reference);
+      const parsed=reply.safeParse(input);
+      if(!parsed.success)fail(422);
+      const data=parsed.data;
+      const actor=mac("reply",identity(caller),reference);
+      const messageId=randomUUID();
+      return thread(await command(caller,"reply",{
+        reference,messageId,actor,requestKey:data.requestKey,version:data.version,appeal:data.appeal,
+        dedupe:mac("key",actor,data.requestKey),payload:mac("payload",actor,data),
+        body:sealSupport(keys,"ticket_messages.body_ciphertext",messageId,data.body).toString("hex"),
+      }),caller);
+    },
+  };
+}

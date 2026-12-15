@@ -8,6 +8,8 @@
   },
   "scripts": {
     "dev": "vite",
+    "build:admin": "vite build --config vite.admin.config.ts --mode platform",
+    "test:admin:e2e": "npm run build:admin && playwright test --config e2e/admin/playwright.config.ts",
     "build": "npm run landing:check && npm run generate-static && tsc -b && vite build && node scripts/check-music-production-bundle.mjs",
     "generate-static": "node scripts/generate-static-files.js",
     "lint": "eslint .",

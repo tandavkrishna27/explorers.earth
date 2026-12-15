@@ -5,6 +5,17 @@ import type { PoolClient } from "pg";
 const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention"] as const;
 const principals = [...capabilities, ...capabilities.map(name => name + "_login")];
 const functions = {
+  "ops.founder_support(uuid,bigint,uuid,bigint,bytea,text,uuid,text,uuid,jsonb)": ["ops_command"],
+  "ops.requester_support(text,text,text,text,uuid,jsonb)": ["ops_support"],
+  "ops.shutdown_workspace(text)": ["ops_command"],
+  "ops.read_admin_records(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_reader"],
+  "ops.admin_report(uuid,bigint,uuid,bigint,bytea,text,uuid,text,timestamp with time zone,timestamp with time zone,text,text,text)": ["ops_reader"],
+  "ops.capture_metrics(text)": ["ops_retention"],
+  "ops.expire_metrics()": ["ops_retention"],
+  "ops.issue_admin_session(text,uuid,uuid,bigint,text,uuid,bigint,bytea,uuid,bytea,uuid,uuid,bytea,text,text,uuid)": ["ops_command"],
+  "ops.workspace_session(text,bytea,text,uuid,uuid)": ["ops_command"],
+  "ops.workspace_access(uuid,bigint,uuid,bigint,bytea,text,uuid)": ["ops_reader"],
+  "ops.workspace_audit(uuid,bigint,uuid,bigint,bytea,text,uuid,text,uuid,jsonb)": ["ops_reader"],
   "ops.begin_admin_auth(text,uuid,bytea,bytea,bytea,bytea,text,text,uuid,bigint,bytea,uuid,uuid,uuid,bytea)": ["ops_command"],
   "ops.take_admin_auth(text,bytea,bytea,uuid,bigint,bytea)": ["ops_command"],
   "ops.finish_admin_auth(text,uuid,bytea,bytea,bytea,integer,bytea,bytea,boolean)": ["ops_command"],
@@ -13,7 +24,7 @@ const functions = {
   "ops.expire_admin_attempts()": ["ops_retention"],
 } as const;
 
-// ops_support deliberately has no commands until the requester contract lands.
+// Requester credentials are isolated from all private workspace roles.
 const expected = new Set([
   ...capabilities.flatMap(role => [role + ":database:CONNECT", role + ":ops:USAGE"]),
   ...Object.entries(functions).flatMap(([signature, roles]) => roles.map(role => role + ":" + signature + ":EXECUTE")),

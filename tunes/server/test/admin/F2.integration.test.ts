@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0075_super_admin_auth";
+const head = "0076_super_admin_workspace";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -30,7 +30,7 @@ async function isolated(work: (pool: pg.Pool) => Promise<void>) {
 describe.sequential("F2 private migrations on PostgreSQL 15", () => {
   it("installs from empty, serializes two starters and verifies repeat readiness", () => isolated(async pool => {
     const starts = await Promise.all([migrateMusicDatabase(pool), migrateMusicDatabase(pool)]);
-    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,75]);
+    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,76]);
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
     expect(tables).toEqual(adminTables(head));
@@ -47,9 +47,9 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     const history = "SELECT * FROM music_schema_migrations WHERE id < '0072' ORDER BY id";
     const original = (await pool.query(history)).rows;
     expect((await pool.query("SELECT to_regnamespace('ops') AS name")).rows[0].name).toBeNull();
-    const metrics = migrations.filter(m => m.id < "0075");
+    const metrics = migrations.filter(m => m.id < "0076");
     const installed = await migrateMusicDatabase(pool, options(metrics));
-    expect(installed.appliedIds).toEqual(["0072_super_admin_foundation","0073_super_admin_operations","0074_super_admin_metrics"]);
+    expect(installed.appliedIds).toEqual(["0072_super_admin_foundation","0073_super_admin_operations","0074_super_admin_metrics","0075_super_admin_auth"]);
     const upgraded = await migrateMusicDatabase(pool);
     expect(upgraded.appliedIds).toEqual([head]);
     await expect(verifyMusicDatabase(pool, options(metrics))).rejects.toThrow(/future migration/);

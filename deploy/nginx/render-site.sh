@@ -33,8 +33,15 @@ require EXPLORERS_SERVER_NAME '[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-
 require EXPLORERS_TLS_CERTIFICATE '/[A-Za-z0-9._/-]+'
 require EXPLORERS_TLS_CERTIFICATE_KEY '/[A-Za-z0-9._/-]+'
 
-tmp="$output.tmp.$$"
-sed \
+case "${EXPLORERS_ADMIN_ROUTE:-unreserved}" in
+  unreserved) workspace='/# BEGIN WORKSPACE/,/# END WORKSPACE/d' ;;
+  reserved) workspace='s@proxy_pass http://127.0.0.1:5001;@return 503;@' ;;
+  enabled) workspace='' ;;
+  *) echo "render-site: unexpected workspace state" >&2; exit 1 ;;
+esac
+
+tmp="$output.tmp.$"
+sed -e "$workspace" \
   -e "/^[[:space:]]*#/!s|@EXPLORERS_SERVER_NAME@|$EXPLORERS_SERVER_NAME|g" \
   -e "/^[[:space:]]*#/!s|@EXPLORERS_TLS_CERTIFICATE@|$EXPLORERS_TLS_CERTIFICATE|g" \
   -e "/^[[:space:]]*#/!s|@EXPLORERS_TLS_CERTIFICATE_KEY@|$EXPLORERS_TLS_CERTIFICATE_KEY|g" \

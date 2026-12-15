@@ -1,0 +1,52 @@
+import { randomBytes,randomUUID } from "node:crypto";
+import pg from "pg";
+import { afterAll,beforeAll,beforeEach } from "vitest";
+import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
+import { migrateMusicDatabase } from "../../db/migrate";
+import { provisionMusicRuntimeLogin } from "../../db/music-runtime-role";
+import { provisionAdminRoles } from "../../db/adminRoles";
+import { seedAdminScenario } from "./fixtures";
+import { createAdminContext } from "../../admin/context";
+
+export function workspaceDatabase(){
+  const name="admin_workspace_"+randomUUID().replaceAll("-","");
+  const url=validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST??"");
+  const cluster=new pg.Pool({connectionString:url.href,max:1});
+  let db:pg.Pool,command:pg.Pool,reader:pg.Pool;
+  let fixture:Awaited<ReturnType<typeof seedAdminScenario>>;
+  const roles:string[]=[];
+  beforeAll(async()=>{
+    await cluster.query("CREATE DATABASE "+name);
+    const conn=new URL(url);conn.pathname="/"+name;
+    db=new pg.Pool({connectionString:conn.href,max:3});
+    await migrateMusicDatabase(db);
+    const runtime="session_fixture_"+process.pid;
+    await provisionMusicRuntimeLogin(db,{loginRole:runtime,password:randomBytes(32).toString("base64url")});
+    roles.push(runtime);
+    const c=await db.connect();
+    try{await provisionAdminRoles(c);}finally{c.release();}
+    async function loginPool(role:string) {
+      const password=randomBytes(32).toString("base64url");
+      await db.query("CREATE ROLE "+role+"_login LOGIN INHERIT PASSWORD '"+password+"'");
+      roles.push(role+"_login");
+      await db.query("GRANT "+role+" TO "+role+"_login");
+      conn.username=role+"_login";conn.password=password;
+      return new pg.Pool({connectionString:conn.href,max:3});
+    }
+    command=await loginPool("ops_command");reader=await loginPool("ops_reader");
+
+  },120000);
+  afterAll(async()=>{
+    await reader?.end();await command?.end();await db?.end();
+    await cluster.query("DROP DATABASE IF EXISTS "+name);
+    for(const role of roles)await cluster.query("DROP ROLE "+role);
+    await cluster.end();
+  });
+  beforeEach(async()=>{
+    await db.query("TRUNCATE ops.tickets,ops.admin_grants,ops.creator_milestones,ops.profile_provenance,public.auth_user,public.creator_accounts CASCADE");
+    const c=await db.connect();
+    try{fixture=await seedAdminScenario(c,()=>new Date(Date.now()-1200));}finally{c.release();}
+  });
+  return ()=>({db,reader,command,fixture,ctx:()=>createAdminContext(reader,{...fixture.founder,requestId:randomUUID(),
+    now:new Date(),signal:new AbortController().signal})});
+}

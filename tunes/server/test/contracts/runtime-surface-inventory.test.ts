@@ -46,13 +46,19 @@ describe("runtime route/event/job inventory", () => {
     // 232 = 230 + WP11 Make it mine (POST /api/explorers/v1/collections/:id/make-it-mine and its ALL guard)
     // 234 = 232 + WP10 list links (POST/PATCH/DELETE links and their 2 ALL guards replace
     // the 2 Places location commands and their ALL guard).
-    expect(inventory.routes).toHaveLength(234);
+    // 245 = 234 + six independently gated support operations and five method guards.
+    expect(inventory.routes).toHaveLength(245);
+    const support = inventory.routes.filter(route => route.path.startsWith("/api/explorers/v1/support/"));
+    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(6);
+    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(5);
     expect(inventory.events).toHaveLength(15);
     // 38 = 37 + the Google profile photo fetch deadline (googleAvatarFetch.ts).
     // 39 = 38 + the place photo fetch deadline (tunes/server/services/placePhotoFetch.ts).
     // 40 = 39 + the Open Library request spacing in the Book catalog (bookCatalog.ts).
     // 41 = 40 + the link preview whole-operation deadline (linkPreviewFetch.ts, WP8).
-    expect(inventory.jobs).toHaveLength(41);
+    // The private process owns a bounded graceful-shutdown deadline.
+    expect(inventory.jobs).toHaveLength(42);
+    expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:"setTimeout",source:"tunes/server/admin/main.ts"}));
     expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:'setTimeout',source:'tunes/server/application/appEnrichmentLocalScheduler.ts',lifecycle:'scheduled-callback'}));
     expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:'setTimeout',source:'tunes/server/services/appEnrichmentFetch.ts',lifecycle:'scheduled-callback'}));
     expect(inventory.routes.filter(route => route.path === '/api/explorers/v1/profiles/:username/recommendations/people/sectors/:sectorSlug')).toEqual([
@@ -104,7 +110,7 @@ describe("runtime route/event/job inventory", () => {
     // tunes/server/routes/canonicalRetiredSurfaceRoutes.ts, which answers 410 on every
     // method for a retired path and calls next() for everything else.
     expect(inventory.routes.filter((route) => route.method === "ALL"
-      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(20); // 20 = 16 + WP6 places nearby + WP8 link preview, image import, app search
+      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(25); // Twenty existing guards plus the five support fallbacks.
     // Decision D2. GET reports the address and must not write; POST performs it, which is
     // also what RFC 8058 one-click unsubscribe sends. Both are public: the authority is
     // the purpose-bound HMAC in the token, not the caller.
@@ -247,12 +253,14 @@ describe("runtime route/event/job inventory", () => {
 
   it("records the private sign-in handlers and method guards separately from mounted routes", () => {
     const inventory = inventoryRuntimeSurfaces(repositoryRoot);
-    expect(inventory.unmountedAdminRoutes.map(({ method, path, classification }) => [method, path, classification])).toEqual([
+    expect(inventory.privateAdminRoutes.map(({ method, path, classification }) => [method, path, classification])).toEqual(expect.arrayContaining([
+      ["GET", "/internal/ready", "private-service-readiness"],
+      ["POST", "/lookup", "private-admin-records"],
       ["POST", "/auth/start", "private-admin-auth-start"],
       ["ALL", "/auth/start", "private-admin-method-guard"],
       ["GET", "/auth/callback/google", "private-admin-auth-callback"],
       ["ALL", "/auth/callback/google", "private-admin-method-guard"],
-    ]);
+    ]));
     expect(inventory.routes.some(route => route.source === "tunes/server/admin/router.ts")).toBe(false);
   });
 

@@ -1,0 +1,222 @@
+import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { LockKeyhole, MessageSquare } from 'lucide-react';
+import type { FounderThread, QueueStatus, TicketChange } from '../../../../tunes/shared/admin/inbox';
+import { Facts, Modal, Notice, Refresh, Select, Waiting } from '../Common';
+import { AdminError, adminFetch } from '../api';
+import { label, useMemory, useRead, utc } from '../ui';
+
+type Change = Omit<TicketChange,'version'|'key'>;
+type Operation = Change['operation'];
+type Compose = 'note' | 'reply' | 'waiting' | 'resolved' | 'link';
+const kinds = {note:'Private note', reply:'Founder reply', requester:'Requester', system:'System'};
+const actions:Record<Operation,string> = {
+  acknowledge:'Mark reviewed', note:'Save note', reply:'Send reply', in_review:'Start review', waiting:'Set follow-up',
+  resolved:'Resolve ticket', reopen:'Reopen', link:'Link investigation', unlink:'Unlink thread',
+};
+const titles = {note:'Private note',reply:'Reply',waiting:'Waiting',resolved:'Resolve',link:'Link'};
+const resolutionOptions = {answered:'Answered',duplicate:'Duplicate',no_action:'No action needed',completed:'Completed'};
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const emptyDraft = {note:'',reply:'',waiting:'',resolved:'',link:''};
+type Attempt = {payload:TicketChange; state:'pending'|'uncertain'|'conflict'};
+
+function Composer({ticket, reload}:{ticket:FounderThread;reload:(updated?:boolean)=>void}) {
+  const [mode, switchMode] = useState<Compose>('note');
+  const [draft, saveDraft] = useMemory('ticket:draft:' + ticket.id,emptyDraft);
+  const [attempt,setAttempt] = useMemory<Attempt|null>('ticket:attempt:' + ticket.id,null);
+  const [reason,setReason] = useState<NonNullable<Change['resolution']>>('answered');
+  const [party,setParty] = useState<NonNullable<Change['responsible']>>('requester');
+  const [deadline,setDeadline] = useState('');
+  const [verified,verify] = useState(false);
+  const [preview,show] = useState<Change>();
+  const [error,fail] = useState('');
+  const [working,mark] = useState(false);
+  const busy = useRef(false);
+  const isGuest = !ticket.userId;
+  const closed = ticket.status === 'resolved';
+  const body = draft[mode].trim();
+  const date = Date.parse(deadline + ':00Z');
+  const valid = !!body && (mode!=='waiting' || date>Date.now()) && (mode!=='resolved' || verified)
+    && (mode!=='link' || uuid.test(body) && body.toLowerCase() !== ticket.id.toLowerCase());
+  const inputLabel = {note:'Private note',reply:'Reply to requester',waiting:'Private waiting reason',
+    resolved:isGuest ? 'Resolution summary' : 'Requester-visible resolution summary',link:'Primary ticket ID'};
+
+  async function submit(payload: TicketChange) {
+    if (busy.current) return;
+    busy.current = true;
+    mark(true);
+    fail('');
+    show(undefined);
+    setAttempt({state:'pending',payload});
+    try {
+      const result = await adminFetch<{ok:true}>('/inbox/'+ticket.id+'/update',
+        {method:'POST',body:JSON.stringify(payload)});
+      if (result?.ok !== true) throw new Error('Unknown result');
+      setAttempt(null);
+      if (Object.prototype.hasOwnProperty.call(draft,payload.operation)) saveDraft({...draft,[payload.operation]:''});
+      window.dispatchEvent(new Event('ee:inbox-updated'));
+      reload(true);
+    } catch (error) {
+      if (error instanceof AdminError && error.status === 409) {
+        setAttempt({state:'conflict',payload});
+      } else if (error instanceof AdminError && [400,403,404,422].includes(error.status)) {
+        setAttempt(null);
+        fail('Unable to save. Review the fields and refresh the thread.');
+      } else {
+        setAttempt({state:'uncertain',payload});
+      }
+    } finally {
+      mark(false);
+      busy.current = false;
+    }
+  }
+
+  function send(change:Change) {
+    if (attempt || busy.current) return;
+    void submit({...change,key:crypto.randomUUID(),version:ticket.version});
+  }
+  function prepare() {
+    if (!valid) return;
+    const change:Change = mode === 'link' ? {operation:'link',primaryId:body} : {operation:mode,body};
+    if (mode === 'resolved') change.resolution = reason;
+    if (mode === 'waiting') {
+      change.responsible = party;
+      change.nextReviewAt = new Date(date).toISOString();
+    }
+    if (mode === 'note' || mode === 'waiting') send(change);
+    else show(change);
+  }
+
+  if (working) return <p role="status">Saving…</p>;
+  if (attempt?.state === 'conflict') return <Notice title="Review the latest version">
+    <p>The ticket changed since you opened it. Your draft is retained for review.</p>
+    <button onClick={() => {setAttempt(null);reload();}}>Reload thread</button>
+  </Notice>;
+  if (attempt) return <Notice title="Outcome unknown">
+    <p>Check this thread before retrying. A retry uses the same request key and version.</p>
+    <button onClick={() => void submit(attempt.payload)}>Retry same request</button>
+  </Notice>;
+
+  return <section className="panel stack">
+    <h2>Update this thread</h2>
+    <div className="row">
+      {closed ? <button onClick={() => send({operation:'reopen'})}>Reopen</button> : <>
+        {ticket.needsReview && <button onClick={() => send({operation:'acknowledge'})}>Mark reviewed</button>}
+        {ticket.status !== 'in_review' && <button onClick={() => send({operation:'in_review'})}>Start review</button>}
+      </>}
+      {ticket.related.length > 0 && <button onClick={() => show({operation:'unlink'})}>Unlink thread</button>}
+    </div>
+    {isGuest && <div className="callout">Guest contact has no signed-in thread. Record any separate email contact in a private note.</div>}
+    <div className="tabs" role="group" aria-label="Ticket actions">{(Object.keys(titles) as Compose[]).map(key =>
+      (key !== 'reply' || !isGuest) && (!closed || key==='note' || key==='link') &&
+      <button key={key} aria-current={mode===key ? 'page' : undefined} onClick={() => {switchMode(key); fail('');}}>
+        {key==='note' && <LockKeyhole size={14} aria-hidden/>}{titles[key]}
+      </button>)}
+    </div>
+    <form className="stack" onSubmit={event => {event.preventDefault(); prepare();}}>
+      {mode==='resolved' && <Select name="Resolution" value={reason} choices={resolutionOptions}
+        set={value => setReason(value as typeof reason)}/>}
+      <label>{inputLabel[mode]}
+        {mode==='link' ? <input type="text" required autoComplete="off" value={draft.link}
+          onChange={e => saveDraft({...draft,link:e.target.value})}/> :
+          <textarea maxLength={4000} required value={draft[mode]} autoComplete="off" spellCheck={false}
+            onChange={e => saveDraft({...draft,[mode]:e.target.value})}/>}
+      </label>
+      {mode==='waiting' && <div className="filters">
+        <Select name="Waiting for" choices={{requester:'Requester',founder:'Founder'}} value={party}
+          set={value => setParty(value as typeof party)}/>
+        <label>Follow up (UTC)<input required type="datetime-local" value={deadline} onChange={e => setDeadline(e.target.value)}/></label>
+      </div>}
+      {mode==='resolved' && <label className="s-check">
+        <input type="checkbox" checked={verified} onChange={event => verify(event.target.checked)}/>
+        I verified the outcome of any intervention. Resolution keeps existing restrictions in place.
+      </label>}
+      <small>{mode==='note' || mode==='waiting' ? 'Private to the founder. Keep credentials out of this note.'
+        : mode==='link' ? 'Enter the internal ticket ID. Linked requesters keep separate threads.'
+        : isGuest ? 'No automatic email will be sent.' : 'Use a safe summary. The requester can read it in their signed-in thread.'}</small>
+      <div><button disabled={!valid} type="submit" className="primary">
+        {mode==='reply' ? 'Preview reply' : mode==='resolved' ? 'Review resolution' : mode==='link' ? 'Review link' : actions[mode]}
+      </button></div>
+    </form>
+    {error && <p className="callout" role="alert">{error}</p>}
+    {preview && <Modal title={actions[preview.operation]} close={() => show(undefined)}>
+      <p>{preview.operation==='reply' || preview.operation==='resolved'
+        ? (isGuest ? 'Record this resolution. No automatic email will be sent.' : 'Visible to ' + (ticket.email || ticket.name || 'the requester') + ' in this thread only.')
+        : 'Only the grouping changes. All requester conversations stay separate.'}</p>
+      {preview.resolution && <strong>{resolutionOptions[preview.resolution]}</strong>}
+      {(preview.body || preview.primaryId) && <div className="s-preview"><p>{preview.body ?? preview.primaryId}</p></div>}
+      <div className="row"><button onClick={() => show(undefined)}>Cancel</button>
+        <button className="primary" onClick={() => send(preview)}>{actions[preview.operation]}</button></div>
+    </Modal>}
+  </section>;
+}
+
+function Conversation({ ticket }: {ticket:FounderThread}) {
+  return <section className="panel stack">
+    <div className="between"><h2 className="row"><MessageSquare size={17}/>Conversation</h2>
+      <span className="badge">{label(ticket.status)}</span></div>
+    {ticket.messages.map((message,index) => <article key={index} className={'s-message '+message.kind}>
+      <div className="between"><strong>{kinds[message.kind]}</strong><small>{utc(message.at)}</small></div>
+      <p>{message.body ?? 'Message no longer retained.'}</p>
+    </article>)}
+    {!ticket.messages.length && <p className="muted">No messages recorded.</p>}
+  </section>;
+}
+
+function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
+  return <aside className="stack s-side">
+    <section className="panel stack tight">
+      <h2>Requester</h2>
+      <strong>{ticket.name || 'No name recorded'}</strong>
+      <p>{ticket.email || 'No email recorded'}</p>
+      <div className="row">
+        {ticket.userId && <Link to={'/users/'+encodeURIComponent(ticket.userId)}>View user</Link>}
+        {ticket.accountId && <Link to={'/accounts/'+encodeURIComponent(ticket.accountId)}>View account</Link>}
+      </div>
+      <small>Check the account relationship independently of the supplied contact details.</small>
+    </section>
+    <section className="panel stack tight">
+      <h2>Ticket details</h2>
+      <Facts rows={[
+        ['Reference',ticket.reference],['Ticket ID',ticket.id],['Issue',label(ticket.type)],['Source',label(ticket.source)],
+        ['Priority',label(ticket.priority)],['Received',utc(ticket.receivedAt)],['First review due',utc(ticket.firstReviewDueAt)],
+        ['Follow up',ticket.nextReviewAt ? utc(ticket.nextReviewAt) : 'None scheduled'],['Last update',utc(ticket.updatedAt)],
+      ]}/>
+    </section>
+    {ticket.related.length>0 && <section className="panel s-related">
+      <h2>Linked threads</h2>
+      {ticket.related.map(row => <Link key={row.id} to={'/inbox/' + encodeURIComponent(row.id) + '?status=' + status}>
+        {row.subject || 'Subject unavailable'}
+      </Link>)}
+    </section>}
+  </aside>;
+}
+
+export function Thread({id,status,back}:{id:string;status:QueueStatus;back:string}) {
+  const read = useRead<FounderThread>('/inbox/'+id);
+  const [saved,confirm] = useState(false);
+  const ticket = read.data;
+  function refresh(updated=false) {
+    confirm(updated);
+    read.retry();
+  }
+  return <div className="s-inbox stack">
+    <div className="between">
+      <Link to={back}>Back to results</Link><Refresh retry={() => void refresh()} at={ticket?.updatedAt}/>
+    </div>
+    {!ticket ? <Waiting resource={read}/> : <>
+      <div className="row">
+        <span className={'badge ' + (ticket.priority==='urgent'?'bad':'')}>{label(ticket.priority)}</span>
+        <h1>{ticket.subject || 'Ticket'}</h1>
+      </div>
+      {saved && <div role="status">Update saved.</div>}
+      <div className="columns">
+        <div className="stack">
+          <Conversation ticket={ticket}/>
+          <Composer key={ticket.version} ticket={ticket} reload={refresh}/>
+        </div>
+        <Details ticket={ticket} status={status}/>
+      </div>
+    </>}
+  </div>;
+}

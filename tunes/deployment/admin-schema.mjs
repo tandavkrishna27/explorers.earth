@@ -13,6 +13,7 @@ const versions = new Map([
   ["0073_super_admin_operations", [operations, "55df3eafb8bb943c611bd42661eff01e9ecf90cd7ad1b1b620c6fb72ed437cd7"]],
   ["0074_super_admin_metrics", [metrics, "efd6f306d366aa85466aa0b6d575d87d9dca7ab85ce7cf9e0841340231da9d27"]],
   ["0075_super_admin_auth", [metrics, "e3e0a4c45749994c55c44d660d63c49be64120a97f22c35a37649ae524dbd39b"]],
+  ["0076_super_admin_workspace", [metrics, "c513daa92b4db97d59736bb39ff19100c0c422e1b5e73eaf23f77e7e7b1907cd"]],
 ]);
 
 export function adminTables(marker) {

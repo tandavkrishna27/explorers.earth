@@ -43,8 +43,9 @@ for name in index.html runtime-config.json robots.txt sitemap.xml headers.conf s
   [ -s "$rendered_out/$name" ] || { echo "assemble-release: renderer did not produce $name" >&2; exit 1; }
 done
 
-mkdir -p "$release/runtime"
-cp -R "$vite_dist" "$release/dist"
+# Filter the admin subtree before copying. A prior local build must never
+# publish the private shell through an ordinary release.
+node "$repo/deploy/host/admin-release.mjs" assemble "$release" "$vite_dist"
 # Overwrite vite's shell and the public/ copies; add the runtime config.
 for name in index.html runtime-config.json robots.txt sitemap.xml; do
   cp -f "$rendered_out/$name" "$release/dist/$name"

@@ -1,0 +1,133 @@
+import { useEffect, useState } from 'react';
+import { Minus, Plus, RotateCcw } from 'lucide-react';
+import { ComposableMap, Geographies, Geography, ZoomableGroup } from 'react-simple-maps';
+import mapUrl from 'world-atlas/countries-110m.json?url';
+import type { GeoReport, GeoRow } from '../../../../tunes/shared/admin/metrics';
+import { countryCodeForGeography, getCountryName } from '../../features/Analytics/utils/countryMapping';
+import { amount, share } from './format';
+import { Stat } from './parts';
+
+const names = {views:'Views', qr:'QR views', profiles:'Public profiles', places:'Public places'};
+const description = {
+  views:'Accepted view events by approximate country. Repeat visits count separately.',
+  qr:'Tagged views only. Both QR source and medium are required. The denominator includes every view in this category and period.',
+  profiles:'Each current public profile counts once. Country comes only from the explicitly public address.',
+  places:'Distinct places with a guest-visible Places recommendation. Repeat endorsements count once per entity. Guide stops are excluded.',
+};
+const active = (row:GeoRow) => !['Other','Unknown'].includes(row.name);
+const ramp = ['#cfdffd','#92b5ff','#4a82eb','#2454cf','#143681'];
+
+function Atlas({rows,selected,select}:{rows:GeoRow[];selected?:GeoRow;select:(row?:GeoRow)=>void}) {
+  const [map,setMap] = useState<Record<string,unknown> | null>();
+  const [position,set] = useState<{center:[number,number];zoom:number}>({center:[0,0],zoom:1});
+  const countries = new Map(rows.filter(active).map(row => [row.name,row]));
+  const max = Math.max(1,...Array.from(countries.values()).map(row => row.count));
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch(mapUrl,{credentials:'omit',referrerPolicy:'no-referrer',signal:abort.signal,mode:'same-origin'})
+      .then(async response => {
+        if (!response.ok) throw new Error('Map unavailable');
+        const atlas = await response.json();
+        if (atlas.type !== 'Topology' || !atlas.objects?.countries) throw new Error('Map unavailable');
+        if (!abort.signal.aborted) setMap(atlas);
+      })
+      .catch(() => { if (!abort.signal.aborted) setMap(null); });
+    return () => abort.abort();
+  }, []);
+  if (map === null) return <p role="status">Map unavailable. Use the country table below.</p>;
+  if (!map) return <p role="status">Loading map…</p>;
+  return <div className="m-atlas">
+    <div className="between">
+      <div className="row"><small>Low</small><div className="m-ramp">{ramp.map(color =>
+        <span key={color} style={{backgroundColor:color}}/>)}</div><small>High · {amount(max)}</small></div>
+      <div className="row">
+        <button className="icon" aria-label="Zoom out" disabled={position.zoom <= 1}
+          onClick={() => set({...position,zoom:Math.max(1,position.zoom/1.5)})}><Minus size={16}/></button>
+        <button className="icon" aria-label="Zoom in" disabled={position.zoom >= 5}
+          onClick={() => set({...position,zoom:Math.min(5,position.zoom*1.5)})}><Plus size={16}/></button>
+        <button onClick={() => { set({center:[0,0],zoom:1}); select(); }}><RotateCcw size={15}/>Reset</button>
+      </div>
+    </div>
+    <ComposableMap aria-label="Country distribution" width={860} height={405} projection="geoEqualEarth" projectionConfig={{scale:154}}>
+      <ZoomableGroup zoom={position.zoom} center={position.center} maxZoom={5}
+        filterZoomEvent={event => (event as unknown as Event).type !== 'wheel'}
+        onMoveEnd={({coordinates,zoom}) => set({center:coordinates,zoom})}>
+        <Geographies geography={map}>{({geographies}) => geographies.map(geo => {
+          const code = countryCodeForGeography(geo);
+          const row = code ? countries.get(code) : undefined;
+          const chosen = !!row && selected === row;
+          const color = row ? ramp[Math.min(4,Math.floor(row.count / max * 5))] : '#dfe5ee';
+          return <Geography key={geo.rsmKey} geography={geo} fill={color}
+            stroke={chosen ? '#0b214c' : '#fff'} strokeWidth={chosen ? 2 : 0.7}
+            tabIndex={row ? 0 : -1} aria-hidden={!row} role={row ? 'button' : undefined}
+            aria-label={row ? getCountryName(row.name) + ' · ' + amount(row.count) : undefined}
+            aria-pressed={row ? chosen : undefined}
+            style={{default:{cursor:row ? 'pointer' : 'default'}, hover:{fill:row ? '#007558' : color}}}
+            onClick={() => { if (row) select(row); }}
+            onKeyDown={e => { if (row && ['Enter',' '].includes(e.key)) { e.preventDefault(); select(row); } }}/>
+        })}</Geographies>
+      </ZoomableGroup>
+    </ComposableMap>
+    <small>Gray areas have no separately reportable count. Some codes appear only in the table.</small>
+  </div>;
+}
+
+export default function GeographyReport({ report }: { report:GeoReport }) {
+  const [selected,select] = useState<GeoRow>();
+  const [order,sort] = useState<'count'|'country'|'ascending'>('count');
+  const [tableOnly,setTable] = useState(false);
+  const layer = report.filter.layer ?? 'views';
+  const {rows,total,known} = report;
+  const sorted = rows.map((row,index) => ({row,rank:index+1})).sort((a,b) =>
+    order === 'count' ? b.row.count-a.row.count : order === 'ascending' ? a.row.count-b.row.count :
+      getCountryName(a.row.name).localeCompare(getCountryName(b.row.name)));
+  return <section className="panel stack">
+    <div className="between">
+      <h2>{names[layer]} by country</h2>
+      {!!total && <button className="m-switch" aria-pressed={tableOnly} onClick={() => setTable(!tableOnly)}>
+        {tableOnly ? 'Show map' : 'Table only'}
+      </button>}
+    </div>
+    <p className="muted">{description[layer]}</p>
+    <div className="m-stats">
+      <Stat name={'Worldwide · ' + names[layer]} value={total}/>
+      <Stat name="Known country" value={total ? share(known,total) : total === 0 ? 'No observations' : null}
+        note={total ? amount(known) + ' of ' + amount(total) : undefined}/>
+      {layer === 'qr' && <Stat name="QR share of views" value={report.comparable ? share(total,report.comparable) : 'No views'}
+        note={amount(report.comparable) + ' comparable views'}/>}
+      {layer === 'places' && <><Stat name="Distinct authors" value={report.authors ?? null}/>
+        <Stat name="Recommendations" value={report.recommendations ?? null}/></>}
+    </div>
+    {total === null ? <p role="status">Unavailable for this selection.</p> : total === 0 ?
+      <p role="status">No observations for these filters.</p> : <>
+      {!tableOnly && rows.some(active) && <Atlas rows={rows} selected={selected} select={select}/>}
+      {!known && <p>Country data is missing for all observations.</p>}
+      <div aria-live="polite">
+        {selected && <div className="m-selected stack tight">
+          <div className="between"><h3>{getCountryName(selected.name)} · {amount(selected.count)} {names[layer].toLowerCase()}</h3>
+            <button onClick={() => select(undefined)}>Close details</button></div>
+          <p>{share(selected.count,total)} of {amount(total)} worldwide</p>
+          {layer === 'places' && <p>{amount(selected.recommendations)} recommendations · {amount(selected.authors)} authors</p>}
+          {report.period && (selected.trend ? <div className="row">{selected.trend.map(day =>
+            <span className="badge" key={day.day}>{day.day} · {amount(day.count)}</span>)}</div> :
+            <small>Daily trend withheld because some days have fewer than five observations.</small>)}
+        </div>}
+      </div>
+      <div className="m-table">
+        <table>
+          <thead><tr><th>#</th>
+            <th aria-sort={order==='country' ? 'ascending' : 'none'}><button className="quiet" onClick={() => sort('country')}>Country</button></th>
+            <th aria-sort={order==='count' ? 'descending' : order==='ascending' ? 'ascending' : 'none'}>
+              <button className="quiet" onClick={() => sort(order==='count' ? 'ascending' : 'count')}>Count {order==='ascending' ? '↑' : '↓'}</button></th>
+            <th>Share</th></tr></thead>
+          <tbody>{sorted.map(({row,rank}) => <tr key={row.name}>
+            <td>{rank}</td><th scope="row">{active(row) ?
+              <button className="quiet" aria-pressed={selected===row} onClick={() => select(row)}>{getCountryName(row.name)}</button>
+              : row.name}</th><td>{amount(row.count)}</td><td>{share(row.count,total)}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </>}
+    <small>Other combines countries under five observations and additional groups when needed. Unknown means the country is missing or ambiguous.</small>
+  </section>;
+}

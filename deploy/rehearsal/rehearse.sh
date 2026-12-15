@@ -263,6 +263,9 @@ public_json() {
 stage_release() { # <commit> <site-path> <compose-file>
   local commit="$1" site_path="$2" compose_file="$3" stage="$OUT/stage-$1"
   public_json
+  # This host rehearsal exercises the ordinary public path. Never inherit
+  # operator approvals from a shell that previously built the dashboard.
+  local -x EXPLORERS_ADMIN_ROUTE=unreserved EXPLORERS_ADMIN_APPROVAL_SHA=""
   [[ -f "$repo/explorers-earth/dist/index.html" ]] || step "build the platform SPA" bash -c "
     cd '$repo/explorers-earth' && npm run landing:check && npx tsc -b &&
     npx vite build --config vite.platform.config.ts --mode platform && node scripts/check-music-production-bundle.mjs"
@@ -276,10 +279,13 @@ stage_release() { # <commit> <site-path> <compose-file>
       EXPLORERS_TLS_CERTIFICATE_KEY=$TLS_DIR/privkey.pem sh '$repo/deploy/nginx/render-site.sh' '$repo/deploy/nginx/explorers.conf' '$stage/explorers.conf'
     cp '$compose_file' '$stage/production.compose.yml'
     cp '$repo/deploy/host/explorers-deploy.sh' '$stage/explorers-deploy.sh'
+    cp '$repo/deploy/host/admin-runtime.sh' '$repo/deploy/host/admin-release.mjs' '$stage/'
+    test ! -e '$OUT/release/$commit/dist/super-admin'
     cp '$repo/tunes/deployment/admin-schema.mjs' '$stage/admin-schema.mjs'
     cp '$repo/tunes/deployment/platform-backup.mjs' '$stage/platform-backup.mjs'
     printf 'IMAGE_NAME=%s\nIMAGE_DIGEST=%s\nCOMMIT=%s\nNGINX_SITE_PATH=%s\nSERVER_NAME=%s\n' \
       '$IMAGE_NAME' '$(digest_of "$commit")' '$commit' '$site_path' '$SERVER_NAME' > '$stage/deploy.env'
+    printf 'ADMIN_ROUTE=unreserved\n' >> '$stage/deploy.env'
     ls -l '$stage'"
   step "upload to the host (scp)" bash -c "
     docker exec $HOST bash -c 'rm -rf /tmp/explorers-deploy-$commit && install -d -m 700 /tmp/explorers-deploy-$commit' &&

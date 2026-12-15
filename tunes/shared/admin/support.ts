@@ -1,0 +1,21 @@
+export type TicketSource = "manual" | "contact" | "dashboard" | "observation" | "operation";
+export type TicketStatus = "new" | "in_review" | "waiting" | "resolved";
+export type TicketTopic = "account_access" | "broken_link_or_qr" | "incorrect_content" | "harmful_content" |
+  "technical" | "appeal" | "privacy" | "verification" | "complaint" | "feedback" | "feature_request" | "other";
+
+export type SupportContext = { signedIn:boolean; intent:string; expiresAt:string; intake:boolean };
+export type TicketInput = {
+  requestKey:string; topic:TicketTopic; subject:string; body:string; email?:string; name?:string;
+  link?:string; sensitive?:boolean;
+};
+export type TicketReply = { requestKey:string; version:number; body:string; appeal?:boolean };
+export type TicketReceipt = { reference:string; receivedAt:string };
+export type TicketSummary = {
+  reference:string; subject:string|null; status:TicketStatus; unread:boolean; updatedAt:string; version:number;
+};
+export type TicketThread = TicketSummary & {
+  messages:{ sender:"requester"|"founder"|"system"; at:string; body:string|null; sequence:number }[];
+  next:string|null;
+  acknowledgement:string;
+};
+export type RequesterTickets = { items:TicketSummary[]; next:string|null };

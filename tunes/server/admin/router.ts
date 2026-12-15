@@ -5,11 +5,11 @@ import { adminApi, EntryDenied, safeReturnPath, type SessionGeneration, type Ver
 
 // Use a separate host-only cookie for each tab's pending state. Never clear
 // a newer callback binding when an older Google redirect arrives late.
-function cookieName(state: string | null) {
+export function cookieName(state: string | null) {
   if (!state || !/^[A-Za-z0-9_-]{43}$/.test(state)) throw new EntryDenied();
   return "__Secure-ee_admin_attempt_" + createHash("sha256").update(state).digest("base64url");
 }
-const cookie = { path: adminApi + "/auth", secure: true, httpOnly: true, sameSite: "lax" as const };
+export const cookie = { path: adminApi + "/auth", secure: true, httpOnly: true, sameSite: "lax" as const };
 function readBinding(req: Request, name: string) {
   const values = (req.headers.cookie ?? "").split(";").map(pair => pair.trim())
     .filter(pair => pair.startsWith(name + "="));
@@ -19,6 +19,7 @@ function readBinding(req: Request, name: string) {
 
 type AuthBoundary = {
   origin: string;
+  browserRedirect?: boolean;
   auth: ReturnType<typeof createAdminAuth>;
   activeSession?: (request: Request) => Promise<SessionGeneration | null>;
   // F5 must revalidate the grant, exact attempt receipt and current session
@@ -37,7 +38,12 @@ export function adminAuthRouter(options: AuthBoundary) {
   });
   const handle: RequestHandler = async (req, res) => {
     const requestId = randomUUID();
-    const fail = (status: number) => res.status(status).json({ code: "ENTRY_UNAVAILABLE", requestId });
+    const fail = (status: number) => {
+      if(options.browserRedirect && (status===403||status===503)) {
+        return res.status(303).location("/super-admin?entry="+(status===403?"denied":"unavailable")).end();
+      }
+      return res.status(status).json({ code: "ENTRY_UNAVAILABLE", requestId });
+    };
     try {
       const path = req.originalUrl.split("?")[0];
       if (path === adminApi + "/auth/start") {

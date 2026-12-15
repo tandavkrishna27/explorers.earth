@@ -1,0 +1,82 @@
+import { randomUUID,createHmac } from "node:crypto";
+import type { Pool } from "pg";
+import { z } from "zod";
+import { openSupport,sealSupport,type SupportKeys } from "../application/supportCrypto";
+import type { Summary,FounderThread,QueuePage } from "../../shared/admin/inbox";
+import { AdminError,type AdminEndpoint } from "./endpoints";
+import { adminAuthority,type AdminContext } from "./context";
+
+const id=z.uuid();
+const query=z.strictObject({accountId:id.optional(),userId:z.string().min(1).max(255).optional(),
+  cursor:id.nullish(),status:z.enum(["all","open","needs_review","new","in_review","waiting","resolved","appeals"]).default("all")});
+const base={version:z.string().regex(/^[1-9][0-9]{0,18}$/),key:id};
+const body=z.string().trim().min(1).max(4000);
+const updateInput=z.discriminatedUnion("operation",[
+  z.strictObject({...base,operation:z.enum(["in_review","acknowledge","reopen","unlink"])}),
+  z.strictObject({...base,operation:z.enum(["note","reply"]),body}),
+  z.strictObject({...base,operation:z.literal("waiting"),body,nextReviewAt:z.iso.datetime({offset:true}),responsible:z.enum(["founder","requester"])}),
+  z.strictObject({...base,operation:z.literal("resolved"),body,resolution:z.enum(["answered","duplicate","no_action","completed"])}),
+  z.strictObject({...base,operation:z.literal("link"),primaryId:id}),
+]);
+function parse<T>(schema:z.ZodType<T>,raw:unknown):T{
+  const result=schema.safeParse(raw);
+  if(!result.success)throw new AdminError(422,"INVALID_TICKET");
+  return result.data;
+}
+
+type Card=Omit<Summary,"subject">&{subject:string|null;guestName:string|null;guestAddress:string|null;userId:string|null;accountId:string|null};
+type Detail=Card&{related:{id:string;subject:string|null}[];messages:(FounderThread["messages"][number]&{id:string})[]};
+export function createInbox(pool:Pool,keys:SupportKeys){
+  function reveal(field:Parameters<typeof openSupport>[1],key:string,envelope:string|null) {
+    return envelope?openSupport(keys,field,key,Buffer.from(envelope,"hex")):null;
+  }
+  function title(row:{id:string;subject:string|null}){
+    return reveal("tickets.subject_ciphertext",row.id,row.subject)??"Correspondence expired";
+  }
+  function summary(row:Card):Summary{
+    const {guestName,guestAddress,userId,accountId,subject,...rest}=row;
+    return {...rest,subject:title(row),name:row.name??reveal("ticket_contacts.guest_name_ciphertext",row.id,guestName),
+      email:row.email??reveal("ticket_contacts.reply_address_ciphertext",row.id,guestAddress)};
+  }
+  async function run<T>(ctx:AdminContext,op:string,ticket:string|null,input:unknown):Promise<T>{
+    if(ctx.environment!==keys.environment||ctx.signal.aborted)throw new AdminError(403,"DENIED");
+    const params=[...adminAuthority(ctx).parameters,op,ticket,input];
+    const result=await pool.query<{value:T&{error?:number}}>(
+      "SELECT ops.founder_support($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS value",params)
+      .catch((error:{code?:string})=>{
+        if(error.code==="28000")throw new AdminError(401,"SESSION_REQUIRED");
+        if(["23505","23514","40001","40P01"].includes(error.code??""))throw new AdminError(409,"TICKET_CHANGED");
+        throw new AdminError(503,"INBOX_UNAVAILABLE");
+      });
+    const value=result.rows[0]?.value;
+    if(!value||ctx.signal.aborted)throw new AdminError(503,"INBOX_UNAVAILABLE");
+    if(value.error)throw new AdminError(value.error,value.error===409?"TICKET_CHANGED":"TICKET_UNAVAILABLE");
+    return value;
+  }
+  async function queue(ctx:AdminContext,raw:unknown):Promise<QueuePage>{
+    const page=await run<Omit<QueuePage,"items">&{items:Card[]}>(ctx,"queue",null,parse(query,raw));
+    return {...page,items:page.items.map(summary)};
+  }
+  async function detail(ctx:AdminContext,ticket:string):Promise<FounderThread>{
+    const row=await run<Detail>(ctx,"detail",parse(id,ticket),{});
+    const {related,messages,...card}=row;
+    return {...summary(card),userId:card.userId,accountId:card.accountId,threadCount:related.length+1,
+      related:related.map(r=>({id:r.id,subject:title(r)})),
+      messages:messages.map(m=>({at:m.at,kind:m.kind,body:reveal("ticket_messages.body_ciphertext",m.id,m.body)}))};
+  }
+  async function update(ctx:AdminContext,ticket:string,raw:unknown){
+    const change=parse(updateInput,raw);
+    const digest=createHmac("sha256",Buffer.from(keys.encryption[keys.encryptionVersion],"hex"))
+      .update("ops/v1:ticket-change:"+ctx.environment+":"+ticket+":"+JSON.stringify(change)).digest("hex");
+    const messageId=randomUUID();
+    const {body:plain,...fields}=change as typeof change & {body?:string};
+    const cipher=plain?sealSupport(keys,"ticket_messages.body_ciphertext",messageId,plain).toString("hex"):undefined;
+    return run<{ok:true}>(ctx,"update",parse(id,ticket),{...fields,messageId,cipher,digest});
+  }
+  const endpoints:AdminEndpoint[]=[
+    {method:"POST",path:"/inbox",handler:queue},
+    {method:"GET",path:"/inbox/:id",handler:(ctx,_,p)=>detail(ctx,p.id)},
+    {method:"POST",path:"/inbox/:id/update",handler:(ctx,input,p)=>update(ctx,p.id,input)}
+  ];
+  return {queue,detail,update,endpoints};
+}

@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
+import { SupportGate } from "../features/Support/SupportGate";
 import useAuthStore from "../store/store";
 import { useNavigate, useLocation } from "react-router-dom";
 
@@ -175,6 +176,8 @@ const Header = memo(() => {
             />
           )}
         </div>
+
+        {isAuthenticated && <SupportGate source="dashboard" email={t("contact.email")} />}
 
         <div
           className="flex items-center md:hidden"

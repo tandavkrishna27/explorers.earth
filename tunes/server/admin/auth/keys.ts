@@ -66,8 +66,9 @@ export function openVerifier(keys: AuthKeys, id: string, envelope: Buffer): stri
 
 export function verifyStoredAddress(keys: AuthKeys, cell: {
   id: string; verified_email_ciphertext: Buffer; verified_email_digest: Buffer; pin_key_version: number;
-}): void {
+}): string {
   const address = open(keys, "admin_grants.verified_email_ciphertext", cell.id, cell.verified_email_ciphertext);
   const expected = pin(keys, "verified_email", address, cell.pin_key_version);
   if (!timingSafeEqual(expected, cell.verified_email_digest)) throw new Error("Inconsistent address keys");
+  return address;
 }

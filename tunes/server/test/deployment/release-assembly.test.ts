@@ -18,10 +18,10 @@ const PUBLIC = {
 let work: string;
 let dist: string;
 
-function assemble(config: unknown, release = join(work, "releases", "abc123")) {
+function assemble(config: unknown, release = join(work, "releases", "abc123"), env: Record<string,string> = {}) {
   const input = join(work, `public-${Math.random().toString(36).slice(2)}.json`);
   writeFileSync(input, JSON.stringify(config));
-  execFileSync("sh", [script, input, dist, release], { stdio: "pipe" });
+  execFileSync("sh", [script, input, dist, release], { stdio: "pipe", env: { ...process.env, EXPLORERS_ADMIN_ROUTE:"", EXPLORERS_ADMIN_APPROVAL_SHA:"", ...env } });
   return release;
 }
 
@@ -86,5 +86,36 @@ describe("release assembly", () => {
   it("never overwrites an existing release", () => {
     const release = assemble(PUBLIC);
     expect(() => assemble(PUBLIC, release)).toThrow();
+  });
+});
+describe("F6 separate shell release authority", () => {
+  const commit = "a".repeat(40);
+  function adminBuild() {
+    const directory = join(dist,"super-admin");
+    mkdirSync(join(directory,"assets"), {recursive:true});
+    writeFileSync(join(directory,"index.html"), '<div id="admin"></div><script type="module" src="/super-admin/assets/index-abcd1234.js"></script>');
+    writeFileSync(join(directory,"assets","index-abcd1234.js"),"console.log(2)");
+    return directory;
+  }
+  const settings = {EXPLORERS_ADMIN_APPROVAL_SHA:commit,EXPLORERS_ADMIN_ROUTE:"enabled"};
+  it("keeps the private build outside default and reserved public artifacts", () => {
+    adminBuild();
+    expect(existsSync(join(assemble(PUBLIC),"dist","super-admin"))).toBe(false);
+    const approved = assemble(PUBLIC,join(work,commit),{...settings,EXPLORERS_ADMIN_ROUTE:"reserved"});
+    expect(existsSync(join(approved,"dist","super-admin"))).toBe(false);
+  });
+  it("requires matching approval and a complete private entry before including assets", () => {
+    const target = join(work,commit);
+    expect(() => assemble(PUBLIC,target,settings)).toThrow();
+    const directory = adminBuild();
+    expect(() => assemble(PUBLIC,target,{...settings,EXPLORERS_ADMIN_APPROVAL_SHA:"b".repeat(40)})).toThrow();
+    const output = assemble(PUBLIC,target,settings);
+    expect(readFileSync(join(output,"dist","super-admin","index.html"),"utf8")).toBe(readFileSync(join(directory,"index.html"),"utf8"));
+  });
+  it("refuses extra private files or a mode outside the rollout states", () => {
+    const dir = adminBuild();
+    writeFileSync(join(dir,"secrets.json"),"{}");
+    expect(() => assemble(PUBLIC,join(work,commit),settings)).toThrow();
+    expect(() => assemble(PUBLIC,join(work,"bad"),{EXPLORERS_ADMIN_ROUTE:"true"})).toThrow();
   });
 });

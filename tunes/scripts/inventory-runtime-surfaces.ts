@@ -1,3 +1,4 @@
+import { workspaceRoutes } from "../shared/admin/capabilities";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
 import ts from "typescript";
@@ -14,13 +15,14 @@ interface RetiredSurface {
 }
 type AdminDeclaration = Pick<RouteSurface, "method" | "path" | "classification" | "source" | "line">;
 const adminDeclarations = new Map([
+  ["GET /internal/ready","private-service-readiness"],
   ["POST /auth/start", "private-admin-auth-start"],
   ["ALL /auth/start", "private-admin-method-guard"],
   ["GET /auth/callback/google", "private-admin-auth-callback"],
   ["ALL /auth/callback/google", "private-admin-method-guard"],
 ]);
 
-export interface RuntimeSurfaceInventory { schemaVersion: "music-runtime-surface-inventory/v1"; retiredSurfaces: RetiredSurface[]; retirementMatchers: RetiredMusicRouteRule[]; routes: RouteSurface[]; unmountedAdminRoutes: AdminDeclaration[]; events: EventSurface[]; jobs: JobSurface[]; }
+export interface RuntimeSurfaceInventory { schemaVersion: "music-runtime-surface-inventory/v1"; retiredSurfaces: RetiredSurface[]; retirementMatchers: RetiredMusicRouteRule[]; routes: RouteSurface[]; privateAdminRoutes: AdminDeclaration[]; events: EventSurface[]; jobs: JobSurface[]; }
 
 const RETIRED_SURFACES: RetiredSurface[] = [
   { family: "legacy-browser-identity", disposition: "typed-410-boundary", reason: "Browser-selected identity bridges cannot establish Music ownership." },
@@ -80,6 +82,7 @@ function classificationFor(method: string, path: string, priorClassification: st
     "explorers-auth": "canonical-explorers-auth",
     "explorers-owner": "canonical-explorers-owner",
     "explorers-recovery": "canonical-explorers-recovery",
+    "explorers-support": "canonical-explorers-support",
   };
   return classifications[decision];
 }
@@ -100,6 +103,7 @@ function ownerFor(path: string, classification: string): string {
   if (classification === "admin-tombstone" || classification === "tombstone") return "none-fail-closed";
   if (classification === "native-session") return "native-session-only";
   if (classification === "canonical-explorers-owner") return "verified-google-session+active-initial-account-binding";
+  if (classification === "canonical-explorers-support") return "bound-guest-submission-or-original-verified-requester";
   if (classification === "canonical-explorers-auth") return "better-auth-session-or-provider-flow";
   if (classification === "canonical-explorers-recovery") {
     if (path === "/api/explorers/v1/recovery/start") return "trusted-origin+signed-short-lived-recovery-intent";
@@ -133,7 +137,7 @@ function lifecycleFor(path: string, method: string): string {
 export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurfaceInventory {
   const serverRoot = resolve(repositoryRoot, "tunes", "server");
   const routes: RouteSurface[] = [];
-  const unmountedAdminRoutes: AdminDeclaration[] = [];
+  const privateAdminRoutes: AdminDeclaration[] = [];
   const adminRoot = resolve(serverRoot, "admin") + sep;
   const events: EventSurface[] = [];
   const jobs: JobSurface[] = [];
@@ -151,6 +155,22 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
         }
       }
     }
+    // The private process dispatches this fixed allowlist through one session
+    // guard and one method guard for each distinct path.
+    if (source === "tunes/server/admin/auth/requireFounder.ts") {
+      const line=sourceText.slice(0,sourceText.indexOf("router.route(route.path)")).split("\n").length;
+      const paths=new Set<string>();
+      for (const [key,capability] of Object.entries(workspaceRoutes)) {
+        const [method,path] = key.split(" ");
+        privateAdminRoutes.push({method,path,classification:"private-admin-"+capability,source,line});
+        paths.add(path);
+      }
+      for (const path of paths) privateAdminRoutes.push({method:"ALL",path,classification:"private-admin-method-guard",source,line});
+    }
+    if (source === "tunes/server/admin/main.ts") {
+      const line=sourceText.slice(0,sourceText.indexOf('app.post(adminApi+"/auth/inspection"')).split("\n").length;
+      privateAdminRoutes.push({method:"POST",path:"/auth/inspection",classification:"private-admin-inspection-start",source,line});
+    }
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node)) {
         const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
@@ -161,10 +181,12 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
           const isRoute = ["get", "head", "post", "put", "patch", "delete", "use", "all"].includes(method) && path !== undefined && path.startsWith("/");
           if (isRoute && privateSource) {
             const classification = adminDeclarations.get(method.toUpperCase() + " " + path);
-            if (source !== "tunes/server/admin/router.ts" || target !== "router" || !classification) {
+            const internal = path==="/internal/ready";
+            if (source !== (internal ? "tunes/server/admin/main.ts" : "tunes/server/admin/router.ts") ||
+              target !== (internal ? "app" : "router") || !classification) {
               throw new Error("unreviewed admin declaration in " + source + ":" + line);
             }
-            unmountedAdminRoutes.push({ method: method.toUpperCase(), path, classification, source, line });
+            privateAdminRoutes.push({ method: method.toUpperCase(), path, classification, source, line });
           } else if (isRoute) {
             if (/^\/api\/explorers\/v1\/admin(?:\/|$)/i.test(path)) {
               throw new Error("unreviewed admin mount in " + source + ":" + line);
@@ -185,6 +207,9 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
               ? "c5-mint-boundary"
               : "authoritative-strapi-bearer+immutable-binding+lifecycle-state";
             else if (classification === "native-session") policy = "standalone-native-only";
+            else if (classification === "canonical-explorers-support") policy = method==="post" &&
+              ["/api/explorers/v1/support/context","/api/explorers/v1/support/tickets"].includes(path)
+              ? "trusted-origin+scoped-intent+bounded-intake" : "verified-session+original-requester+visible-thread";
             else if (classification === "canonical-explorers-auth") policy = "better-auth-handler+trusted-origin-for-mutations";
             else if (classification === "canonical-explorers-owner") policy = "better-auth-session+google-provider+active-initial-account-binding";
             else if (classification === "canonical-explorers-recovery") policy = path === "/api/explorers/v1/recovery/start"
@@ -231,7 +256,7 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
     retiredSurfaces: RETIRED_SURFACES,
     retirementMatchers: [...RETIRED_MUSIC_ROUTE_RULES],
     routes: routes.sort(compare),
-    unmountedAdminRoutes: unmountedAdminRoutes.sort(compare),
+    privateAdminRoutes: privateAdminRoutes.sort(compare),
     events: events.sort(compare),
     jobs: jobs.sort(compare),
   };

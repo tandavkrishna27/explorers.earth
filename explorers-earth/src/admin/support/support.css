@@ -1,0 +1,18 @@
+.s-inbox .s-overdue { color: var(--red); font-weight: 500; }
+.s-inbox .s-message { border-left: 3px solid var(--line); background: var(--bg); padding: 15px 17px; border-radius: 8px; }
+.s-inbox .s-message.note, .s-inbox .s-message.system { border-color: var(--gold); background: #fff8e9; }
+.s-inbox .s-message.reply { border-color: var(--accent); background: var(--tint); }
+.s-inbox .s-message p, .s-preview p { white-space: pre-wrap; margin-top: 7px; }
+.s-inbox .s-urgent { color: var(--red); }
+.s-inbox .s-actions { border-top: 1px solid var(--line); padding-top: 14px; }
+.s-inbox textarea { resize: vertical; width: 100%; min-height: 118px; }
+.s-inbox .s-side { min-width: 0; }
+.s-inbox .s-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.s-inbox .s-check input { min-width: 18px; min-height: 18px; }
+.s-inbox .s-related { display: block; }
+.s-inbox .s-related a { min-height: 44px; display: flex; align-items: center; }
+.s-preview { background: var(--tint); border-radius: 12px; padding: 16px; }
+.s-inbox .panel .result { display: grid; }
+@media (max-width: 767px) {
+  .s-inbox .columns { grid-template-columns: minmax(0,1fr); }
+}

@@ -1,0 +1,327 @@
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import jsQR from 'jsqr';
+import sharp from 'sharp';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { access, alex, at, group, list, lookup, river, session } from '../../src/admin/__tests__/records';
+
+const dist = fileURLToPath(new URL('../../dist/super-admin/', import.meta.url));
+const screens = fileURLToPath(new URL('../../../.superpowers/sdd/2026-12-14-super-admin-v1/screens/', import.meta.url));
+const origin = 'https://admin.example.invalid';
+const base = origin + '/super-admin';
+const api = '/api/explorers/v1/admin';
+const qrUrl = origin + '/river?utm_source=qr_code_scan&utm_medium=qr_code';
+const waiting = { ...river, id: 'abc01234-abcd-4abc-a123-abc012345670', name: 'East Bank', handle: 'east-bank',
+  type: 'Creator', manager: null, managerState: 'unclaimed', matchedBy: 'name' };
+const disconnected = { ...waiting, id: 'abc01234-abcd-4abc-a123-abc012345671', name: 'Green Trail',
+  handle: 'green-trail', type: 'Personal', managerState: 'disconnected', guestVisible: false };
+const verified = { ...session, capabilities: [...session.capabilities, 'operations', 'analytics'] };
+const period = { start: '2026-11-01', end: '2026-11-08', priorStart: '2026-10-25', priorEnd: '2026-11-01' };
+const numbers = {
+  users: 43, accounts: 45, complete: 18, firstOwned: 25, publicProfiles: 182, lists: 257, guides: 41,
+  views: 2147, qr: 137, clicks: 344, interactions: 277, recommendations: 842,
+  daily: [289, 245, 280, 383, 310, 315, 325].map((views, i) => ({
+    day: '2026-11-0' + (i+1), views, qr: i === 6 ? 17 : 20, clicks: i === 6 ? 50 : 49, interactions: i === 6 ? 37 : 40,
+  })),
+  sources: [{ name: 'direct', count: 2010 }, { name: 'qr_code_scan', count: 137 }], creators: [], listsRanked: [],
+};
+const ticket = {
+  id: '0a92998a-782a-4165-8786-88b9b208d1f6', reference: '09310da7-b633-4a7b-a17c-f339c939ab83',
+  name: alex.name, email: alex.email, userId: alex.id, accountId: river.id, type: 'technical', priority: 'urgent',
+  status: 'new', subject: 'A missing book', source: 'dashboard', version: '1', receivedAt: at, updatedAt: at,
+  nextReviewAt: null, firstReviewDueAt: at, needsReview: true, threadCount: 1,
+};
+
+async function fixture(context: BrowserContext, support = false) {
+  let active = true;
+  const unexpected: string[] = [];
+  const replies: Record<string, unknown> = {
+    '/session': support ? { ...verified, capabilities: [...verified.capabilities, 'support'] } : verified,
+    '/activity': support ? { ...verified, capabilities: [...verified.capabilities, 'support'] } : verified, '/access': access,
+    '/today': { asOf: at, conflicts: 1, exceptions: 0, dueHolds: 0, pendingActions: 0, support: null, decisions: [],
+      issues: [{ kind: 'conflict', account: river.id, at, due: null }] },
+    '/operations': { asOf: at, jobs: [], pending: 0, overdue: 0, exceptions: 0, lifecycle: [], probes: [{ name: 'ready', state: 'Healthy', at, durationMs: 25 }] },
+    '/analytics': { asOf: at, current: numbers, previous: { ...numbers, accounts: 39, views: 2250, qr: 107 },
+      period, filter: { range: '7' }, version: 1, retention: 'within', snapshots: [] },
+    '/analytics/geo': { asOf: at, period, filter: { layer: 'views' }, total: 2147, known: 2127,
+      rows: [{ name: 'IN', count: 1250 }, { name: 'CA', count: 877 }, { name: 'Unknown', count: 20 }],
+      sources: numbers.sources, version: 1, retention: 'within' },
+    '/inbox': { ...group([ticket]), needsReviewCount: 1 },
+    ['/inbox/' + ticket.id]: { ...ticket, related: [], messages: [{ kind: 'requester', body: 'Please check the book list.', at }] },
+    '/lookup': { ...lookup, accounts: group([river, waiting, disconnected]) },
+    ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex,
+    '/public-view': { observedAt: at, guestVisible: true, url: origin + '/river', qrUrl, eligibleParents: [],
+      preview: { title: river.name, description: 'Public profile' }, checks: [{ key: 'profile', result: 'passed' }] },
+    '/content/query': lookup.content, '/content/detail': { ...list, description: 'Swimming spots', details: {}, parents: [] },
+    '/audit': river.activity, '/inspections': { id: 'scope-a', purpose: 'support', accountId: river.id,
+      expiresAt: new Date(Date.now() + 120_000).toISOString() }, '/inspections/profile': { bio: 'Private biography' },
+  };
+  await context.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (url.origin === origin) {
+      if (path.startsWith(api + '/')) {
+        const key = path.slice(api.length);
+        if (!active) return route.fulfill({ status: 401 });
+        if (key === '/logout') { active = false; return route.fulfill({ status: 204 }); }
+        if (key === '/inspections/close') return route.fulfill({ status: 204 });
+        if (key in replies) return route.fulfill({ json: replies[key], headers: {
+          'X-Admin-Session': session.sessionId, 'X-Admin-Generation': session.generation,
+        } });
+      }
+      if (/^\/super-admin\/assets\/[A-Za-z0-9._-]+$/.test(path)) {
+        return route.fulfill({ path: join(dist, path.slice('/super-admin/'.length)) });
+      }
+      if (path.startsWith('/super-admin') && route.request().isNavigationRequest()) {
+        return route.fulfill({ path: join(dist, 'index.html'), headers: {
+          'Cache-Control': 'no-store',
+          'Content-Security-Policy': "default-src 'self'; img-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        } });
+      }
+    }
+    unexpected.push(url.href);
+    return route.abort();
+  });
+  return unexpected;
+}
+
+async function layout(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready.then(() => window.scrollTo(0, 0)));
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  const modal = page.getByRole('dialog');
+  if (await modal.count()) {
+    expect(await modal.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await page.screenshot({ path: join(screens, name + '-' + page.viewportSize()!.width + '.png'), fullPage: !await modal.count() });
+}
+
+test('includes the Poppins license with the shipped fonts', async () => {
+  expect(await readFile(join(dist, 'assets/Poppins-OFL.txt'), 'utf8')).toContain('SIL OPEN FONT LICENSE');
+});
+
+for (const width of [320, 390, 768, 1040, 1430]) {
+  test('keyboard and record navigation at ' + width + 'px', async ({ page, context }) => {
+    const unexpected = await fixture(context);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base);
+    await expect(page.getByRole('link', { name: 'Review account' })).toBeVisible();
+    await layout(page, 'today');
+    if (width < 768) await page.getByRole('button', { name: 'Toggle navigation' }).click();
+    await page.getByRole('link', { name: 'Users & accounts' }).click();
+    const riverLink = page.getByRole('link', { name: /River Club/ });
+    await expect(riverLink).toBeVisible();
+    await layout(page, 'accounts');
+    await page.keyboard.press('Control+k');
+    const field = page.getByRole('searchbox', { name: 'Search workspace' });
+    await expect(field).toBeFocused();
+    await field.fill('river');
+    await expect(page.getByRole('option', { name: /^River Club/ })).toBeVisible();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: river.name })).toBeVisible();
+    await layout(page, 'record');
+    const manage = page.getByRole('button', { name: 'Manage login' });
+    await manage.click();
+    const login = page.getByRole('dialog', { name: 'Manage login' });
+    await expect(login.getByText('Google')).toBeVisible();
+    await layout(page, 'login');
+    await page.keyboard.press('Escape');
+    await expect(manage).toBeFocused();
+    await page.getByRole('button', { name: 'Review profile' }).click();
+    await expect(page.getByRole('dialog').getByText('Business · Current')).toBeVisible();
+    await layout(page, 'profile');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Inspect as founder' }).click();
+    await page.getByLabel('Purpose').selectOption('support');
+    await page.getByRole('button', { name: 'Open inspection' }).click();
+    await expect(page.getByText('Private biography')).toBeVisible();
+    await page.getByRole('link', { name: 'Links & QR' }).click();
+    await expect(page.getByText('Private biography')).toHaveCount(0);
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.getByText('Link copied')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(origin + '/river');
+    await page.getByRole('button', { name: 'Show QR code' }).click();
+    await layout(page, 'guest');
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download QR code' }).click();
+    const png = await download;
+    expect(png.suggestedFilename()).toBe('explorers-qr.png');
+    const { data, info } = await sharp(await png.path()).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(jsQR(Uint8ClampedArray.from(data), info.width, info.height)?.data).toBe(qrUrl);
+    await page.getByRole('button', { name: 'Lock', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await layout(page, 'access');
+    expect(unexpected).toEqual([]);
+  });
+}
+
+test('preserves exact POST origin for native Google sign-in and authenticated requests', async ({ page, context }) => {
+  await fixture(context);
+  const origins: (string | undefined)[] = [];
+  page.on('request', r => { if (r.method() === 'POST') origins.push(r.headers().origin); });
+  await page.goto(base + '/accounts');
+  await expect(page.getByRole('link', { name: /River Club/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Lock' }).click();
+  await page.route(origin + api + '/auth/start', r => r.fulfill({ status: 204 }));
+  const auth = page.waitForRequest(origin + api + '/auth/start');
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  const request = await auth;
+  expect(request.headers().origin).toBe(origin);
+  expect(origins.every(value => value === origin)).toBe(true);
+});
+
+for (const width of [390, 1430]) {
+  test('connected reports and support at ' + width + 'px', async ({ page, context }) => {
+    const unexpected = await fixture(context, true);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + '/analytics');
+    await expect(page.getByRole('heading', { name: 'Public inventory' })).toBeVisible();
+    await layout(page, 'analytics');
+    await page.getByRole('link', { name: 'Traffic details' }).click();
+    await page.getByLabel('Chart metric').selectOption('qr');
+    await expect(page.getByRole('heading', { name: 'QR views by UTC day' })).toBeVisible();
+    await page.getByRole('link', { name: 'Map views' }).click();
+    await expect(page.getByRole('heading', { name: 'Views by country' })).toBeVisible();
+    if (width > 700) {
+      await expect(page.getByLabel('Country distribution')).toBeVisible();
+      await page.getByRole('button', { name: 'Zoom in' }).click();
+      await page.getByRole('button', { name: 'Reset' }).click();
+    }
+    await page.getByRole('button', { name: 'Country', exact: true }).click();
+    await page.getByRole('button', { name: 'India', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'India · 1,250 views' })).toBeVisible();
+    await layout(page, 'map');
+    if (width < 768) await page.getByRole('button', { name: 'Toggle navigation' }).click();
+    await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name: 'Inbox' }).click();
+    const row = page.getByRole('link', { name: /A missing book/ });
+    await expect(row).toBeVisible();
+    await layout(page, 'inbox');
+    await row.click();
+    await expect(page.getByText('Please check the book list.')).toBeVisible();
+    await layout(page, 'thread');
+    const note = page.getByRole('textbox', { name: 'Private note' });
+    await note.fill('Working on this');
+    expect(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+    await note.clear();
+    await page.getByRole('link', { name: 'View account' }).click();
+    await page.getByRole('link', { name: 'Messages', exact: true }).click();
+    await expect(row).toBeVisible();
+    await page.getByRole('link', { name: 'Overview' }).click();
+    await page.getByRole('link', { name: /Alex Rivera/ }).click();
+    await page.getByRole('link', { name: 'Messages', exact: true }).click();
+    await expect(row).toBeVisible();
+    expect(unexpected).toEqual([]);
+  });
+}
+
+for (const width of [390, 1430]) {
+  test('diagnostics, content, audit filters and session review at ' + width + 'px', async ({ page, context }) => {
+    const unexpected = await fixture(context);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(base + '/operations');
+    await expect(page.getByRole('heading', { name: 'Service checks' })).toBeVisible();
+    await layout(page, 'operations');
+    const navigate = async (name: string) => {
+      if (width < 768) await page.getByRole('button', { name: 'Toggle navigation' }).click();
+      await page.getByRole('navigation', { name: 'Workspace' }).getByRole('link', { name, exact: true }).click();
+    };
+    await navigate('Content');
+    const item = page.getByRole('link', { name: /Swimming holes/ });
+    await expect(item).toBeVisible();
+    await layout(page, 'content');
+    await item.click();
+    await expect(page.getByText('Swimming spots')).toBeVisible();
+    await page.getByRole('link', { name: 'Back to content' }).click();
+    await expect(item).toBeFocused();
+    await navigate('Audit');
+    await page.getByText('Filter events').click();
+    await page.getByLabel('Target', { exact: true }).fill('private-reference');
+    await page.getByRole('button', { name: 'Apply filters' }).click();
+    expect(page.url()).not.toContain('private-reference');
+    await expect(page.getByText('Profile saved')).toBeVisible();
+    await layout(page, 'audit');
+    await navigate('Settings');
+    await expect(page.getByText(access.email)).toBeVisible();
+    await layout(page, 'settings');
+    await page.getByRole('link', { name: 'Sessions' }).click();
+    await expect(page.getByText('This session')).toBeVisible();
+    await layout(page, 'sessions');
+    await page.getByRole('button', { name: 'End session', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(page.getByText('Safari · Phone')).toBeVisible();
+    expect(unexpected).toEqual([]);
+  });
+}
+
+test('another tab cannot recover a locked record on Back or reload', async ({ page, context }) => {
+  const unexpected = await fixture(context);
+  await page.goto(base + '/settings');
+  await expect(page.getByText(access.email)).toBeVisible();
+  const peer = await context.newPage();
+  await peer.goto(base + '/accounts/' + river.id);
+  await expect(peer.getByText(river.bio!)).toBeVisible();
+  await peer.getByRole('link', { name: 'Links & QR' }).click();
+  await page.getByRole('button', { name: 'Lock' }).click();
+  await expect(peer.getByText('Continue with Google')).toBeVisible();
+  await peer.goBack();
+  await peer.reload();
+  await expect(peer.getByText('Continue with Google')).toBeVisible();
+  await expect(peer.getByText(river.bio!)).toHaveCount(0);
+  expect(unexpected).toEqual([]);
+});
+
+test.describe('compact workspace at double pixel density', () => {
+  test.use({ viewport: { width: 320, height: 360 }, deviceScaleFactor: 2 });
+  test('login and profile reviews remain keyboard accessible in a short viewport', async ({ page, context }) => {
+    const unexpected = await fixture(context);
+    await page.goto(base + '/accounts/' + river.id);
+    const trigger = page.getByRole('button', { name: 'Manage login' });
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('Google')).toBeVisible();
+    const check = async () => {
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await dialog.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
+      const results = await new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+      expect(results.violations).toEqual([]);
+    };
+    await check();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('searchbox')).toBeFocused();
+    await page.keyboard.type('alex');
+    await expect(dialog.getByText('Current manager', { exact: true })).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    const profile = page.getByRole('button', { name: 'Review profile' });
+    await profile.focus();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByText('Internal verification')).toBeVisible();
+    await check();
+    await page.keyboard.press('Tab');
+    await expect(dialog.getByRole('link', { name: 'Review links & QR' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(profile).toBeFocused();
+    expect(unexpected).toEqual([]);
+  });
+});
+
+test('directory and keyboard search have accessible names and focus', async ({ page, context }) => {
+  const unexpected = await fixture(context);
+  await page.goto(base + '/accounts');
+  await expect(page.getByRole('link', { name: /River Club/ })).toBeVisible();
+  const builder = () => new AxeBuilder({ page }).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']);
+  expect((await builder().analyze()).violations).toEqual([]);
+  const trigger = page.getByRole('button', { name: 'Search', exact: true });
+  await trigger.click();
+  await page.getByRole('searchbox', { name: 'Search workspace' }).fill('river');
+  await expect(page.getByRole('option', { name: /^River Club/ })).toBeVisible();
+  expect((await builder().analyze()).violations).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  expect(unexpected).toEqual([]);
+});

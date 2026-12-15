@@ -50,6 +50,12 @@ on:
         required: true
         default: ""
         type: string
+      admin_route:
+        description: "Private workspace route. Reserve in a separate release before enabling."
+        required: true
+        type: choice
+        default: unreserved
+        options: [unreserved, reserved, enabled]
       image_digest:
         description: "sha256 digest tunes.yml's publish-image job pushed for this same commit on main"
         required: true
@@ -106,6 +112,8 @@ jobs:
       EXPLORERS_TLS_CERTIFICATE: ${{ vars.EXPLORERS_TLS_CERTIFICATE }}
       EXPLORERS_TLS_CERTIFICATE_KEY: ${{ vars.EXPLORERS_TLS_CERTIFICATE_KEY }}
       NGINX_SITE_PATH: ${{ vars.EXPLORERS_NGINX_SITE_PATH }}
+      EXPLORERS_ADMIN_ROUTE: ${{ inputs.admin_route }}
+      EXPLORERS_ADMIN_APPROVAL_SHA: ${{ vars.EXPLORERS_ADMIN_APPROVAL_SHA }}
     steps:
       - name: Require every deploy input before doing any work
         shell: bash
@@ -219,6 +227,7 @@ jobs:
           npx tsc -b
           npx vite build --config vite.platform.config.ts --mode platform
           node scripts/check-music-production-bundle.mjs
+          if [[ "$EXPLORERS_ADMIN_ROUTE" == enabled ]]; then npm run build:admin; fi
 
       - name: Assemble the release and render the nginx site
         shell: bash
@@ -230,6 +239,8 @@ jobs:
           tar -C "$RUNNER_TEMP/release" -czf "$stage/release.tar.gz" "$GITHUB_SHA"
           sh deploy/nginx/render-site.sh deploy/nginx/explorers.conf "$stage/explorers.conf"
           cp deploy/production.compose.yml "$stage/production.compose.yml"
+          cp deploy/host/admin-runtime.sh deploy/host/admin-release.mjs "$stage/"
+          if [[ "$EXPLORERS_ADMIN_ROUTE" == enabled ]]; then cp deploy/admin.compose.yml "$stage/"; fi
           cp deploy/host/explorers-deploy.sh "$stage/explorers-deploy.sh"
           cp tunes/deployment/admin-schema.mjs "$stage/admin-schema.mjs"
           cp tunes/deployment/platform-backup.mjs "$stage/platform-backup.mjs"
@@ -237,6 +248,8 @@ jobs:
             echo "IMAGE_NAME=${{ steps.image.outputs.image_name }}"
             echo "IMAGE_DIGEST=$IMAGE_DIGEST"
             echo "COMMIT=$GITHUB_SHA"
+            echo "ADMIN_ROUTE=$EXPLORERS_ADMIN_ROUTE"
+            if [[ "$EXPLORERS_ADMIN_ROUTE" != unreserved ]]; then echo "ADMIN_APPROVAL_SHA=$EXPLORERS_ADMIN_APPROVAL_SHA"; fi
             echo "NGINX_SITE_PATH=$NGINX_SITE_PATH"
             echo "SERVER_NAME=$EXPLORERS_SERVER_NAME"
           } > "$stage/deploy.env"

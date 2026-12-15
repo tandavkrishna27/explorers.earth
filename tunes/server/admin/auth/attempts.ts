@@ -53,8 +53,8 @@ export function safeReturnPath(path: string): string {
   const parts = path.split("/");
   const section = parts[2];
   if (parts[0] === "" && parts[1] === "super-admin" &&
-      ((parts.length === 3 && ["accounts","content","inbox","analytics","audit","settings"].includes(section))
-      || (parts.length === 4 && ["inbox","accounts","audit"].includes(section) && uuid.test(parts[3])))) return path;
+      ((parts.length === 3 && ["accounts","users","content","inbox","analytics","operations","audit","settings"].includes(section))
+      || (parts.length === 4 && ["inbox","users","accounts","audit"].includes(section) && uuid.test(parts[3])))) return path;
   throw new EntryDenied();
 }
 

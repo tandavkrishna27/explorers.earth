@@ -57,6 +57,7 @@ export type MusicSurfaceDecision =
   | "explorers-auth"
   | "explorers-owner"
   | "explorers-recovery"
+  | "explorers-support"
   | "unclassified";
 
 export interface RuntimeRouteSurface {
@@ -119,6 +120,15 @@ const OWNER_PREFIXES = [
 ];
 
 export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "path" | "classification"> & Partial<Pick<RuntimeRouteSurface, "source">>): MusicSurfaceDecision {
+  if (route.path.startsWith("/api/explorers/v1/support/")) {
+    const allowed = [
+      "POST /api/explorers/v1/support/context", "POST /api/explorers/v1/support/tickets",
+      "GET /api/explorers/v1/support/tickets", "GET /api/explorers/v1/support/tickets/:ref",
+      "POST /api/explorers/v1/support/tickets/:ref/messages", "POST /api/explorers/v1/support/tickets/:ref/ack",
+    ];
+    return route.source === "tunes/server/routes/support.ts" && !route.classification.endsWith("tombstone") &&
+      allowed.includes(route.method+" "+route.path) ? "explorers-support" : "tombstone";
+  }
   const peopleSectorPath = '/api/explorers/v1/profiles/:username/recommendations/people/sectors/:sectorSlug';
   if (route.path === peopleSectorPath || route.path.startsWith(peopleSectorPath + '/')) {
     return route.classification !== 'tombstone' && route.classification !== 'admin-tombstone'
@@ -319,6 +329,14 @@ export function authorizationMatrixFromInventory(inventory: {
     routes: inventory.routes.map((route) => {
       const decision = decisionForRoute(route);
       const allowed = allowedFor(decision);
+      if (decision === "explorers-support") {
+        // "owner" means the original verified requester. A profile transfer
+        // cannot transfer that requester's conversations.
+        allowed.owner = true;
+        allowed.suspended = true;
+        allowed.unauthenticated = route.method === "POST" && ["/api/explorers/v1/support/context",
+          "/api/explorers/v1/support/tickets"].includes(route.path);
+      }
       if (decision === "guest" && route.method !== "GET"
           && route.path !== "/api/playlist/:guestUrl/requests"
           && route.path !== "/api/explorers/analytics/music/:publicSlug/events") allowed.unauthenticated = false;
