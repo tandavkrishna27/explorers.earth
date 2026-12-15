@@ -9,9 +9,9 @@ const metrics = [...operations, "creator_milestones", "daily_snapshots"];
 
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
-  ["0072_super_admin_foundation", [foundation, "87c825c689ea42b5996ff759b626ae9019240caeb28440782782ed20962ee0a6"]],
-  ["0073_super_admin_operations", [operations, "3ea7d784d7578ff5a717b479c0e8550fd38dd3e044ee558344d64fce1e854cf1"]],
-  ["0074_super_admin_metrics", [metrics, "e097b3e5d0a5f2fb843faf6a881bb6d508865d31540e79264a0c57d986f57bdb"]],
+  ["0072_super_admin_foundation", [foundation, "b4cccd5740769420a319e5ec5d22101a9524df0c0c608f19276c81198bd764f9"]],
+  ["0073_super_admin_operations", [operations, "55df3eafb8bb943c611bd42661eff01e9ecf90cd7ad1b1b620c6fb72ed437cd7"]],
+  ["0074_super_admin_metrics", [metrics, "efd6f306d366aa85466aa0b6d575d87d9dca7ab85ce7cf9e0841340231da9d27"]],
 ]);
 
 export function adminTables(marker) {

@@ -462,7 +462,10 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION ops.guard_action() FROM PUBLIC;
 
-CREATE TRIGGER guard_action BEFORE INSERT OR UPDATE ON ops.actions
+-- Validate after unique index insertion. Another transaction can hold the same
+-- account or proof for a different user and roll back only after expiry.
+-- This guard does not rewrite NEW. An exception rolls back the entire statement.
+CREATE TRIGGER guard_action AFTER INSERT OR UPDATE ON ops.actions
   FOR EACH ROW EXECUTE FUNCTION ops.guard_action();
 
 REVOKE ALL ON ALL TABLES IN SCHEMA ops FROM PUBLIC;

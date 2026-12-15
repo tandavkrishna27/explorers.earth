@@ -78,9 +78,7 @@ describe.sequential("F2 authority deadlines and preview retention", () => {
     await cluster.end();
   });
 
-  it("rejects a transfer that waited on the party lock past its proof deadline", async () => {
-    const { id } = await session();
-    const user = randomUUID();
+  async function previewConnect(id: string, account: string, user: string) {
     const { rows: [action] } = await pool.query(`
       INSERT INTO ops.actions
         (actor_grant_id,grant_version,session_id,session_generation,request_key,digest_version,
@@ -90,15 +88,39 @@ describe.sequential("F2 authority deadlines and preview retention", () => {
       VALUES ($1,1,$2,1,gen_random_uuid(),1,sha256('request'),'fixture','connect','test',gen_random_uuid(),
          now()+interval '5 minutes','account',$3::uuid::text,$3::uuid,'r1','v1','assignable','connected',
          $4,gen_random_uuid(),clock_timestamp()+interval '2 seconds')
-      RETURNING id,proof_expires_at::text AS deadline`, [grant, id, randomUUID(), user]);
+      RETURNING id,proof_expires_at::text AS deadline`, [grant, id, account, user]);
+    return action as { id: string; deadline: string };
+  }
+
+  const dispatch = (db: pg.PoolClient, action: string) =>
+    db.query(`UPDATE ops.actions SET receipt_state='pending',requested_at=clock_timestamp(),
+      verified_at=(SELECT verified_at FROM ops.admin_sessions WHERE id=session_id) WHERE id=$1`, [action]);
+
+  it("rejects a transfer that waited on the party lock past its proof deadline", async () => {
+    const { id } = await session();
+    const user = randomUUID();
+    const action = await previewConnect(id, randomUUID(), user);
     await waitPastDeadline(
       async db => { await db.query("SELECT pg_advisory_xact_lock(hashtextextended('ops.transfer:' || $1,0))", [user]); },
-      db => db.query(`UPDATE ops.actions SET receipt_state='pending',requested_at=clock_timestamp(),
-        verified_at=(SELECT verified_at FROM ops.admin_sessions WHERE id=session_id) WHERE id=$1`, [action.id]),
+      db => dispatch(db, action.id),
       action.deadline,
     );
     expect((await pool.query("SELECT receipt_state FROM ops.actions WHERE id=$1", [action.id])).rows)
       .toEqual([{ receipt_state: "previewed" }]);
+  }, 15_000);
+
+  it("rejects an expired transfer after a competing reservation for another user rolls back", async () => {
+    const { id } = await session();
+    const account = randomUUID();
+    const first = await previewConnect(id, account, randomUUID());
+    const second = await previewConnect(id, account, randomUUID());
+    await waitPastDeadline(
+      async db => { await dispatch(db, first.id); },
+      db => dispatch(db, second.id),
+      second.deadline,
+    );
+    const { rows } = await pool.query("SELECT receipt_state FROM ops.actions WHERE subject_uuid=$1", [account]);
+    expect(rows).toEqual([{ receipt_state: "previewed" }, { receipt_state: "previewed" }]);
   }, 15_000);
 
   it("rejects an inspection waiting on the session row past idle expiry", async () => {
