@@ -204,7 +204,7 @@ describePg("Apps typed storage on a real PostgreSQL", () => {
       `INSERT INTO account_lifecycle_operations(account_id,kind,state,expected_revision,receipt_id,feedback_id)
        VALUES($1,'delete','running',$2,$3,$4) RETURNING id`,
       [accountId, revision, receipt, feedback])).rows[0].id as string;
-    await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now() WHERE id=$1", [accountId]);
+    await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now()-interval '31 days' WHERE id=$1", [accountId]);
     await pool.query("SELECT purge_explorers_account_content($1,$2)", [accountId, operation]);
 
     expect((await pool.query("SELECT count(*)::int AS rows FROM recommendation_app_screenshots WHERE account_id=$1", [accountId])).rows[0].rows).toBe(0);

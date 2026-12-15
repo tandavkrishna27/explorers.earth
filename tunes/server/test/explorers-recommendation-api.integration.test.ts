@@ -436,7 +436,7 @@ it('top picks terminal purge removes commanded pins and cannot replay into the t
   const receipt=(await pool.query("INSERT INTO application_command_receipts(account_id,operation,idempotency_key_hash,request_hash,response) VALUES($1,'delete',decode(repeat('02',32),'hex'),decode(repeat('02',32),'hex'),'{}') RETURNING id",[a.accountId])).rows[0].id;
   const feedback=(await pool.query("INSERT INTO deletion_feedback(account_id,reason) VALUES($1,'Delete') RETURNING id",[a.accountId])).rows[0].id;
   const operation=(await pool.query("INSERT INTO account_lifecycle_operations(account_id,kind,state,expected_revision,feedback_id,receipt_id) VALUES($1,'delete','running',1,$2,$3) RETURNING id",[a.accountId,feedback,receipt])).rows[0].id;
-  await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now() WHERE id=$1",[a.accountId]);
+  await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now()-interval '31 days' WHERE id=$1",[a.accountId]);
   const db=await pool.connect();try {await db.query('BEGIN');await db.query('SET LOCAL ROLE music_runtime');await db.query('SELECT purge_explorers_account_content($1,$2)',[a.accountId,operation]);await db.query('COMMIT');}finally{await db.query('ROLLBACK');db.release();}
   for(const table of ['category_recommendation_pins','account_category_pin_state']) expect((await pool.query(`SELECT 1 FROM ${table} WHERE account_id=$1`,[a.accountId])).rowCount).toBe(0);
   expect((await pins(a,'put',input,key)).status).toBe(403);

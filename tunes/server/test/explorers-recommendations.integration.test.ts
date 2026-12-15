@@ -205,6 +205,11 @@ describe('recommendation repository transactions', () => {
       await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now() WHERE id=$1",[a]);
       await client.query('SET ROLE music_runtime');
       await expect(client.query('SELECT purge_explorers_account_content($1,$2)',[b,operation.rows[0].id])).rejects.toMatchObject({code:'42501'});
+      // Even a running operation cannot truncate the recovery window.
+      await pool.query("UPDATE creator_accounts SET deletion_requested_at=clock_timestamp()-interval '30 days'+interval '1 minute' WHERE id=$1",[a]);
+      await expect(client.query('SELECT purge_explorers_account_content($1,$2)',[a,operation.rows[0].id])).rejects.toMatchObject({code:'42501'});
+      expect((await pool.query('SELECT id FROM recommendations WHERE id=$1',[first])).rowCount).toBe(1);
+      await pool.query("UPDATE creator_accounts SET deletion_requested_at=clock_timestamp()-interval '30 days' WHERE id=$1",[a]);
       await client.query('BEGIN');
       await client.query('SELECT purge_explorers_account_content($1,$2)',[a,operation.rows[0].id]);
       await client.query('ROLLBACK');

@@ -128,6 +128,7 @@ export class MediaService {
       else await this.repo.markUploadForCleanup(candidate.id);
     }
     for (const item of await this.repo.pendingDeletes(accountId, this.storage.environment)) {
+      if (item.object_key !== this.storage.environment + "/" + accountId + "/" + item.id) continue;
       try { await this.storage.delete(item.object_key, item.storage_version_id); await this.repo.finalizeDelete(item.id); }
       catch { /* keep the pending row for the next local cleanup pass */ }
     }
@@ -291,9 +292,10 @@ export class MediaService {
     await authorizeOperation(this.db, actor, "media:delete", actor.accountId);
     await this.retryPendingDeletes(actor.accountId);
     const located = await this.repo.find(id);
-    if (!located || located.storage_environment !== this.storage.environment) throw new MediaUnavailable("Media unavailable");
+    if (!located || located.storage_environment !== this.storage.environment ||
+        located.object_key !== this.storage.environment + "/" + actor.accountId + "/" + id) throw new MediaUnavailable("Media unavailable");
     const record = await this.repo.markDelete(id, actor.accountId);
-    if (!record || record.storage_environment !== this.storage.environment) throw new MediaUnavailable("Media unavailable");
+    if (!record || record.storage_environment !== this.storage.environment || record.object_key !== located.object_key) throw new MediaUnavailable("Media unavailable");
     try { await this.storage.delete(record.object_key, record.storage_version_id); await this.repo.finalizeDelete(id); }
     catch { /* pending_delete is retained for the bounded cleanup worker */ }
   }

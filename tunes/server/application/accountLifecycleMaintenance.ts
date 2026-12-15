@@ -87,8 +87,16 @@ export async function runAccountLifecycleMaintenance(pool: Pool, storage: Object
         `SELECT mo.media_id,mo.variant,mo.object_key,mo.storage_environment FROM media_objects mo
          JOIN media_assets ma ON ma.id=mo.media_id WHERE ma.account_id=$1 AND mo.deleted_at IS NULL
          ORDER BY mo.media_id,mo.variant`, [operation.account_id]);
+      // Check the entire batch before deleting even the first object. A restored
+      // variant may have a valid environment but belong to a different account.
       for (const object of objects.rows) {
-        if (object.storage_environment !== storage.environment) throw new Error("STORAGE_ENVIRONMENT_MISMATCH");
+        const prefix = storage.environment + "/" + operation.account_id + "/";
+        if (object.storage_environment !== storage.environment ||
+            !object.object_key.startsWith(prefix) ||
+            (object.variant === "original" && object.object_key !== prefix + object.media_id))
+          throw new Error("STORAGE_SCOPE_MISMATCH");
+      }
+      for (const object of objects.rows) {
         // Delete all versions, including a crash-orphaned latest version, before marking the object absent.
         await storage.delete(object.object_key);
         await uploadGate.query(`UPDATE media_objects SET deleted_at=clock_timestamp() WHERE media_id=$1 AND variant=$2`,

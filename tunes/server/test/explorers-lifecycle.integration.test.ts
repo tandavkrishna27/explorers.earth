@@ -1042,6 +1042,30 @@ describe("canonical account lifecycle", () => {
     } finally { release(); await small.end(); rmSync(directory, { recursive: true, force: true }); }
   });
 
+  it("foreign_attachment_blocks_storage_delete before an earlier valid file is removed", async () => {
+    const owner = await identity(), other = await identity();
+    const state = async (id:string) => (await pool.query("SELECT status FROM creator_accounts WHERE id=$1",[id])).rows[0];
+    const mediaId = randomUUID();
+    await pool.query(`INSERT INTO media_assets(id,account_id,purpose,status,mime_type,byte_size,content_sha256,ready_at)
+      VALUES($1,$2,'profile','ready','image/png',15,$3,clock_timestamp())`, [mediaId, owner.accountId, Buffer.alloc(32, 1)]);
+    await pool.query(`INSERT INTO media_objects(media_id,variant,storage_environment,object_key,mime_type,byte_size,content_sha256)
+      VALUES($1,'original','local',$2,'image/png',15,$4),($1,'thumbnail','local',$3,'image/png',15,$4)`,
+      [mediaId, "local/"+owner.accountId+"/"+mediaId, "local/"+other.accountId+"/"+mediaId, Buffer.alloc(32,1)]);
+    const operation = await pendingDeletion(owner);
+    const deletes:string[] = [];
+    const storage = {environment:"local" as const, put:async()=>{}, get:async()=>Buffer.alloc(0),
+      delete:async(key:string)=>{deletes.push(key);}};
+    await runAccountLifecycleMaintenance(pool,storage);
+    expect(deletes).toEqual([]);
+    expect((await state(owner.accountId)).status).toBe("pending_deletion");
+    expect((await state(other.accountId)).status).toBe("active");
+    await pool.query("DELETE FROM media_objects WHERE media_id=$1 AND variant='thumbnail'",[mediaId]);
+    await pool.query("UPDATE account_lifecycle_operations SET updated_at=clock_timestamp()-interval '11 minutes' WHERE id=$1",[operation]);
+    await runAccountLifecycleMaintenance(pool,storage);
+    expect(deletes).toEqual(["local/"+owner.accountId+"/"+mediaId]);
+    expect((await state(owner.accountId)).status).toBe("deleted");
+  });
+
   it("finalizes a pending delete through child-first media cleanup and retains only a non-revivable tombstone", async () => {
     const owner = await identity();
     await pool.query(`UPDATE creator_accounts SET handle='deletedtest',display_name='Private Person',account_type='Personal',

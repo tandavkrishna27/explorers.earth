@@ -1,3 +1,4 @@
+import {ExplorersRecommendationRepository} from "../../repositories/explorersRecommendationRepository";
 import {createDeliveryWorker,type Message} from "../../workers/phase1Delivery";
 import {randomBytes,randomUUID} from "node:crypto";
 import request from "supertest";
@@ -120,5 +121,24 @@ describe.sequential("M2.5 exact sharing",()=>{
    expect(JSON.stringify(roster.body)).not.toContain("ciphertext");
    await post("grants/"+id+"/revoke").send({}).expect(200);
    await view().set("Cookie",recipient.cookie).expect(404);
+ });
+ it("purging one list retires invitations, jobs and access without touching the recipient",async()=>{
+   const {body:{id}}=await invite("editor").expect(200);
+   const token=await tokenFor(id);
+   const repo=new ExplorersRecommendationRepository(db.runtime);
+   const counts=async()=> (await db.owner.query(`SELECT
+     (SELECT count(*)::int FROM content_targets WHERE id=$1) AS targets,
+     (SELECT count(*)::int FROM invitations WHERE id=$2) AS invitations,
+     (SELECT count(*)::int FROM deliveries WHERE invite_id=$2) AS jobs,
+     (SELECT count(*)::int FROM creator_accounts WHERE id=$3 AND status='active') AS recipients`,
+     [targetId,id,recipient.accountId])).rows[0];
+   expect(await counts()).toMatchObject({targets:1,invitations:1,recipients:1});
+   expect((await counts()).jobs).toBeGreaterThan(0);
+   const revision=Number((await db.owner.query("SELECT revision FROM collections WHERE id=$1",[list])).rows[0].revision);
+   const key=randomUUID();
+   await repo.purgeCollection(owner.accountId,list,revision,key);
+   await expect(repo.purgeCollection(owner.accountId,list,revision,key)).resolves.toMatchObject({deleted:true});
+   expect(await counts()).toEqual({targets:0,invitations:0,jobs:0,recipients:1});
+   await post("invitations/"+id+"/preview",recipient.cookie).send({token}).expect(404);
  });
 });

@@ -98,7 +98,7 @@ describe('category revision foundation',()=>{
     const feedback=(await pool.query("INSERT INTO deletion_feedback(account_id,reason) VALUES($1,'Delete') RETURNING id",[f.account])).rows[0].id;
     const operation=(await pool.query("INSERT INTO account_lifecycle_operations(account_id,kind,state,expected_revision,feedback_id,receipt_id) VALUES($1,'delete','running',1,$2,$3) RETURNING id",[f.account,feedback,receipt])).rows[0].id;
     await expect(pool.query('SELECT purge_explorers_account_content($1,$2)',[f.account,operation])).rejects.toMatchObject({code:'42501'});
-    await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now() WHERE id=$1",[f.account]);
+    await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now()-interval '31 days' WHERE id=$1",[f.account]);
     const counters=async()=> (await pool.query('SELECT category,revision::text FROM account_category_content_state WHERE account_id=$1 ORDER BY category',[f.account])).rows;
     const before=await counters(),db=await pool.connect();
     try {

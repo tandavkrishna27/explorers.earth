@@ -240,7 +240,7 @@ it('terminal purge requires the matching running deletion and retires telemetry 
     const feedback = (await pool.query("INSERT INTO deletion_feedback(account_id,reason) VALUES($1,'Delete') RETURNING id", [f.accountId])).rows[0].id;
     const operation = (await pool.query("INSERT INTO account_lifecycle_operations(account_id,kind,state,expected_revision,feedback_id,receipt_id) VALUES($1,'delete','running',1,$2,$3) RETURNING id", [f.accountId, feedback, receipt])).rows[0].id;
     await expect(pool.query('SELECT purge_explorers_account_content($1,$2)', [f.accountId, operation])).rejects.toMatchObject({ code: '42501' });
-    await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now() WHERE id=$1", [f.accountId]);
+    await pool.query("UPDATE creator_accounts SET status='pending_deletion',deletion_requested_at=now()-interval '31 days' WHERE id=$1", [f.accountId]);
     await expect(pool.query('SELECT purge_explorers_account_content($1,$2)', [f.accountId, randomUUID()])).rejects.toMatchObject({ code: '42501' });
     expect((await pool.query('SELECT count(*) FROM analytics_events WHERE account_id=$1', [f.accountId])).rows[0].count).toBe('1');
     await pool.query('SELECT purge_explorers_account_content($1,$2)', [f.accountId, operation]);
