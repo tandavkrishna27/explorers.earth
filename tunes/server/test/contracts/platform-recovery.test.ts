@@ -42,7 +42,7 @@ const receipt = () => ({
   version: "explorers-platform-restore-drill/v1" as const,
   runId: "b".repeat(32),
   result: "passed" as const,
-  drilledAt: "2026-10-18T09:14:00.000Z",
+  drilledAt: "2026-10-18T02:04:30.000Z",
   drillCommit: "c".repeat(40),
   manifestDigest: sha("7"),
   migrationMarker: "0056_explorers_app_enrichment_jobs",
@@ -120,6 +120,8 @@ describe("platform recovery contract", () => {
     ["BACKUP_INVALID", { manifest: { ...manifest(), environment: "local",
       archive: { ...manifest().archive, key: "local/backups/x/archive.tar.age" },
       media: { ...manifest().media, prefix: "local/backups/x/media/" } } }],
+    ["BACKUP_INVALID", { manifest: { ...manifest(), completedAt: "2026-10-18T02:05:00.001Z" } }],
+    ["DRILL_INVALID", { receipt: { ...receipt(), drilledAt: "2026-10-18T09:14:00.000Z" } }],
     ["BACKUP_STALE", { now: Date.parse("2026-10-18T04:06:00.000Z") }],
     ["BACKUP_CANDIDATE_MISMATCH", { candidate: { ...candidate(), digest: digest("9") } }],
     ["BACKUP_CANDIDATE_MISMATCH", { candidate: { ...candidate(), commit: "9".repeat(40) } }],
@@ -919,6 +921,18 @@ describe("recovery evidence gate", () => {
       now: Date.parse("2026-10-18T02:05:00.000Z") })).toEqual({ exitCode: 0 });
   });
 
+  it("captures the deployed image before the manual backup stops the API", () => {
+    const runbook = readFileSync(resolve(import.meta.dirname, "../../../../docs/replatform/release-and-recovery.md"), "utf8");
+    const restore = runbook.split("## Data restore on production")[1].split("## Host loss")[0];
+    const [capture, stopped] = restore.split("stop api");
+    expect(capture).toContain("/opt/explorers/image.env");
+    expect(capture).toContain("EXPLORERS_API_DIGEST=");
+    expect(capture).toContain("EXPLORERS_API_COMMIT=");
+    expect(stopped).toContain("platform-backup.mjs --environment prod --reason manual");
+    expect(stopped).toContain('--candidate-digest "$EXPLORERS_API_DIGEST"');
+    expect(stopped).toContain('--candidate-commit "$EXPLORERS_API_COMMIT"');
+  });
+
   it("ships a committed drill receipt the deploy gate can read", () => {
     // docs/replatform/evidence/recovery-receipt.json is what explorers.yml's gate reads.
     const committed = JSON.parse(readFileSync(resolve(import.meta.dirname, "../../../../docs/replatform/evidence/recovery-receipt.json"), "utf8"));
@@ -1003,6 +1017,22 @@ describe("private backup evidence", () => {
     expect(backupManifestSchema.safeParse(missing).success).toBe(false);
     expect(evaluateGate({ manifest: missing, receipt: { ...receipt(), migrationMarker: marker },
       candidate: { ...candidate(), migrationMarker: marker }, now: Date.parse("2026-10-18T09:16:00.000Z") }).exitCode).toBe(1);
+  });
+
+  it.each(["0071_explorers_samples", marker])("refuses future backup and drill timestamps at %s", migrationMarker => {
+    const now = Date.parse("2026-10-18T02:05:00.000Z");
+    const atGate = new Date(now).toISOString(), future = new Date(now + 1).toISOString();
+    const source = migrationMarker === marker ? makePrivate() : { ...manifest(), migrationMarker };
+    const verified = makeReceipt(makeProof());
+    const proof = { ...verified, migrationMarker,
+      proofs: { ...verified.proofs, journal: { currentId: migrationMarker, rows: migrationMarker === marker ? 74 : 71 } } };
+    const input = { now, candidate: { ...candidate(), migrationMarker: marker },
+      manifest: { ...source, completedAt: atGate }, receipt: { ...proof, drilledAt: atGate } };
+    expect(evaluateGate(input)).toEqual({ exitCode: 0 });
+    expect(evaluateGate({ ...input, manifest: { ...source, completedAt: future } }))
+      .toEqual({ exitCode: 1, code: "BACKUP_INVALID" });
+    expect(evaluateGate({ ...input, receipt: { ...proof, drilledAt: future } }))
+      .toEqual({ exitCode: 1, code: "DRILL_INVALID" });
   });
 
   it("accepts a 0071 backup only after a 0071 drill that also verified its private upgrade", () => {

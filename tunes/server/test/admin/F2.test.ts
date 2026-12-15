@@ -6,6 +6,14 @@ import { inventoryRuntimeTables, validatePrivateInventory } from "../../../scrip
 import { EXPECTED_MUSIC_MIGRATION_ID } from "../../../shared/music-migration-contract";
 
 describe("F2 private inventory", () => {
+  it("only skips registered journal entries from before the private schema", async () => {
+    const { requireAdminSchema } = await import("../../db/adminSchema");
+    const client = { query: () => { throw new Error("unexpected catalog access"); } };
+    await expect(requireAdminSchema(client, "0071_explorers_samples")).resolves.toBeUndefined();
+    for (const marker of ["0075_unregistered", "0070_unknown"]) {
+      await expect(requireAdminSchema(client, marker)).rejects.toThrow(/unrecognized private schema/);
+    }
+  });
   it("preserves the creator inventory and discovers quoted ops names and same-named tables", () => {
     const root = mkdtempSync(resolve(tmpdir(), "ops-manifest-"));
     try {

@@ -172,13 +172,39 @@ describe.sequential("F3 isolated login capabilities on the attested PostgreSQL 1
     expect((await db.query("SELECT count(*)::int AS n FROM ops.auth_attempts")).rows[0].n).toBe(1);
   });
 
-  it("withholds the result if a reader accidentally rolls back its own audit", async () => {
+  it("persists the requested workspace audit after a rollback to the reader's savepoint", async () => {
     const ctx = context();
     await expect(withAdminTx(ctx, async tx => {
-      await tx.query("ROLLBACK");
+      await tx.query("SAVEPOINT detail");
+      await writeAudit(tx, { eventType: "workspace_opened", reasonCode: "workspace_entry", outcomeCode: "allowed" });
+      await tx.query("ROLLBACK TO SAVEPOINT detail");
+      return "private";
+    })).resolves.toBe("private");
+    expect((await db.query("SELECT event_type FROM ops.audit_events WHERE request_id=$1 ORDER BY event_type",
+      [ctx.requestId])).rows).toEqual([{ event_type: "session_read" }, { event_type: "workspace_opened" }]);
+  });
+
+  it("records a denial even when the callback returns early without awaiting the audit", async () => {
+    const ctx = context();
+    await expect(withAdminTx(ctx, async tx => {
+      void writeAudit(tx, { eventType: "access_denied", reasonCode: "scope_required", outcomeCode: "denied" });
+      return { status: 403 };
+    })).resolves.toEqual({ status: 403 });
+    expect((await db.query(`SELECT reason_code,outcome_code FROM ops.audit_events
+      WHERE request_id=$1 AND event_type='access_denied'`, [ctx.requestId])).rows)
+      .toEqual([{ reason_code: "scope_required", outcome_code: "denied" }]);
+  });
+
+  it.each(["ROLLBACK", "COMMIT"])("withholds data when a reader issues its own %s", async statement => {
+    const ctx = context();
+    await expect(withAdminTx(ctx, async tx => {
+      await writeAudit(tx, { eventType: "workspace_opened", reasonCode: "workspace_entry", outcomeCode: "allowed" });
+      await tx.query(statement);
       return "private";
     })).rejects.toMatchObject({ status: 503 });
-    expect((await db.query("SELECT 1 FROM ops.audit_events WHERE request_id=$1", [ctx.requestId])).rows).toEqual([]);
+    // A premature commit may have stored the initial session check only.
+    expect((await db.query("SELECT event_type FROM ops.audit_events WHERE request_id=$1", [ctx.requestId])).rows)
+      .toEqual(statement === "COMMIT" ? [{ event_type: "session_read" }] : []);
   });
 
   it("rolls back the entire transaction on audit failure and returns no data", async () => {
@@ -228,9 +254,22 @@ describe.sequential("F3 isolated login capabilities on the attested PostgreSQL 1
     });
   });
 
-  it("denies the same request immediately after revocation", async () => {
+  it("denies the same request immediately after session revocation", async () => {
     const ctx = context();
     await db.query("UPDATE ops.admin_sessions SET revoked_at=clock_timestamp() WHERE id=$1", [ctx.sessionId]);
     await expect(withAdminTx(ctx, async () => "private")).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("rejects the same live session when only its matching grant is revoked", async () => {
+    const params = parameters();
+    params[2] = randomUUID();
+    params[4] = randomBytes(32);
+    await db.query(`INSERT INTO ops.admin_sessions
+      (id,grant_id,grant_version,token_digest,started_at,last_activity_at,verified_at,idle_expires_at,expires_at)
+      VALUES ($1,$2,1,$3,now(),now(),now(),now()+interval '15 minutes',now()+interval '8 hours')`,
+      [params[2], params[0], params[4]]);
+    await expect(reader.query(projection, params)).resolves.toMatchObject({ rowCount: 1 });
+    await db.query("UPDATE ops.admin_grants SET revoked_at=clock_timestamp() WHERE id=$1", [params[0]]);
+    await expect(reader.query(projection, params)).rejects.toMatchObject({ code: "28000" });
   });
 });

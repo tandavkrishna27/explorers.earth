@@ -116,7 +116,9 @@ END;
 $$;
 REVOKE ALL ON FUNCTION ops.append_admin_audit(uuid,bigint,uuid,bigint,bytea,text,uuid,text,text,text) FROM PUBLIC;
 
--- One bounded pass. No caller-supplied cutoff or arbitrary retention predicates.
+-- Use one statement cutoff and separate limits so neither queue can starve
+-- the other. Return the total rows changed (up to 100 attempts + 100 previews).
+-- Never expire a pending dispatch. Its payload is needed for reconciliation.
 CREATE FUNCTION ops.expire_admin_attempts() RETURNS integer
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH expired AS (
@@ -125,7 +127,16 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     ORDER BY a.expires_at,a.id LIMIT 100 FOR UPDATE SKIP LOCKED
   ), erased AS (
     DELETE FROM ops.auth_attempts AS a USING expired WHERE a.id = expired.id RETURNING a.id
+  ), abandoned AS (
+    SELECT a.id FROM ops.actions AS a
+    WHERE a.receipt_state = 'previewed' AND a.preview_expires_at <= pg_catalog.statement_timestamp()
+    ORDER BY a.preview_expires_at,a.id LIMIT 100 FOR UPDATE SKIP LOCKED
+  ), cleared AS (
+    UPDATE ops.actions AS a
+      SET receipt_state='expired', preview_ciphertext=NULL, completed_at=pg_catalog.statement_timestamp()
+      FROM abandoned WHERE a.id = abandoned.id AND a.receipt_state = 'previewed'
+      RETURNING a.id
   )
-  SELECT pg_catalog.count(*)::integer FROM erased;
+  SELECT ((SELECT pg_catalog.count(*) FROM erased) + (SELECT pg_catalog.count(*) FROM cleared))::integer;
 $$;
 REVOKE ALL ON FUNCTION ops.expire_admin_attempts() FROM PUBLIC;

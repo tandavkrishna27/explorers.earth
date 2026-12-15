@@ -16,7 +16,7 @@ const event: SafeEvent = { eventType: "access_denied", reasonCode: "scope_requir
 function harness(fail?: string, abort?: AbortController) {
   const statements: string[] = [];
   const release = vi.fn();
-  const query = vi.fn(async (sql: string) => {
+  const query = vi.fn(async (sql: string, _args?: unknown[]) => {
     statements.push(sql);
     if (fail && sql.includes(fail)) throw new Error("raw pg details");
     return { rows: [{ transaction_id: "51", same_transaction: sql !== "ROLLBACK", live: true, verified_at: identity.verifiedAt, idle_expires_at: new Date("2026-12-15T00:15:00Z"),
@@ -55,6 +55,66 @@ describe("F3 private transactions", () => {
     if (fail !== "COMMIT") expect(statements).not.toContain("COMMIT");
     expect(statements.at(-1)).toBe("ROLLBACK");
     expect(release).toHaveBeenCalledOnce();
+  });
+
+  it("flushes the requested audit after a reader rolls back to a savepoint", async () => {
+    const { ctx, statements } = harness();
+    await expect(withAdminTx(ctx, async tx => {
+      await tx.query("SAVEPOINT detail");
+      await writeAudit(tx, { eventType: "workspace_opened", reasonCode: "workspace_entry", outcomeCode: "allowed" });
+      await tx.query("ROLLBACK TO SAVEPOINT detail");
+      return "private";
+    })).resolves.toBe("private");
+    const append = statements.findIndex(sql => sql.includes("append_admin_audit"));
+    expect(append).toBeGreaterThan(statements.indexOf("ROLLBACK TO SAVEPOINT detail"));
+    expect(append).toBeLessThan(statements.indexOf("COMMIT"));
+  });
+
+  it("closes a retained callback query before flushing, even on pooled client reuse", async () => {
+    const { ctx, query } = harness();
+    let lateRollback!: () => unknown;
+    const run = query.getMockImplementation()!;
+    let checked = false;
+    query.mockImplementation(async sql => {
+      if (sql.includes("append_admin_audit")) {
+        expect(lateRollback).toThrow(/transaction closed/i);
+        checked = true;
+      }
+      return run(sql);
+    });
+    await withAdminTx(ctx, async tx => {
+      const saved = tx.query;
+      lateRollback = () => saved("ROLLBACK TO SAVEPOINT detail");
+      await writeAudit(tx, event);
+    });
+    expect(checked).toBe(true);
+    await withAdminTx(ctx, async () => expect(lateRollback).toThrow(/transaction closed/i));
+  });
+
+  it("captures a denial synchronously on an early return even when the caller omits await", async () => {
+    const { ctx, query } = harness();
+    await expect(withAdminTx(ctx, async tx => {
+      const denied = { ...event };
+      void writeAudit(tx, denied);
+      denied.reasonCode = "verification_required";
+      return { status: 403 };
+    })).resolves.toEqual({ status: 403 });
+    const writes = query.mock.calls.filter(([sql]) => sql.includes("append_admin_audit"));
+    expect(writes).toHaveLength(1);
+    expect(writes[0][1]?.slice(7, 10)).toEqual(["access_denied", "scope_required", "denied"]);
+  });
+
+  it("rejects a caught invalid event or a full transaction queue", async () => {
+    for (const invalid of [true, false]) {
+      const { ctx, statements } = harness();
+      await expect(withAdminTx(ctx, async tx => {
+        if (invalid) await writeAudit(tx, { ...event, raw: "untrusted" } as SafeEvent).catch(() => {});
+        else for (let n = 0; n < 33; n++) await writeAudit(tx, event).catch(() => {});
+        return "private";
+      })).rejects.toMatchObject({ status: 503 });
+      expect(statements).not.toContain("COMMIT");
+      expect(statements.join(" ")).not.toContain("append_admin_audit");
+    }
   });
 
   it("refuses to commit even if the caller catches an audit failure", async () => {

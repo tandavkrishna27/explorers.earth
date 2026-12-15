@@ -292,13 +292,13 @@ BEGIN
       RAISE EXCEPTION 'Invalid session rotation' USING ERRCODE='23514';
     END IF;
     IF NEW.revoked_at IS NOT NULL THEN RETURN NEW; END IF;
-    IF OLD.idle_expires_at <= clock_timestamp() OR OLD.expires_at <= clock_timestamp() THEN
-      RAISE EXCEPTION 'Expired session' USING ERRCODE='23514';
-    END IF;
   END IF;
   PERFORM 1 FROM ops.admin_grants
     WHERE id=NEW.grant_id AND version=NEW.grant_version AND revoked_at IS NULL FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Inactive grant' USING ERRCODE='23514'; END IF;
+  IF TG_OP = 'UPDATE' AND least(OLD.idle_expires_at,OLD.expires_at) <= clock_timestamp() THEN
+    RAISE EXCEPTION 'Expired session' USING ERRCODE='23514';
+  END IF;
   RETURN NEW;
 END $$;
 REVOKE ALL ON FUNCTION ops.guard_admin_session() FROM PUBLIC;
@@ -310,6 +310,10 @@ CREATE TRIGGER guard_admin_session BEFORE INSERT OR UPDATE ON ops.admin_sessions
 -- exchanges consume the attempt too. Expiry and quarantine DELETE the row.
 CREATE FUNCTION ops.guard_auth_attempt() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  session_deadline timestamptz;
+  preview_deadline timestamptz;
+  checked_at timestamptz;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.consumed_at IS NOT NULL THEN
@@ -325,17 +329,21 @@ BEGIN
     WHERE id=NEW.grant_id AND version=NEW.grant_version AND revoked_at IS NULL FOR SHARE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Inactive grant' USING ERRCODE='23514'; END IF;
   IF NEW.session_id IS NOT NULL THEN
-    PERFORM 1 FROM ops.admin_sessions
-      WHERE id=NEW.session_id AND generation=NEW.session_generation AND revoked_at IS NULL
-        AND least(idle_expires_at, expires_at) > clock_timestamp() FOR SHARE;
+    SELECT least(idle_expires_at,expires_at) INTO session_deadline FROM ops.admin_sessions
+      WHERE id=NEW.session_id AND generation=NEW.session_generation AND revoked_at IS NULL FOR SHARE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Inactive session' USING ERRCODE='23514'; END IF;
   END IF;
   IF NEW.action_id IS NOT NULL THEN
-    PERFORM 1 FROM ops.actions WHERE id=NEW.action_id AND receipt_state='previewed'
-      AND preview_expires_at > clock_timestamp() FOR SHARE;
+    SELECT preview_expires_at INTO preview_deadline FROM ops.actions
+      WHERE id=NEW.action_id AND receipt_state='previewed' FOR SHARE;
     IF NOT FOUND THEN RAISE EXCEPTION 'Inactive preview' USING ERRCODE='23514'; END IF;
   END IF;
-  IF TG_OP = 'UPDATE' AND (NEW.expires_at <= clock_timestamp() OR NEW.consumed_at > clock_timestamp()) THEN
+  -- A WHERE clause on a locking SELECT can be evaluated before it waits.
+  checked_at := clock_timestamp();
+  IF session_deadline <= checked_at OR preview_deadline <= checked_at THEN
+    RAISE EXCEPTION 'Expired authorization context' USING ERRCODE='23514';
+  END IF;
+  IF TG_OP = 'UPDATE' AND (NEW.expires_at <= checked_at OR NEW.consumed_at > checked_at) THEN
     RAISE EXCEPTION 'Invalid attempt clock' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
@@ -352,6 +360,9 @@ CREATE FUNCTION ops.guard_action() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   session_clock timestamptz;
+  session_deadline timestamptz;
+  challenge_deadline timestamptz;
+  checked_at timestamptz;
   party text;
   changes constant text[] := ARRAY['receipt_state','preview_ciphertext','session_generation',
     'verified_at','reauth_ref','requested_at','authority_receipt_ref','outcome_code','completed_at'];
@@ -392,32 +403,28 @@ BEGIN
     -- session, rebind this preview, then delete old attempts before commit.
     -- Confirmation is a separate step. No dispatch on a Google return.
     IF NEW.session_generation <> OLD.session_generation OR NEW.reauth_ref IS DISTINCT FROM OLD.reauth_ref THEN
-      IF NEW.receipt_state <> 'previewed' OR NEW.session_generation <> OLD.session_generation + 1 OR
-         NOT EXISTS (SELECT 1 FROM ops.auth_attempts a WHERE a.id=NEW.reauth_ref
-           AND a.purpose='reauthenticate' AND a.action_id=OLD.id AND a.session_id=OLD.session_id
-           AND a.grant_id=OLD.actor_grant_id AND a.grant_version=OLD.grant_version
-           AND a.session_generation=OLD.session_generation AND a.bound_preview_id=OLD.preview_id
-           AND a.bound_action_type=OLD.action_type AND a.bound_target_id=OLD.target_id
-           AND a.consumed_at IS NOT NULL AND a.expires_at > clock_timestamp() FOR SHARE) THEN
+      SELECT a.expires_at INTO challenge_deadline FROM ops.auth_attempts a WHERE a.id=NEW.reauth_ref
+        AND a.purpose='reauthenticate' AND a.action_id=OLD.id AND a.session_id=OLD.session_id
+        AND a.grant_id=OLD.actor_grant_id AND a.grant_version=OLD.grant_version
+        AND a.session_generation=OLD.session_generation AND a.bound_preview_id=OLD.preview_id
+        AND a.bound_action_type=OLD.action_type AND a.bound_target_id=OLD.target_id
+        AND a.consumed_at IS NOT NULL FOR SHARE;
+      IF NOT FOUND OR NEW.receipt_state <> 'previewed' OR NEW.session_generation <> OLD.session_generation + 1 THEN
         RAISE EXCEPTION 'Wrong confirmation intent' USING ERRCODE='23514';
       END IF;
     END IF;
   END IF;
 
-  SELECT s.verified_at INTO session_clock FROM ops.admin_grants g
+  SELECT s.verified_at,least(s.idle_expires_at,s.expires_at)
+    INTO session_clock,session_deadline FROM ops.admin_grants g
     JOIN ops.admin_sessions s ON s.grant_id=g.id AND s.grant_version=g.version
     WHERE g.id=NEW.actor_grant_id AND g.version=NEW.grant_version AND g.revoked_at IS NULL
       AND s.id=NEW.session_id AND s.generation=NEW.session_generation AND s.revoked_at IS NULL
-      AND least(s.idle_expires_at,s.expires_at) > clock_timestamp() FOR SHARE OF g,s;
-  IF NOT FOUND OR NEW.preview_expires_at <= clock_timestamp() OR
+    FOR SHARE OF g,s;
+  IF NOT FOUND OR
      ((NEW.receipt_state <> 'previewed' OR NEW.reauth_ref IS NOT NULL) AND
        NEW.verified_at IS DISTINCT FROM session_clock) THEN
     RAISE EXCEPTION 'Invalid decision authority' USING ERRCODE='23514';
-  END IF;
-  IF NEW.receipt_state IN ('pending','applied') AND
-     (NEW.requested_at > clock_timestamp() OR NEW.proof_expires_at <= clock_timestamp()
-      OR (NEW.action_type <> 'edit_profile' AND session_clock + interval '5 minutes' <= clock_timestamp())) THEN
-    RAISE EXCEPTION 'Decision proof expired' USING ERRCODE='23514';
   END IF;
 
   -- The unique indexes handle equal columns. Serialize crossed roles too
@@ -437,6 +444,19 @@ BEGIN
           OR a.proposed_user_id IN (NEW.prior_user_id,NEW.proposed_user_id))) THEN
       RAISE EXCEPTION 'Unresolved transfer' USING ERRCODE='23514';
     END IF;
+  END IF;
+
+  -- requested_at is the dispatch request time, which can precede a lock wait.
+  -- Sample the database clock only after all row and party locks are held.
+  checked_at := clock_timestamp();
+  IF session_clock > checked_at OR session_deadline <= checked_at
+     OR challenge_deadline <= checked_at OR NEW.preview_expires_at <= checked_at THEN
+    RAISE EXCEPTION 'Invalid decision authority' USING ERRCODE='23514';
+  END IF;
+  IF NEW.receipt_state IN ('pending','applied') AND
+     (NEW.requested_at > checked_at OR NEW.proof_expires_at <= checked_at
+      OR (NEW.action_type <> 'edit_profile' AND session_clock + interval '5 minutes' <= checked_at)) THEN
+    RAISE EXCEPTION 'Decision proof expired' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
 END $$;

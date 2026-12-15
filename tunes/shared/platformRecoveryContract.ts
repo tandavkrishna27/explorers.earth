@@ -148,7 +148,9 @@ export function verifyRecoveryEvidence(input: {
   if (!manifest.success || manifest.data.environment !== "prod") return { admitted: false, code: "BACKUP_INVALID" };
   const receipt = drillReceiptSchema.safeParse(input.receipt);
   if (!receipt.success) return { admitted: false, code: "DRILL_INVALID" };
-  if (input.now - Date.parse(manifest.data.completedAt) > BACKUP_FRESHNESS_MS) return { admitted: false, code: "BACKUP_STALE" };
+  const backupAge = input.now - Date.parse(manifest.data.completedAt);
+  if (!Number.isFinite(backupAge) || backupAge < 0) return { admitted: false, code: "BACKUP_INVALID" };
+  if (backupAge > BACKUP_FRESHNESS_MS) return { admitted: false, code: "BACKUP_STALE" };
   if (manifest.data.imageDigest !== input.candidate.digest
     || manifest.data.sourceCommit !== input.candidate.commit
     || !/^[0-9]{4}_[a-z0-9_]+$/.test(input.candidate.migrationMarker)
@@ -157,7 +159,9 @@ export function verifyRecoveryEvidence(input: {
   }
   if (receipt.data.result !== "passed" || receipt.data.cleanup !== "database-dropped-container-removed"
     || !receipt.data.proofs.rowCountsMatched) return { admitted: false, code: "DRILL_FAILED" };
-  if (input.now - Date.parse(receipt.data.drilledAt) > DRILL_FRESHNESS_MS) return { admitted: false, code: "DRILL_STALE" };
+  const drillAge = input.now - Date.parse(receipt.data.drilledAt);
+  if (!Number.isFinite(drillAge) || drillAge < 0) return { admitted: false, code: "DRILL_INVALID" };
+  if (drillAge > DRILL_FRESHNESS_MS) return { admitted: false, code: "DRILL_STALE" };
   if (receipt.data.migrationMarker !== manifest.data.migrationMarker
     || receipt.data.proofs.journal.currentId !== manifest.data.migrationMarker
     || receipt.data.schemaChecksum !== manifest.data.schemaChecksum) return { admitted: false, code: "DRILL_MARKER_MISMATCH" };

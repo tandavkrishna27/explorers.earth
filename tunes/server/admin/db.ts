@@ -58,9 +58,10 @@ export async function withAdminTx<T>(ctx: AdminContext, work: (tx: PoolClient) =
       };
       checkWindow();
       audit = bindAdminAudit(client, ctx);
-      const data = await work(client);
+      const data = await work(audit.tx);
       checkWindow();
-      if (!audit.complete()) throw failure(503);
+      await audit.flush(row.transaction_id);
+      checkWindow();
       // An inner rollback followed by COMMIT outside a transaction still
       // produces a COMMIT tag. Require the original audited transaction.
       const guard = await client.query<{ same_transaction: boolean; live: boolean }>(

@@ -9,9 +9,9 @@ const metrics = [...operations, "creator_milestones", "daily_snapshots"];
 
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
-  ["0072_super_admin_foundation", [foundation, "d7ca60d1e4b4545cd70ad1f3ca1fd301808bf2e7615f93796cc3a5096e809079"]],
-  ["0073_super_admin_operations", [operations, "27d1f6ef76630094c378aa59342d2042b5d7e28d280c834787bac761101f3ad9"]],
-  ["0074_super_admin_metrics", [metrics, "b79be035df4e249f1c62c5df234fb5e71d083e4364b558d9b322bf516ae9b599"]],
+  ["0072_super_admin_foundation", [foundation, "87c825c689ea42b5996ff759b626ae9019240caeb28440782782ed20962ee0a6"]],
+  ["0073_super_admin_operations", [operations, "3ea7d784d7578ff5a717b479c0e8550fd38dd3e044ee558344d64fce1e854cf1"]],
+  ["0074_super_admin_metrics", [metrics, "e097b3e5d0a5f2fb843faf6a881bb6d508865d31540e79264a0c57d986f57bdb"]],
 ]);
 
 export function adminTables(marker) {
@@ -51,7 +51,9 @@ WITH objects AS (
   FROM objects c JOIN pg_catalog.pg_index i ON i.indexrelid=c.oid
   UNION ALL
   SELECT jsonb_build_array('trigger',c.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid,false))
-  FROM objects c JOIN pg_catalog.pg_trigger t ON t.tgrelid=c.oid AND NOT t.tgisinternal
+  FROM objects c JOIN pg_catalog.pg_trigger t ON t.tgrelid=c.oid
+  -- Internal FK trigger names contain instance-specific OIDs. Surface only deviations.
+  WHERE NOT t.tgisinternal OR (t.tgconstraint <> 0 AND t.tgenabled <> 'O')
   UNION ALL
   SELECT jsonb_build_array('routine',p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid))
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname='ops'

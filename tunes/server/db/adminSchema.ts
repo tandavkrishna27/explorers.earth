@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { EXPECTED_MUSIC_MIGRATION_CHAIN } from "../../shared/music-migration-contract";
 import { ADMIN_SCHEMA_QUERY, adminFingerprint, adminTables, expectedAdminFingerprint } from "../../deployment/admin-schema.mjs";
 
 export type AdminSchemaInspection = { ready: boolean; drift: string[] };
@@ -20,7 +21,8 @@ export async function inspectAdminSchema(client: Pick<PoolClient, "query">, thro
 }
 
 export async function requireAdminSchema(client: Pick<PoolClient, "query">, through: string): Promise<void> {
-  if (!expectedAdminFingerprint(through)) return; // Earlier public-only journal prefix.
+  // Only the known public-only prefix predates private catalog verification.
+  if (through < "0072" && EXPECTED_MUSIC_MIGRATION_CHAIN.some(id => id === through)) return;
   const result = await inspectAdminSchema(client, through);
   if (!result.ready) throw new Error(`private schema drift after ${through}: ${result.drift.join(", ")}`);
 }

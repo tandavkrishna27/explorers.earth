@@ -90,8 +90,22 @@ Use the migration gate as the actual database owner to provision the public logi
 
 Use the newest backup taken **before** the damage. Every step runs on the host as root unless stated.
 
-1. **Stop writes.** `docker compose -f /opt/explorers/production.compose.yml --env-file /opt/explorers/production.env stop api`.
-2. **Take a backup of the damaged state first** (`node /opt/explorers/platform-backup.mjs --environment prod --reason manual`). It is evidence, and the only undo.
+1. **Record the deployed image before stopping writes.** Use the digest and commit the last successful deployment recorded in `/opt/explorers/image.env`. Stop the API and any other writers. Leave PostgreSQL running.
+2. **Back up the damaged state while writes remain stopped.** Run steps 1 and 2 together in Bash. The two identity flags let the backup proceed with the API offline. Confirm the backup succeeded before continuing.
+
+   ```bash
+   set -euo pipefail
+   image_env=/opt/explorers/image.env
+   EXPLORERS_API_DIGEST="$(sed -n 's/^EXPLORERS_API_DIGEST=//p' "$image_env")"
+   EXPLORERS_API_COMMIT="$(sed -n 's/^EXPLORERS_API_COMMIT=//p' "$image_env")"
+   [[ "$EXPLORERS_API_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+   [[ "$EXPLORERS_API_COMMIT" =~ ^[a-f0-9]{40}$ ]]
+   docker compose -f /opt/explorers/production.compose.yml \
+     --env-file /opt/explorers/production.env --env-file "$image_env" stop api
+   node /opt/explorers/platform-backup.mjs --environment prod --reason manual \
+     --candidate-digest "$EXPLORERS_API_DIGEST" --candidate-commit "$EXPLORERS_API_COMMIT"
+   ```
+
 3. **Decrypt on the owner's machine, never on the host** - the host does not hold the private key. Download the archive, verify its SHA-256 against `manifest.json`, then decrypt with the pinned image the backup used:
    `docker run --rm --network none -v <dir>:/work -v <identity>:/identity/key.age:ro explorers-backup-age:1.2.1-r0-alpine3.20 --decrypt --identity /identity/key.age --output /work/archive.tar /work/archive.tar.age`
    (the drill builds that image the first time it runs). Copy only `database/dump.pgc` to the host, over SSH, into a root-only directory.

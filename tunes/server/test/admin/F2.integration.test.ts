@@ -55,6 +55,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     const client = await pool.connect();
     try {
       for (const change of [
+        "ALTER TABLE ops.account_lifecycle_reviews DISABLE TRIGGER ALL",
         "DROP INDEX ops.admin_one_current_founder",
         "ALTER TABLE ops.admin_sessions ADD CONSTRAINT altered CHECK (generation < 3000)",
         "ALTER TABLE ops.admin_sessions ALTER COLUMN generation SET DEFAULT 4",
