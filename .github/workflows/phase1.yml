@@ -42,3 +42,63 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+
+  # Keep both stages mandatory. A failing baseline must not prevent G01 from running.
+  m1:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: |
+            tunes/package-lock.json
+            explorers-earth/package-lock.json
+      - run: npm ci --prefix tunes --legacy-peer-deps
+      - run: npm ci --prefix explorers-earth
+      - run: >-
+          npm --prefix tunes test --
+          server/test/phase1-runner.test.ts
+          server/test/share-page-routes.test.ts
+          server/test/deployment/production-nginx-site.test.ts
+          server/test/migrations/music-migration-contract.test.ts
+          server/test/phase1/command.test.ts
+          server/test/phase1/flags.test.ts
+          server/test/phase1/retireCommands.test.ts
+          server/test/contracts/platform-oci-evidence.test.ts
+          server/test/contracts/runtime-surface-inventory.test.ts
+      - run: >-
+          npm --prefix explorers-earth run test:unit --
+          src/features/PublicHome/components/__tests__/PublicHome.places-state.test.tsx
+          src/features/PublicHome/components/__tests__/PublicHome.mapPreview.test.tsx
+          src/features/shared/list/__tests__/ListPage.tabs.test.tsx
+      - run: npx playwright install --with-deps chromium
+        working-directory: explorers-earth
+      - run: docker pull postgres:15-alpine
+      - name: Verify schema, privileges and command concurrency in isolated PostgreSQL
+        run: >-
+          npm --prefix tunes run test:phase1:sql --
+          server/test/phase1/schema.integration.test.ts
+          server/test/phase1/accessSchema.integration.test.ts
+          server/test/phase1/command.integration.test.ts
+          server/test/explorers-authorization.integration.test.ts
+          server/test/explorers-owner-content.integration.test.ts
+          server/test/explorers/publicVisibility.integration.test.ts
+          server/test/migrations/music-migration.integration.test.ts
+          server/test/music-runtime-role.integration.test.ts
+          server/test/migrations/s3-guides-links-samples.integration.test.ts
+      - name: Require every M1 guest, unrelated login and owner route
+        run: npm --prefix tunes run test:phase1:e2e -- --stage M1
+      - name: Retain only redacted case outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase1-m1
+          path: .artifacts/phase1/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

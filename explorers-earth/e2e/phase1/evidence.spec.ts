@@ -1,0 +1,174 @@
+import type { BrowserContext, Page } from '@playwright/test';
+import { base, command, expect, origin, test } from './fixtures';
+
+// The M0 inventory records only path shapes. Create all examples through the owner API.
+// A previous slug is known to resolve only when this fixture explicitly renamed the list.
+const projections = {
+  movies: 'movieLists', books: 'bookLists', games: 'gameLists', apps: 'appLists',
+  products: 'productLists', people: 'personLists', places: 'recommendationLists', guides: 'guides',
+};
+type Category = keyof typeof projections;
+const roles = ['guest', 'other', 'owner'] as const;
+type Role = typeof roles[number];
+type Session = (role: Role) => Promise<BrowserContext>;
+type List = {id: string; slug: string; title: string; revision: number; category: Category};
+const secret = 'Unpublished jade notebook';
+const previous = 'earlier-edition';
+
+async function publish(ctx: BrowserContext, category: Category, rename = true): Promise<List> {
+  const slug = rename ? 'latest-edition' : 'another-edition';
+  const title = (rename ? 'Selected ' : 'Other ') + category;
+  const response = await command(ctx.request, 'post', '/collections', {
+    category, title, slug: rename ? previous : slug, visibility: 'public', publicationState: 'published',
+  });
+  expect(response.status()).toBe(201);
+  const {collection} = await response.json();
+  if (!rename) return collection;
+  const changed = await command(ctx.request, 'patch', '/collections/' + collection.id, {
+    expectedRevision: collection.revision, slug,
+  });
+  expect(changed.status()).toBe(200);
+  const updated = (await changed.json()).collection;
+  expect(updated).toMatchObject({id: collection.id, category, title, slug});
+  return updated;
+}
+
+async function open(page: Page, path: string, status: number, preview?: string) {
+  const response = await page.goto(path);
+  if (!response) throw Error('No browser document');
+  expect(response.status()).toBe(status);
+  expect(response.request().redirectedFrom()).toBeNull();
+  expect(response.headers()['cache-control']).toBe('no-store');
+  const html = await response.text();
+  expect(html).toContain('property="og:url" content="' + origin + (status === 404 ? '/404' : path) + '"');
+  expect(html).toContain('property="og:title" content="' + (preview ? preview + ' · Phase One · explorers' : 'explorers') + '"');
+  expect(html).not.toContain(secret);
+  return response.status();
+}
+
+async function checkRoute(ctx: BrowserContext, role: Role, handle: string, list: List,
+  kind: 'current'|'previous'|'unknown'|'held', options: {denied?: boolean; movedTo?: string} = {}) {
+  const slug = kind === 'previous' ? previous : kind === 'unknown' ? 'never-assigned' : list.slug;
+  const suffix = '/' + list.category + '/' + slug;
+  const path = '/' + handle + suffix;
+  const finalPath = '/' + (options.movedTo ?? handle) + suffix;
+  const detail = '/profiles/' + handle + '/recommendations' + suffix;
+  const answer = await ctx.request.get(base + detail, {maxRedirects: 0});
+  expect(answer.status()).toBe(options.movedTo ? 308 : options.denied ? 404 : 200);
+  if (options.movedTo) {
+    expect(answer.headers().location).toBe(base + '/profiles/' + options.movedTo + '/recommendations' + suffix);
+  } else if (options.denied) {
+    expect(await answer.json()).toEqual({version: 'explorers-public-error/v1', error: {code: 'NOT_FOUND'}});
+  } else {
+    const rows = (await answer.json())[projections[list.category]];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject(list.category === 'games'
+      ? {id: list.id, slug: list.slug, title: list.title}
+      : {documentId: list.id, slug: list.slug, [list.category === 'guides' ? 'Title' : 'List_Name']: list.title});
+  }
+
+  const page = await ctx.newPage();
+  // A held handle currently returns neutral HTML. The SPA follows its shell's API redirect.
+  const neutral = options.denied || options.movedTo;
+  const document = await open(page, path, neutral ? 404 : 200, neutral ? undefined : list.title);
+  if (options.denied) {
+    await expect(page.getByText('List not found or not published.')).toBeVisible();
+    expect(await page.content()).not.toContain(list.title);
+  } else {
+    await expect(page.getByRole('heading', {name: list.title, exact: true}).first()).toBeVisible();
+  }
+  await expect(page).toHaveURL(finalPath);
+  expect(await page.content()).not.toContain(secret);
+  record(role, kind, document, answer.status(), page.url() === origin + path ? 'same' : 'new-handle');
+  await page.close();
+}
+
+function record(role: Role, kind: string, html: number, api: number, destination: string) {
+  test.info().annotations.push({type: 'route', description: [role, kind, html, api, destination].join(' ')});
+}
+
+async function compare(session: Session, handle: string, list: List, denied = false) {
+  for (const role of roles) {
+    for (const kind of ['current', 'previous'] as const) {
+      await test.step(role + ' ' + kind, async () => {
+        await checkRoute(await session(role), role, handle, list, kind, {denied});
+      });
+    }
+  }
+}
+
+for (const category of Object.keys(projections) as Category[]) {
+  test('[G01] ' + category + ' current and previous slugs', async ({session, owner}) => {
+    const list = await publish(await session('owner'), category);
+    await compare(session, owner.handle, list);
+  });
+}
+
+test('[G01] second apps list and unknown slug', async ({session, owner}) => {
+  const author = await session('owner');
+  await publish(author, 'apps');
+  const list = await publish(author, 'apps', false);
+  for (const role of roles) {
+    await checkRoute(await session(role), role, owner.handle, list, 'current');
+    await checkRoute(await session(role), role, owner.handle, list, 'unknown', {denied: true});
+  }
+});
+
+test('[G01] held handle', async ({session, owner}) => {
+  const author = await session('owner');
+  const list = await publish(author, 'books');
+  const {account} = await (await author.request.get(base + '/me')).json();
+  const movedTo = 'moved' + owner.handle;
+  const changed = await command(author.request, 'patch', '/account', {expectedRevision: account.revision, handle: movedTo});
+  expect(changed.status()).toBe(200);
+  for (const role of roles) {
+    await checkRoute(role === 'owner' ? author : await session(role), role, owner.handle, list, 'held', {movedTo});
+  }
+});
+
+async function hide(author: BrowserContext): Promise<List> {
+  const list = await publish(author, 'apps');
+  const response = await command(author.request, 'patch', '/collections/' + list.id, {
+    expectedRevision: list.revision, visibility: 'private', title: secret,
+  });
+  expect(response.status()).toBe(200);
+  const hidden = (await response.json()).collection;
+  expect(hidden).toMatchObject({id: list.id, title: secret, visibility: 'private'});
+  return hidden;
+}
+
+test('[G01] private list and previous slug', async ({session, owner}) => {
+  const list = await hide(await session('owner'));
+  await compare(session, owner.handle, list, true);
+});
+
+test('[G01] protected routes', async ({session}) => {
+  test.setTimeout(180_000);
+  const list = await hide(await session('owner'));
+  for (const role of roles) {
+    const ctx = await session(role);
+    const me = await ctx.request.get(base + '/me', {maxRedirects: 0});
+    expect(me.status()).toBe(role === 'guest' ? 401 : 200);
+    const read = await ctx.request.get(base + '/collections/' + list.id, {maxRedirects: 0});
+    expect(read.status()).toBe({guest: 401, other: 404, owner: 200}[role]);
+    if (role === 'owner') expect((await read.json()).collection).toMatchObject({id: list.id, title: secret});
+    else expect(await read.text()).not.toContain(secret);
+    for (const kind of ['home', 'profile', 'recommendations', 'analytics', 'settings', 'editor']) {
+      const page = await ctx.newPage();
+      const path = kind === 'editor' ? '/recommendations/apps/' + list.id : '/' + kind;
+      const document = await open(page, path, 200);
+      if (role === 'guest') {
+        await expect(page.getByRole('button', {name: /Google/})).toBeVisible();
+        await expect(page.locator('#dashboard-sidebar')).toHaveCount(0);
+      } else {
+        await expect(page.locator('#dashboard-sidebar')).toBeVisible();
+        if (kind === 'editor' && role === 'owner') await expect(page.locator('body')).toContainText(secret);
+        if (kind === 'editor' && role === 'other') await expect(page.getByRole('alert').filter({hasText: /list didn't load/i})).toBeVisible();
+      }
+      if (role !== 'owner') expect(await page.content()).not.toContain(secret);
+      await expect(page).toHaveURL(role === 'guest' ? '/login' : path);
+      record(role, kind, document, kind === 'editor' ? read.status() : me.status(), page.url() === origin + path ? 'same' : 'login');
+      await page.close();
+    }
+  }
+});

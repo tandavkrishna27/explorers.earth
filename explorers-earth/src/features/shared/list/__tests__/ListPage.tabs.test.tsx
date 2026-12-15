@@ -33,6 +33,22 @@ describe("ListPage tabs", () => {
     expect(document.querySelector("[aria-haspopup=\"menu\"]")).toBeInTheDocument(); // WP2 PublishPill
   });
 
+  it("offers no list actions when the owner read finishes without the requested list", () => {
+    const pending = adapterFixture({ category: "apps", list: null, items: [], loading: true });
+    const view = render(<MemoryRouter><ListPage adapter={pending} /></MemoryRouter>);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    view.rerender(<MemoryRouter><ListPage adapter={{ ...pending, loading: false }} /></MemoryRouter>);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add/ })).toBeNull();
+
+    const sample = { ...adapterFixture().list!, title: "Sample apps", isSample: true };
+    view.rerender(<MemoryRouter><ListPage adapter={{ ...pending, list: sample, loading: false }} /></MemoryRouter>);
+    expect(screen.getByRole("heading", { name: "Sample apps" })).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("an error shows a retry row instead of an empty page (OWN-19 rule)", () => {
     const retry = vi.fn();
     render(<MemoryRouter><ListPage adapter={adapterFixture({ list: null, error: new Error("x"), retry })} /></MemoryRouter>);

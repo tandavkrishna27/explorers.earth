@@ -47,7 +47,7 @@ export default function ListPage({ adapter, onMount }: Props) {
       <p role="status">{t("dashboard.wp9.sourceUnavailable", "Source item unavailable")}</p>
     </DashboardPageContainer>
   );
-  if (!list && adapter.error) {
+  if (!list && (adapter.error || !adapter.loading)) {
     return (
       <DashboardPageContainer className="grid gap-3 py-4 text-dashboard"><div role="alert" className="grid gap-3">
         <p>{t("dashboard.wp3b.listLoadFailed", "This list didn't load.")}</p>

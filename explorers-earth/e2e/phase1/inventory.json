@@ -17,5 +17,17 @@
   {"id":"UAT-018","stage":"M0","spec":"regression-ui.spec.ts","variant":"dialog keyboard loop","project":"chromium","fixture":"owner"},
   {"id":"UAT-004","stage":"M0","spec":"regression-guides.spec.ts","variant":"hub and editor counts","project":"chromium","fixture":"owner"},
   {"id":"UAT-005","stage":"M0","spec":"regression-guides.spec.ts","variant":"recommendation title","project":"chromium","fixture":"owner"},
-  {"id":"UAT-014","stage":"M0","spec":"regression-guides.spec.ts","variant":"exact source and back","project":"chromium","fixture":"owner"}
+  {"id":"UAT-014","stage":"M0","spec":"regression-guides.spec.ts","variant":"exact source and back","project":"chromium","fixture":"owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"movies current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"books current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"games current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"apps current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"products current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"people current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"places current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"guides current and previous slugs","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"second apps list and unknown slug","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"held handle","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"private list and previous slug","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"protected routes","project":"chromium","fixture":"guest-other-owner"}
 ]

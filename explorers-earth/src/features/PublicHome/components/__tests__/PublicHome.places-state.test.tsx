@@ -141,6 +141,7 @@ function placesTree(entry = "/alice/places") {
       <RouteControls /><Routes>
         <Route path="/:username" element={<PublicColdEntryBoundary><ValidatedPublicLayout /></PublicColdEntryBoundary>}>
           <Route path="places" element={<PublicHome />} /><Route path="places/:placeSlug" element={<PublicHome />} />
+          <Route path="places/tokyo/map" element={<p>Tokyo map</p>} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -246,6 +247,23 @@ describe("PublicHome Places category states", () => {
   // Renders 53 projected locations; Vitest's default 5s budget is not a correctness
   // bound here and was exceeded on loaded CI runners, timing out instead of asserting.
   }, 30_000);
+
+  it("displays a renamed location on its previous address and opens the map by current slug", async () => {
+    state.places.data = { recommendationLists: [linkedCity()] };
+    renderPlaces("/alice/places/previous-slug");
+
+    expect(await screen.findByTestId("place-card")).toHaveTextContent("Tokyo Tower");
+    await click(screen.getByRole("button", { name: "Map View" }));
+    expect(await screen.findByText("Tokyo map")).toBeVisible();
+  });
+
+  it("does not guess an alias when the response contains unrelated locations", async () => {
+    state.places.data = { recommendationLists: [linkedCity(), list("hyderabad", "Hyderabad", [])] };
+    renderPlaces("/alice/places/unknown");
+
+    expect(await screen.findByRole("heading", { name: "Places unavailable" })).toBeVisible();
+    expect(screen.queryByTestId("place-card")).not.toBeInTheDocument();
+  });
 
   it("renders a valid empty location detail with the existing recommendation empty view", async () => {
     state.places.data = { recommendationLists: [list("hyderabad", "Hyderabad", [])] };

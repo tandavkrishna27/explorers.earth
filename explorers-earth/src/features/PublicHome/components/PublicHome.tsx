@@ -343,9 +343,11 @@ const PublicHome = memo(() => {
 
   // Derive selection during render so analytics and modals never observe a
   // previous city's identity while the next scoped resource is loading.
-  const selectedCity = placeSlug
-    ? normalizedRecommendationLists.find(city => city.slug === placeSlug)
-    : normalizedRecommendationLists[0];
+  // The slug-scoped detail endpoint resolves previous addresses and returns one
+  // collection under its current slug. Never infer an alias from a category page.
+  const selectedCity = !placeSlug || detailPage.data?.recommendationLists?.length === 1
+    ? normalizedRecommendationLists[0]
+    : normalizedRecommendationLists.find(city => city.slug === placeSlug);
   const [activeTab, setActiveTab] = useState<"places" | "people" | "products">("places");
 
   const linkedListsData = useMemo(() => ({
@@ -636,7 +638,8 @@ const PublicHome = memo(() => {
 
   // Helper function to handle map navigation based on current placeSlug
   const handleMapNavigation = () => {
-    navigate(publicPlacesPath(username ?? "", placeSlug, true, expandedPlace?.documentId));
+    const mapSlug = placeSlug ? selectedCity?.slug || placeSlug : undefined;
+    navigate(publicPlacesPath(username ?? "", mapSlug, true, expandedPlace?.documentId));
     analytics.trackClick("map-view-button", {
       placeSlug: placeSlug || "all",
       selectedCity: selectedCity?.List_Name,

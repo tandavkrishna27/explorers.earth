@@ -22,10 +22,20 @@ describe('Phase 1 mandatory inventory', () => {
     expect(parseSelection(['--case', 'UAT-001'])).toEqual({ id: 'UAT-001' });
     expect(() => selectCases({ id: 'BAD' })).toThrow();
   });
+  it('requires G01 for M1 with all eight historical categories, the second Apps list and access controls', () => {
+    const stage = expectedInventory(selectCases({stage:'M1'}));
+    expect(stage).toEqual(expectedInventory(selectCases({id:'G01'})));
+    const pairs = ['movies','books','games','apps','products','people','places','guides'];
+    expect(stage.map(row=>row.variant).sort()).toEqual([
+      ...pairs.map(category=>category+' current and previous slugs'),
+      'second apps list and unknown slug', 'held handle', 'private list and previous slug', 'protected routes',
+    ].sort());
+    expect(stage.every(row=>row.fixture==='guest-other-owner')).toBe(true);
+  });
   it.each([[], ['--stage', 'M4', '--all'], ['--case', 'UAT-011'], ['--all', '--ack'], ['--stage', '']].map(args => ({ args })))('fails closed for $args', ({ args }) => {
     expect(() => parseSelection(args)).toThrow();
   });
-  it.each(['DATABASE_URL', 'DATABASE_URL_TEST', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'GATE_PROD', 'PLAYWRIGHT_EXTERNAL_BASE_URL', 'PHASE1_DESCRIPTOR', 'MUSIC_C6_POSTGRES_TEST', 'VITE_API_URL'])('refuses ambient %s', key => {
+  it.each(['DATABASE_URL', 'DATABASE_URL_TEST', 'DOCKER_HOST', 'DOCKER_CONTEXT', 'GATE_PROD', 'PLAYWRIGHT_EXTERNAL_BASE_URL', 'PHASE1_DESCRIPTOR', 'MUSIC_C6_POSTGRES_TEST', 'VITE_API_URL', 'EXPLORERS_PHASE1_WRITES'])('refuses ambient %s', key => {
     expect(() => assertEnvironment({ [key]: 'unexpected' })).toThrow();
   });
   it('rejects prior browser cookies and local state', () => {
@@ -65,6 +75,22 @@ describe('Phase 1 mandatory inventory', () => {
       expect(() => assertInventory([row], [row], [{...result, ...change}])).toThrow();
     }
     expect(() => readReport({ suites: [], errors:[{}] }, [row], false)).toThrow();
+  });
+  it('keeps only redacted route observations and requires all three G01 viewers', () => {
+    const held = expectedInventory(selectCases({id:'G01'})).find(row=>row.variant==='held handle')!;
+    const routes = ['guest','other','owner'].map(role=>role+' held 404 308 new-handle');
+    const report = (observations: string[])=>({
+      errors:[], suites:[{specs:[{title:'[G01] held handle',file:held.spec,tests:[{
+        projectName:held.project, expectedStatus:'passed', results:[{status:'passed',retry:0,
+          annotations:[{type:'private',description:'ignored'},...observations.map(description=>({type:'route',description}))],
+        }],
+      }]}]}],
+    });
+    const read = (observations:string[])=>readReport(report(observations),[held],false);
+    expect(read(routes)).toEqual([{...held,status:'passed',retry:0,routes}]);
+    expect(()=>read(routes.slice(1))).toThrow();
+    expect(()=>read([routes[0],routes[0],routes[2]])).toThrow();
+    expect(()=>read([...routes,'guest /unknown 404 404 same'])).toThrow();
   });
   it('drains all in-flight responses, including an aborted navigation, before closing the case database', async () => {
     const pending=responseTracker();

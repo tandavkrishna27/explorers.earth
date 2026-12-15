@@ -6,12 +6,12 @@ import { frontend, root } from './phase1-process';
 type Selection = { id: string } | { stage: string } | { all: true };
 export type Case = { id:string; stage:string; priority:string; suite:string; prerequisite:string; human_uat:string; status:string };
 export type Entry = { id:string; stage:string; spec:string; variant:string; project:string; fixture:string };
-type Result = Entry & { status:string; retry:number };
+type Result = Entry & { status:string; retry:number; routes?:string[] };
 
 export function assertEnvironment(env: NodeJS.ProcessEnv) {
   const upper = Object.fromEntries(Object.entries(env).map(([k,v]) => [k.toUpperCase(),v]));
   assertBrowserEnvironment(upper);
-  if (Object.keys(upper).some(key => /^(?:PHASE1_|MUSIC_UAT_DATABASE_|MUSIC_C\d+_.*POSTGRES_TEST|VITE_|PROFILE_E2E_|PW_TEST_|PLAYWRIGHT_(?!BROWSERS_PATH$)|PG(?:HOST|PORT|DATABASE|USER|PASSWORD|SERVICE)|(?:EXPLORERS_)?(?:BASE_URL|PUBLIC_ORIGIN)|GOOGLE_.*(?:KEY|SECRET)|TMDB_|STRAPI_|NODE_OPTIONS)/.test(key) && upper[key]))
+  if (Object.keys(upper).some(key => /^(?:(?:EXPLORERS_)?PHASE1_|MUSIC_UAT_DATABASE_|MUSIC_C\d+_.*POSTGRES_TEST|VITE_|PROFILE_E2E_|PW_TEST_|PLAYWRIGHT_(?!BROWSERS_PATH$)|PG(?:HOST|PORT|DATABASE|USER|PASSWORD|SERVICE)|(?:EXPLORERS_)?(?:BASE_URL|PUBLIC_ORIGIN)|GOOGLE_.*(?:KEY|SECRET)|TMDB_|STRAPI_|NODE_OPTIONS)/.test(key) && upper[key]))
     throw Error('Ambient test authority is forbidden');
 }
 
@@ -66,7 +66,8 @@ export function expectedInventory(selected: Case[]): Entry[] {
   for (const row of entries) {
     const item = ledger.find(item=>item.id===row.id);
     if (!item || item.stage!==row.stage || item.suite!=='explorers-earth/e2e/phase1/'+row.spec || !row.variant.trim()
-        || row.fixture!=='owner' || !['chromium','webkit-touch','firefox','webkit','chromium-touch'].includes(row.project))
+        || row.fixture!==(row.id==='G01'?'guest-other-owner':'owner')
+        || !['chromium','webkit-touch','firefox','webkit','chromium-touch'].includes(row.project))
       throw Error('Unknown inventory identity: ' + title(row));
   }
   if (new Set(entries.map(key)).size!==entries.length || selected.some(item=>!entries.some(row=>item.id===row.id)))
@@ -88,7 +89,26 @@ export function assertInventory(expected:Entry[], discovered:Entry[], completed:
     throw Error('Incomplete Phase 1 inventory or failed variant');
 }
 
-type Suite = { suites?:Suite[]; specs:{title:string;file:string;tests:{projectName:string;expectedStatus:string;results:{status:string;retry:number}[]}[]}[] };
+type Attempt = {status:string;retry:number;annotations?:{type:string;description?:string}[]};
+type Suite = { suites?:Suite[]; specs:{title:string;file:string;tests:{projectName:string;expectedStatus:string;results:Attempt[]}[]}[] };
+
+// Never copy arbitrary annotations or URLs from the private Playwright report.
+// Each observation is viewer, synthetic route class, HTML status, API status and final location.
+function routeOutcomes(row:Entry, attempt:Attempt) {
+  const kinds = row.variant==='held handle' ? ['held']
+    : row.variant==='protected routes' ? ['home','profile','recommendations','analytics','settings','editor']
+    : row.variant==='second apps list and unknown slug' ? ['current','unknown'] : ['current','previous'];
+  const remaining = new Set(['guest','other','owner'].flatMap(role=>kinds.map(kind=>role+' '+kind)));
+  const routes:string[] = [];
+  for (const item of attempt.annotations ?? []) {
+    if (item.type!=='route') continue;
+    const match = /^([a-z]+ [a-z]+) (?:200|404) (?:200|308|401|404) (?:same|login|new-handle)$/.exec(item.description ?? '');
+    if (!match || !remaining.delete(match[1])) throw Error('Invalid G01 observation');
+    routes.push(match[0]);
+  }
+  if (attempt.status==='passed' && remaining.size) throw Error('Missing G01 viewer or route');
+  return routes;
+}
 export function readReport(report:{suites:Suite[];errors:unknown[]}, expected:Entry[], discovery:boolean): Result[] {
   if (report.errors.length) throw Error('Playwright reported errors');
   const records:Result[] = [];
@@ -97,7 +117,8 @@ export function readReport(report:{suites:Suite[];errors:unknown[]}, expected:En
       const row = expected.find(r=>title(r)===spec.title && r.spec===spec.file && r.project===test.projectName);
       if (!row || test.expectedStatus!=='passed' || (!discovery && test.results.length!==1))
         throw Error('Unexpected, skipped or retried test: '+spec.file+' '+spec.title);
-      records.push({...row,status:discovery?'listed':test.results[0].status,retry:discovery?0:test.results[0].retry});
+      records.push({...row,status:discovery?'listed':test.results[0].status,retry:discovery?0:test.results[0].retry,
+        ...(!discovery && row.id==='G01' ? {routes:routeOutcomes(row,test.results[0])} : {})});
     }
     suite.suites?.forEach(collect);
   }
