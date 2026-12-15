@@ -1,3 +1,8 @@
+import type { Page } from "../../../../explorers-earth/node_modules/playwright";
+import { profileControls } from "./profileControls";
+import { reviewPrivateAccess } from "./reviewPrivateAccess";
+import { reviewSupport } from "./reviewSupport";
+import { reviewDailyWork } from "./reviewDailyWork";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,7 +17,7 @@ const built = existsSync(resolve("../explorers-earth/dist/super-admin/index.html
 
 describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic accounts", () => {
   const state = workspaceDatabase();
-  it(manual ? "opens the combined founder walkthrough" : "opens the seven checks, seeded Inbox and profile review together", async () => {
+  it(manual ? "opens the combined founder walkthrough" : "runs all seven checks with the same founder, support threads and account records", async () => {
     const fixture = state();
     await seedPilotData(fixture.db,fixture.fixture);
     const {rows:[winter]} = await fixture.db.query(
@@ -44,15 +49,14 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         const button = (name:string) => page.getByRole("button",{name,exact:true});
         const link = (name:string) => page.getByRole("link",{name,exact:true});
         const heading = (name:string) => page.getByRole("heading",{name,exact:true});
-        await button("Continue with Google").click();
-        await button("Test founder").click();
-        await heading("Investigations needing review · 2").waitFor();
+        const errors:string[]=[];
+        page.on("pageerror",error=>errors.push(error.name));
+        await reviewPrivateAccess(page,guide,pilot.origin,winter);
+        await reviewDailyWork(page,true);
         await link("Inbox").click();
-        await page.getByRole("link").filter({hasText:support.guest.subject}).waitFor();
-        await page.getByRole("link").filter({hasText:support.primary.subject}).click();
-        await heading(support.primary.subject).waitFor();
-        await button("Reply").waitFor();
-        await link("View account").click();
+        await reviewSupport(page,fixture,support);
+        await link("Users & accounts").first().click();
+        await page.getByRole("link",{name:/River Club/}).first().click();
         await heading("River Club").waitFor();
         await button("Review profile").click();
         await button("Edit profile").waitFor();
@@ -67,8 +71,45 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         }
         expect(await page.getByRole("button",{name:/connect login|replace login|claim profile/i}).count()).toBe(0);
         expect((await fixture.db.query("SELECT action_type FROM ops.actions")).rows).toEqual([{action_type:"hide"}]);
+        await page.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
+        await reviewMira(page,fixture);
+        await button("Lock").click();
+        await button("Continue with Google").waitFor();
+        expect(errors).toEqual([]);
         expect(pilot.externalRequests()).toBe(0);
       } finally { await pilot.close(); }
     } finally { await support.close(); }
-  }, manual ? 65*60_000 : 90_000);
+  }, manual ? 65*60_000 : 150_000);
 });
+
+async function reviewMira(page:Page,{db}:ReturnType<ReturnType<typeof workspaceDatabase>>){
+  const lookup="SELECT a.id,a.display_name,a.handle,a.account_type,m.user_id FROM creator_accounts a JOIN account_memberships m ON m.account_id=a.id";
+  const {rows:[before]}=await db.query(lookup+" WHERE a.handle='mira-reads'");
+  const {review,preview,apply,button}=profileControls(page,before.id,before.handle);
+  const draft=await review("Edit profile");
+  await draft.getByLabel("Display name").fill("Mira Draft");
+  await preview("support");
+  await button("Cancel").click();
+  expect((await db.query(lookup+" WHERE a.id=$1",[before.id])).rows).toEqual([before]);
+
+  const editor=await review("Edit profile");
+  await editor.getByLabel("Display name").fill("Mira Reads Books");
+  await apply("support");
+  await review("Verify account");
+  await apply("verification");
+  await page.getByText("Verified",{exact:true}).first().waitFor();
+  const type=await review("Change account type");
+  await type.getByRole("combobox",{name:"Account type",exact:true}).selectOption("Business");
+  await apply("correction");
+  await page.getByText("Unverified",{exact:true}).first().waitFor();
+  const rename=await review("Change username");
+  await rename.getByLabel("Username").fill("mira-books");
+  await apply("correction");
+  await page.reload();
+  await page.getByText(/@mira-books/).first().waitFor();
+  expect((await db.query(lookup+" WHERE a.id=$1",[before.id])).rows).toEqual([
+    {...before,display_name:"Mira Reads Books",account_type:"Business",handle:"mira-books"}
+  ]);
+  const events=await db.query("SELECT outcome_code FROM ops.audit_events WHERE event_type='decision_applied' AND target_ref=$1 ORDER BY occurred_at",[before.id]);
+  expect(events.rows.map(row=>row.outcome_code)).toEqual(["edit_profile","verify","change_type","change_handle"]);
+}

@@ -2,7 +2,7 @@ import type { Page } from "../../../../explorers-earth/node_modules/playwright";
 import { expect } from "vitest";
 
 // This path is exercised only in headless mode and never records founder acceptance.
-export async function reviewDailyWork(page: Page) {
+export async function reviewDailyWork(page: Page, supportEnabled=false) {
   const workspace=page.getByRole("navigation",{name:"Workspace"});
   const navigate=async(name:string)=>{
     if (!await workspace.isVisible()) await page.getByRole("button",{name:"Toggle navigation"}).click();
@@ -19,7 +19,8 @@ export async function reviewDailyWork(page: Page) {
   const errors:string[]=[];
   page.on("pageerror",error=>errors.push(error.name));
   await navigate("Today");
-  await page.getByText(/Support queue unavailable/).waitFor();
+  if (supportEnabled) await heading("Investigations needing review · 2").waitFor();
+  else await page.getByText(/Support queue unavailable/).waitFor();
   await page.getByRole("link",{name:"Open diagnostics"}).click();
   await heading("Service checks").waitFor();
   await heading("Maintenance").waitFor();
