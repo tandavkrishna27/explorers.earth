@@ -1,3 +1,4 @@
+import { provisionAdminRoles, verifyAdminRoles } from "../db/adminRoles";
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { resolveMusicDatabaseConnection } from "../config/music-database-config";
@@ -35,6 +36,21 @@ async function run(): Promise<void> {
     await provisionMusicRuntimeLogin(ownerPool, { loginRole: runtime.user, password: runtime.password });
     runtimePool = new pg.Pool({ connectionString: runtime.connectionString, max: 2 });
     await verifyMusicRuntimeLogin(ownerPool, runtimePool, { loginRole: runtime.user });
+
+    // Serialize cluster-wide capability creation and verify the grants before attesting.
+    const owner = await ownerPool.connect();
+    try {
+      await owner.query("BEGIN");
+      await owner.query("SELECT pg_advisory_xact_lock(7346283104)");
+      await provisionAdminRoles(owner);
+      await verifyAdminRoles(owner);
+      await owner.query("COMMIT");
+    } catch (error) {
+      await owner.query("ROLLBACK");
+      throw error;
+    } finally {
+      owner.release();
+    }
 
     const attestation = createGateAttestation(image, key, migration.currentChecksum);
     await mkdir(dirname(target), { recursive: true });

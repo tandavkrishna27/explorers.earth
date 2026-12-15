@@ -260,6 +260,69 @@ const expectedRuntimeFunctions = [
   "validate_movie_media(uuid)",
 ] as const;
 
+// Both provisioning and attestation use this reviewed inventory. In
+// particular, ownership, signup, recovery and lifecycle stay available until
+// their respective cutovers. New objects are never added by a blanket regrant.
+function runtimeTableAccess(row: { object_name: string }): boolean[] {
+  return ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
+    ? [false,false,false,false]
+    : row.object_name === "app_enrichment_snapshots" || row.object_name === "app_enrichment_entitlements"
+    ? [true, false, false, false]
+    : ["app_enrichment_generations","app_enrichment_generation_retirements","app_enrichment_acceptances"].includes(row.object_name)
+      ? [true, true, false, false]
+    : row.object_name === "app_enrichment_bindings"
+      ? [true, true, true, false]
+    : row.object_name === "music_schema_migrations" || row.object_name === "account_category_content_state" || ["taxonomy_terms","taxonomy_term_translations","movie_provider_genre_terms","taxonomy_catalogs","taxonomy_source_mappings","taxonomy_legacy_slug_mappings"].includes(row.object_name)
+    ? [true, false, false, false]
+    : ["analytics_events","analytics_event_receipts"].includes(row.object_name)
+      ? [true,true,false,false]
+    : row.object_name === "account_music_identity"
+      ? [true, true, false, false]
+    : row.object_name === "entity_identifiers" || row.object_name === "book_entity_details" || row.object_name === "app_entity_details" || row.object_name === "product_entity_details" || row.object_name === "person_entity_details" || row.object_name === "place_entity_details" || ["movie_entity_details","movie_entity_provider_genres"].includes(row.object_name)
+      ? [true, true, false, false]
+    : row.object_name === "collection_location_links" || row.object_name === "guide_section_photos"
+        || row.object_name === "place_pin_draft_chunks" || row.object_name === "place_pin_draft_items"
+      ? [true, true, false, true]
+    : row.object_name === "sample_seeding_receipts"
+      ? [true, true, true, false]
+    : ["music_publication_operation_archive","taxonomy_import_receipts","person_suppression_actions","places_collection_mutation_state","places_pin_validation_dirty","places_chunk_validation_dirty"].includes(row.object_name)
+      ? [false, false, false, false]
+    : row.object_name === "canonical_music_numeric_retirements"
+      ? [true, true, false, false]
+    : row.object_name === "music_credential_revocation_operations"
+      ? [true, true, false, false]
+    : row.object_name === "music_publication_operations"
+        ? [true, true, true, false]
+    : row.object_name === "email_suppressions"
+        ? [true, true, false, false]
+    : row.object_name === "music_request_quota"
+        ? [true, true, true, false]
+    : row.object_name === "music_owner_operations"
+        ? [true, true, false, true]
+      : row.object_name === "music_identity_tombstones" || row.object_name === "music_reactivation_tokens"
+        ? [true, true, true, false]
+      : row.object_name === "user_security_state" || row.object_name === "initial_account_bindings"
+        || row.object_name === "account_recovery_proofs"
+        || row.object_name === "application_command_receipts"
+        || row.object_name === "deletion_feedback"
+        || row.object_name === "account_lifecycle_operations"
+        || row.object_name === "entities"
+        || row.object_name === "recommendations"
+        || row.object_name === "account_category_pin_state"
+        ? [true, true, true, false]
+      : [true, true, true, true];
+}
+
+function runtimeCanExecute(row: { function_signature: string }): boolean {
+  return row.function_signature !== "provision_music_runtime_login(name,text)"
+    && !/^explorers_content_revision_(insert|update|delete|lifecycle)\(\)$/.test(row.function_signature)
+    && !row.function_signature.startsWith("explorers_place")
+    && !row.function_signature.startsWith("app_enrichment_")
+    && !["lock_recommendation_taxonomy_catalog()","validate_explorers_taxonomy_catalogs()","guard_explorers_taxonomy_catalogs()","guard_taxonomy_import_receipt_immutable()","refuse_person_suppression_audit_change()","guard_movie_details()","guard_movie_genres()","lock_movie_genre_parent()","guard_movie_media()","lock_movie_media_parent()","validate_movie_media(uuid)","guard_taxonomy_tree()","lock_taxonomy_tree()","validate_movie_context(uuid,text,bigint[])","guard_movie_context()","guard_recommendation_taxonomy()","lock_recommendation_taxonomy_parent()"].includes(row.function_signature)
+    && !/^guard_book_(entity_details|recommendation_context)\(\)$/.test(row.function_signature) && row.function_signature!=="guard_recommendation_book_cover()"
+    && !/^guard_(app_entity_details|recommendation_app_screenshot|product_entity_details|person_entity_details|place_entity_details|place_context_kind|recommendation_place_photo|place_collection_details|guide_section_media|guide_location_entity)\(\)$/.test(row.function_signature);
+}
+
 export interface MusicRuntimeLoginInput {
   loginRole: string;
   password: string;
@@ -681,7 +744,6 @@ export async function provisionMusicRuntimeLogin(
     const migrator = quoteIdentifier(authority.current_user);
     const databaseOwner = quoteIdentifier(authority.database_owner);
     const login = quoteIdentifier(input.loginRole);
-    const publicPrincipal = "PUBLIC";
 
     await client.query(`REVOKE ALL PRIVILEGES ON DATABASE ${database} FROM PUBLIC`);
     await client.query(`REVOKE ALL PRIVILEGES ON DATABASE ${database} FROM ${login}`);
@@ -699,11 +761,24 @@ export async function provisionMusicRuntimeLogin(
       await client.query(`REVOKE ALL PRIVILEGES ON ALL FUNCTIONS IN SCHEMA public FROM ${principal}`);
     }
     await client.query(`GRANT USAGE ON SCHEMA public TO ${capabilityRole}`);
-    await client.query(`GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO ${capabilityRole}`);
+    const tableGrants = new Map<string, string[]>();
+    for (const object_name of expectedRuntimeTables) {
+      const access = runtimeTableAccess({ object_name });
+      const privileges = ["SELECT", "INSERT", "UPDATE", "DELETE"].filter((_, i) => access[i]).join(",");
+      if (!privileges) continue;
+      const names = tableGrants.get(privileges) ?? [];
+      names.push("public." + quoteIdentifier(object_name));
+      tableGrants.set(privileges, names);
+    }
+    for (const [privileges, names] of tableGrants) {
+      await client.query(`GRANT ${privileges} ON TABLE ${names.join(",")} TO ${capabilityRole}`);
+    }
     await client.query(`REVOKE UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER
       ON canonical_music_numeric_retirements FROM ${capabilityRole}`);
-    await client.query(`GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${capabilityRole}`);
-    await client.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${capabilityRole}`);
+    const sequences = expectedRuntimeSequences.map(name => "public." + quoteIdentifier(name));
+    await client.query(`GRANT USAGE,SELECT,UPDATE ON SEQUENCE ${sequences.join(",")} TO ${capabilityRole}`);
+    const executable = expectedRuntimeFunctions.filter(function_signature => runtimeCanExecute({ function_signature }));
+    await client.query(`GRANT EXECUTE ON FUNCTION ${executable.map(name => "public." + name).join(",")} TO ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_collection_mutation_state FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_pin_validation_dirty,places_chunk_validation_dirty FROM ${capabilityRole}`);
     await client.query(`REVOKE UPDATE,TRUNCATE,REFERENCES,TRIGGER ON place_pin_draft_chunks,place_pin_draft_items FROM ${capabilityRole}`);
@@ -711,9 +786,7 @@ export async function provisionMusicRuntimeLogin(
       explorers_place_pins_revision(),explorers_place_pins_cleanup(),explorers_place_pins_validate(),explorers_place_draft_immutable(),explorers_place_chunk_validate(),explorers_place_pins_dirty(),explorers_place_chunk_dirty() FROM ${capabilityRole}`);
     // The durable worker authority is separate from the owner runtime.
     await client.query(`REVOKE ALL ON app_enrichment_source_approvals,app_enrichment_jobs,app_enrichment_job_candidates,app_enrichment_worker_runs,app_enrichment_worker_run_authorities,app_enrichment_retention_policy FROM ${capabilityRole}`);
-    // Apps enrichment, migration 0055. The blanket GRANT ON ALL TABLES above re-grants exactly
-    // what 0055 revoked, so these statements are what actually hold the Apps boundary. 0055's
-    // column-level GRANT UPDATE on app_enrichment_bindings is deliberately NOT reproduced here:
+    // Migration 0055's column-level GRANT UPDATE on app_enrichment_bindings is deliberately omitted:
     // the attestation below requires the schema to carry no column ACLs at all, the same shape
     // the 0019/0020 column grants on users already rely on. Immutability of the binding identity
     // columns is held by app_enrichment_binding_identity(), not by a column privilege.
@@ -766,8 +839,7 @@ export async function provisionMusicRuntimeLogin(
       ON sample_seeding_receipts FROM ${capabilityRole}`);
     // Decision D2. A suppression is a fact, not a field: no UPDATE, and no DELETE,
     // because un-suppressing an address is the one operation here that can cause mail
-    // to reach somebody who asked for none. The GRANT ON ALL TABLES above re-grants
-    // what migration 0051 revoked, so this is what actually holds the boundary.
+    // to reach somebody who asked for none.
     await client.query(`REVOKE UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER
       ON email_suppressions FROM ${capabilityRole}`);
     // Decision D1. The monthly counter keeps UPDATE - incrementing is an amendment -
@@ -790,7 +862,9 @@ export async function provisionMusicRuntimeLogin(
       ON music_identity_tombstones,music_reactivation_tokens FROM ${capabilityRole}`);
     await client.query(`GRANT SELECT,INSERT,UPDATE ON music_reactivation_tokens TO ${capabilityRole}`);
     await client.query(`REVOKE ALL PRIVILEGES ON FUNCTION provision_music_runtime_login(name,text) FROM ${capabilityRole}`);
-    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM ${publicPrincipal}`);
+    // 0072 removes global PUBLIC execution for the creating role. Remove
+    // 0010's per-schema function default too. Preserve existing table defaults.
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM ${capabilityRole}`);
     if (ownershipComment !== undefined) {
       // The validated alphabet excludes quotes/backslashes and the identifier uses
       // the existing quoting routine. Failure rolls back role creation and grants.
@@ -857,6 +931,23 @@ async function assertMusicRuntimeDirectPrivilegeBoundary(
     throw new Error("runtime database privilege matrix is unsafe");
   }
   await assertMusicRuntimeObjectPrivilegeMatrix(runtimePool, loginRole, approvedOwnerRole);
+  // A latent grant is unsafe even while USAGE is absent. A later schema
+  // grant would activate it. Check inherited table, column and routine ACLs.
+  const privateAccess = await runtimePool.query<{ exposed: boolean }>(`
+    SELECT EXISTS (
+      SELECT FROM pg_catalog.pg_namespace n WHERE n.nspname = 'ops' AND (
+        has_schema_privilege(current_user,n.oid,'USAGE,CREATE')
+        OR EXISTS (SELECT FROM pg_catalog.pg_class c WHERE c.relnamespace = n.oid AND (
+          (c.relkind IN ('r','p','v','m','f') AND
+            (has_table_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+              OR has_any_column_privilege(current_user,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')))
+          OR (c.relkind = 'S' AND has_sequence_privilege(current_user,c.oid,'USAGE,SELECT,UPDATE'))
+        ))
+        OR EXISTS (SELECT FROM pg_catalog.pg_proc p WHERE p.pronamespace = n.oid
+          AND has_function_privilege(current_user,p.oid,'EXECUTE'))
+      )
+    ) AS exposed`);
+  if (privateAccess.rows[0]?.exposed !== false) throw new Error("runtime database private privileges are unsafe");
   for (const statement of [
     "SET session_replication_role='replica'",
     "CREATE TEMP TABLE music_runtime_temp_attestation(id integer)",
@@ -978,53 +1069,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
   if (!sameRuntimeInventory(tableRows.map((row) => row.object_name), expectedRuntimeTables)
       || tableRows.some((row) => row.object_owner !== approvedOwnerRole)
       || tableRows.some((row) => {
-    const expected = ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
-      ? [false,false,false,false]
-      : row.object_name === "app_enrichment_snapshots" || row.object_name === "app_enrichment_entitlements"
-      ? [true, false, false, false]
-      : ["app_enrichment_generations","app_enrichment_generation_retirements","app_enrichment_acceptances"].includes(row.object_name)
-        ? [true, true, false, false]
-      : row.object_name === "app_enrichment_bindings"
-        ? [true, true, true, false]
-      : row.object_name === "music_schema_migrations" || row.object_name === "account_category_content_state" || ["taxonomy_terms","taxonomy_term_translations","movie_provider_genre_terms","taxonomy_catalogs","taxonomy_source_mappings","taxonomy_legacy_slug_mappings"].includes(row.object_name)
-      ? [true, false, false, false]
-      : ["analytics_events","analytics_event_receipts"].includes(row.object_name)
-        ? [true,true,false,false]
-      : row.object_name === "account_music_identity"
-        ? [true, true, false, false]
-      : row.object_name === "entity_identifiers" || row.object_name === "book_entity_details" || row.object_name === "app_entity_details" || row.object_name === "product_entity_details" || row.object_name === "person_entity_details" || row.object_name === "place_entity_details" || ["movie_entity_details","movie_entity_provider_genres"].includes(row.object_name)
-        ? [true, true, false, false]
-      : row.object_name === "collection_location_links" || row.object_name === "guide_section_photos"
-          || row.object_name === "place_pin_draft_chunks" || row.object_name === "place_pin_draft_items"
-        ? [true, true, false, true]
-      : row.object_name === "sample_seeding_receipts"
-        ? [true, true, true, false]
-      : ["music_publication_operation_archive","taxonomy_import_receipts","person_suppression_actions","places_collection_mutation_state","places_pin_validation_dirty","places_chunk_validation_dirty"].includes(row.object_name)
-        ? [false, false, false, false]
-      : row.object_name === "canonical_music_numeric_retirements"
-        ? [true, true, false, false]
-      : row.object_name === "music_credential_revocation_operations"
-        ? [true, true, false, false]
-      : row.object_name === "music_publication_operations"
-          ? [true, true, true, false]
-      : row.object_name === "email_suppressions"
-          ? [true, true, false, false]
-      : row.object_name === "music_request_quota"
-          ? [true, true, true, false]
-      : row.object_name === "music_owner_operations"
-          ? [true, true, false, true]
-        : row.object_name === "music_identity_tombstones" || row.object_name === "music_reactivation_tokens"
-          ? [true, true, true, false]
-        : row.object_name === "user_security_state" || row.object_name === "initial_account_bindings"
-          || row.object_name === "account_recovery_proofs"
-          || row.object_name === "application_command_receipts"
-          || row.object_name === "deletion_feedback"
-          || row.object_name === "account_lifecycle_operations"
-          || row.object_name === "entities"
-          || row.object_name === "recommendations"
-          || row.object_name === "account_category_pin_state"
-          ? [true, true, true, false]
-        : [true, true, true, true];
+    const expected = runtimeTableAccess(row);
     return JSON.stringify([row.can_select,row.can_insert,row.can_update,row.can_delete]) !== JSON.stringify(expected)
       || row.can_truncate || row.can_references || row.can_trigger;
   })) throw new Error("runtime database privilege matrix is unsafe");
@@ -1054,13 +1099,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     WHERE namespace.nspname='public' ORDER BY procedure.oid::regprocedure::text`)).rows;
   if (!sameRuntimeInventory(functionRows.map((row) => row.function_signature), expectedRuntimeFunctions)
       || functionRows.some((row) => row.object_owner !== (row.function_signature.startsWith("app_enrichment_worker_") ? "app_enrichment_worker_owner" : row.function_signature.startsWith("app_enrichment_retention_") ? "app_enrichment_retention_owner" : approvedOwnerRole) || row.can_execute
-        !== (row.function_signature !== "provision_music_runtime_login(name,text)"
-          && !/^explorers_content_revision_(insert|update|delete|lifecycle)\(\)$/.test(row.function_signature)
-          && !row.function_signature.startsWith("explorers_place")
-          && !row.function_signature.startsWith("app_enrichment_")
-          && !["lock_recommendation_taxonomy_catalog()","validate_explorers_taxonomy_catalogs()","guard_explorers_taxonomy_catalogs()","guard_taxonomy_import_receipt_immutable()","refuse_person_suppression_audit_change()","guard_movie_details()","guard_movie_genres()","lock_movie_genre_parent()","guard_movie_media()","lock_movie_media_parent()","validate_movie_media(uuid)","guard_taxonomy_tree()","lock_taxonomy_tree()","validate_movie_context(uuid,text,bigint[])","guard_movie_context()","guard_recommendation_taxonomy()","lock_recommendation_taxonomy_parent()"].includes(row.function_signature)
-          && !/^guard_book_(entity_details|recommendation_context)\(\)$/.test(row.function_signature) && row.function_signature!=="guard_recommendation_book_cover()"
-          && !/^guard_(app_entity_details|recommendation_app_screenshot|product_entity_details|person_entity_details|place_entity_details|place_context_kind|recommendation_place_photo|place_collection_details|guide_section_media|guide_location_entity)\(\)$/.test(row.function_signature)))) {
+        !== runtimeCanExecute(row))) {
     throw new Error("runtime database privilege matrix is unsafe");
   }
 

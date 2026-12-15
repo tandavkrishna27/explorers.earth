@@ -167,6 +167,13 @@ describePg("C5 least-privilege Music runtime database authority", () => {
     target.password = runtimePassword;
     runtime = new pg.Pool({ connectionString: target.toString(), max: 8 });
     await authority.verifyMusicRuntimeLogin(owner, runtime, { loginRole: runtimeUser });
+    await authority.provisionMusicRuntimeLogin(owner, { loginRole: runtimeUser, password: runtimePassword });
+    await authority.verifyMusicRuntimeLogin(owner, runtime, { loginRole: runtimeUser });
+    for (const sql of [
+      "SELECT * FROM ops.admin_grants", "UPDATE ops.audit_events SET actor='system' WHERE false",
+      "DELETE FROM ops.audit_events WHERE false", "TRUNCATE ops.audit_events",
+      "SELECT ops.expire_admin_attempts()",
+    ]) await expect(runtime.query(sql), sql).rejects.toMatchObject({ code: "42501" });
 
     expect((await runtime.query(
       "SELECT has_database_privilege(current_user,current_database(),'TEMP') AS can_create_temporary_objects",
@@ -266,6 +273,21 @@ describePg("C5 least-privilege Music runtime database authority", () => {
   });
 
   it.each([
+    {
+      name: "private schema usage",
+      grant: "GRANT USAGE ON SCHEMA ops TO music_runtime",
+      revoke: "REVOKE USAGE ON SCHEMA ops FROM music_runtime",
+    },
+    {
+      name: "private column access without schema usage",
+      grant: `GRANT SELECT (id) ON ops.admin_grants TO ${runtimeUser}`,
+      revoke: `REVOKE SELECT (id) ON ops.admin_grants FROM ${runtimeUser}`,
+    },
+    {
+      name: "private maintenance execution without schema usage",
+      grant: "GRANT EXECUTE ON FUNCTION ops.expire_admin_attempts() TO music_runtime",
+      revoke: "REVOKE EXECUTE ON FUNCTION ops.expire_admin_attempts() FROM music_runtime",
+    },
     {
       name: "direct login SELECT on one column even when table SELECT is already permitted",
       grant: `GRANT SELECT (username) ON TABLE users TO ${runtimeUser}`,
