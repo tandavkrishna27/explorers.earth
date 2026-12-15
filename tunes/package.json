@@ -23,6 +23,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:admin-db": "tsx scripts/admin-integration.ts",
     "test:real-tool": "vitest run --config vitest.real-tool.config.ts",
     "music:test:uat-database": "tsx scripts/music-uat-database.ts",
     "explorers:test:profile-browser": "tsx scripts/profile-browser-fixture.ts",
