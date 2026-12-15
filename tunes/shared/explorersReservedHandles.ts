@@ -28,6 +28,8 @@ export const RESERVED_HANDLES = Object.freeze([
   // Public-profile sections and retired/legacy routes
   "auth", "logout", "signup", "favorites", "books", "movies", "games", "apps", "products", "people", "places",
   "claimaccount", "admin",
+  // Reserve ahead of cutover. Existing profile URLs must keep resolving until preflight clears.
+  "super-admin",
   // Server / nginx top-level paths
   "api", "api-docs", "assets", "graphql", "health", "media", "robots", "sitemap", "socket", "socket.io",
   "twitch-api", "igdb-api", "runtime-config", "headers", "index", "static", "public",
