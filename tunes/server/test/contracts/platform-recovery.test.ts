@@ -264,6 +264,15 @@ describe("host backup preflight", () => {
     }
   });
 
+  it("refuses a local host presented as production before touching the database or uploading", () => {
+    const root = hostRoot({ EXPLORERS_MEDIA_LOCAL_ROOT: tmpdir(), EXPLORERS_BACKUP_LOCAL_DESTINATION: tmpdir() });
+    try {
+      const result = runBackup(root);
+      expect(result.stderr).toMatch(/local backup settings/);
+      expect(result.calls).toBe("");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
   it("refuses a missing production.env", () => {
     const root = hostRoot({ "production.env": null });
     try { expect(runBackup(root).stderr).toMatch(/production\.env/); }
@@ -994,6 +1003,20 @@ describe("private backup evidence", () => {
     expect(backupManifestSchema.safeParse(missing).success).toBe(false);
     expect(evaluateGate({ manifest: missing, receipt: { ...receipt(), migrationMarker: marker },
       candidate: { ...candidate(), migrationMarker: marker }, now: Date.parse("2026-10-18T09:16:00.000Z") }).exitCode).toBe(1);
+  });
+
+  it("accepts a 0071 backup only after a 0071 drill that also verified its private upgrade", () => {
+    const prior = "0071_explorers_samples";
+    const verified = {
+      ...receipt(), migrationMarker: prior,
+      proofs: { ...receipt().proofs, journal: { rows: 71, currentId: prior }, privateSchema: makeProof() },
+    };
+    const input = {
+      manifest: { ...manifest(), migrationMarker: prior }, candidate: { ...candidate(), migrationMarker: marker },
+      now: Date.parse("2026-10-18T02:05:00.000Z"),
+    };
+    expect(evaluateGate({ ...input, receipt: verified })).toEqual({ exitCode: 0 });
+    expect(evaluateGate({ ...input, receipt: makeReceipt(makeProof()) })).toEqual({ exitCode: 1, code: "DRILL_MARKER_MISMATCH" });
   });
 
   it("preserves historical reads but requires private restore proof on a forward migration", () => {

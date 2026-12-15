@@ -141,6 +141,9 @@ export function preflight(root, environment) {
     requireRegularPrivateFile(path, variable);
   }
   if (environment === "prod") {
+    if (values.has("EXPLORERS_MEDIA_LOCAL_ROOT") || values.has("EXPLORERS_BACKUP_LOCAL_DESTINATION")) {
+      refuse("local backup settings are invalid for production");
+    }
     for (const variable of ["EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION"]) {
       if (!values.get(variable)) refuse(`${variable} is absent from production.env`);
     }
