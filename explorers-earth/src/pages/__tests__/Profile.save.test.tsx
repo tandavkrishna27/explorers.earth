@@ -262,6 +262,7 @@ describe("Profile save orchestration", () => {
     resolveMutation({ documentId: "account-1" });
     await expect(harness.lastSubmit).resolves.toEqual({ status: "saved" });
     expect(toastSuccess).toHaveBeenCalledTimes(1);
+    expect(toastSuccess).toHaveBeenCalledWith(expect.any(String), { position: "top-center" });
     expect(toastError).not.toHaveBeenCalled();
   });
 

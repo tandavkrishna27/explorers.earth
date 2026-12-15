@@ -47,9 +47,12 @@ test('stale local auth never opens a private deep link; public login remains rea
   const legacy = await page.request.get(api + '/me');
   expect(legacy.status()).toBe(409);
   expect((await legacy.json()).error.code).toBe('PUBLISHER_REQUIRED');
-  expect(await (await page.request.get(api + '/viewer')).json()).toEqual(identity);
+  const preflight = await page.request.get(api + '/viewer');
+  expect(await preflight.json()).toEqual(identity);
+  const intent = preflight.headers()['x-viewer-intent'];
+  expect(intent).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const created = await page.request.post(api + '/publisher', {
-    headers: { Origin: fixture.origin, 'Idempotency-Key': randomUUID() }, data: { intent: 'publish' },
+    headers: { Origin: fixture.origin, 'Idempotency-Key': randomUUID(), 'X-Viewer-Intent': intent }, data: { intent: 'publish' },
   });
   expect(created.status()).toBe(200);
   const { account } = await created.json();

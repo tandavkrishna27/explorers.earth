@@ -582,6 +582,8 @@ const Profile = memo(() => {
         saved.public_profile === "No"
           ? t("dashboard.profile.common.savedPrivately", { defaultValue: "Profile saved privately" })
           : t("dashboard.profile.common.savedAndPublishedSuccessfully"),
+        // The sticky Save action stays usable for a second edit while this is visible.
+        { position: "top-center" },
       );
 
       if (steps.length > 0 && stepIndex < steps.length) {
