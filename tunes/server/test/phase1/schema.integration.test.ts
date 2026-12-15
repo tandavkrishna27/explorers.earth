@@ -1,0 +1,77 @@
+import {randomUUID} from 'node:crypto';
+import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {isolatedDatabase, phaseDatabase} from './database';
+import {createMigrationDefinition, loadMusicMigrations, migrateMusicDatabase} from '../../db/migrate';
+import {checkMusicDatabaseReadiness} from '../../db/readiness';
+import {provisionMusicRuntimeLogin, verifyMusicRuntimeLogin} from '../../db/music-runtime-role';
+
+describe.sequential('M1 command receipts',()=>{
+  let db:Awaited<ReturnType<typeof phaseDatabase>>;
+  beforeAll(async()=>{db=await phaseDatabase();},60_000);
+  afterAll(async()=>{await db?.close();});
+  const insert = `INSERT INTO command_receipts(user_id,operation,scope_id,request_id,action_id,payload_digest)
+    VALUES ('actor','guide.edit',$1,$2,$3,decode(repeat('ab',32),'hex'))`;
+  const complete = 'SELECT public.complete_phase1_command($1::uuid,$2::uuid,$3::bigint)';
+
+  it('receipt_survives_upgrade and failed migration resumes from the last committed file',async()=>{
+    const {owner,close}=await isolatedDatabase();
+    try {
+      const prior=loadMusicMigrations().filter(m=>m.id<'0072');
+      await migrateMusicDatabase(owner,{migrations:prior,testOnlyExpectedIds:prior.map(m=>m.id)});
+      await owner.query("INSERT INTO auth_user(id,name,email) VALUES ('actor','Owner','actor@example.invalid')");
+      const stale=await checkMusicDatabaseReadiness(owner);
+      const failed=[...prior,createMigrationDefinition('0072_test_failure','CREATE TABLE partial_state(n int); SELECT 1/0')];
+      await expect(migrateMusicDatabase(owner,{migrations:failed,testOnlyExpectedIds:failed.map(m=>m.id)})).rejects.toThrow();
+      expect((await owner.query("SELECT to_regclass('partial_state') AS partial")).rows[0].partial).toBeNull();
+      await migrateMusicDatabase(owner);
+      const action=randomUUID();
+      await owner.query(insert,[randomUUID(),randomUUID(),action]);
+      await migrateMusicDatabase(owner);
+      expect((await owner.query('SELECT action_id FROM command_receipts')).rows).toEqual([{action_id:action}]);
+      const fresh=await checkMusicDatabaseReadiness(db.owner);
+      const upgraded=await checkMusicDatabaseReadiness(owner);
+      expect([fresh.ready,upgraded.ready,stale.ready]).toEqual([true,true,false]);
+      await owner.query('ALTER TABLE command_receipts ADD COLUMN unexpected text');
+      expect((await checkMusicDatabaseReadiness(owner)).ready).toBe(false);
+      await owner.query('ALTER TABLE command_receipts DROP COLUMN unexpected');
+      expect((await checkMusicDatabaseReadiness(owner)).ready).toBe(true);
+      await owner.query("UPDATE music_schema_migrations SET checksum=repeat('a',64) WHERE id='0072_phase1_commands'");
+      expect((await checkMusicDatabaseReadiness(owner)).ready).toBe(false);
+      await owner.query("DELETE FROM music_schema_migrations WHERE id='0072_phase1_commands'");
+      expect((await checkMusicDatabaseReadiness(owner)).ready).toBe(false);
+    } finally { await close(); }
+  },60_000);
+
+  it('second_provision_keeps_grants and completion is single-use',async()=>{
+    const {owner,runtime,login}=db;
+    await owner.query("INSERT INTO auth_user(id,name,email) VALUES ('actor','Owner','actor@example.invalid')");
+    for (const cycle of [1,2]) {
+      if (cycle===2) await provisionMusicRuntimeLogin(owner,login);
+      await verifyMusicRuntimeLogin(owner,runtime,login);
+      const action=randomUUID(), result=randomUUID();
+      await runtime.query(insert,[randomUUID(),randomUUID(),action]);
+      await expect(runtime.query("DELETE FROM command_receipts")).rejects.toMatchObject({code:'42501'});
+      await expect(runtime.query("UPDATE command_receipts SET operation='other'")).rejects.toMatchObject({code:'42501'});
+      await expect(runtime.query("SELECT public.retire_phase1_commands(5)")).rejects.toMatchObject({code:'42501'});
+      await expect(runtime.query(complete,[action,result,-1])).rejects.toThrow();
+      await expect(runtime.query(complete,[action,result,1])).rejects.toMatchObject({code:'23514'});
+      const tx=await runtime.connect();
+      const reserved=randomUUID();
+      try {
+        await tx.query('BEGIN');
+        await tx.query(insert,[randomUUID(),randomUUID(),reserved]);
+        await tx.query(complete,[reserved,result,1]);
+        await tx.query('COMMIT');
+      } finally { tx.release(); }
+      await expect(runtime.query(complete,[reserved,randomUUID(),2])).rejects.toThrow();
+      expect((await runtime.query('SELECT status,result_ref,revision FROM command_receipts WHERE action_id=$1',[reserved])).rows)
+        .toEqual([{status:'complete',result_ref:result,revision:'1'}]);
+      await expect(runtime.query(`INSERT INTO command_receipts SELECT user_id,operation,scope_id,gen_random_uuid(),
+        gen_random_uuid(),payload_digest,result_ref,revision,expires_at,status FROM command_receipts WHERE status='complete' LIMIT 1`)).rejects.toMatchObject({code:'23514'});
+      await owner.query("UPDATE command_receipts SET expires_at=now()-interval '1 second' WHERE action_id=$1",[reserved]);
+      expect((await owner.query("SELECT retire_phase1_commands(1) AS n")).rows[0].n).toBe(1);
+      expect((await runtime.query("SELECT status,result_ref,revision FROM command_receipts WHERE action_id=$1",[reserved])).rows)
+        .toEqual([{status:'retired',result_ref:null,revision:null}]);
+    }
+  },45_000);
+});

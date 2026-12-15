@@ -47,6 +47,7 @@ const expectedRuntimeTables = [
   "collection_place_pins",
   "collection_slug_redirects",
   "collections",
+  "command_receipts",
   "creator_accounts",
   "deletion_feedback",
   "email_logs",
@@ -185,6 +186,7 @@ const expectedRuntimeFunctions = [
   "app_enrichment_worker_reuse_success(uuid,text)",
   "assert_music_venue_owned()",
   "assert_music_venue_owner_retained()",
+  "complete_phase1_command(uuid,uuid,bigint)",
   "enforce_music_identity_immutability()",
   "enforce_music_identity_insert()",
   "enforce_music_lifecycle_operation_state()",
@@ -221,6 +223,7 @@ const expectedRuntimeFunctions = [
   "guard_movie_genres()",
   "guard_movie_media()",
   "guard_person_entity_details()",
+  "guard_phase1_command_insert()",
   "guard_place_collection_details()",
   "guard_place_context_kind()",
   "guard_place_entity_details()",
@@ -254,6 +257,7 @@ const expectedRuntimeFunctions = [
   "reject_music_publication_archive_mutation()",
   "reject_unauthorized_music_identity_delete()",
   "retain_music_identity_tombstone_on_delete()",
+  "retire_phase1_commands(integer)",
   "stamp_explorers_session_version()",
   "validate_explorers_taxonomy_catalogs()",
   "validate_movie_context(uuid,text,bigint[])",
@@ -704,6 +708,8 @@ export async function provisionMusicRuntimeLogin(
       ON canonical_music_numeric_retirements FROM ${capabilityRole}`);
     await client.query(`GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${capabilityRole}`);
     await client.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${capabilityRole}`);
+    await client.query(`REVOKE UPDATE,DELETE ON command_receipts FROM ${capabilityRole}`);
+    await client.query(`REVOKE EXECUTE ON FUNCTION guard_phase1_command_insert(),retire_phase1_commands(integer) FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_collection_mutation_state FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_pin_validation_dirty,places_chunk_validation_dirty FROM ${capabilityRole}`);
     await client.query(`REVOKE UPDATE,TRUNCATE,REFERENCES,TRIGGER ON place_pin_draft_chunks,place_pin_draft_items FROM ${capabilityRole}`);
@@ -862,6 +868,9 @@ async function assertMusicRuntimeDirectPrivilegeBoundary(
     "CREATE TEMP TABLE music_runtime_temp_attestation(id integer)",
     "CREATE TABLE music_runtime_schema_attestation(id integer)",
     "TRUNCATE TABLE users",
+    "UPDATE command_receipts SET operation=operation WHERE false",
+    "DELETE FROM command_receipts WHERE false",
+    "SELECT retire_phase1_commands(1)",
     "INSERT INTO account_category_content_state DEFAULT VALUES",
     "UPDATE account_category_content_state SET revision=revision WHERE false",
     "DELETE FROM analytics_events WHERE false",
@@ -988,7 +997,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         ? [true, true, true, false]
       : row.object_name === "music_schema_migrations" || row.object_name === "account_category_content_state" || ["taxonomy_terms","taxonomy_term_translations","movie_provider_genre_terms","taxonomy_catalogs","taxonomy_source_mappings","taxonomy_legacy_slug_mappings"].includes(row.object_name)
       ? [true, false, false, false]
-      : ["analytics_events","analytics_event_receipts"].includes(row.object_name)
+      : ["analytics_events","analytics_event_receipts","command_receipts"].includes(row.object_name)
         ? [true,true,false,false]
       : row.object_name === "account_music_identity"
         ? [true, true, false, false]
@@ -1056,6 +1065,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       || functionRows.some((row) => row.object_owner !== (row.function_signature.startsWith("app_enrichment_worker_") ? "app_enrichment_worker_owner" : row.function_signature.startsWith("app_enrichment_retention_") ? "app_enrichment_retention_owner" : approvedOwnerRole) || row.can_execute
         !== (row.function_signature !== "provision_music_runtime_login(name,text)"
           && !/^explorers_content_revision_(insert|update|delete|lifecycle)\(\)$/.test(row.function_signature)
+          && !["guard_phase1_command_insert()", "retire_phase1_commands(integer)"].includes(row.function_signature)
           && !row.function_signature.startsWith("explorers_place")
           && !row.function_signature.startsWith("app_enrichment_")
           && !["lock_recommendation_taxonomy_catalog()","validate_explorers_taxonomy_catalogs()","guard_explorers_taxonomy_catalogs()","guard_taxonomy_import_receipt_immutable()","refuse_person_suppression_audit_change()","guard_movie_details()","guard_movie_genres()","lock_movie_genre_parent()","guard_movie_media()","lock_movie_media_parent()","validate_movie_media(uuid)","guard_taxonomy_tree()","lock_taxonomy_tree()","validate_movie_context(uuid,text,bigint[])","guard_movie_context()","guard_recommendation_taxonomy()","lock_recommendation_taxonomy_parent()"].includes(row.function_signature)

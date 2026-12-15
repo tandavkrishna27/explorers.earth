@@ -41,7 +41,7 @@ describePostgres("S3 migrations 0069-0071", () => {
     target.pathname = `/${databaseName}`;
     pool = new pg.Pool({connectionString: target.toString(), max: 4});
     const prior = loadMusicMigrations().filter((m) => m.id < FIRST);
-    expect(prior.at(-1)?.id.startsWith("0068_")).toBe(true);
+    expect(prior.at(-1)?.id).toBe("0068_explorers_category_data_shape");
     await migrateMusicDatabase(pool, {migrations: prior, testOnlyExpectedIds: prior.map((m) => m.id)});
 
     accountId = (await pool.query("INSERT INTO creator_accounts DEFAULT VALUES RETURNING id")).rows[0].id;
@@ -79,7 +79,10 @@ describePostgres("S3 migrations 0069-0071", () => {
     }
 
     const upgraded = await migrateMusicDatabase(pool);
-    expect(upgraded.appliedIds).toEqual([FIRST, "0070_explorers_list_links", "0071_explorers_samples"]);
+    expect(upgraded.appliedIds).toEqual([
+      FIRST, "0070_explorers_list_links", "0071_explorers_samples",
+      "0072_phase1_commands",
+    ]);
     expect((await verifyMusicDatabase(pool)).currentId).toBe(EXPECTED_MUSIC_MIGRATION_ID);
   }, 180_000);
 

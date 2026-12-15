@@ -35,10 +35,10 @@ describe("Music liveness and readiness", () => {
     expect(ready).toEqual({ ready: true, ...image });
   });
 
-  it("binds current-image readiness to the approved 0038 journal marker and approved SQL checksum", async () => {
+  it("binds current-image readiness to the approved journal marker and approved SQL checksum", async () => {
     // A current image must refuse a historical journal or a different checksum.
     // The attestation is synthetic; its checksum comes from committed SQL bytes.
-    expect(CURRENT_MIGRATION_MARKER).toBe("0071_explorers_samples");
+    expect(CURRENT_MIGRATION_MARKER).toBe("0072_phase1_commands");
     const currentImage = {
       ...image,
       migrationMarker: CURRENT_MIGRATION_MARKER,

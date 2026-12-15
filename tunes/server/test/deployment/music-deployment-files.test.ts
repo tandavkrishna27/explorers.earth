@@ -1,4 +1,4 @@
-import { DEPLOYABLE_MUSIC_MIGRATION_MARKERS,EXPECTED_MUSIC_MIGRATION_ID } from '../../../shared/music-migration-contract';
+import { DEPLOYABLE_MUSIC_MIGRATION_MARKERS, EXPECTED_MUSIC_MIGRATION_CHAIN, EXPECTED_MUSIC_MIGRATION_ID } from '../../../shared/music-migration-contract';
 import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -134,6 +134,15 @@ describe("Music deployment authority files", () => {
     expect(storage).not.toContain("createTableIfMissing: true");
   });
 
+  it("requires the entire ordered migration chain in the image existence probe", () => {
+    const workflow = parseYaml(read(".github/workflows/tunes.yml"));
+    const proof = workflow.jobs["build-test-scan-push"].steps.find(
+      (step: { name?: string }) => step.name === "Prove gate entrypoint is in the exact image",
+    ).run as string;
+    const paths = [...proof.matchAll(/'\/app\/migrations\/([a-z0-9_]+)\.sql'/g)].map(match => match[1]);
+    expect(paths).toEqual([...EXPECTED_MUSIC_MIGRATION_CHAIN]);
+  });
+
   it("proves the one-shot gate entrypoint exists in the exact built image and Compose invokes it", () => {
     // Production break caught: Compose declares a migration gate command that was never copied into the runner image.
     const ci = read(".github/workflows/tunes.yml");
@@ -196,10 +205,10 @@ describe("Music deployment authority files", () => {
       "/app/migrations/0035_explorers_book_cover_import.sql",
     ]) expect(ci).toContain(file);
     expect(read("tunes/deployment/music-deploy-engine.sh")).toContain(
-      'production_current_marker="0071_explorers_samples"',
+      'production_current_marker="0072_phase1_commands"',
     );
     expect(read("tunes/scripts/music-docker-release-rehearsal.ts")).toContain(
-      'const marker = "0071_explorers_samples"',
+      'const marker = "0072_phase1_commands"',
     );
     expect(read("tunes/deployment/music-deploy-engine.sh")).toContain(
       "verify-publication-authority.mjs",
@@ -494,11 +503,11 @@ describe("Music deployment authority files", () => {
       "STRAPI_JWT_SECRET: fixture-strapi-jwt-secret-at-least-32-characters",
     );
     expect(fixture).toContain("ALLOWED_ORIGINS: http://localhost:55173");
-    expect(fixture).toContain("MUSIC_MIGRATION_MARKER: 0071_explorers_samples");
-    expect(fixture).toContain("MUSIC_EXPECTED_MIGRATION_ID: 0071_explorers_samples");
-    expect(read("docker-compose.yml")).toContain("TUNES_BLUE_MIGRATION:-0071_explorers_samples");
-    expect(read("docker-compose.yml")).toContain("TUNES_GREEN_MIGRATION:-0071_explorers_samples");
-    expect(read("docker-compose.yml")).toContain("TUNES_CANDIDATE_MIGRATION:-0071_explorers_samples");
+    expect(fixture).toContain("MUSIC_MIGRATION_MARKER: 0072_phase1_commands");
+    expect(fixture).toContain("MUSIC_EXPECTED_MIGRATION_ID: 0072_phase1_commands");
+    expect(read("docker-compose.yml")).toContain("TUNES_BLUE_MIGRATION:-0072_phase1_commands");
+    expect(read("docker-compose.yml")).toContain("TUNES_GREEN_MIGRATION:-0072_phase1_commands");
+    expect(read("docker-compose.yml")).toContain("TUNES_CANDIDATE_MIGRATION:-0072_phase1_commands");
   });
 
   it("proves the built C2 commit contains C1 and carries the observed legacy Compose project through deploy", () => {

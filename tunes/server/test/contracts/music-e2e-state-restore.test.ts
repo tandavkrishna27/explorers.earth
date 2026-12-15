@@ -136,7 +136,7 @@ describe("Music E2E transactional state restore", () => {
     expect(contract.MUSIC_FIXTURE_TABLES).toEqual([
       "account_category_content_state", "account_category_pin_state", "account_category_settings", "account_handle_holds", "account_lifecycle_operations", "account_memberships", "account_music_identity", "account_presentation", "account_recovery_proofs",
       "activity_logs", "analytics_event_receipts", "analytics_events", "analytics_snapshots", "api_tokens", "app_enrichment_acceptances", "app_enrichment_bindings", "app_enrichment_entitlements", "app_enrichment_generation_retirements", "app_enrichment_generations", "app_enrichment_job_candidates", "app_enrichment_jobs", "app_enrichment_retention_policy", "app_enrichment_snapshots", "app_enrichment_source_approvals", "app_enrichment_worker_run_authorities", "app_enrichment_worker_runs", "app_entity_details", "application_command_receipts", "auth_account", "auth_session", "auth_user",
-      "auth_verification", "book_entity_details", "book_recommendation_context", "canonical_music_numeric_retirements", "category_recommendation_pins", "collection_items", "collection_list_links", "collection_location_links", "collection_media", "collection_place_pins", "collection_slug_redirects", "collections", "creator_accounts", "deletion_feedback", "email_logs", "email_suppressions", "email_templates", "entities", "entity_identifiers",
+      "auth_verification", "book_entity_details", "book_recommendation_context", "canonical_music_numeric_retirements", "category_recommendation_pins", "collection_items", "collection_list_links", "collection_location_links", "collection_media", "collection_place_pins", "collection_slug_redirects", "collections", "command_receipts", "creator_accounts", "deletion_feedback", "email_logs", "email_suppressions", "email_templates", "entities", "entity_identifiers",
       "explorers_analytics_receipts", "game_entity_details", "guest_interactions", "guide_collection_details", "guide_section_photos", "guide_sections", "initial_account_bindings", "media_assets", "media_objects",
       "movie_entity_details", "movie_entity_provider_genres", "movie_provider_genre_terms", "movie_recommendation_context", "music_credential_revocation_operations", "music_identity_lifecycle_operations", "music_identity_tombstones", "music_owner_operations",
       "music_publication_operation_archive", "music_publication_operations", "music_reactivation_tokens", "music_request_quota",
@@ -182,6 +182,7 @@ describe("Music E2E transactional state restore", () => {
       "0050_explorers_guide_sections",
       "0051_explorers_launch_controls",
       "0052_canonical_music_numeric_retirement", "0053_explorers_taxonomy_catalogs", "0054_explorers_place_individual_pins", "0055_explorers_app_enrichment", "0056_explorers_app_enrichment_jobs", "0057_retire_music_category", "0058_explorers_place_photo_backfill", "0059_explorers_person_suppression_audit", "0060_explorers_guide_budget_tier", "0061_explorers_product_spec_order_budget_scale", "0062_explorers_handle_holds", "0063_explorers_open_library_books", "0064_explorers_game_details", "0065_explorers_collection_live_slug", "0066_explorers_list_redirects_and_delete", "0067_explorers_curated_taxonomy_catalogs", "0068_explorers_category_data_shape", "0069_explorers_guide_day_items", "0070_explorers_list_links", "0071_explorers_samples",
+      "0072_phase1_commands",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },
@@ -293,6 +294,7 @@ describe("Music E2E transactional state restore", () => {
     const listLinkTriggers=[...listLinkSql.matchAll(/CREATE (?:CONSTRAINT )?TRIGGER ([a-z_]+) (AFTER|BEFORE) ([\s\S]*?) ON public\.([a-z_]+)\s+([\s\S]*?)EXECUTE FUNCTION public\.([a-z_]+)\(\);/g)].map(([,name,timing,events,table,body,fn])=>({table,name,enabled:"O",type:(body.includes("FOR EACH ROW")?1:0)|(timing==="BEFORE"?2:0)|(/\bINSERT\b/.test(events)?4:0)|(/\bDELETE\b/.test(events)?8:0)|(/\bUPDATE\b/.test(events)?16:0),function:fn}));
     expect(listLinkTriggers).toEqual((["insert","update","delete"] as const).map((event,i)=>({table:"collection_list_links",name:`collection_list_links_content_revision_${event}`,enabled:"O",type:[4,16,8][i],function:`explorers_content_revision_${event}`})));
     expectedTriggers.push(...listLinkTriggers);
+    expectedTriggers.push({table: "command_receipts", name: "command_receipts_pending", enabled: "O", type: 7});
     expect(contract.MUSIC_FIXTURE_TRIGGER_FINGERPRINTS).toEqual(expectedTriggers.sort((a,b)=>a.table.localeCompare(b.table)||a.name.localeCompare(b.name)));
     expect(Object.isFrozen(contract.MUSIC_FIXTURE_TABLES)).toBe(true);
     expect(Object.isFrozen(contract.MUSIC_FIXTURE_MIGRATION_IDS)).toBe(true);
@@ -336,7 +338,14 @@ describe("Music E2E transactional state restore", () => {
     const disabled = [...sql.matchAll(/DISABLE TRIGGER ([a-z_]+);/g)].map(match => match[1]).sort();
     expect(disabled).toEqual([...allRevisions.map(entry => entry.name), "users_music_identity_insert",
       "music_identity_tombstone_insert", "canonical_music_numeric_retirement_insert",
-      "music_publication_operation_immutability"].sort());
+      "music_publication_operation_immutability", "command_receipts_pending"].sort());
+    const disable = 'ALTER TABLE public."command_receipts" DISABLE TRIGGER command_receipts_pending;';
+    const enable = 'ALTER TABLE public."command_receipts" ENABLE TRIGGER command_receipts_pending;';
+    expect(sql.split(disable)).toHaveLength(2);
+    expect(sql.split(enable)).toHaveLength(2);
+    expect(sql.indexOf(disable)).toBeLessThan(sql.indexOf(marker));
+    expect(sql.indexOf(enable)).toBeGreaterThan(sql.indexOf(marker));
+    expect(sql.indexOf(enable)).toBeLessThan(sql.lastIndexOf('DO $music_restore_authority$'));
   });
 
   it("derives table and migration allowlists from the checked-in runtime manifest", async () => {

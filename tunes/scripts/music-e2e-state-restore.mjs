@@ -188,6 +188,7 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({table:'app_enrichment_worker_runs',name:'app_enrichment_worker_run_immutable',enabled:'O',type:19}),
   Object.freeze({table:'app_enrichment_worker_run_authorities',name:'app_enrichment_worker_run_authority_immutable',enabled:'O',type:19}),
   Object.freeze({table:'app_enrichment_retention_policy',name:'app_enrichment_retention_policy_guard',enabled:'O',type:23}),
+  Object.freeze({table:"command_receipts",name:"command_receipts_pending",enabled:"O",type:7}),
   ...revisionTriggers,
 // Deterministic CODE-POINT ordering, not localeCompare. Every name here is ASCII snake_case, but
 // ICU collation treats `_` as variable-weight punctuation, so pairs like place_pins vs
@@ -201,6 +202,8 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
 ].sort((a,b) => (a.table<b.table?-1:a.table>b.table?1:0)||(a.name<b.name?-1:a.name>b.name?1:0)));
 
 const replayTriggers = Object.freeze([
+  // A completed or retired receipt must survive COPY in its captured state.
+  Object.freeze({table:"command_receipts",name:"command_receipts_pending",mode:"ENABLE"}),
   ...revisionTriggers.map(({table,name}) => Object.freeze({table,name,mode:'ENABLE'})),
   Object.freeze({ table: "users", name: "users_music_identity_insert", mode: "ENABLE" }),
   Object.freeze({ table: "music_identity_tombstones", name: "music_identity_tombstone_insert", mode: "ENABLE" }),

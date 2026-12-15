@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0071_explorers_samples",
+    "expectedId": "0072_phase1_commands",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -74,7 +74,8 @@
       "0068_explorers_category_data_shape.sql",
       "0069_explorers_guide_day_items.sql",
       "0070_explorers_list_links.sql",
-      "0071_explorers_samples.sql"
+      "0071_explorers_samples.sql",
+      "0072_phase1_commands.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -354,6 +355,12 @@
       "managedBy": "drizzle",
       "family": "user-content",
       "lifecycle": "strip-on-deletion"
+    },
+    {
+      "name": "command_receipts",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "retire-response"
     },
     {
       "name": "creator_accounts",

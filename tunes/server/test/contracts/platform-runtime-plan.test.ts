@@ -1,10 +1,27 @@
 import {test} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {assertRestartQualification} from '../../../../scripts/platform-runtime-smoke-contract.mjs';
 import assert from 'node:assert/strict';
 import {buildLocalRuntimePlan, planHostedRuntime, validateApiEnvironment} from '../../../../scripts/platform-runtime-plan.ts';
 const digest='sha256:'+ 'a'.repeat(64);
 const fixture=()=>({authority:'synthetic-local-only' as const,origin:'https://qa.platform.invalid',project:'platform-rehearsal',apiImage: 'ghcr.io/tandavkrishna27/explorers-api@'+digest,webImage:'ghcr.io/tandavkrishna27/explorers-web@'+digest,commit:'b'.repeat(40),database:'platform_qa',runtimeRole:'platform_login',migratorRole:'platform_owner',files:{runtimePassword:'/owned/runtime',migratorPassword:'/owned/migrator',apiEnvironment:'/owned/api.env',publicConfig:'/owned/public.json',runtimeSource:'/owned/runtime-source',webTemplate:'/owned/index.html',tls:'/owned/tls',routing:'/owned/routing.yml'},attestationKey:'synthetic-only-not-a-release-key-123456789'});
 test('hosted planning cannot manufacture authority',()=>assert.throws(()=>planHostedRuntime({},{}),/./));
-test('canonical graph isolates authority and orders migration',()=>{const p=buildLocalRuntimePlan(fixture());assert.equal(p.releaseQualified,false); assert.equal(p.compose.services.api.environment.EXPLORERS_API_MODE,'canonical');assert.equal(p.compose.services.api.depends_on.migrate.condition,'service_completed_successfully');assert.equal(p.compose.services.api.ports,undefined);assert.equal(p.compose.services.postgres.ports,undefined);assert.ok(!JSON.stringify(p.compose.services.api).includes('/owned/migrator'));assert.equal(p.compose.services.web.volumes[0],'runtime-web:/runtime-web:ro');assert.equal(p.compose.services.migrate.environment.MUSIC_MIGRATION_MARKER,'0038_explorers_movie_media');});
+test('canonical graph isolates authority and orders migration',()=>{const p=buildLocalRuntimePlan(fixture());assert.equal(p.releaseQualified,false); assert.equal(p.compose.services.api.environment.EXPLORERS_API_MODE,'canonical');assert.equal(p.compose.services.api.depends_on.migrate.condition,'service_completed_successfully');assert.equal(p.compose.services.api.ports,undefined);assert.equal(p.compose.services.postgres.ports,undefined);assert.ok(!JSON.stringify(p.compose.services.api).includes('/owned/migrator'));assert.equal(p.compose.services.web.volumes[0],'runtime-web:/runtime-web:ro');});
+test('the generated local graph and restart smoke require the same candidate journal', () => {
+  const plan = buildLocalRuntimePlan(fixture());
+  const reference = readFileSync(new URL('../../../../deploy/platform.compose.yml', import.meta.url), 'utf8');
+  assert.deepEqual(plan.compose, JSON.parse(reference.slice(reference.indexOf('{'))));
+  const currentId = plan.compose.services.migrate.environment.MUSIC_MIGRATION_MARKER;
+  assert.equal(currentId, '0072_phase1_commands');
+  assert.equal(plan.schemaVersion, 72);
+  const session = {status: 200, headers: {'cache-control': 'no-store', 'content-type': 'application/json'}, body: 'null'};
+  const schema = {ready: true, currentId, currentChecksum: 'a'.repeat(64), schemaChecksum: 'b'.repeat(64)};
+  assertRestartQualification({healthy: true, session, schema, roleCount: 1}, schema);
+  for (const stale of ['0038_explorers_movie_media', '0071_explorers_samples']) {
+    const historical = {...schema, currentId: stale};
+    assert.throws(() => assertRestartQualification({healthy: true, session, schema: historical, roleCount: 1}, historical), /CANONICAL_SCHEMA_VERSION_INVALID/);
+  }
+});
 for(const [key,value] of Object.entries({authority:'release',origin:'https://explorers.earth',apiImage:'api:latest',webImage:'web:latest',commit:'main',runtimeRole:'postgres',migratorRole:'platform_login',project:'../prod'}))test('reject unsafe '+key,()=>assert.throws(()=>buildLocalRuntimePlan({...fixture(),[key]:value} as any)));
 test('credentials cannot alias',()=>{const f=fixture();f.files.runtimePassword=f.files.migratorPassword;assert.throws(()=>buildLocalRuntimePlan(f));});
 test('missing protected paths fail closed',()=>{const f=fixture();f.files.apiEnvironment='';assert.throws(()=>buildLocalRuntimePlan(f));});
