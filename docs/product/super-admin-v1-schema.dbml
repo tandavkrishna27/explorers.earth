@@ -1,0 +1,934 @@
+Project explorers_super_admin_v1 {
+  database_type: 'PostgreSQL'
+  Note: '''
+    Logical design for review. The tables below are new proposals in schema ops
+    in the existing application database. There are no new public tables.
+    Deploy one isolated database per environment. Never share ticket data across
+    environments. Scope each admin grant to its deployment.
+
+    V1 sends no claim invitations or recommendation notices. Four related tables
+    describe the future model only. Keep them empty and deny runtime grants.
+    For a staged migration omit their dependent foreign keys and action types
+    until their release. Do not capture contact data or build a queue in v1.
+    Founder deactivation and scheduling affect one creator account only. They
+    require purpose-specific authorization but no owner confirmation. A separate
+    lifecycle command must preserve the login and all other accounts. Do not
+    reuse the current owner cleanup that anonymizes a login. Deleting a user
+    is a separate workflow outside v1. No force purge or email action exists.
+
+    Use a separate ops principal. A deployment operator alone provisions grants.
+    Give the app narrowly scoped commands for submission, a requester's own
+    messages, creator notices and effective visibility. Do not give the public
+    runtime arbitrary reads of ops or direct writes to founder controls.
+    Keep the audit writer insert-only. Use a controlled retention procedure.
+    Secrets and encryption keys live outside the database.
+
+    External references are logical and intentionally omitted from the diagram.
+    public.auth_user.id is text. public.creator_accounts.id, public.collections.id,
+    public.recommendations.id and public.account_lifecycle_operations.id are UUIDs.
+    A Guide is a collection. Resolve each typed target within its owner account.
+    Revalidate on every decision. A public URL, email or name is never a target key.
+    Existing public.analytics_events provides bounded aggregate reads only.
+    This design creates no new engagement events or points.
+
+    The separate identity project owns sign-in for ordinary users, eligibility,
+    proof, effective membership, binding history and session revocation for them.
+    It owns draft eligibility, claim decisions and secrets, suspension, reinstatement
+    and account lifecycle together with the lifecycle service. An accepted
+    claim and a founder verification are independent decisions. Keep only exact
+    non-secret references to service receipts. Validate signatures at the boundary.
+    Admin stores decision references, never a second authoritative owner link.
+    Identity locks the account, both affected users and their bindings in stable
+    order. Check eligibility, dispute and lifecycle status, retained recovery
+    proofs and revisions again at commit. Never create credentials. Enforce one
+    effective manager per account and one managed account per user. Compare
+    stable creator IDs and verified provider identities, never the display address.
+    Founder Google checks remain separate. The self-service username and Instagram
+    flow is owned by Identity. Super Admin receives a final claim reference only,
+    never an Instagram token or a second owner record. Its manual recovery flow
+    uses the same authoritative ownership decision and account revision.
+    For a grant consume proof for the exact user, profile and operation once.
+    Commit membership, binding history, revocation of affected creator sessions
+    and recovery access, claim completion if applicable and the identity receipt
+    atomically. Require fresh creator sign-in. Check reserved and retired links
+    before provisioning or recovery. Preserve URLs, attribution and holds.
+    Terminal deletion removes contact details and evidence and retires live target
+    links according to retention policy. Public records must remain deletable.
+    No ops foreign key blocks the existing purge or references a live login token.
+
+    DBML describes the relations. Implement the checks, role grants, transaction
+    rules, clocks and retention jobs in reviewed forward SQL migrations and tests.
+  '''
+}
+
+// Founder access. The Google identity is provisioned privately before first use.
+Table ops.admin_grants {
+  id uuid [pk, default: `gen_random_uuid()`]
+  environment text [not null]
+  google_issuer text [not null, note: 'Exact canonical issuer pinned at provisioning.']
+  google_subject_digest bytea [not null, note: 'Keyed digest of the issuer and exact Google subject.']
+  verified_email_digest bytea [not null, note: 'Keyed digest of the exact pre-approved verified address. No aliases or domain matching.']
+  verified_email_ciphertext bytea [not null, note: 'Encrypted approved address for the founder-only Settings view. Include key version. Never use display text to authorize.']
+  pin_key_version integer [not null]
+  verified_at timestamptz [not null]
+  provisioned_at timestamptz [not null, default: `now()`]
+  provision_ref uuid [not null, unique, note: 'Private operator approval reference.']
+  revoked_at timestamptz
+  version bigint [not null, default: 1]
+
+  indexes {
+    (environment, `CASE WHEN revoked_at IS NULL THEN 1 ELSE NULL END`) [unique, name: 'admin_one_current_founder']
+  }
+
+  checks {
+    `version > 0 AND pin_key_version > 0`
+    `verified_at <= provisioned_at AND (revoked_at IS NULL OR revoked_at >= provisioned_at)`
+  }
+
+  Note: 'At most one unrevoked founder per environment. Require all three pins and the verified email claim. No self-enrollment. Revocation invalidates all sessions and outstanding attempts. Rotate by controlled replacement.'
+}
+
+Table ops.admin_sessions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  grant_id uuid [not null]
+  grant_version bigint [not null]
+  token_digest bytea [not null, unique, note: 'Store only a digest of the random admin session token.']
+  device_class text [note: 'Coarse device type only.']
+  browser_family text [note: 'No raw agent or fingerprint.']
+  started_at timestamptz [not null, default: `now()`]
+  last_activity_at timestamptz [not null]
+  verified_at timestamptz [not null, note: 'Server time for verifying this session. Never transfer an older session clock to a new grant.']
+  idle_expires_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  revoked_at timestamptz
+
+  indexes {
+    (grant_id, revoked_at, expires_at)
+    (id, grant_id, grant_version) [unique, name: 'session_exact_grant_version']
+  }
+
+  checks {
+    `grant_version > 0 AND last_activity_at >= started_at`
+    `expires_at <= started_at + interval '8 hours' AND idle_expires_at <= last_activity_at + interval '15 minutes'`
+    `verified_at <= last_activity_at AND verified_at > started_at - interval '5 minutes'`
+    `expires_at > started_at AND idle_expires_at <= expires_at AND idle_expires_at > last_activity_at`
+  }
+
+  Note: 'Separate founder session. Check current environment, grant version, expiry and revocation per request. Passive polling never extends idle access. Lock revokes this session.'
+}
+
+Table ops.auth_attempts {
+  id uuid [pk, default: `gen_random_uuid()`]
+  grant_id uuid [not null]
+  grant_version bigint [not null]
+  session_id uuid [note: 'Required for reauthentication. Must belong to the same active grant and version.']
+  purpose text [not null]
+  action_id uuid
+  bound_action_type text
+  bound_target_id text
+  bound_preview_id uuid [note: 'Server-side binding to one frozen preview, target, revision, purpose and signed-in founder. Never supplied by the return URL.']
+  state_digest bytea [not null, unique]
+  nonce_digest bytea [not null]
+  browser_binding_digest bytea [not null]
+  verifier_ciphertext bytea [note: 'Encrypted short-lived PKCE verifier with authenticated encryption and key version. Erase when spent or expired.']
+  return_path text [note: 'Validated relative Super Admin route only. No query, fragment or submitted action.']
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null]
+  consumed_at timestamptz
+
+  indexes {
+    expires_at
+  }
+
+  checks {
+    `(purpose = 'sign_in' AND session_id IS NULL AND num_nonnulls(action_id,bound_action_type,bound_target_id,bound_preview_id) = 0) OR (purpose = 'reauthenticate' AND session_id IS NOT NULL AND num_nonnulls(action_id,bound_action_type,bound_target_id,bound_preview_id) = 4)`
+    `consumed_at IS NULL OR (consumed_at >= created_at AND consumed_at < expires_at)`
+    `expires_at > created_at AND expires_at <= created_at + interval '5 minutes' AND grant_version > 0`
+    `(consumed_at IS NULL AND verifier_ciphertext IS NOT NULL) OR (consumed_at IS NOT NULL AND verifier_ciphertext IS NULL)`
+  }
+
+  Note: 'Consume an unexpired attempt atomically once, including on a failed exchange. Remove expired rows. No provider tokens, raw state or raw nonce are retained.'
+}
+
+// Inbox. Each independent submission has a ticket. Replies stay on its thread.
+Table ops.tickets {
+  id uuid [pk, default: `gen_random_uuid()`]
+  reference uuid [not null, unique, default: `gen_random_uuid()`, note: 'Opaque external reference, never proof of access.']
+  source text [not null, note: 'Origin of the first submission.']
+  type text [not null, note: 'Separate the issue from the optional affected record.']
+  subject_ciphertext bytea [note: 'Short ticket title protected and erased with the thread. No searchable plaintext index.']
+  last_requester_at timestamptz
+  last_reviewed_version bigint [not null, default: 0, note: 'Monotonic founder acknowledgment for unread follow-up.']
+  priority text [not null, default: 'routine']
+  status text [not null, default: 'new']
+  escalated boolean [not null, default: false]
+  target_type text
+  target_id text [note: 'Typed stable ID. Text allows both auth IDs and UUIDs.']
+  target_version text [note: 'Observed revision when available. Refresh before previewing an action.']
+  profile_request_kind text [note: 'Original public request, separate from ticket classification, confirmed target and requester identity.']
+  submitted_account_id uuid [note: 'Server-resolved profile account at intake. Never re-resolve an old submission by handle.']
+  submitted_publication_id uuid [note: 'Exact public edition that offered the request. Never an access credential.']
+  primary_ticket_id uuid [note: 'Private duplicate grouping. Null is a primary or standalone ticket.']
+  received_at timestamptz [not null, note: 'Original receipt time, including manually entered requests.']
+  created_at timestamptz [not null, default: `now()`]
+  first_review_due_at timestamptz [not null]
+  first_reviewed_at timestamptz
+  next_review_at timestamptz [note: 'Current follow-up or appeal deadline. Never rewrite first review history.']
+  resolution_code text
+  resolved_at timestamptz
+  updated_at timestamptz [not null, default: `now()`]
+  version bigint [not null, default: 1]
+
+  indexes {
+    (status, priority, first_review_due_at, id)
+    (next_review_at, id)
+    (target_type, target_id, received_at)
+    (submitted_account_id, submitted_publication_id)
+    primary_ticket_id
+  }
+
+  checks {
+    `source IN ('manual','contact','dashboard','observation','operation')`
+    `type IN ('account_access','broken_link_or_qr','incorrect_content','harmful_content','technical','appeal','privacy','verification','complaint','feedback','feature_request','other')`
+    `priority IN ('urgent','routine')`
+    `status IN ('new','in_review','waiting','resolved')`
+    `target_type IN ('user','account','profile','list','guide','recommendation','person','media','operation')`
+    `(target_type IS NULL AND target_id IS NULL AND target_version IS NULL) OR (target_type IS NOT NULL AND target_id IS NOT NULL)`
+    `profile_request_kind IN ('claim','correction','removal')`
+    `num_nonnulls(profile_request_kind,submitted_account_id,submitted_publication_id) = 0 OR (source IN ('contact','dashboard') AND num_nonnulls(profile_request_kind,submitted_account_id,submitted_publication_id) = 3)`
+    `primary_ticket_id IS NULL OR primary_ticket_id <> id`
+    `last_reviewed_version BETWEEN 0 AND version`
+    `version > 0 AND first_review_due_at >= received_at`
+    `(status <> 'waiting' AND NOT escalated) OR next_review_at IS NOT NULL`
+    `(status = 'resolved' AND resolved_at IS NOT NULL AND resolution_code IS NOT NULL AND NOT escalated) OR (status <> 'resolved' AND resolved_at IS NULL AND resolution_code IS NULL)`
+  }
+
+  Note: '''
+    Write the ticket, first message and opening event together. For public requests
+    lock and verify the current visible unclaimed publication. Reject stale links.
+    Freeze submitted context. A guest submission does not set auth_user_id, prove
+    ownership, confirm a target or grant access. Only identity can approve a claim.
+    Allow unmatched issues. Recheck any confirmed target before acting. Forbid
+    grouping cycles and chains. Keep the earliest outstanding deadline. Count one
+    primary per issue. Grouping grants no shared visibility, replies or contact.
+  '''
+}
+
+Table ops.ticket_contacts {
+  ticket_id uuid [pk, note: 'At most one requester identity per ticket. Internal observations need no contact row.']
+  auth_user_id text [note: 'Only from an authenticated request. Never auto-link an email to an account.']
+  guest_name_ciphertext bytea [note: 'Optional encrypted display name for support only. Erase with the contact.']
+  reply_address_ciphertext bytea [note: 'Optional guest or reply address. Encrypted with associated ticket ID and key version.']
+  requester_read_at timestamptz [note: 'Server-side watermark for requester-visible replies only.']
+  address_verified_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  erase_after timestamptz
+
+  indexes {
+    (auth_user_id, created_at)
+    erase_after
+  }
+
+  checks {
+    `auth_user_id IS NOT NULL OR reply_address_ciphertext IS NOT NULL`
+    `guest_name_ciphertext IS NULL OR (auth_user_id IS NULL AND reply_address_ciphertext IS NOT NULL)`
+    `address_verified_at IS NULL OR reply_address_ciphertext IS NOT NULL`
+  }
+
+  Note: 'Delete this row when contact data is erased. Protect address access separately. Never reuse for outreach or invitations. Neither the address nor the ticket reference grants read access.'
+}
+
+Table ops.ticket_messages {
+  id uuid [pk, default: `gen_random_uuid()`]
+  ticket_id uuid [not null]
+  source text [not null]
+  sender text [not null]
+  sender_grant_id uuid [note: 'Founder author only. Requester identity is determined from the ticket contact.']
+  audience text [not null, default: 'internal']
+  body_ciphertext bytea [note: 'Protected message or short summary. No raw mailbox imports, credentials or proof material.']
+  dedupe_digest bytea [not null, unique, note: 'Keyed digest of source, verified submitter or guest submission scope and stable client or external message reference. Never deduplicate by body alone.']
+  payload_digest bytea [not null, note: 'Separate keyed fingerprint to detect a changed payload under the same delivery key.']
+  received_at timestamptz [not null]
+  created_at timestamptz [not null, default: `now()`]
+  erase_after timestamptz
+  redacted_at timestamptz
+
+  indexes {
+    (ticket_id, audience, created_at, id)
+    erase_after
+  }
+
+  checks {
+    `source IN ('manual','contact','dashboard','observation','operation')`
+    `sender IN ('requester','founder','system')`
+    `(sender = 'founder') = (sender_grant_id IS NOT NULL)`
+    `audience IN ('internal','requester')`
+    `(body_ciphertext IS NULL) = (redacted_at IS NOT NULL)`
+  }
+
+  Note: 'Retry returns the original submission only within its authorized scope. Reject changed input under a reused key. Requester-visible means only this ticket’s verified requester. No internal note, sibling message or reporter identity is ever part of that projection.'
+}
+
+Table ops.ticket_events {
+  id uuid [pk, default: `gen_random_uuid()`]
+  ticket_id uuid [not null]
+  ticket_version bigint [not null]
+  actor text [not null]
+  actor_grant_id uuid
+  event_type text [not null, note: 'Opening, triage, follow-up, grouping, target confirmation, escalation, resolution, reopening, appeal or notice.']
+  previous_status text
+  resulting_status text [not null]
+  reason_code text
+  review_due_at timestamptz
+  occurred_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (ticket_id, ticket_version) [unique]
+    (event_type, occurred_at)
+  }
+
+  checks {
+    `ticket_version > 0 AND actor IN ('requester','founder','system')`
+    `(actor = 'founder') = (actor_grant_id IS NOT NULL)`
+    `previous_status IN ('new','in_review','waiting','resolved')`
+    `resulting_status IN ('new','in_review','waiting','resolved')`
+  }
+
+  Note: 'One sanitized event per committed ticket version, including non-status updates. No prose, messages, addresses, proof or private evidence. Internal history stays separate from requester replies.'
+}
+
+// Decisions. Keep draft projections and replay state separate from immutable audit.
+Table ops.actions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  ticket_id uuid [note: 'Optional context. Direct founder intervention needs no ticket.']
+  actor_grant_id uuid [not null]
+  request_key uuid [not null, unique]
+  request_digest bytea [not null, note: 'Canonical input fingerprint for safe replays.']
+  action_type text [not null]
+  reason_code text [not null]
+  explanation_ciphertext bytea [note: 'Restricted founder explanation, encrypted with action ID and key version. Validate 1 to 500 trimmed characters on lifecycle changes, suspensions and Other before approval. Include digest in preview. Never copy text into audit, public notices, metrics or search.']
+  explanation_erase_after timestamptz [note: 'Proposed 30 days from decision or earlier upon deletion. Clear both fields atomically, retaining only the reason code in the receipt.']
+  preview_id uuid [not null, unique]
+  preview_expires_at timestamptz [not null]
+  expected_ticket_version bigint
+  target_type text [not null]
+  target_id text [not null]
+  expected_target_version text [not null]
+  subject_uuid uuid [note: 'Canonical target ID for typed decision references. Equal to target_id for accounts, invitations and People subjects.']
+  verified_at timestamptz [note: 'Fresh founder authentication time verified by the server before execution.']
+  reauth_ref uuid [unique, note: 'Opaque, single-use success reference issued after consuming the action-bound attempt. Keep only the non-secret reference when the attempt expires.']
+  approved_recipient_id uuid [note: 'Single purpose-specific destination covered by the signed invitation or outreach approval.']
+  signed_approval_ref uuid [unique, note: 'Opaque reference to verified approval bound to action, recipient, subject, version and expiry. No signature or bearer token here.']
+  expected_binding_version text [note: 'Opaque identity revision covering the exact account and both affected users, including no prior assignment.']
+  prior_binding_state text [note: 'Assignable means identity explicitly permits assignment. Disconnected means a reserved pair with no access.']
+  proposed_binding_state text
+  prior_user_id text [note: 'Current manager or reserved former user. Absent only on first connection.']
+  proposed_user_id text [note: 'Existing eligible user who will manage this account. No manager on disconnect.']
+  selected_hold_id uuid [note: 'For a restore, identify the precise active hold. Validate target and owner in the same transaction.']
+  proof_ref uuid [note: 'Identity decision verifying the proposed login and entitlement to this exact account and operation. No evidence, token or founder check.']
+  proof_expires_at timestamptz
+  receipt_state text [not null, default: 'previewed']
+  authority_receipt_ref text [note: 'Stable non-secret decision reference for reconciliation.']
+  outcome_code text
+  reverses_action_id uuid
+  created_at timestamptz [not null, default: `now()`]
+  requested_at timestamptz
+  completed_at timestamptz
+
+  indexes {
+    (ticket_id, created_at)
+    (target_type, target_id, created_at)
+    (receipt_state, requested_at)
+    explanation_erase_after
+    (id, selected_hold_id) [unique, name: 'one_specific_restore']
+    (proof_ref, `CASE WHEN receipt_state IN ('pending','applied') THEN 1 ELSE NULL END`) [unique, name: 'one_grant_per_identity_proof']
+    (authority_receipt_ref, `CASE WHEN action_type IN ('connect','disconnect','reconnect','replace_login') AND receipt_state = 'applied' THEN 1 ELSE NULL END`) [unique, name: 'one_applied_link_per_receipt']
+    (id, expected_target_version) [unique]
+    (id, actor_grant_id, action_type, target_id, preview_id) [unique, name: 'actions_exact_reauth']
+    (id, action_type, receipt_state, subject_uuid, target_type) [unique, name: 'actions_exact_decision']
+    (id, action_type, receipt_state, subject_uuid, authority_receipt_ref) [unique, name: 'actions_exact_authority_receipt']
+    (id, action_type, receipt_state, subject_uuid, approved_recipient_id) [unique, name: 'actions_exact_destination']
+  }
+
+  checks {
+    `(explanation_ciphertext IS NULL) = (explanation_erase_after IS NULL)`
+    `action_type IN ('revoke_sessions','connect','disconnect','reconnect','replace_login','hide','restore','edit_profile','change_type','change_handle','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed','verify','revoke_verification','invite','cancel_invite','approve_outreach')`
+    `(ticket_id IS NULL) = (expected_ticket_version IS NULL)`
+    `subject_uuid IS NULL OR subject_uuid::text = target_id`
+    `action_type NOT IN ('connect','disconnect','reconnect','replace_login','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed','verify','revoke_verification','invite') OR (target_type = 'account' AND subject_uuid IS NOT NULL)`
+    `action_type NOT IN ('deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed') OR receipt_state NOT IN ('pending','applied') OR (reauth_ref IS NOT NULL AND verified_at >= created_at AND requested_at < verified_at + interval '5 minutes')`
+    `action_type NOT IN ('connect','disconnect','reconnect','replace_login','deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion','suspend','reinstate','create_draft','archive_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed') OR receipt_state <> 'applied' OR (authority_receipt_ref IS NOT NULL AND length(btrim(authority_receipt_ref)) > 0)`
+    `action_type NOT IN ('invite','cancel_invite','approve_outreach')`
+    `action_type <> 'cancel_invite' OR (target_type = 'invite' AND subject_uuid IS NOT NULL)`
+    `action_type <> 'approve_outreach' OR (target_type = 'person' AND subject_uuid IS NOT NULL)`
+    `(action_type IN ('invite','approve_outreach')) = (approved_recipient_id IS NOT NULL)`
+    `action_type NOT IN ('invite','approve_outreach') OR receipt_state NOT IN ('pending','applied') OR signed_approval_ref IS NOT NULL`
+    `receipt_state IN ('previewed','pending','applied','rejected','cancelled','expired')`
+    `expected_ticket_version > 0`
+    `preview_expires_at > created_at AND (requested_at IS NULL OR (requested_at >= created_at AND requested_at < preview_expires_at))`
+    `receipt_state NOT IN ('pending','applied') OR (verified_at IS NOT NULL AND requested_at IS NOT NULL AND verified_at <= requested_at)`
+    `completed_at IS NULL OR completed_at >= COALESCE(requested_at, created_at)`
+    `(action_type = 'restore') = (selected_hold_id IS NOT NULL)`
+    `action_type NOT IN ('hide','restore') OR (target_type IN ('profile','list','guide','recommendation') AND subject_uuid IS NOT NULL)`
+    `reverses_action_id IS NULL OR reverses_action_id <> id`
+    `CASE WHEN action_type IN ('connect','disconnect','reconnect','replace_login') THEN num_nonnulls(expected_binding_version,prior_binding_state,proposed_binding_state) = 3 AND length(btrim(expected_binding_version)) > 0 ELSE num_nonnulls(expected_binding_version,prior_binding_state,proposed_binding_state,prior_user_id,proposed_user_id) = 0 END`
+    `length(btrim(prior_user_id)) > 0 AND length(btrim(proposed_user_id)) > 0`
+    `action_type <> 'connect' OR (prior_binding_state = 'assignable' AND proposed_binding_state = 'connected' AND prior_user_id IS NULL AND proposed_user_id IS NOT NULL)`
+    `action_type <> 'disconnect' OR (prior_binding_state = 'connected' AND proposed_binding_state = 'disconnected' AND prior_user_id IS NOT NULL AND proposed_user_id IS NULL)`
+    `action_type <> 'reconnect' OR (prior_binding_state = 'disconnected' AND proposed_binding_state = 'connected' AND num_nonnulls(prior_user_id,proposed_user_id) = 2 AND prior_user_id = proposed_user_id)`
+    `action_type <> 'replace_login' OR (prior_binding_state IN ('connected','disconnected') AND proposed_binding_state = 'connected' AND num_nonnulls(prior_user_id,proposed_user_id) = 2 AND prior_user_id <> proposed_user_id)`
+    `action_type NOT IN ('connect','disconnect','reconnect','replace_login') OR receipt_state NOT IN ('pending','applied') OR (requested_at < verified_at + interval '5 minutes' AND (reauth_ref IS NULL OR verified_at >= created_at))`
+    `(action_type IN ('connect','reconnect','replace_login')) = (proof_ref IS NOT NULL)`
+    `(proof_ref IS NULL) = (proof_expires_at IS NULL)`
+    `proof_ref IS NULL OR (proof_expires_at > created_at AND (requested_at IS NULL OR requested_at < proof_expires_at))`
+    `receipt_state <> 'applied' OR completed_at IS NOT NULL`
+  }
+
+  Note: '''
+    Bind the preview and request digest to founder, session, account, revision,
+    prior and proposed pair, proof, reason and optional ticket. Recheck these
+    under lock. A recent server-verified founder session suffices for ordinary
+    links. When stale or required, consume one fresh Google check for that exact
+    preview and action. Founder authentication never substitutes for grant proof.
+    Disconnect reserves the pair without exposing a claim. Reconnect restores
+    only that pair with new proof. Replace the active or reserved pair directly
+    and revoke both users’ access before fresh sign-in. Block conflicting grants.
+    Verify typed receipts and record one outcome per key. Reconcile pending
+    results by key before retry. A reversal is a new decision. No v1 mail.
+  '''
+}
+
+Table ops.visibility_holds {
+  id uuid [pk, default: `gen_random_uuid()`]
+  ticket_id uuid [note: 'Optional context. Direct founder intervention needs no ticket.']
+  target_type text [not null]
+  target_id uuid [not null]
+  owner_account_id uuid [not null]
+  imposed_by_action_id uuid [not null, unique]
+  impose_type text [not null, default: 'hide']
+  release_type text [not null, default: 'restore']
+  receipt_state text [not null, default: 'applied']
+  reason_code text [not null]
+  owner_notice_code text [not null, note: 'Approved neutral explanation only. Never expose reporter data.']
+  imposed_at timestamptz [not null, default: `now()`]
+  review_due_at timestamptz [not null]
+  released_by_action_id uuid [unique]
+  released_at timestamptz
+
+  indexes {
+    (target_type, target_id, released_at)
+    (owner_account_id, released_at)
+    (released_at, review_due_at)
+  }
+
+  checks {
+    `target_type IN ('profile','list','guide','recommendation')`
+    `impose_type = 'hide' AND release_type = 'restore' AND receipt_state = 'applied'`
+    `review_due_at > imposed_at`
+    `(released_by_action_id IS NULL) = (released_at IS NULL)`
+    `released_at IS NULL OR released_at >= imposed_at`
+    `released_by_action_id IS NULL OR released_by_action_id <> imposed_by_action_id`
+  }
+
+  Note: 'Allow overlapping holds. Confirm the target and owner, match the hide or restore action and commit the hold, decision and audit together. Release only the selected hold. Overdue review or ticket resolution never releases it. Re-evaluate owner settings, parents, suppression and all remaining holds.'
+}
+
+Table ops.audit_events {
+  id uuid [pk, default: `gen_random_uuid()`]
+  environment text [not null]
+  actor text [not null]
+  actor_grant_id uuid
+  action_id uuid
+  ticket_id uuid
+  request_id uuid [not null]
+  event_type text [not null]
+  target_type text
+  account_scope_ref bytea [note: 'Keyed opaque scope for a founder action affecting this account. Never infer from current ownership.']
+  user_scope_ref bytea [note: 'Separate keyed scope for a founder action affecting this login.']
+  target_ref text [note: 'Stable opaque reference or keyed digest for deletable subjects. Never a search term or email.']
+  reason_code text
+  outcome_code text [not null]
+  prior_state_code text
+  resulting_state_code text
+  occurred_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (occurred_at, id)
+    (actor_grant_id, occurred_at)
+    (account_scope_ref, occurred_at, id)
+    (user_scope_ref, occurred_at, id)
+    (target_type, target_ref, occurred_at)
+    (ticket_id, occurred_at)
+    request_id
+    (action_id, `CASE WHEN event_type = 'decision_applied' THEN 1 ELSE NULL END`) [unique, name: 'audit_one_applied_per_action']
+  }
+
+  checks {
+    `actor IN ('founder','operator','requester','system','unidentified')`
+    `actor <> 'founder' OR actor_grant_id IS NOT NULL`
+    `event_type <> 'decision_applied' OR action_id IS NOT NULL`
+  }
+
+  Note: 'Append-only. Deny application updates and deletes. Record grant changes, successful decisions, denied access, sensitive reads, failures and reconciliation. Enforce a single applied receipt per action. For login changes also record a separate scoped history event per affected user without identifying the other party. Exclude secrets, raw queries, free text, proof data and addresses.'
+}
+
+Table ops.job_runs {
+  id uuid [pk, default: `gen_random_uuid()`]
+  environment text [not null]
+  job_key text [not null, note: 'Account lifecycle, media cleanup, analytics retention or ops retention.']
+  state text [not null]
+  started_at timestamptz [not null]
+  finished_at timestamptz
+  processed_count integer
+  failed_count integer
+  error_code text
+  reference uuid [not null, unique, default: `gen_random_uuid()`]
+
+  indexes {
+    (environment, job_key, started_at)
+    (environment, job_key, state, finished_at)
+  }
+
+  checks {
+    `state IN ('running','succeeded','partial','failed','paused')`
+    `finished_at IS NULL OR finished_at >= started_at`
+    `state IN ('running','paused') OR finished_at IS NOT NULL`
+    `processed_count >= 0 AND failed_count >= 0`
+  }
+
+  Note: 'Bounded operational observations. A skipped maintenance tick can record paused. No observation means unknown. Last success and duration are derived. Measure backlog separately from the current batch. No raw errors or customer data.'
+}
+
+// Account-only founder lifecycle. Record confirmations from the authoritative service.
+// State is recomputed by the service under the same lock used for worker finalization.
+Table ops.account_lifecycle_reviews {
+  id uuid [pk, default: `gen_random_uuid()`]
+  account_id uuid [not null]
+  transition text [not null]
+  action_id uuid [unique, note: 'Required for each founder decision. Only the lifecycle worker can start or complete finalization.']
+  receipt_state text [not null, default: 'applied']
+  authority_receipt_ref text [not null, unique, note: 'Exact non-secret transition receipt from the account-only lifecycle service.']
+  operation_ref uuid [not null, note: 'Stable service operation ID for retries, progress and failure details.']
+  occurred_at timestamptz [not null]
+  eligible_at timestamptz [note: 'Earliest finalization instant. Computed from accepted scheduling time in UTC.']
+  prior_id uuid [unique]
+  prior_transition text
+  prior_at timestamptz
+
+  indexes {
+    (account_id, `CASE WHEN prior_id IS NULL THEN 1 ELSE NULL END`) [unique, name: 'one_account_lifecycle_origin']
+    (account_id, id, transition, occurred_at) [unique, name: 'account_lifecycle_exact_step']
+    (account_id, occurred_at, id)
+    (transition, eligible_at)
+    operation_ref
+  }
+
+  checks {
+    `receipt_state = 'applied'`
+    `(transition IN ('deactivate_account','reactivate_account','schedule_account_deletion','cancel_account_deletion') AND action_id IS NOT NULL) OR (transition IN ('finalization_started','deletion_completed') AND action_id IS NULL)`
+    `(num_nonnulls(prior_id,prior_transition,prior_at) = 0 AND transition = 'deactivate_account') OR (num_nonnulls(prior_id,prior_transition,prior_at) = 3 AND prior_id <> id AND occurred_at > prior_at)`
+    `prior_id IS NULL OR (transition = 'deactivate_account' AND prior_transition = 'reactivate_account') OR (transition IN ('reactivate_account','schedule_account_deletion') AND prior_transition IN ('deactivate_account','cancel_account_deletion')) OR (transition IN ('cancel_account_deletion','finalization_started') AND prior_transition = 'schedule_account_deletion') OR (transition = 'deletion_completed' AND prior_transition = 'finalization_started')`
+    `(transition = 'schedule_account_deletion') = (eligible_at IS NOT NULL)`
+    `eligible_at IS NULL OR eligible_at = occurred_at + interval '720 hours'`
+    `transition <> 'finalization_started' OR occurred_at >= prior_at + interval '720 hours'`
+  }
+
+  Note: 'One append-only chain per account. The founder first deactivates, then separately schedules a 30-day wait. No owner approval. Compete with finalization under the authority lock. Cancellation wins until the worker records its irreversible start, even after eligibility. Cancellation leaves deactivation in effect. A new schedule starts a full wait. Explicit reactivation clears only founder deactivation. Preserve independent suspension, owner restrictions, login identity and sibling accounts. Reconcile uncertain outcomes by reference. Never infer completion from time.'
+}
+
+Table ops.account_suspensions {
+  id uuid [pk, default: `gen_random_uuid()`]
+  account_id uuid [not null]
+  suspended_by_action_id uuid [not null, unique]
+  suspend_type text [not null, default: 'suspend']
+  receipt_state text [not null, default: 'applied']
+  suspension_ref text [not null, unique]
+  suspended_at timestamptz [not null]
+  review_due_at timestamptz [not null]
+  owner_notice_code text [not null, note: 'Neutral in-product explanation with a support and appeal route.']
+  reinstated_by_action_id uuid [unique]
+  reinstate_type text [not null, default: 'reinstate']
+  reinstatement_ref text [unique]
+  reinstated_at timestamptz
+
+  indexes {
+    (account_id, `CASE WHEN reinstated_at IS NULL THEN 1 ELSE NULL END`) [unique, name: 'one_open_account_suspension']
+    (reinstated_at, review_due_at)
+  }
+
+  checks {
+    `receipt_state = 'applied' AND suspend_type = 'suspend' AND reinstate_type = 'reinstate'`
+    `review_due_at > suspended_at`
+    `num_nonnulls(reinstated_by_action_id,reinstatement_ref,reinstated_at) IN (0,3)`
+    `reinstated_at IS NULL OR (reinstated_at >= suspended_at AND reinstatement_ref <> suspension_ref)`
+  }
+
+  Note: 'Identity controls access. An overdue review never lifts suspension. Reinstatement needs the exact active restriction and a separate confirmed decision. It cannot reactivate an account, cancel deletion, release visibility holds or restore sessions. Omit terminally deleted subjects from active queues and retire references under retention policy.'
+}
+
+// Every publication, including a return from Unpublished, requires a fresh review.
+// Identity owns unclaimed status, eligibility, claims and final ownership.
+Table ops.profile_provenance {
+  id uuid [pk, default: `gen_random_uuid()`]
+  account_id uuid [not null]
+  event_type text [not null]
+  action_id uuid [unique]
+  receipt_state text [not null, default: 'applied']
+  authority_receipt_ref text [not null, unique]
+  source_kind text [not null]
+  source_ref uuid [not null, note: 'Restricted, separately erasable provenance record. Keep source locator and evidence outside this ledger.']
+  purpose_code text [not null, note: 'Allowlisted reason for inclusion, correction, withdrawal or claim.']
+  reviewed_source_ref uuid [note: 'A publication must use exactly the source approved in the immediately preceding review.']
+  publication_id uuid [unique, note: 'New opaque context per public edition. Preserve prior IDs after unpublication. No ownership or read permission.']
+  profile_revision text [not null, note: 'Authority revision after this transition.']
+  occurred_at timestamptz [not null]
+  prior_id uuid [unique]
+  prior_event_type text
+  prior_revision text
+  prior_at timestamptz
+  claim_ref uuid [unique, note: 'Only the completed identity claim receipt. No credentials, contact details or new owner binding here.']
+
+  indexes {
+    (account_id, `CASE WHEN prior_id IS NULL THEN 1 ELSE NULL END`) [unique, name: 'one_unclaimed_profile_origin']
+    (account_id, id, event_type, profile_revision, occurred_at) [unique, name: 'profile_exact_step']
+    (id, source_ref) [unique]
+    (account_id, publication_id) [unique]
+    (account_id, occurred_at, id)
+    (event_type, occurred_at)
+  }
+
+  checks {
+    `source_kind IN ('public_source','permission','referral','identity','correction','removal','claim')`
+    `receipt_state = 'applied' AND length(btrim(profile_revision)) > 0`
+    `(event_type IN ('create_draft','review_unclaimed','publish_unclaimed','unpublish_unclaimed','correct_unclaimed','remove_unclaimed','archive_draft') AND action_id IS NOT NULL) OR (event_type IN ('identity_import','claim_completed') AND action_id IS NULL)`
+    `(event_type IN ('create_draft','identity_import') AND num_nonnulls(prior_id,prior_event_type,prior_revision,prior_at) = 0) OR (event_type NOT IN ('create_draft','identity_import') AND num_nonnulls(prior_id,prior_event_type,prior_revision,prior_at) = 4 AND prior_id <> id AND occurred_at > prior_at)`
+    `prior_event_type NOT IN ('claim_completed','remove_unclaimed','archive_draft')`
+    `event_type <> 'unpublish_unclaimed' OR prior_event_type = 'publish_unclaimed'`
+    `prior_event_type <> 'publish_unclaimed' OR event_type IN ('unpublish_unclaimed','correct_unclaimed','remove_unclaimed','claim_completed')`
+    `(event_type = 'publish_unclaimed') = (publication_id IS NOT NULL)`
+    `(event_type = 'publish_unclaimed') = (reviewed_source_ref IS NOT NULL)`
+    `event_type <> 'publish_unclaimed' OR (prior_event_type = 'review_unclaimed' AND reviewed_source_ref = source_ref)`
+    `(event_type = 'claim_completed') = (claim_ref IS NOT NULL)`
+    `event_type <> 'claim_completed' OR (prior_event_type = 'publish_unclaimed' AND source_kind = 'claim')`
+    `length(btrim(authority_receipt_ref)) > 0`
+  }
+
+  Note: '''
+    Begin privately with an explicitly never-owned account. Lock it and the
+    latest event. Review source, permission, attribution, duplicates, disputes,
+    approved fields, privacy and guest preview. Review alone grants no visibility.
+    On publication compare the exact reviewed source and revision, recheck
+    eligibility and holds, then commit the public projection and receipt together.
+    Label it Unclaimed. Both unpublishing and correcting a profile withdraw it
+    from guest readers and clear cached previews. Require a new review and
+    explicit publication after withdrawal or edits. Removal and archival are terminal.
+    Only Identity can complete a claim and grant ownership. For either path,
+    reference the current publication row through prior_id and prior_revision.
+    Never manufacture a founder action for a self-service claim. Record the
+    authoritative completion once. The locked membership check, visibility check
+    and retry reconciliation remain service responsibilities.
+    Preserve attribution and visibility. Never reopen claims after disconnection.
+    A ticket, address or publication ID gives no rights. No automated outreach.
+  '''
+}
+
+// Bounded history is a read projection. Founder decisions already exist in audit_events.
+Table ops.account_history {
+  id uuid [pk, default: `gen_random_uuid()`]
+  source_event_ref uuid [not null, unique, note: 'Stable deduplication ID from an authoritative non-admin command. Ignore founder-originated events already represented in audit.']
+  actor text [not null]
+  actor_user_ref bytea [note: 'Keyed opaque user reference. Resolve a current label only after authorization.']
+  account_scope_ref bytea [note: 'Explicit event-time account scope. A current owner link must never expand this history.']
+  user_scope_ref bytea [note: 'User-only authentication events use the login scope. Never project sign-ins onto managed accounts.']
+  event_type text [not null]
+  resource_ref uuid [note: 'Optional opaque item identifier. No payload, link, text, image or media path.']
+  previous_member_ref bytea
+  next_member_ref bytea [note: 'At completion, identify the affected login by an opaque reference. Never infer the claimant from the current manager.']
+  occurred_at timestamptz [not null]
+  erase_after timestamptz [not null]
+
+  indexes {
+    (account_scope_ref, occurred_at, id)
+    (user_scope_ref, occurred_at, id)
+    (previous_member_ref, occurred_at, id)
+    (next_member_ref, occurred_at, id)
+    erase_after
+  }
+
+  checks {
+    `actor IN ('user','system') AND (actor = 'user') = (actor_user_ref IS NOT NULL)`
+    `event_type IN ('sign_in','sign_out','login_updated','profile_updated','handle_changed','type_changed','onboarding_completed','content_created','content_updated','content_archived','published','unpublished','member_added','member_removed','membership_changed','ownership_changed','claim_completed','owner_deactivated','owner_reactivated','owner_deletion_scheduled','owner_deletion_cancelled','deletion_completed')`
+    `(event_type IN ('sign_in','sign_out','login_updated') AND user_scope_ref IS NOT NULL AND account_scope_ref IS NULL AND resource_ref IS NULL) OR (event_type NOT IN ('sign_in','sign_out','login_updated') AND account_scope_ref IS NOT NULL AND user_scope_ref IS NULL)`
+    `user_scope_ref IS NULL OR actor <> 'user' OR user_scope_ref = actor_user_ref`
+    `(event_type IN ('member_added','claim_completed') AND previous_member_ref IS NULL AND next_member_ref IS NOT NULL) OR (event_type = 'member_removed' AND previous_member_ref IS NOT NULL AND next_member_ref IS NULL) OR (event_type IN ('membership_changed','ownership_changed') AND num_nonnulls(previous_member_ref,next_member_ref) > 0) OR (event_type NOT IN ('member_added','member_removed','membership_changed','ownership_changed','claim_completed') AND num_nonnulls(previous_member_ref,next_member_ref) = 0)`
+    `event_type <> 'ownership_changed' OR previous_member_ref IS DISTINCT FROM next_member_ref`
+    `erase_after > occurred_at AND erase_after <= occurred_at + interval '8760 hours'`
+  }
+
+  Note: 'Proposed maximum 365 days with earlier erasure on deletion. Merge eligible rows with sanitized founder decisions from audit_events at read time. Match explicit event-time scopes, include membership or ownership transitions for the relevant login only and page by time plus ID, 25 at a time. Display actor, action, target, time and result. Hide missing history behind a coverage label. Exclude secrets, raw identifiers, content, reporter details and founder inspection logs from this feed. No public access or third-party analytics.'
+}
+
+// A verification is a separate, reversible founder decision. A claim never creates one.
+Table ops.account_verifications {
+  id uuid [pk, default: `gen_random_uuid()`]
+  account_id uuid [not null]
+  verified_by_action_id uuid [not null, unique]
+  evidence_ref uuid [note: 'Opaque locator for restricted verification evidence. Never the claim proof, a token or a copy of the evidence.']
+  evidence_erased_at timestamptz
+  invalidation_event_ref uuid [unique, note: 'Type or ownership change invalidating the previous verification. Independent of a manual revocation.']
+  target_type text [not null, default: 'account']
+  verify_type text [not null, default: 'verify']
+  receipt_state text [not null, default: 'applied']
+  verified_at timestamptz [not null]
+  revoked_by_action_id uuid [unique]
+  revoke_type text [not null, default: 'revoke_verification']
+  revoked_at timestamptz
+
+  indexes {
+    (account_id, `CASE WHEN revoked_at IS NULL THEN 1 ELSE NULL END`) [unique, name: 'one_current_account_verification']
+    (verified_at, revoked_at)
+  }
+
+  checks {
+    `target_type = 'account' AND verify_type = 'verify' AND revoke_type = 'revoke_verification' AND receipt_state = 'applied'`
+    `(evidence_ref IS NULL) = (evidence_erased_at IS NOT NULL)`
+    `evidence_erased_at IS NULL OR evidence_erased_at >= verified_at`
+    `num_nonnulls(revoked_by_action_id,invalidation_event_ref) = CASE WHEN revoked_at IS NULL THEN 0 ELSE 1 END`
+    `revoked_at IS NULL OR revoked_at >= verified_at`
+  }
+
+  Note: 'Require an evidence reference when issuing. Keep this internal in v1. Lock the active row on revocation, type or ownership change. Confirm the exact event with the responsible service and end the prior verification in the same transaction. Erase the restricted evidence and clear its reference under retention policy. Keep the minimal decision history.'
+}
+
+// These contact records are independent of login emails, guest replies and creator notices.
+// Future contact and outreach tables. No v1 reads or writes.
+Table ops.outreach_recipients {
+  id uuid [pk, default: `gen_random_uuid()`]
+  purpose text [not null]
+  address_digest bytea [not null, note: 'Stable keyed address digest for deduplication and suppression. Protect and rotate separately from login pins.']
+  address_ciphertext bytea [note: 'Encrypted per recipient and purpose with key version. Erase when no longer needed.']
+  source_ref uuid [not null, note: 'Reviewed provenance for this purpose. Never copy from ticket or authentication data.']
+  created_at timestamptz [not null, default: `now()`]
+  eligible_at timestamptz
+  opted_out_at timestamptz
+  suppressed_at timestamptz
+  suppression_code text
+  erased_at timestamptz
+  can_send boolean [not null, default: false]
+
+  indexes {
+    (purpose, address_digest) [unique]
+    (id, purpose) [unique]
+    (id, purpose, can_send) [unique]
+    (address_digest, opted_out_at)
+  }
+
+  checks {
+    `purpose IN ('invite','outreach')`
+    `eligible_at >= created_at`
+    `opted_out_at >= created_at`
+    `suppressed_at >= created_at`
+    `erased_at >= created_at`
+    `(suppressed_at IS NULL) = (suppression_code IS NULL)`
+    `(address_ciphertext IS NULL) = (erased_at IS NOT NULL)`
+    `NOT can_send OR (eligible_at IS NOT NULL AND opted_out_at IS NULL AND suppressed_at IS NULL AND erased_at IS NULL)`
+  }
+
+  Note: 'Recheck current eligibility under a recipient lock immediately before dispatch. Cancel queued attempts before disabling this purpose in the same transaction. Honor global suppression across purpose rows by address digest. Retain minimal suppression evidence when erasing contact details. No automatic reactivation.'
+}
+
+Table ops.invites {
+  id uuid [pk, default: `gen_random_uuid()`]
+  account_id uuid [not null, note: 'Existing eligible unclaimed account, confirmed by identity.']
+  recipient_id uuid [not null]
+  purpose text [not null, default: 'invite']
+  issued_by_action_id uuid [not null, unique]
+  issue_type text [not null, default: 'invite']
+  receipt_state text [not null, default: 'applied']
+  authority_invite_ref uuid [not null, unique, note: 'Non-secret service reference. Identity alone keeps and consumes the one-use credential.']
+  issued_at timestamptz [not null]
+  expires_at timestamptz [not null]
+  first_sent_at timestamptz [note: 'First accepted dispatch, preserved across delivery retries.']
+  accepted_at timestamptz
+  authority_claim_ref uuid [unique, note: 'Exact completed claim receipt matched to this invitation and account. A click or successful email delivery never qualifies.']
+  cancelled_by_action_id uuid [unique]
+  cancel_target_type text [not null, default: 'invite']
+  cancel_type text [not null, default: 'cancel_invite']
+  cancelled_at timestamptz
+  expired_at timestamptz
+  invalidated_at timestamptz [note: 'Identity invalidation such as a competing successful claim or loss of eligibility.']
+
+  indexes {
+    (account_id, `CASE WHEN accepted_at IS NULL AND cancelled_at IS NULL AND expired_at IS NULL AND invalidated_at IS NULL THEN 1 ELSE NULL END`) [unique, name: 'one_active_invite_per_account']
+    (id, recipient_id, account_id, issued_by_action_id) [unique, name: 'invite_exact_dispatch']
+    (expires_at, id)
+    (first_sent_at, accepted_at)
+  }
+
+  checks {
+    `cancel_target_type = 'invite' AND purpose = 'invite' AND issue_type = 'invite' AND cancel_type = 'cancel_invite' AND receipt_state = 'applied'`
+    `expires_at > issued_at AND expires_at <= issued_at + interval '168 hours'`
+    `first_sent_at IS NULL OR (first_sent_at >= issued_at AND first_sent_at < expires_at)`
+    `num_nonnulls(accepted_at,cancelled_at,expired_at,invalidated_at) <= 1`
+    `(accepted_at IS NULL) = (authority_claim_ref IS NULL)`
+    `accepted_at IS NULL OR (first_sent_at IS NOT NULL AND accepted_at >= first_sent_at AND accepted_at < expires_at)`
+    `(cancelled_at IS NULL) = (cancelled_by_action_id IS NULL)`
+    `cancelled_at IS NULL OR (cancelled_at >= COALESCE(first_sent_at, issued_at) AND cancelled_at < expires_at)`
+    `expired_at >= expires_at`
+    `invalidated_at >= COALESCE(first_sent_at, issued_at)`
+  }
+
+  Note: 'Proposed maximum seven days from issue. Lock the account and retire expired rows before reissue. Never rely on the expiry worker for validity. Identity rechecks the exact invite, account and recipient, single-use proof, expiry and ownership before any handover. Reject mismatched or replayed callbacks. Reconcile a timeout by reference.'
+}
+
+Table ops.recommendation_mentions {
+  recommendation_id uuid [pk, note: 'One current People subject per recommendation regardless of parent list count.']
+  person_entity_id uuid [not null, note: 'Confirmed shared People entity. Do not merge by name, handle or address.']
+  recommender_account_id uuid [not null]
+  source_revision text [not null]
+  first_seen_at timestamptz [not null]
+  checked_at timestamptz [not null]
+  eligible boolean [not null, default: false]
+
+  indexes {
+    (person_entity_id, eligible, recommender_account_id)
+    (recommender_account_id, checked_at)
+  }
+
+  checks {
+    `checked_at >= first_seen_at`
+  }
+
+  Note: 'A disposable projection of public evidence. Re-evaluate guest visibility at approval and dispatch. Exclude samples, archived, withheld, suppressed and private records. Group by person_entity_id and count DISTINCT recommender_account_id. Multiple recommendations by one account count as one author. Require at least one eligible author. Never email on publication alone.'
+}
+
+Table ops.delivery_attempts {
+  id uuid [pk, default: `gen_random_uuid()`]
+  recipient_id uuid [not null]
+  purpose text [not null]
+  invite_id uuid
+  action_id uuid [not null]
+  action_type text [not null]
+  receipt_state text [not null, default: 'applied']
+  subject_uuid uuid [not null, note: 'Exact invited account or confirmed People entity in the signed approval.']
+  public_author_count integer [note: 'Distinct eligible recommender accounts for the approved person. Recheck on dispatch.']
+  attempt_no integer [not null]
+  request_key uuid [not null, unique, note: 'One stable key per attempt. Reconcile unknown outcomes before authorizing a further attempt.']
+  state text [not null, default: 'queued']
+  send_permit boolean [note: 'True while queued. Clear when sent or stopped to preserve history if consent changes.']
+  queued_at timestamptz [not null, default: `now()`]
+  attempted_at timestamptz
+  accepted_at timestamptz [note: 'Provider acceptance only.']
+  delivered_at timestamptz [note: 'Independent confirmed delivery only.']
+  provider_ref_digest bytea [unique]
+  failure_code text
+
+  indexes {
+    (action_id, attempt_no) [unique]
+    (action_id, `CASE WHEN state IN ('queued','unknown','accepted','delivered') THEN 1 ELSE NULL END`) [unique, name: 'one_live_dispatch_per_approval']
+    (recipient_id, purpose, queued_at)
+    (state, queued_at)
+  }
+
+  checks {
+    `receipt_state = 'applied' AND attempt_no > 0`
+    `(purpose = 'invite' AND action_type = 'invite' AND invite_id IS NOT NULL AND public_author_count IS NULL) OR (purpose = 'outreach' AND action_type = 'approve_outreach' AND invite_id IS NULL AND public_author_count IS NOT NULL AND public_author_count >= 1)`
+    `state IN ('queued','unknown','accepted','delivered','failed','bounced','suppressed','cancelled')`
+    `(state = 'queued' AND send_permit IS TRUE) OR (state <> 'queued' AND send_permit IS NULL)`
+    `(state IN ('queued','suppressed','cancelled')) = (attempted_at IS NULL)`
+    `attempted_at >= queued_at`
+    `(state IN ('accepted','delivered','bounced')) = (accepted_at IS NOT NULL)`
+    `accepted_at >= attempted_at`
+    `(state = 'delivered') = (delivered_at IS NOT NULL)`
+    `delivered_at >= accepted_at`
+  }
+
+  Note: 'Invitation and outreach have separate approvals, recipients and templates. Bind the approved recipient, purpose and exact evidence digest before each attempt. Recheck eligibility, time, opt-outs and suppressions inside the dispatch command. Cancel on stale approval. Reconcile provider callbacks idempotently. No email body, pixels, claim secrets, ticket replies or creator notices. A future notice channel needs a separate review.'
+}
+
+// Private measurement. No visitor-level identity or external analytics keys.
+Table ops.creator_milestones {
+  account_id uuid [not null]
+  milestone text [not null]
+  occurred_at timestamptz [not null]
+  coverage_start timestamptz [not null]
+  observed_at timestamptz [not null, default: `now()`]
+
+  indexes {
+    (account_id, milestone) [pk]
+    (milestone, occurred_at)
+  }
+
+  checks {
+    `milestone IN ('first_ownership','onboarding_complete','first_original_save','first_publication')`
+    `coverage_start <= occurred_at AND occurred_at <= observed_at`
+  }
+
+  Note: 'Capture each first qualifying server event once. Start at creation for owned accounts or first handover for unclaimed profiles. Exclude inherited, automated and sample activity. Compute ordered funnels on fully observed cohorts. No historical inference from current state. Remove individual rows on terminal deletion.'
+}
+
+Table ops.daily_snapshots {
+  snapshot_day date [not null, note: 'UTC date of the end-of-day observation.']
+  definition_version integer [not null]
+  metric text [not null, note: 'Allowlisted aggregate count. Store both sides of a rate separately.']
+  dimension text [not null, default: 'total']
+  bucket text [not null, default: 'all', note: 'Allowlisted low-cardinality codes only. Never identifiers, free text or addresses.']
+  value bigint
+  coverage text [not null]
+  captured_at timestamptz [not null]
+
+  indexes {
+    (snapshot_day, definition_version, metric, dimension, bucket) [pk]
+    (metric, definition_version, snapshot_day)
+  }
+
+  checks {
+    `definition_version > 0 AND value >= 0`
+    `coverage IN ('complete','partial','unavailable')`
+    `(coverage = 'unavailable') = (value IS NULL)`
+    `(dimension = 'total') = (bucket = 'all')`
+    `captured_at >= ((snapshot_day + 1)::timestamp AT TIME ZONE 'UTC')`
+  }
+
+  Note: 'Write per environment after UTC day close. Mark missed or incomplete observations. Keep the original as-of time and definition version. Never reconstruct inventory from later visibility. Reapply small-group suppression for reporting.'
+}
+
+Ref: ops.admin_sessions.grant_id > ops.admin_grants.id
+Ref: ops.auth_attempts.grant_id > ops.admin_grants.id
+Ref: ops.auth_attempts.(session_id, grant_id, grant_version) > ops.admin_sessions.(id, grant_id, grant_version)
+Ref: ops.auth_attempts.(action_id, grant_id, bound_action_type, bound_target_id, bound_preview_id) > ops.actions.(id, actor_grant_id, action_type, target_id, preview_id)
+Ref: ops.tickets.primary_ticket_id > ops.tickets.id
+Ref: ops.tickets.(submitted_account_id, submitted_publication_id) > ops.profile_provenance.(account_id, publication_id)
+Ref: ops.tickets.id - ops.ticket_contacts.ticket_id
+Ref: ops.ticket_messages.ticket_id > ops.tickets.id
+Ref: ops.ticket_messages.sender_grant_id > ops.admin_grants.id
+Ref: ops.ticket_events.ticket_id > ops.tickets.id
+Ref: ops.ticket_events.actor_grant_id > ops.admin_grants.id
+Ref: ops.actions.ticket_id > ops.tickets.id
+Ref: ops.actions.actor_grant_id > ops.admin_grants.id
+Ref: ops.actions.approved_recipient_id > ops.outreach_recipients.id
+Ref: ops.actions.reverses_action_id > ops.actions.id
+Ref: ops.visibility_holds.ticket_id > ops.tickets.id
+Ref: ops.visibility_holds.(imposed_by_action_id, impose_type, receipt_state, target_id, target_type) > ops.actions.(id, action_type, receipt_state, subject_uuid, target_type)
+Ref: ops.visibility_holds.(released_by_action_id, release_type, receipt_state, target_id, target_type) > ops.actions.(id, action_type, receipt_state, subject_uuid, target_type)
+Ref: ops.visibility_holds.(released_by_action_id, id) > ops.actions.(id, selected_hold_id)
+Ref: ops.audit_events.actor_grant_id > ops.admin_grants.id
+Ref: ops.audit_events.action_id > ops.actions.id
+Ref: ops.audit_events.ticket_id > ops.tickets.id
+Ref: ops.account_lifecycle_reviews.(action_id, transition, receipt_state, account_id, authority_receipt_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)
+Ref: ops.account_lifecycle_reviews.(account_id, prior_id, prior_transition, prior_at) > ops.account_lifecycle_reviews.(account_id, id, transition, occurred_at)
+Ref: ops.account_suspensions.(suspended_by_action_id, suspend_type, receipt_state, account_id, suspension_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)
+Ref: ops.account_suspensions.(reinstated_by_action_id, reinstate_type, receipt_state, account_id, reinstatement_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)
+Ref: ops.profile_provenance.(action_id, event_type, receipt_state, account_id, authority_receipt_ref) > ops.actions.(id, action_type, receipt_state, subject_uuid, authority_receipt_ref)
+Ref: ops.profile_provenance.(action_id, prior_revision) > ops.actions.(id, expected_target_version)
+Ref: ops.profile_provenance.(account_id, prior_id, prior_event_type, prior_revision, prior_at) > ops.profile_provenance.(account_id, id, event_type, profile_revision, occurred_at)
+Ref: ops.profile_provenance.(prior_id, reviewed_source_ref) > ops.profile_provenance.(id, source_ref)
+Ref: ops.account_verifications.(verified_by_action_id, verify_type, receipt_state, account_id, target_type) > ops.actions.(id, action_type, receipt_state, subject_uuid, target_type)
+Ref: ops.account_verifications.(revoked_by_action_id, revoke_type, receipt_state, account_id, target_type) > ops.actions.(id, action_type, receipt_state, subject_uuid, target_type)
+Ref: ops.invites.(recipient_id, purpose) > ops.outreach_recipients.(id, purpose)
+Ref: ops.invites.(issued_by_action_id, issue_type, receipt_state, account_id, recipient_id) > ops.actions.(id, action_type, receipt_state, subject_uuid, approved_recipient_id)
+Ref: ops.invites.(cancelled_by_action_id, cancel_type, receipt_state, id, cancel_target_type) > ops.actions.(id, action_type, receipt_state, subject_uuid, target_type)
+Ref: ops.delivery_attempts.(recipient_id, purpose) > ops.outreach_recipients.(id, purpose)
+Ref: ops.delivery_attempts.(recipient_id, purpose, send_permit) > ops.outreach_recipients.(id, purpose, can_send)
+Ref: ops.delivery_attempts.(invite_id, recipient_id, subject_uuid, action_id) > ops.invites.(id, recipient_id, account_id, issued_by_action_id)
+Ref: ops.delivery_attempts.(action_id, action_type, receipt_state, subject_uuid, recipient_id) > ops.actions.(id, action_type, receipt_state, subject_uuid, approved_recipient_id)

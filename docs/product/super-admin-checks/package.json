@@ -1,0 +1,12 @@
+{
+  "name": "explorers-super-admin-design-checks",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "node schema-check.cjs && node scale-smoke.cjs"
+  },
+  "devDependencies": {
+    "@dbml/core": "13.1.1",
+    "@electric-sql/pglite": "0.6.3"
+  }
+}
