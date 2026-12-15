@@ -558,7 +558,11 @@ describe("portable Music qualification lanes", () => {
     })).toThrow(/owned PG15/i);
   });
 
-  it("creates and removes an exact loopback-only lane-owned PG15 sidecar without exposing its password", async () => {
+  it.each([
+    { mode: "default", options: {}, flags: [] },
+    { mode: "explicit off", options: { removeAnonymousVolumes: false }, flags: [] },
+    { mode: "explicit on", options: { removeAnonymousVolumes: true }, flags: ["--volumes"] },
+  ])("creates and removes a loopback-only owned PG15 sidecar without exposing its password ($mode)", async ({ options, flags }) => {
     // Break caught: PostgreSQL qualification silently falls back to the
     // five-service cluster and collides with its cluster-global runtime role.
     const commit = "c".repeat(40);
@@ -586,12 +590,14 @@ describe("portable Music qualification lanes", () => {
       if (args.includes("inspect") && args.includes(containerId)) return JSON.stringify(inspect);
       throw new Error(`unexpected read: ${args.join(" ")}`);
     };
-    const authority = await startC10StandalonePostgres({ commit, port: 55539, passwordFile }, {
+    const input = { commit, port: 55539, passwordFile };
+    const lifecycle = {
+      ...options,
       dockerRead,
       dockerOptionalRead: () => undefined,
-      dockerRun: (args) => { mutations.push(args); return containerId; },
-      healthyInspect: async () => inspect,
-    });
+      dockerRun: (args: string[]) => { mutations.push(args); return containerId; },
+    };
+    const authority = await startC10StandalonePostgres(input, { ...lifecycle, healthyInspect: async () => inspect });
     expect(authority).toEqual({ port: 55539, containerId, commit, imageId, contextHost, owned: true });
     const creation = mutations[0]!.join(" ");
     expect(creation).toContain("127.0.0.1:55539:5432");
@@ -600,11 +606,15 @@ describe("portable Music qualification lanes", () => {
     expect(creation).not.toContain("secret-value");
     expect(JSON.stringify(authority)).not.toContain(passwordFile);
 
-    await stopC10StandalonePostgres(authority, {
-      dockerRead,
-      dockerRun: (args) => { mutations.push(args); return ""; },
-    });
-    expect(mutations.at(-1)).toEqual(["--host", contextHost, "rm", "--force", containerId]);
+    const removal = ["--host", contextHost, "rm", "--force", ...flags, containerId];
+    await stopC10StandalonePostgres(authority, lifecycle);
+    const normalStop = mutations.at(-1);
+    mutations.length = 0;
+    await expect(startC10StandalonePostgres(input, {
+      ...lifecycle,
+      healthyInspect: async () => { throw new Error("failed health check"); },
+    })).rejects.toThrow("failed health check");
+    expect([normalStop, mutations.at(-1)]).toEqual([removal, removal]);
   });
 
   it("releases a lane-owned PostgreSQL authority exactly once when qualification fails", async () => {

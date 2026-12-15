@@ -176,6 +176,23 @@ describe("isolated admin PostgreSQL runner", () => {
     expect(starts.every(({ passwordFile }) => !existsSync(passwordFile))).toBe(true);
   }, 120_000);
 
+  it("opts into removing its anonymous volumes on startup failure and on normal stop", async () => {
+    const { dependencies } = fixture();
+    const requests: (boolean | undefined)[] = [];
+    await runAdminIntegration(filters, environment, {
+      ...dependencies,
+      start: async (input, options) => {
+        requests.push(options?.removeAnonymousVolumes);
+        return dependencies.start(input);
+      },
+      stop: async (authority, options) => {
+        requests.push(options?.removeAnonymousVolumes);
+        await dependencies.stop(authority);
+      },
+    });
+    expect(requests).toEqual([true, true]);
+  }, 120_000);
+
   it.each(["start", "run", "stop"] as const)("removes the generated password even if %s throws", async (step) => {
     const { dependencies, starts, stops } = fixture();
     const fail = () => { throw new Error("controlled failure"); };

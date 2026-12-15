@@ -22,6 +22,7 @@ export interface OwnedC10StandalonePostgresAuthority extends C10StandalonePostgr
 }
 
 interface C10StandalonePostgresLifecycleOptions {
+  removeAnonymousVolumes?: boolean;
   dockerRead?: (args: string[]) => string;
   dockerOptionalRead?: (args: string[]) => string | undefined;
   dockerRun?: (args: string[]) => string;
@@ -178,6 +179,10 @@ function readLocalDockerContext(dockerRead: (args: string[]) => string): string 
   return contextHost;
 }
 
+function removalArgs(contextHost: string, containerId: string, removeAnonymousVolumes?: boolean): string[] {
+  return ["--host", contextHost, "rm", "--force", ...(removeAnonymousVolumes === true ? ["--volumes"] : []), containerId];
+}
+
 export async function startC10StandalonePostgres(
   input: { commit: string; port: number; passwordFile: string },
   options: C10StandalonePostgresLifecycleOptions = {},
@@ -220,14 +225,14 @@ export async function startC10StandalonePostgres(
     validateC10StandalonePostgresInspect(authority, { contextHost, imageId, inspect });
     return { ...authority, imageId, contextHost, owned: true };
   } catch (error) {
-    dockerRun(["--host", contextHost, "rm", "--force", containerId]);
+    dockerRun(removalArgs(contextHost, containerId, options.removeAnonymousVolumes));
     throw error;
   }
 }
 
 export async function stopC10StandalonePostgres(
   authority: OwnedC10StandalonePostgresAuthority,
-  options: Pick<C10StandalonePostgresLifecycleOptions, "dockerRead" | "dockerRun"> = {},
+  options: Pick<C10StandalonePostgresLifecycleOptions, "dockerRead" | "dockerRun" | "removeAnonymousVolumes"> = {},
 ): Promise<void> {
   const dockerRead = options.dockerRead ?? defaultDockerRead;
   const dockerRun = options.dockerRun ?? defaultDockerRun;
@@ -238,7 +243,7 @@ export async function stopC10StandalonePostgres(
     MUSIC_C10_STANDALONE_POSTGRES_COMMIT: authority.commit,
   }, authority.commit, { dockerRead });
   if (!attested || attested.imageId !== authority.imageId) throw authorityError("owned PG15 cleanup attestation changed");
-  dockerRun(["--host", authority.contextHost, "rm", "--force", authority.containerId]);
+  dockerRun(removalArgs(authority.contextHost, authority.containerId, options.removeAnonymousVolumes));
 }
 
 export function attestC10StandalonePostgresAuthority(

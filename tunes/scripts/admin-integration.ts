@@ -126,7 +126,8 @@ export async function runAdminIntegration(
     return await withPassword(temp, async (passwordFile, password) => {
       const port = await freePort();
       controller.signal.throwIfAborted();
-      const authority = await deps.start({ commit, port, passwordFile });
+      const cleanup = { removeAnonymousVolumes: true };
+      const authority = await deps.start({ commit, port, passwordFile }, cleanup);
       try {
         controller.signal.throwIfAborted();
         if (authority.commit !== commit || deps.head() !== commit || authority.port !== port || !authority.owned) {
@@ -151,7 +152,7 @@ export async function runAdminIntegration(
         if (deps.head() !== commit) throw new InputError("Source commit changed during integration");
         return controller.signal.aborted ? 130 : result.exitCode;
       } finally {
-        await deps.stop(authority);
+        await deps.stop(authority, cleanup);
       }
     });
   } finally {
