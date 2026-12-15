@@ -12,7 +12,7 @@ describe("parseCoordinates", () => {
     ["https://www.google.com/maps/@15.4909,73.8278,15z", { lat: 15.4909, lng: 73.8278 }],
   ])("%s parses", (input, expected) => expect(parseCoordinates(input)).toEqual(expected));
 
-  it.each(["Chowpatty", "91, 10", "10, 181", "15.49", "0, 0", "1,2,3", "Café 15, 73"])("%s is not coordinates", (input) => {
+  it.each(["Chowpatty", "91, 10", "10, 181", "15.49", "0, 0", "1,2,3", "30E,40N", "30N,40N", "1.12345678, 2", "Café 15, 73"])("%s is not coordinates", (input) => {
     expect(parseCoordinates(input)).toBeNull();
   });
 });

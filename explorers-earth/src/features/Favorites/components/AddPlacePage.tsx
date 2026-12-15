@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { decimalCoordinate } from "../../shared/addItem/parseCoordinates";
+import { safePlaceUrlSchema } from "../../../../../tunes/shared/explorersPlaceContract";
+import { normalizeRecommendationLink } from "../../../utils/url";
 import { toast } from "sonner";
 import { AddItemPage, LocationSearchField, PickedItemCard, useAddItemMode, type ItemSearchResult, type LatLng } from "../../shared/addItem";
 import TaxonomyCombobox, { type TaxonomyValue } from "../../../components/TaxonomyCombobox";
@@ -31,7 +34,8 @@ type OwnerPlace = NonNullable<ReturnType<typeof usePlacesOwner>["data"]>["recomm
 type EditHydration = { scope: string; place: OwnerPlace; observation: RecommendationObservation };
 
 const field = "w-full rounded-lg border border-white/10 bg-[#0b0f15] px-3 py-2 text-sm";
-const coord = (text: string) => { const n = Number(text); return text.trim() !== "" && Number.isFinite(n) ? n : null; };
+type PlaceField = "latitude" | "longitude" | "recommendedBy" | "website";
+const coordinateText = (point: number) => point.toFixed(7).replace(/\.?0+$/, "");
 
 /** Browser location, asked for only when the owner taps "Use my current location" (ADD-07). */
 const locate = () => new Promise<LatLng>((resolve, reject) => {
@@ -99,8 +103,8 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
     const d = editedPlace.Place_Details;
     setTitle(d?.Title ?? "");
     setAddress(d?.Place_Address ?? "");
-    setLat(d?.Geometry ? String(d.Geometry.lat) : "");
-    setLng(d?.Geometry ? String(d.Geometry.lng) : "");
+    setLat(d?.Geometry ? coordinateText(d.Geometry.lat) : "");
+    setLng(d?.Geometry ? coordinateText(d.Geometry.lng) : "");
     setTaxonomy({ categoryId: editedPlace.placesTaxonomy?.category?.id ?? null, subcategoryId: editedPlace.placesTaxonomy?.subcategory?.id ?? null });
     setRating(editedPlace.user_rating ?? null);
     setNote(editedPlace.user_recommendation_note ?? "");
@@ -158,7 +162,7 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
   const back = () => navigate(resolveBack({ state: location.state, search: location.search, currentPathname: location.pathname, fallback: { to: fallback, label: "" } }).to);
 
   // ── Search outcomes ──
-  const setPoint = (point: LatLng | null) => { setLat(point ? String(point.lat) : ""); setLng(point ? String(point.lng) : ""); };
+  const setPoint = (point: LatLng | null) => { setLat(point ? coordinateText(point.lat) : ""); setLng(point ? coordinateText(point.lng) : ""); };
   const applyPin = (pin: LatLng, name = "") => {
     setPlaces(null); setFetchedGoogleMedia([]); setPoint(pin); setAddress("");
     setTitle(name); mode.setManualName(name); mode.goManual();
@@ -183,7 +187,18 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
   const change = () => { setPlaces(null); setFetchedGoogleMedia([]); mode.change(); };
 
   // ── Save (the WP5 save path in useAddRecommendation) ──
-  const latitude = coord(lat), longitude = coord(lng);
+  const latitude = decimalCoordinate(lat, 90), longitude = decimalCoordinate(lng, 180);
+  const inputs = useRef<Partial<Record<PlaceField, HTMLInputElement | null>>>({});
+  const [problem, setProblem] = useState<{field?: PlaceField; message: string}>();
+  const inputProps = (field: PlaceField) => ({
+    ref: (input: HTMLInputElement | null) => { inputs.current[field] = input; },
+    "aria-invalid": field === problem?.field,
+    "aria-describedby": field === problem?.field ? "place-save-problem" : undefined,
+  });
+  const invalid = (field: PlaceField, message: string) => {
+    setProblem({field, message});
+    inputs.current[field]?.focus();
+  };
   const values = () => {
     const tx = editedPlace?.placesTaxonomy;
     const taxonomyChanged = (tx?.category?.id ?? null) !== taxonomy.categoryId || (tx?.subcategory?.id ?? null) !== taxonomy.subcategoryId;
@@ -203,15 +218,35 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
     };
   };
   const submit = async (another: boolean) => {
+    if (lat.trim() || lng.trim()) {
+      if (latitude === null) return invalid("latitude", t("dashboard.wp6.latitudeError", "Enter a latitude between −90 and 90 with up to 7 decimal places."));
+      if (longitude === null) return invalid("longitude", t("dashboard.wp6.longitudeError", "Enter a longitude between −180 and 180 with up to 7 decimal places."));
+    }
+    if (recommendedBy.trim() && !safePlaceUrlSchema.safeParse(normalizeRecommendationLink(recommendedBy)).success)
+      return invalid("recommendedBy", t("dashboard.wp6.sourceError", "Enter an @handle or a valid web link."));
+    if (socialLink.trim() && !safePlaceUrlSchema.safeParse(socialLink.trim()).success)
+      return invalid("website", t("dashboard.wp6.websiteError", "Enter a public website or social link beginning with https:// or http://."));
+    setProblem(undefined);
+    const failed = () => setProblem({message: t("dashboard.wp6.placeSaveFailed", "Couldn't confirm the save. Check your list before trying again.")});
     setSavingKind(another ? "another" : "save");
-    if (editing) { await save.handleUpdatePlaceDetails(values()).catch(() => undefined); return; }
+    if (editing) {
+      try { await save.handleUpdatePlaceDetails(values()); } catch { failed(); }
+      return;
+    }
     afterCreatePathRef.current = another
       ? `${location.pathname}${location.search}`
       : resolveBack({ state: location.state, search: location.search, currentPathname: location.pathname, fallback: { to: fallback, label: "" } }).to;
-    await save.handleSubmit(values());
+    if (await save.handleSubmit(values()) === false) failed();
   };
-  const canSave = title.trim().length > 0 && !photosLoading && !hasMediaFailure && (lat.trim() === "" && lng.trim() === "" || (latitude !== null && longitude !== null));
+  const canSave = (!editing || !!edit) && title.trim().length > 0 && !photosLoading && !hasMediaFailure;
 
+  if (editing && !owner.loading && !edit) {
+    return <div role="alert" className="grid gap-3 p-4 text-dashboard">
+      <p>{t("dashboard.wp6.placeLoadFailed", "Couldn’t load this place.")}</p>
+      <button type="button" onClick={() => void owner.refetch()}>{t("dashboard.wp3b.retry", "Try again")}</button>
+      <button type="button" onClick={back}>{t("dashboard.wp6.backToList", "Back to list")}</button>
+    </div>;
+  }
   if (editing && owner.loading && !edit) {
     return <div className="flex min-h-screen items-center justify-center"><EarthLoader context="general" size="small" /></div>;
   }
@@ -259,20 +294,21 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
           {nearbySource === "osm" && <p className="text-xs text-gray-400">{t("dashboard.wp6.osmNote", "Showing OpenStreetMap results.")}</p>}
         </>
       )}
-      {mode.mode === "picked" && mode.picked && <PickedItemCard title={mode.picked.title} subtitle={mode.picked.subtitle} onChange={change} />}
+      {!editing && mode.mode === "picked" && mode.picked && <PickedItemCard title={mode.picked.title} subtitle={mode.picked.subtitle} onChange={change} />}
 
       {mode.mode !== "search" && (
-        <div className="grid gap-4" onChange={() => save.retireDraftIntent()}>
+        <div className="grid gap-4" onChange={() => { setProblem(undefined); save.retireDraftIntent(); }}>
+          {problem && <p id="place-save-problem" role="alert" className="text-sm text-dashboard">{problem.message}</p>}
           <label className="grid gap-1 text-xs">{t("dashboard.wp6.placeName", "Place name")}
             <input className={field} maxLength={500} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
           <label className="grid gap-1 text-xs">{t("dashboard.wp6.address", "Address")}
             <input className={field} value={address} onChange={(e) => setAddress(e.target.value)} /></label>
-          {mode.mode === "manual" && (
+          {(editing || mode.mode === "manual") && (
             <div className="grid grid-cols-2 gap-3">
               <label className="grid gap-1 text-xs">{t("dashboard.wp6.latitude", "Latitude")}
-                <input className={field} inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
+                <input className={field} inputMode="decimal" {...inputProps("latitude")} value={lat} onChange={(e) => setLat(e.target.value)} /></label>
               <label className="grid gap-1 text-xs">{t("dashboard.wp6.longitude", "Longitude")}
-                <input className={field} inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} /></label>
+                <input className={field} inputMode="decimal" {...inputProps("longitude")} value={lng} onChange={(e) => setLng(e.target.value)} /></label>
             </div>
           )}
           {catalog?.scope === scope && catalog.error ? (
@@ -321,9 +357,9 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
           <div className="grid gap-1 text-xs"><span>{t("dashboard.wp6.note", "Why you recommend it")}</span>
             <TiptapEditor value={note} onChange={setNote} placeholder={t("dashboard.wp6.notePlaceholder", "What makes this place worth a visit?")} /></div>
           <label className="grid gap-1 text-xs">{t("dashboard.wp6.recommendedBy", "Recommended by")}
-            <input className={field} value={recommendedBy} placeholder="@handle or link" onChange={(e) => setRecommendedBy(e.target.value)} /></label>
+            <input className={field} {...inputProps("recommendedBy")} value={recommendedBy} placeholder="@handle or link" onChange={(e) => setRecommendedBy(e.target.value)} /></label>
           <label className="grid gap-1 text-xs">{t("dashboard.wp6.placeLink", "Place's website or social link")}
-            <input className={field} value={socialLink} onChange={(e) => setSocialLink(e.target.value)} /></label>
+            <input className={field} {...inputProps("website")} value={socialLink} onChange={(e) => setSocialLink(e.target.value)} /></label>
         </div>
       )}
     </AddItemPage>

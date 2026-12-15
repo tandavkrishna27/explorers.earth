@@ -936,7 +936,16 @@
     "ZM": "Zambia",
     "ZW": "Zimbabwe"
   },
+  "qrCard": { "tagline": { "guides": "Entdecke meinen Reiseführer" } },
   "dashboard": {
+    "wp6": {
+      "latitudeError": "Gib einen Breitengrad zwischen −90 und 90 mit bis zu 7 Nachkommastellen ein.",
+      "longitudeError": "Gib einen Längengrad zwischen −180 und 180 mit bis zu 7 Nachkommastellen ein.",
+      "sourceError": "Gib einen @Nutzernamen oder einen gültigen Weblink ein.",
+      "websiteError": "Gib einen Link zur Website oder zum Profil ein, der mit https:// oder http:// beginnt.",
+      "placeSaveFailed": "Speichern konnte nicht bestätigt werden. Prüfe deine Liste vor dem nächsten Versuch.",
+      "placeLoadFailed": "Dieser Ort konnte nicht geladen werden."
+    },
     "wp4": {
       "actions": "Item actions",
       "addManually": "Add manually",
@@ -3051,6 +3060,8 @@
     }
   },
   "conflict": {
+    "draftPreserved": "Eine neuere Version wurde gespeichert. Dein Entwurf ist noch hier. Übertrage deine gewünschten Änderungen in die neueste Version.",
+    "compareLatest": "Neueste Version in einem neuen Tab vergleichen",
     "changedElsewhere": "Dies wurde in einem anderen Tab oder auf einem anderen Gerät geändert. Lade neu, um die neueste Version zu sehen.",
     "reload": "Neu laden"
   },

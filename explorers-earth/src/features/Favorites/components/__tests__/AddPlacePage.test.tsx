@@ -59,6 +59,28 @@ describe("AddPlacePage", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it.each([
+    ["91", "1", "", "Latitude"], ["1", "181", "", "Longitude"],
+    ["", "7", "", "Latitude"], ["0", "", "", "Longitude"],
+    ["0x12", "3", "", "Latitude"], ["2", "1.12345678", "", "Longitude"],
+    ["1", "0", "not a URL", "website"], ["", "", "https://name:pass@example.org", "website"]
+  ])("UAT-010 refuses %s %s %s, focuses and retries",async (lat,lng,link,invalid)=>{
+    mount();
+    fireEvent.click(screen.getByRole("button",{name:"Can't find it? Add manually"}));
+    const change=(name:RegExp,value:string)=>fireEvent.change(screen.getByLabelText(name),{target:{value}});
+    change(/Place name/,"Cape");
+    change(/Latitude/,lat);change(/Longitude/,lng);change(/website/,link);
+    const submit=()=>fireEvent.click(screen.getByRole("button",{name:"Save"}));
+    submit();
+    expect(handleSubmit).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(new RegExp(invalid))).toHaveFocus();
+    expect(screen.getByLabelText(new RegExp(invalid))).toHaveAttribute("aria-invalid","true");
+    change(/Latitude/,"0");change(/Longitude/,"1.25");change(/website/,"https://example.org");
+    submit();
+    expect(handleSubmit).toHaveBeenCalledTimes(1);
+    expect(handleSubmit.mock.calls[0][0]).toMatchObject({title:"Cape",geoCoords:'{"lat":0,"lng":1.25}'});
+  });
+
   it("never offers a Person type", async () => {
     mount();
     expect(screen.queryByText(/Person/)).toBeNull();
@@ -128,6 +150,18 @@ describe("AddPlacePage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(handleSubmit).toHaveBeenCalledTimes(2));
     expect(ref.current).toBe("/recommendations/places/list-1");
+  });
+
+  it("UAT-010 keeps the smallest stored latitude editable and retains the draft on error", async () => {
+    const place = {documentId: "small", Place_Details: {Title: "Small", Geometry: {lat: 1e-7, lng:0}}};
+    ownerData = {data: {recommendationLists:[{recommended_places:[place]}]}, content: {details: new Map([["small", {detail:{}}]])}, loading:false};
+    mount("/recommendations/places/list-1/edit/small", "edit");
+    expect(await screen.findByLabelText("Latitude")).toHaveValue("0.0000001");
+    handleUpdatePlaceDetails.mockRejectedValueOnce(new Error("offline"));
+    fireEvent.click(screen.getByRole("button", {name:"Save"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't confirm");
+    expect(screen.getByLabelText("Place name")).toHaveValue("Small");
+    expect(handleUpdatePlaceDetails).toHaveBeenCalledWith(expect.objectContaining({geoCoords: '{"lat":1e-7,"lng":0}'}));
   });
 
   it("edit mode is prefilled and saves through the update path", async () => {

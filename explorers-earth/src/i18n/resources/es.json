@@ -937,6 +937,14 @@
     "ZW": "Zimbabwe"
   },
   "dashboard": {
+    "wp6": {
+      "latitudeError": "Introduce una latitud entre −90 y 90 con hasta 7 decimales.",
+      "longitudeError": "Introduce una longitud entre −180 y 180 con hasta 7 decimales.",
+      "sourceError": "Escribe un @usuario o un enlace válido.",
+      "websiteError": "Escribe un enlace web o de redes sociales que empiece por https:// o http://.",
+      "placeSaveFailed": "No se pudo confirmar el guardado. Revisa tu lista antes de volver a intentarlo.",
+      "placeLoadFailed": "No se pudo cargar este lugar."
+    },
     "wp4": {
       "actions": "Item actions",
       "addManually": "Add manually",
@@ -3094,6 +3102,8 @@
     }
   },
   "conflict": {
+    "draftPreserved": "Se guardó una versión más reciente. Tu borrador sigue aquí. Aplica los cambios que quieras conservar en la última versión.",
+    "compareLatest": "Comparar la última versión en una pestaña nueva",
     "changedElsewhere": "Esto se cambió en otra pestaña o dispositivo. Recarga para ver la versión más reciente.",
     "reload": "Recargar"
   },

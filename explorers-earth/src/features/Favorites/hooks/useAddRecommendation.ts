@@ -249,7 +249,7 @@ export const useAddRecommendation = ({
   const commands = usePlacesCommands();
   const generation = useAuthStore(state=>state.generation);
   const accountId = useAuthStore(state=>state.accountId);
-  const editAttempt = useRef<{scope:string; observation:RecommendationObservation; signature:string; photoKey:string; files:File[]; uploadedIds:string[]; patch:Parameters<typeof commands.updatePlace>[1]|null}|null>(null);
+  const editAttempt = useRef<{scope:string; observation:RecommendationObservation; signature:string; photoKey:string; files:File[]; uploadedIds:string[]; savedRevision?:number; patch:Parameters<typeof commands.updatePlace>[1]|null}|null>(null);
   const scope = JSON.stringify([generation,accountId,placeId,listId,fetchedListId]);
   if(editAttempt.current && (editAttempt.current.scope!==scope || editAttempt.current.observation!==editObservation))editAttempt.current=null;
   const retireDraftIntent = ()=>{editAttempt.current=null;commands.retireDraftIntent();};
@@ -533,6 +533,7 @@ export const useAddRecommendation = ({
       console.error("Recommendation creation failed:", error);
       toast.error("Recommendation could not be saved. Please try again.");
       setIsLoading(false);
+      return false;
     } finally {
       submissionInFlightRef.current = false;
     }
@@ -602,7 +603,13 @@ export const useAddRecommendation = ({
         // The title is this owner's presentation of a shared place, so it is an override.
         displayOverrides: { title: typeof values.title === "string" && values.title ? values.title : null },
       };
-      await commands.updatePlace(placeId, attempt.patch, editObservation);
+      // The owner patch and the correction of shared facts are separate writes.
+      // A retry after the first receipt must resume at the second command.
+      if (attempt.savedRevision === undefined) {
+        const saved = await commands.updatePlace(placeId, attempt.patch, editObservation);
+        attempt.savedRevision = saved.revision;
+      }
+      if (editAttempt.current !== attempt) throw new Error("Edit draft changed while saving");
 
       // Correcting the place's own facts repoints this recommendation at a corrected
       // place; it never rewrites the place everyone else recommends.
@@ -612,7 +619,7 @@ export const useAddRecommendation = ({
           || facts.latitude !== (fetchedPlace?.Place_Details?.Geometry?.lat ?? null)
           || facts.longitude !== (fetchedPlace?.Place_Details?.Geometry?.lng ?? null);
         if (changed) {
-          await commands.correctFacts(placeId, values.title || fetchedPlace?.Place_Details?.Title || "Untitled", facts);
+          await commands.correctFacts(placeId, values.title || fetchedPlace?.Place_Details?.Title || "Untitled", facts, attempt.savedRevision);
         }
       }
 

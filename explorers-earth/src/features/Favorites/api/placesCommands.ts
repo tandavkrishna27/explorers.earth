@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useLocation} from 'react-router-dom';
 import useAuthStore from '../../../store/store';
+import {ExplorersApiError} from '../../../lib/explorersApiClient';
 import type {CollectionObservation,RecommendationObservation} from '../../../lib/explorersApiClient';
 import {PlacesClient,type CompletePlacesOwnerContent,type PlaceMembershipIntent,type ManualPlaceDraft,type ManualPlaceIntent} from './placesClient';
 import type {PlaceCollectionDetails,PlaceEntityDetails} from '../../../../../tunes/shared/explorersPlaceContract';
@@ -75,9 +76,12 @@ export function usePlacesCommands(listId?:string) {
   }),
   // Correcting the provider facts repoints this owner's recommendation at their own
   // corrected place rather than rewriting the shared one.
-  correctFacts:(id:string,title:string,details:Partial<PlaceEntityDetails>)=>run(async(assert,signal)=>{
-   const signature=`correct:${id}:${title}:${JSON.stringify(details)}`;begin(`recommendation:${id}`,signature);
+  correctFacts:(id:string,title:string,details:Partial<PlaceEntityDetails>,expectedRevision:number)=>run(async(assert,signal)=>{
+   const signature=`correct:${id}:${expectedRevision}:${title}:${JSON.stringify(details)}`;begin(`recommendation:${id}`,signature);
    const observed=await observeRecommendation(signature,id,assert,signal);assert();
+   if (observed.resourceRevision !== expectedRevision) {
+    throw new ExplorersApiError(409,'CONFLICT','Place changed while saving. Review your draft before trying again.');
+   }
    const result=await PlacesClient.correctFacts(observed,title,details,key(`${signature}:entity`),key(signature),signal);assert();forget(signature);return result;
   }),
   updatePlace:(id:string,patch:Parameters<typeof PlacesClient.updateRecommendation>[1],original?:RecommendationObservation)=>run(async(assert,signal)=>{const signature=`update-place:${id}:${original ? observationKey(original) : "command"}:${JSON.stringify(patch)}`;begin(`recommendation:${id}`,signature);const observed=original??await observeRecommendation(signature,id,assert,signal);if(observed.resourceId!==id)throw new Error("Places edit observation identity changed");assert();const result=await PlacesClient.updateRecommendation(observed,patch,key(signature),signal);assert();forget(signature);return result;}),

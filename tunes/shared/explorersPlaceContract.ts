@@ -168,7 +168,13 @@ export function legacyListNameDetails(snapshot:PlaceLocationSnapshot|null,parts:
 // it lives on the entity rather than in the overridable details and no owner can restate
 // it. A manually entered place has none.
 export const placeEntityDtoSchema=z.object({id:z.string().uuid(),kind:z.literal('place'),title:z.string().trim().refine(v=>v.length>0&&Array.from(v).length<=500),details:placeEntityDetailsSchema,origin:z.enum(['manual','provider']),providerPlaceId:z.string().min(1).max(200).nullable()}).strict();
-export const resolveManualPlaceSchema=z.object({kind:z.literal('manual'),category:z.literal('places'),details:z.object(entityFields).partial().extend({title:placeTitleSchema}).strict()}).strict();
+// Partial manual input may omit both coordinates. Reject a half-pair at the request
+// boundary, before the repository fills missing fields and validates the stored shape.
+export const resolveManualPlaceSchema=z.object({
+ kind:z.literal('manual'),category:z.literal('places'),
+ details:z.object(entityFields).partial().extend({title:placeTitleSchema}).strict()
+  .refine(v=>(v.latitude==null)===(v.longitude==null),{message:'Coordinates must both be present or both absent',path:['latitude']}),
+}).strict();
 
 export type PlaceEntityDetails=z.infer<typeof placeEntityDetailsSchema>;
 export type PlaceEntityDto=z.infer<typeof placeEntityDtoSchema>;

@@ -9,9 +9,20 @@ import { ManageLinkedLists } from "./OwnerListLinks";
 type ManagedList = NonNullable<ListPageAdapter["list"]>;
 
 export default function ManageTab({ adapter }: { adapter: ListPageAdapter }) {
-  // The list loads after first render; mount the form only once it exists so the fields start prefilled.
-  if (!adapter.list) return null;
-  return <ManageForm key={adapter.list.id} adapter={adapter} list={adapter.list} />;
+  const { t } = useTranslation();
+  const { list, loading, error, retry } = adapter;
+  if (!list) return null;
+  const ready = list.title?.trim() && (list.isSample || list.slug?.trim()) && list.description !== undefined;
+  // A placeholder must never initialize the draft. Keep a populated draft mounted during refetch.
+  return <>
+    {(error || (!loading && !ready)) && <div role="alert" className="grid gap-2 text-dashboard">
+      <p>{t("dashboard.wp3b.listLoadFailed", "This list didn't load.")}</p>
+      <button type="button" onClick={retry} className="justify-self-start underline">{t("dashboard.wp3b.retry", "Try again")}</button>
+    </div>}
+    {ready && <fieldset className="min-w-0" disabled={loading || !!error} aria-busy={loading}>
+      <ManageForm key={list.id} adapter={adapter} list={list} />
+    </fieldset>}
+  </>;
 }
 
 function ManageForm({ adapter, list }: { adapter: ListPageAdapter; list: ManagedList }) {

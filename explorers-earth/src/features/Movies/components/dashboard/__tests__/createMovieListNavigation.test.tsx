@@ -101,6 +101,28 @@ it('preserves an edited draft and its original revision after owner invalidation
  await waitFor(()=>expect(update).toHaveBeenCalledWith(original,expect.objectContaining({displayOverrides:expect.objectContaining({title:'My unsaved draft'})}),expect.any(String),expect.any(AbortSignal)));
 });
 
+it('UAT-002 keeps a stale Movie draft available for comparison without resubmitting it', async()=>{
+ loginSurface();
+ vi.spyOn(explorersApiClient,'getCompleteTaxonomyCatalog').mockResolvedValue({state:'CONFIGURED',items:[]} as never);
+ const original={resourceId:'rec',resourceRevision:1,detail:{id:'rec'}};
+ const movie={documentId:'rec',entity_id:'entity',title:'Original',media_type:'Movie',poster_path:null,backdrop_path:null,genres:[],watch_providers:[],Media:[],movie_categories:[],user_recommendation_note:null};
+ const {readMoviesOwnerContent}=await import('../../../api/moviesClient');
+ vi.mocked(readMoviesOwnerContent).mockResolvedValueOnce({lists:[{documentId:'list',recommended_movies:[movie]}],details:new Map([['rec',original]]),observation:{}} as never);
+ const update=vi.spyOn(explorersApiClient,'updateMyRecommendation').mockRejectedValueOnce(Object.assign(new Error('Revision changed'),{status:409,code:'CONFLICT'}));
+ update.mockClear();
+ const path='/recommendations/movies/list/edit/rec';
+ render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/recommendations/movies/:listId/edit/:movieId" element={<AddMoviePage/>}/></Routes></MemoryRouter>);
+ const title=await screen.findByDisplayValue('Original');
+ await userEvent.clear(title);await userEvent.type(title,'Pending draft');
+ await userEvent.click(screen.getByRole('button',{name:'Save'}));
+ const compare=await screen.findByRole('link',{name:/Compare latest version/});
+ expect(compare).toHaveAttribute('href',path);
+ expect(compare).toHaveAttribute('target','_blank');
+ expect(title).toHaveValue('Pending draft');
+ expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
+ expect(update).toHaveBeenCalledTimes(1);
+});
+
 it('replays an unchanged create intent with its original parent observation after a lost response', async()=>{
  loginSurface();vi.spyOn(explorersApiClient,'getCompleteTaxonomyCatalog').mockResolvedValue({state:'CONFIGURED',items:[]} as never);
  const parent={resourceId:'list',resourceRevision:1,detail:{id:'list',category:'movies'}};

@@ -2,6 +2,8 @@ import ReorderableMediaStrip from '../../../../components/reorder/ReorderableMed
 import ReorderableFileStrip from '../../../../components/reorder/ReorderableFileStrip';
 import { explorersApiClient } from '../../../../lib/explorersApiClient';
 import { friendlyErrorMessage } from "../../../../utils/friendlyError";
+import { isRevisionConflict } from "../../../../lib/revisionConflict";
+import { CONFLICT_TOAST_ID } from "../../../../lib/conflictToast";
 import { useMoviesOwner, invalidateMovies } from '../../api/explorersAdapter';
 import { useCuratedCatalog } from '../../../../lib/curatedTaxonomy';
 import ProviderRatingChip from '../../../../components/ProviderRatingChip';
@@ -88,9 +90,12 @@ const AddMoviePage = () => {
  },[]);
  const owner=useMoviesOwner(listId,isEdit),observed=movieId?owner.content?.details.get(movieId):undefined;
  const draftObservation=useRef<typeof observed>();
+ const [conflict, setConflict] = useState(false);
+ const compare = useRef<HTMLAnchorElement>(null);
+ useEffect(() => { if (conflict) compare.current?.focus(); }, [conflict]);
  const formScope=JSON.stringify([generation,listId,movieId]);
  const latestFormScope=useRef(formScope);latestFormScope.current=formScope;
- useEffect(()=>{saveController.current?.abort();saveController.current=undefined;saveBusy.current=false;setSaving(false);return()=>saveController.current?.abort();},[generation,listId,movieId]);
+ useEffect(()=>{saveController.current?.abort();saveController.current=undefined;saveBusy.current=false;setSaving(false);setConflict(false);return()=>saveController.current?.abort();},[generation,listId,movieId]);
  useEffect(()=>{initializedDraft.current=undefined;draftObservation.current=undefined;createIntent.current=undefined;commandKeys.current.clear();setForm({title:'',originalTitle:'',year:'',director:'',runtime:'',seasonCount:'',rating:'',overview:'',genres:'',note:'',userRating:null,categoryIds:[]});setFormReady(!movieId);setSelected(null);setManual(false);setEntityId(null);setExistingSnapshots([]);setNewSnapshots([]);setPosterPath(null);setBackdropPath(null);setCastMembers([]);setWatchProviders([]);},[generation,listId,movieId]);
  useEffect(()=>()=>{selectionController.current?.abort();selectionAttempt.current++;},[generation,listId,movieId]);
  useEffect(()=>{if(!isEdit||!movieId||!owner.data)return;const scope=`${generation}:${listId}:${movieId}`;if(initializedDraft.current===scope)return;const movie=owner.data.movieLists[0]?.recommended_movies.find(value=>value.documentId===movieId);if(!movie||!observed)return;initializedDraft.current=scope;draftObservation.current=observed;
@@ -105,7 +110,7 @@ const AddMoviePage = () => {
  };
  const handleClear=()=>{selectionController.current?.abort();selectionAttempt.current++;setSelected(null);setManual(false);setEntityId(null);setPosterPath(null);setBackdropPath(null);setWatchProviders([]);setCastMembers([]);setForm(emptyForm);setLoadingDetails(false);};
  const handleSave = async () => {
-  if (!listId || saveBusy.current || !form.title.trim()) return;
+  if (!listId || conflict || saveBusy.current || !form.title.trim()) return;
   if (existingSnapshots.length + newSnapshots.length > 20) { toast.error('Maximum 20 snapshots.'); return; }
   const controller = new AbortController();
   const account = useAuthStore.getState();
@@ -158,7 +163,14 @@ const AddMoviePage = () => {
    if (!alive()) return;
    invalidateMovies();toast.success(isEdit?'Movie updated!':'Movie added!');back.goBack({state:{justAddedRecommendation:true}});
   } catch(error) {
-   if (alive()) toast.error(friendlyErrorMessage(error, 'Failed to save. Your draft is preserved.'));
+   if (!alive()) return;
+   if (isEdit && isRevisionConflict(error)) {
+    // Reloading this tab would discard the owner's draft. A fresh tab gets its
+    // own observation, keeping this one available for comparison.
+    // Sonner queues insertion in a task, so an immediate dismiss is ignored.
+    setTimeout(() => toast.dismiss(CONFLICT_TOAST_ID), 0);
+    setConflict(true);
+   } else toast.error(friendlyErrorMessage(error, 'Failed to save. Your draft is preserved.'));
   } finally {
    if (alive()) { saveBusy.current=false;setSaving(false);saveController.current=undefined; }
   }
@@ -177,7 +189,7 @@ const AddMoviePage = () => {
       onBack={() => back.goBack()}
       mode={mode}
       onBackToSearch={() => { handleClear(); }}
-      bar={{ onCancel: () => back.goBack(), onSave: () => { void handleSave(); }, saving: saving ? "save" : null, canSave: Boolean(form.title.trim()) && !loadingDetails && (!isEdit || formReady) }}
+      bar={{ onCancel: () => back.goBack(), onSave: () => { void handleSave(); }, saving: saving ? "save" : null, canSave: !conflict && Boolean(form.title.trim()) && !loadingDetails && (!isEdit || formReady) }}
     >
         {mode === "search" && (
           <ItemSearch
@@ -456,6 +468,14 @@ const AddMoviePage = () => {
 
             </div>
           </>
+        )}
+        {conflict && (
+          <div role="alert" className="grid gap-2 rounded-xl border border-dashboard-border bg-dashboard-muted p-4 text-sm">
+            <p>{tBack("conflict.draftPreserved", "A newer version was saved. Your draft is still here. Apply any changes you want to keep in the latest version.")}</p>
+            <Link ref={compare} to="." target="_blank" rel="noopener noreferrer" className="underline">
+              {tBack("conflict.compareLatest", "Compare latest version in a new tab")}
+            </Link>
+          </div>
         )}
     </AddItemPage>
     </div>

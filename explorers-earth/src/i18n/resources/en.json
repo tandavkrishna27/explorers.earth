@@ -968,6 +968,14 @@
     "ZW": "Zimbabwe"
   },
   "dashboard": {
+    "wp6": {
+      "latitudeError": "Enter a latitude between −90 and 90 with up to 7 decimal places.",
+      "longitudeError": "Enter a longitude between −180 and 180 with up to 7 decimal places.",
+      "sourceError": "Enter an @handle or a valid web link.",
+      "websiteError": "Enter a public website or social link beginning with https:// or http://.",
+      "placeSaveFailed": "Couldn't confirm the save. Check your list before trying again.",
+      "placeLoadFailed": "Couldn’t load this place."
+    },
     "wp7": {
       "guideType": {
         "Itinerary": "Itinerary",
@@ -3389,6 +3397,8 @@
     "error": "Error cropping the image"
   },
   "conflict": {
+    "draftPreserved": "A newer version was saved. Your draft is still here. Apply any changes you want to keep in the latest version.",
+    "compareLatest": "Compare latest version in a new tab",
     "changedElsewhere": "This was changed in another tab or device. Reload to see the latest version.",
     "reload": "Reload"
   },

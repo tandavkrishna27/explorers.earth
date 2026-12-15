@@ -116,6 +116,22 @@ describe("useAddRecommendation selected-media persistence", () => {
     mocks.upload.mockResolvedValue({ id: "media-1" });
   });
 
+  it("UAT-010 retries a failed place correction without submitting the acknowledged edit a second time", async () => {
+    const observation = { resourceRevision: 4, detail: {category: "places", placePhotos: {photoMediaIds: []}} };
+    mocks.updatePlace.mockResolvedValueOnce({id:"place-1", revision:5});
+    mocks.correctFacts.mockRejectedValueOnce(new Error("lost response"));
+    const {result} = renderHook(() => useAddRecommendation({...defaultProps([]), type:"edit", placeId:"place-1", editObservation:observation} as never));
+    await act(async () => {
+      await expect(result.current.handleUpdatePlaceDetails(values as never)).rejects.toThrow("lost response");
+    });
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    await act(async () => { await result.current.handleUpdatePlaceDetails(values as never); });
+    expect(mocks.updatePlace).toHaveBeenCalledTimes(1);
+    expect(mocks.correctFacts).toHaveBeenCalledTimes(2);
+    expect(mocks.correctFacts).toHaveBeenLastCalledWith("place-1", values.title, expect.anything(), 5);
+    expect(mocks.navigate).toHaveBeenCalledTimes(1);
+  });
+
   // OWN-17 (WP5). Photos upload before the create and travel on it as photoMediaIds, so a
   // place with photos is one create and no attach PATCH. An upload failure therefore
   // stops before anything is created, and a retry uploads only what is still missing.
