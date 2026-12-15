@@ -32,6 +32,10 @@
 
 ---
 
+## User acceptance testing
+
+Use the [UAT checklist and sign-off record](./2026-12-15-super-admin-uat.md) throughout. Run DB01–DB05 as the foundation lands. Q1 requires the founder’s read-only walkthrough on the actual candidate. Q2 repeats that walkthrough and adds the approved changes, interruptions and rollback. Record blocked and pending rows separately from passing results.
+
 ## Delivery sequence
 
 **First demonstration.** A different Google account is denied. The founder signs in, sees the Test environment, searches for River Club by email, opens the Business profile, checks its links and activity, sees a stale job separately from a healthy service and locks the workspace. The creator stays signed in and no record is provisioned. No ticket, content or account change is enabled.
@@ -267,7 +271,8 @@ it('separates creator, founder and deployment capabilities', async () => {
 - [ ] **Run green.** Execute the full block. Require exit 0 for every command, including the new assertions.
 
 ```sh
-npm --prefix tunes run test:integration -- server/test/admin/F3.integration.test.ts server/test/music-runtime-role.integration.test.ts
+npm --prefix tunes run test:admin-db -- server/test/admin/F3.integration.test.ts
+npm --prefix tunes run test:admin-db -- server/test/music-runtime-role.integration.test.ts
 ```
 
 - [ ] **Commit** the scoped change with `git commit -m "Constrain admin roles and require transactional audit evidence"`.
@@ -1007,6 +1012,8 @@ npm --prefix explorers-earth run test:unit -- src/admin/H1.test.tsx
 
 ### Task Q1. Qualify the founder read pilot on the release artifact
 
+- [ ] Run [U01–U05](./2026-12-15-super-admin-uat.md#founder-walkthrough) with the founder. Attach the read-pilot decision.
+
 **Depends on** F1–F7, R1–R4, S4, R5a and M1–M6. Ticket intake, all account and moderation writes and public seeding remain disabled. Enable pilot flags on an isolated candidate to prove them before release. Require the same image digest, schema and role manifests at promotion.
 
 **Files.** Create `explorers-earth/playwright.admin.config.ts`, `explorers-earth/e2e/admin/read-pilot.spec.ts`, `tunes/server/test/admin/pilotMatrix.ts` and `docs/replatform/super-admin-runbook.md`. Extend `.github/workflows/ci.yml`, `deploy/rehearsal/rehearse.sh` and the existing nginx offline validation. Record pilot evidence per the test matrix. F02 uses an account link until S3. F06, F09 and S10 require a later repeat with real actions or holds. Rehearse sample Inbox, restricted replies and messages in a fixture-only build outside the release bundle. No public intake.
@@ -1044,6 +1051,8 @@ npm --prefix explorers-earth run test:e2e -- --config playwright.admin.config.ts
 - [ ] **Commit** the scoped change with `git commit -m "Qualify separate founder reads and public app continuity"`.
 
 ### Task Q2. Rehearse rollout, interruptions and reversal
+
+- [ ] Repeat [U01–U11](./2026-12-15-super-admin-uat.md#founder-walkthrough) for enabled features on the release candidate. Record the final decision and unresolved issues.
 
 **Depends on** Q1 plus S1–S6, R5, H1–H7. Execute the relevant subset at each rollout.
 
