@@ -4,6 +4,14 @@
 
 Use the [runtime route inventory](../architecture/music-runtime-surface-inventory.json), [moderation cases A07–A09, S10 and Gate I](../superpowers/plans/2026-12-14-super-admin-v1-tests.md) and [implementation sequence S4–S6](../superpowers/plans/2026-12-14-super-admin-v1.md). This is a release checklist. It records no deployment or test approval.
 
+## Local acceptance sequence
+
+Use a separate worktree and a fresh disposable database for this suite so the running founder walkthrough keeps its original build and data. Record the commit of each run. Never reuse the walkthrough database.
+
+* First prove an ordinary visitor can read a synthetic public profile, then impose a fixture hold without a running founder service. Check the same requests through a second reader. Include the last public parent, a second public parent, expired review dates, concurrent analytics writes and an owner edit before release.
+* Verify the database role used by the public API can only read the guest projections and has no access to operator records. Check an upgrade from the workspace migration, repeat startup and detection of a changed projection.
+* Run the browser checks below separately from database checks. A passing local test does not grant founder acceptance, authorize ownership changes or enable moderation commands.
+
 ## Enforcement order
 
 1. Establish the guest baseline with every category and both API families. Compare current handles, live aliases, expired handles, direct links and QR paths separately. Record any current difference between the private diagnostic result and an anonymous response before changing behavior.
