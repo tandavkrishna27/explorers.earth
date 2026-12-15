@@ -42,5 +42,7 @@
   {"id":"A06","stage":"M2","spec":"journeys-privacy.spec.ts","variant":"list invitation deadline","project":"chromium","fixture":"guest-other-owner"},
   {"id":"A07","stage":"M2","spec":"journeys-claims.spec.ts","variant":"unproven school remains unclaimed","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A08","stage":"M2","spec":"journeys-claims.spec.ts","variant":"claim and reauthenticate","project":"chromium","fixture":"guest-viewer-other-owner"},
-  {"id":"A09","stage":"M2","spec":"journeys-claims.spec.ts","variant":"conflict and cancellation","project":"chromium","fixture":"guest-viewer-other-owner"}
+  {"id":"A09","stage":"M2","spec":"journeys-claims.spec.ts","variant":"conflict and cancellation","project":"chromium","fixture":"guest-viewer-other-owner"},
+  {"id":"G02","stage":"M2","spec":"journeys-privacy.spec.ts","variant":"revocation across accounts","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"G05","stage":"M2","spec":"evidence.spec.ts","variant":"profile appearance and category visibility","project":"chromium","fixture":"guest-other-owner"}
 ]

@@ -45,7 +45,7 @@ export const test=playwright.extend<{
     await use(()=>observe('snapshot',info.title,info.project.name));
   },
   mail:async ({accounts},use,info)=>{
-    if (!accounts.other || !/^\[A0[56]\]/.test(info.title)) throw Error('Wrong invitation fixture');
+    if (!accounts.other || !/^\[(?:A0[56]|G02)\]/.test(info.title)) throw Error('Wrong invitation fixture');
     await use(()=>observe('snapshot',info.title,info.project.name));
   },
   expireInvitations:async ({accounts},use,info)=>{

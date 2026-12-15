@@ -154,11 +154,11 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
     // Enable policy enforcement only in the disposable privacy clones, before the
     // first publisher exists. The runtime login cannot change this switch.
-    const sharing=['A04','A05','A06'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
+    const sharing=['G02','A04','A05','A06'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
-    const accessRehearsal=entry.id==='A03'||!!sharing||!!claims;
+    const accessRehearsal=entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
     composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims});
     const owner=await onboard(db,composed,config,api,origin,'Phase One');

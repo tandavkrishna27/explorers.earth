@@ -50,7 +50,12 @@ describe('Phase 1 mandatory inventory', () => {
     for (const row of [...profiles,...publishing]) {
       expect(row).toMatchObject({stage:'M2',project:'chromium',spec:'journeys-auth.spec.ts',fixture:'guest-viewer-other-owner'});
     }
-    expect(()=>expectedInventory(selectCases({stage:'M2'}))).toThrow(/missing required variant/);
+    for (const id of ['G02','G05']) {
+      expect(expectedInventory(selectCases({id}))).toContainEqual(expect.objectContaining({
+        id,stage:'M2',project:'chromium',fixture:'guest-other-owner',
+      }));
+    }
+    expect(()=>expectedInventory(selectCases({stage:'M2'}))).toThrow(/missing required variant.*G06.*G09/);
   });
   it.each([[], ['--stage', 'M4', '--all'], ['--case', 'UAT-011'], ['--all', '--ack'], ['--stage', '']].map(args => ({ args })))('fails closed for $args', ({ args }) => {
     expect(() => parseSelection(args)).toThrow();

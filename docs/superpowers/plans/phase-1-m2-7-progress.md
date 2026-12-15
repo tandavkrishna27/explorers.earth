@@ -19,6 +19,17 @@
 - API and frontend builds passed with frontend chunk warnings. Type checking still reports 137 client diagnostics matching the baseline locations and codes.
 - Chromium A01–A09 passed 13 variants with synthetic identity and isolated data before the final backend review corrections. The full M2 stage command failed its inventory check. G02 cross-account revocation, G05 profile edits and stale previews, G06 live Google accounts and G09 physical phone sharing and QR remain unregistered or unverified.
 
-## Still required before M2.7 acceptance
+## Follow-up verification on cd3289f6 and the browser test changes
 
-Complete missing browser and manual UAT coverage, Linux deployment checks and rollback evidence. Rehearse on a separately approved sanitized restore with outbound integrations isolated. Compare source and restored data, reconcile access, mail suppression and delivery receipts, storage versions and session revocations before resuming workers. Obtain signed parity evidence before advancing to M3. No production changes. UAT-006 legal wording remains deferred.
+- Linux passed all 564 checks across 15 files in a disposable Node 24.22.1 container using the committed source. The first run missed auth-runtime dependencies. Installing both lockfiles resolved the three import failures. This exercises the deployment engine with fixtures only.
+- Chromium passed A03, A04, A05, A06, G02 and G05 individually with cleanup confirmed for all six.
+- G02 checks anonymous and second-account reads before acceptance, while viewer access is active and after revocation. It checks owner-only reads and writes remain blocked, compares the original collection after rejected edits and verifies that replaying the invitation cannot restore access.
+- G05 publishes Books and Apps, updates the owner's name, appearance and category order through the account API, hides Books and then restores the original settings. It compares owner and guest responses and reloads the public page. The hidden deep link returns a neutral 404 before client navigation to the profile. Apps stays accessible. Physical gestures and editor usability still require manual UAT.
+- The updated inventory runner passed 35 tests. The full M2 stage stops before executing any cases and now identifies G06 and G09. Isolated automation uses disposable identity and storage. Keep manual UAT results separate from automated evidence.
+
+## Remaining acceptance work
+
+1. G06 requires approved Google test identities on a designated test deployment. Use a clean browser session for a new viewer and a returning publisher. Check the callback returns to the initiating page, private routes deny access after logout and switching accounts never restores the previous profile's permissions.
+2. G09 requires a phone and disposable public and link-only URLs. Compare pasted text and the decoded downloaded QR with the intended URL locally. Open the link in a separate recipient context, cancel native sharing without sending, revoke and verify the previous QR no longer opens content. Never attach live tokens, cookies or QR payloads to the evidence.
+3. Record build ID, browser, device, timestamps, expected and actual outcomes, cleanup and reviewer sign-off. Register missing variants with real evidence before rerunning the M2 stage.
+4. Rehearse rollback and deployment on a separately approved sanitized restore with outbound integrations isolated. Compare source and restored data, reconcile access, mail suppression and delivery receipts, storage versions and session revocations before resuming workers. Obtain signed parity evidence before advancing to M3. No production changes. UAT-006 legal wording remains deferred.

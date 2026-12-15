@@ -175,3 +175,62 @@ test('[G01] protected routes', async ({session}) => {
     }
   }
 });
+
+test('[G05] profile appearance and category visibility', async ({session, owner}) => {
+  const author = await session('owner');
+  const guest = await session('guest');
+  const books = await publish(author, 'books');
+  const apps = await publish(author, 'apps');
+  const profile = '/' + owner.handle;
+  const path = profile + '/books/' + books.slug;
+  const getAccount = async () => {
+    const response = await author.request.get(base + '/me');
+    expect(response.status()).toBe(200);
+    return (await response.json()).account;
+  };
+  const initial = await getAccount();
+  const visitor = await guest.newPage();
+  const detail = await guest.newPage();
+  await open(detail, path, 200, books.title);
+  await visitor.goto(profile);
+  const update = async (displayName:string, themeSettings:object, visible:boolean) => {
+    const {revision, id} = await getAccount();
+    const categories = initial.categories.map((item:{category:string; isPublic:boolean}) =>
+      item.category==='books' ? {...item,isPublic:visible} : item);
+    const result = await author.request.patch(base + '/account', {
+      headers:{Origin:origin, 'Idempotency-Key':crypto.randomUUID(), 'X-Expected-Profile':id},
+      data:{expectedRevision:revision,displayName,themeSettings,categories}, maxRedirects:0,
+    });
+    expect(result.status()).toBe(200);
+    const current = await getAccount();
+    expect(current).toMatchObject({displayName,themeSettings});
+    expect(current.categories).toContainEqual(expect.objectContaining({category:'books',isPublic:visible}));
+    const preview = await visitor.reload();
+    expect(preview?.status()).toBe(200);
+    expect(await preview!.text()).toContain(displayName);
+    await expect(visitor.getByText(displayName,{exact:true}).first()).toBeVisible();
+    const view = await guest.request.get(base + '/profiles' + profile);
+    expect(view.status()).toBe(200);
+    const publicData = await view.json();
+    expect(publicData.Account_Name).toBe(displayName);
+    expect(publicData.social_media.theme_settings).toEqual(current.themeSettings);
+    const route = base + '/profiles' + profile + '/recommendations/';
+    expect((await guest.request.get(route+'apps/'+apps.slug)).status()).toBe(200);
+    expect((await guest.request.get(route+'books/'+books.slug)).status()).toBe(visible ? 200 : 404);
+    // A visibility change can navigate an open tab back to the profile.
+    // Reopen the original deep link to check its own preview and response.
+    const refreshed = await detail.goto(path);
+    expect(refreshed?.status(),refreshed?.url()).toBe(visible ? 200 : 404);
+    expect((await refreshed!.text()).includes(books.title)).toBe(visible);
+    if (!visible) {
+      await expect(detail).toHaveURL(profile);
+      await expect(detail.getByText(displayName,{exact:true}).first()).toBeVisible();
+      expect(await detail.content()).not.toContain(books.title);
+    } else {
+      await expect(detail.getByRole('heading',{name:books.title,exact:true}).first()).toBeVisible();
+    }
+  };
+  await update('Edited publisher',{preset:'cinematic-dark',recommendations:{layout:'grid',categoryOrder:['books','apps']}},true);
+  await update('Hidden bookshelf',{preset:'sunset-glow',recommendations:{layout:'shelves',categoryOrder:['apps','books']}},false);
+  await update(initial.displayName,initial.themeSettings,true);
+});

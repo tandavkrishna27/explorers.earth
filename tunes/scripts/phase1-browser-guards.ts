@@ -65,14 +65,16 @@ export function expectedInventory(selected: Case[]): Entry[] {
   const ledger = coverage();
   for (const row of entries) {
     const item = ledger.find(item=>item.id===row.id);
-    const fixture = ['A01','A02','A07','A08','A09'].includes(row.id) ? 'guest-viewer-other-owner' : ['G01','A03','A04','A05','A06'].includes(row.id) ? 'guest-other-owner' : 'owner';
+    const fixture = ['A01','A02','A07','A08','A09'].includes(row.id) ? 'guest-viewer-other-owner' : ['G01','G02','G05','A03','A04','A05','A06'].includes(row.id) ? 'guest-other-owner' : 'owner';
     if (!item || item.stage!==row.stage || item.suite!=='explorers-earth/e2e/phase1/'+row.spec || !row.variant.trim()
         || row.fixture!==fixture
         || !['chromium','webkit-touch','firefox','webkit','chromium-touch'].includes(row.project))
       throw Error('Unknown inventory identity: ' + title(row));
   }
-  if (new Set(entries.map(key)).size!==entries.length || selected.some(item=>!entries.some(row=>item.id===row.id)))
-    throw Error('Duplicate or missing required variant');
+  if (new Set(entries.map(key)).size!==entries.length) throw Error('Duplicate inventory variant');
+  const registered = new Set(entries.map(row=>row.id));
+  const missing = selected.filter(item=>!registered.has(item.id)).map(item=>item.id);
+  if (missing.length) throw Error('Phase 1 missing required variants for '+missing.join(', '));
   return entries.filter(row=>selected.some(item=>item.id===row.id));
 }
 

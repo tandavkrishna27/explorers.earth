@@ -308,3 +308,58 @@ test('[A06] list invitation deadline',async({session,accounts,mail,expireInvitat
   await expect(page.getByText(/editor · accepted/)).toBeVisible();
   expect((await mail()).grants).toBe(1);
 });
+
+test('[G02] revocation across accounts',async({session,accounts,mail})=>{
+  const author=await session('owner');
+  const recipient=await session('other');
+  const guest=await session('guest');
+  const {page,list}=await shareList(author,'invited');
+  const editable=base+'/collections/'+list.id+'/editable?status=active';
+  const readOwner=async()=>{
+    const response=await author.request.get(editable);
+    expect(response.status()).toBe(200);
+    return (await response.json()).collection;
+  };
+  const policy=await author.request.get(previewPath(list.id));
+  expect(policy.status()).toBe(200);
+  const {targetId}=await policy.json();
+  const view=base+'/targets/'+targetId+'/view';
+  const restricted='/recommendations/access/'+targetId;
+  async function checkIsolation(accepted:boolean){
+    const before=await readOwner();
+    expect(before.title).toBe('Field tools');
+    for(const ctx of [guest,recipient]){
+      const response=await ctx.request.get(view);
+      const allowed=accepted && ctx===recipient;
+      expect(response.status()).toBe(ctx===guest ? 401 : allowed ? 200 : 404);
+      const content=await response.text();
+      expect(content.includes('Field tools')).toBe(allowed);
+      expect(content).not.toContain(secret);
+    }
+    for(const path of [editable,previewPath(list.id)]){
+      const read=await recipient.request.get(path);
+      expect(read.status()).toBe(404);
+      expect(await read.text()).not.toContain('Field tools');
+    }
+    const write=await command(recipient.request,'patch','/collections/'+list.id,{
+      expectedRevision:before.revision,title:'Unauthorized rename',
+    });
+    expect(write.status()).toBe(404);
+    expect(await readOwner()).toEqual(before);
+  }
+  await sendInvite(page,accounts.other.userId,'viewer');
+  const invite=(await mail()).pending[0];
+  await checkIsolation(false);
+  await unavailable(await openRestricted(recipient,restricted));
+  const access=await openRestricted(recipient,inviteUrl(invite.token));
+  await access.getByRole('button',{name:'Accept'}).click();
+  await expect(access.getByRole('heading',{name:'Field tools'})).toBeVisible();
+  await checkIsolation(true);
+  await page.getByRole('button',{name:'Manage invitations'}).click();
+  await page.getByRole('button',{name:'Revoke',exact:true}).click();
+  await expect.poll(async()=> (await mail()).grants).toBe(0);
+  await checkIsolation(false);
+  await access.reload();
+  await unavailable(access);
+  await unavailable(await openRestricted(recipient,inviteUrl(invite.token)));
+});
