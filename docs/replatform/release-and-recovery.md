@@ -72,6 +72,19 @@ Gated on GitHub access only for the deploy credentials (`EXPLORERS_DEPLOY_*` sec
 4. Run the normal deploy (`explorers.yml`): its pre-deploy backup and gate run against the restored database, and its migration gate re-provisions the runtime login password from the secret file.
 5. Install the cron fragment and verify the next scheduled backup.
 
+## Retire expired Phase 1 command results
+
+Use the matching API image and the migration service's database owner credentials. This is a manual operation. During a restore, set `EXPLORERS_MAINTENANCE_PAUSED=RESTORE_IN_PROGRESS` in the operator environment as well as the API. The one-off process checks its own environment and refuses a paused or malformed setting.
+
+After recovery checks pass and the pause is lifted, run one batch from the approved Compose project with its usual file and environment options.
+
+```sh
+docker compose -f /opt/explorers/production.compose.yml --env-file /opt/explorers/production.env \
+  run --rm --no-deps -e EXPLORERS_MAINTENANCE_PAUSED migrate node dist/retire-phase1-commands.js --apply
+```
+
+Record the returned `retired` count. A full batch of 1,000 may leave more work. Repeat as needed and recheck later for locked rows. Stop on a nonzero exit and check the pause, owner and schema readiness. Migration 0072 clears result references and revisions after 720 hours. It keeps the replay marker, so a retry cannot repeat the change.
+
 ## Named gates and known limits
 
 - Real S3 semantics (versioning, IAM denials) are not rehearsed locally; the local drill proves restore fidelity against a filesystem store. The production drill in step 3 above is the S3 rehearsal.

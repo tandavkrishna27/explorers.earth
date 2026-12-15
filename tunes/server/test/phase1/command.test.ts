@@ -9,6 +9,17 @@ import { createExplorersAuth, resolveExplorersAuthConfig } from "../../auth/bett
 import { phase1Command } from "../../http/phase1Command";
 import { setupCanonicalTerminator } from "../../middleware/canonicalTerminator";
 
+import { acquireLocks } from "../../application/phase1/locks";
+
+it("locks mixed catalogs once in the account maintenance order", async () => {
+  const acquired: string[] = [];
+  const client = { query: async (_sql: string, [catalog]: string[]) => { acquired.push(catalog); } };
+  await acquireLocks(client as unknown as pg.PoolClient, {
+    taxonomy: ["games", "apps", "books", "places", "people", "products", "people", "movies"],
+  });
+  expect(acquired).toEqual(["people", "places", "apps", "books", "games", "products", "movies"]);
+});
+
 const path = "/api/explorers/v1/fixture";
 
 describe("command body limits", () => {

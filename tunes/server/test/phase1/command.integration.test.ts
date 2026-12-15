@@ -145,7 +145,7 @@ describe("Phase 1 commands under the runtime role", () => {
       const accounts = index ? [a, b] : [b, a];
       return runCommand(command(actor, a), {
         accounts, logins: index ? [first.actor.userId, second.actor.userId] : [second.actor.userId, first.actor.userId],
-        taxonomy: index ? ["people", "places"] : ["places", "people"],
+        taxonomy: index ? ["apps", "people", "places"] : ["places", "people", "apps"],
         categories: accounts.map(accountId => ({ accountId, category: "books" as const })),
       }, change(a));
     }));

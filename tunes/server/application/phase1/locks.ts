@@ -29,7 +29,10 @@ export function extendPlan(plan: LockPlan, extra: LockPlan): LockPlan {
 }
 
 export async function acquireLocks(client: PoolClient, plan: LockPlan): Promise<void> {
-  for (const catalog of [...new Set(plan.taxonomy)].sort()) {
+  // Match accountLifecycleMaintenance before taking any account locks.
+  // Movies is the additional catalog covered by 0067, and is always last.
+  const order = ["people", "places", "apps", "books", "games", "products", "movies"];
+  for (const catalog of [...new Set(plan.taxonomy)].sort((a,b) => order.indexOf(a) - order.indexOf(b))) {
     await client.query("SELECT public.lock_explorers_taxonomy_catalog($1)", [catalog]);
   }
   if (plan.logins?.length) {
