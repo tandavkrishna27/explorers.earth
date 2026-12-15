@@ -604,7 +604,9 @@ describe("role bootstrap", () => {
     "CREATE ROLE explorers_runtime;",
   ].join("\n");
 
-  const manifest = { roles: [...PERMITTED_RESTORE_ROLES], migratorRole: "explorers_migrator", runtimeLoginRole: "explorers_runtime" };
+  const manifest = { roles: ["music_runtime", "app_enrichment_worker", "app_enrichment_worker_owner",
+    "app_enrichment_retention", "app_enrichment_retention_owner"], migratorRole: "explorers_migrator", runtimeLoginRole: "explorers_runtime",
+    migrationMarker: "0056_explorers_app_enrichment_jobs" };
 
   it("creates exactly the five capability roles plus a stand-in for the production migrator", () => {
     const plan = planRoleBootstrap(globals, manifest, { existingRoles: ["music_migrator"] });
@@ -642,7 +644,34 @@ describe("role bootstrap", () => {
       { ...manifest, roles: [...manifest.roles, "attacker"] }, { existingRoles: [] }))
       .toThrow(/not a permitted restore role/);
     expect(PERMITTED_RESTORE_ROLES).toEqual(["music_runtime", "app_enrichment_worker",
-      "app_enrichment_worker_owner", "app_enrichment_retention", "app_enrichment_retention_owner"]);
+      "app_enrichment_worker_owner", "app_enrichment_retention", "app_enrichment_retention_owner",
+      "ops_reader", "ops_command", "ops_support", "ops_retention"]);
+  });
+
+  const adminRoles = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
+  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0074_super_admin_metrics" };
+  const privateGlobals = [globals, ...adminRoles.map(role =>
+    `CREATE ROLE ${role};\nALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;`)].join("\n");
+
+  it("reconstructs each private capability without granting a login", () => {
+    const plan = planRoleBootstrap(privateGlobals, privateManifest, { existingRoles: [] });
+    for (const role of adminRoles) {
+      expect(plan.statements).toContain(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`);
+    }
+  });
+
+  it("refuses missing private roles even when both manifest and globals omit one", () => {
+    expect(() => planRoleBootstrap(globals, { ...manifest, migrationMarker: privateManifest.migrationMarker },
+      { existingRoles: [] })).toThrow(/required restore roles/);
+  });
+
+  it.each([
+    ["login", privateGlobals.replace("ops_reader WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN", "ops_reader WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB LOGIN")],
+    ["inherit", privateGlobals.replace("ops_reader WITH NOSUPERUSER NOINHERIT", "ops_reader WITH NOSUPERUSER INHERIT")],
+    ["leaked membership", `${privateGlobals}\nGRANT ops_reader TO music_runtime GRANTED BY explorers_migrator;`],
+    ["unapproved inheritance", `${privateGlobals}\nGRANT pg_read_all_data TO ops_command;`],
+  ])("rejects private capability drift in globals (%s)", (_label, text) => {
+    expect(() => planRoleBootstrap(text, privateManifest, { existingRoles: [] })).toThrow(/private role/);
   });
 
   it("refuses a manifest role the globals capture does not declare", () => {
@@ -888,5 +917,115 @@ describe("recovery evidence gate", () => {
     expect(committed.cleanup).toBe("database-dropped-container-removed");
     expect(committed.proofs.rowCountsMatched).toBe(true);
     expect(committed.proofs.media.hashesMatched).toBe(committed.proofs.media.objects);
+  });
+});
+
+import { adminTables, expectedAdminFingerprint } from "../../../deployment/admin-schema.mjs";
+import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-drill";
+
+describe("private backup evidence", () => {
+  const marker = "0074_super_admin_metrics";
+  const makePrivate = () => ({
+    ...manifest(), migrationMarker: marker, roles: [...PERMITTED_RESTORE_ROLES],
+    privateSchema: {
+      version: "ops/v1" as const, schemaChecksum: expectedAdminFingerprint(marker)!,
+      tableRowCounts: Object.fromEntries(adminTables(marker).map(name => [`ops.${name}`, 0])),
+    },
+  });
+  const makeProof = () => ({
+    version: "ops/v1", migrationMarker: marker, schemaChecksum: expectedAdminFingerprint(marker),
+    environment: "prod", rolesVerified: true, keysVerified: true,
+    sessionsRemaining: 0, attemptsRemaining: 0, previewsRemaining: 0, unreconciled: 0,
+  });
+  const makeReceipt = (proof: object) => ({
+    ...receipt(), migrationMarker: marker,
+    proofs: { ...receipt().proofs, journal: { rows: 74, currentId: marker }, privateSchema: proof },
+  });
+  const privateGate = (proof: object) => evaluateGate({
+    manifest: makePrivate(), receipt: makeReceipt(proof), candidate: { ...candidate(), migrationMarker: marker },
+    now: Date.parse("2026-10-18T02:05:00.000Z"),
+  });
+
+  it("requires exactly the qualified private inventory, the reviewed checksum and the capability set", () => {
+    const source = makePrivate();
+    const { tableRowCounts } = source.privateSchema;
+    expect(Object.keys(tableRowCounts)).toHaveLength(18);
+    expect(backupManifestSchema.parse(buildManifest(source)).privateSchema).toEqual(source.privateSchema);
+    for (const invalid of [
+      { version: "ops/v2" }, { schemaChecksum: sha("0") },
+      { tableRowCounts: { ...tableRowCounts, "ops.unexpected": 1 } },
+      { tableRowCounts: { ...tableRowCounts, "ops.actions": -1 } },
+      { tableRowCounts: Object.fromEntries(Object.entries(tableRowCounts).slice(1)) },
+    ]) {
+      expect(backupManifestSchema.safeParse({ ...source, privateSchema: { ...source.privateSchema, ...invalid } }).success).toBe(false);
+    }
+    for (const roles of [source.roles.slice(1), [...source.roles, "ops_command"], [...source.roles, "unknown"]]) {
+      expect(backupManifestSchema.safeParse({ ...source, roles }).success).toBe(false);
+    }
+    expect(backupManifestSchema.safeParse({ ...source, migratorRole: "ops_command" }).success).toBe(false);
+    expect(backupManifestSchema.safeParse({ ...source, runtimeLoginRole: "ops_reader" }).success).toBe(false);
+    expect(backupManifestSchema.safeParse({ ...source, migrationMarker: "0071_explorers_samples" }).success).toBe(false);
+  });
+
+  it("refuses a mismatched schema or environment, stale credentials, leaked target or unverified permissions", () => {
+    expect(privateGate(makeProof())).toEqual({ exitCode: 0 });
+    for (const change of [
+      { environment: "local" }, { migrationMarker: "0073_super_admin_operations" }, { schemaChecksum: sha("0") },
+      { sessionsRemaining: 1 }, { attemptsRemaining: 1 }, { previewsRemaining: 1 }, { unreconciled: 1 },
+      { rolesVerified: false }, { keysVerified: false },
+    ]) expect(privateGate({ ...makeProof(), ...change }).exitCode).toBe(1);
+    for (const change of [{ cleanup: "leaked" }, { schemaChecksum: sha("0") }]) {
+      expect(evaluateGate({ manifest: makePrivate(), receipt: { ...makeReceipt(makeProof()), ...change },
+        candidate: { ...candidate(), migrationMarker: marker }, now: Date.parse("2026-10-18T02:05:00.000Z") }).exitCode).toBe(1);
+    }
+  });
+
+  it("requires the restored host and its journal to identify the same deployment", () => {
+    const host = new Map([["DB_NAME", "explorers"], ["DB_MIGRATOR_USER", "explorers_migrator"],
+      ["DB_RUNTIME_USER", "explorers_runtime"], ["EXPLORERS_MEDIA_S3_BUCKET", "fixture"]]);
+    expect(() => assertRestoredEnvironment(makePrivate(), host)).not.toThrow();
+    expect(() => assertRestoredEnvironment({ ...makePrivate(), databaseName: "elsewhere" }, host)).toThrow(/environment/);
+    expect(() => assertRestoredEnvironment({ ...makePrivate(), environment: "local" }, host)).toThrow(/environment/);
+    expect(() => assertRestoredEnvironment(makePrivate(), new Map(host).set("EXPLORERS_MEDIA_LOCAL_ROOT", "/other"))).toThrow(/environment/);
+  });
+  it("refuses to publish or admit a private marker described by only public counts and roles", () => {
+    const missing = { ...manifest(), migrationMarker: marker };
+    expect(() => buildManifest(missing)).toThrow(/private schema/);
+    expect(backupManifestSchema.safeParse(missing).success).toBe(false);
+    expect(evaluateGate({ manifest: missing, receipt: { ...receipt(), migrationMarker: marker },
+      candidate: { ...candidate(), migrationMarker: marker }, now: Date.parse("2026-10-18T09:16:00.000Z") }).exitCode).toBe(1);
+  });
+
+  it("preserves historical reads but requires private restore proof on a forward migration", () => {
+    const input = { manifest: manifest(), receipt: receipt(), now: Date.parse("2026-10-18T02:05:00.000Z") };
+    expect(evaluateGate({ ...input, candidate: candidate() })).toEqual({ exitCode: 0 });
+    expect(evaluateGate({ ...input, candidate: { ...candidate(), migrationMarker: marker } }))
+      .toEqual({ exitCode: 1, code: "DRILL_PRIVATE_MISMATCH" });
+  });
+});
+
+import { encryptedFixture, recoveryKeys } from "../helpers/adminRecoveryFixture";
+import { verifyPrivateCiphertext } from "../../../../scripts/platform-private-recovery";
+
+describe("off-host private recovery keys", () => {
+  const keys = recoveryKeys();
+  const grant = encryptedFixture(keys, "admin_grants.verified_email_ciphertext");
+  const message = encryptedFixture(keys, "ticket_messages.body_ciphertext", 2);
+
+  it("authenticates historical and current payloads with independent founder pin keys", () => {
+    expect(() => verifyPrivateCiphertext(grant, keys, "test")).not.toThrow();
+    expect(() => verifyPrivateCiphertext(message, keys, "test")).not.toThrow();
+  });
+
+  it("refuses unavailable keys, wrong versions, tampering and cross-record or environment reuse", () => {
+    for (const invalid of [undefined, {}, { ...keys, pins: {} }, { ...keys, encryption: { "2": keys.encryption["2"] } },
+      { ...keys, pins: recoveryKeys().pins }, { ...keys, environment: "production" }, recoveryKeys()]) {
+      expect(() => verifyPrivateCiphertext(grant, invalid, "test")).toThrow(/^private recovery key verification failed$/);
+    }
+    for (const invalid of [
+      { ...grant, value: Buffer.alloc(0) }, { ...grant, value: Buffer.concat([grant.value, Buffer.alloc(1)]) },
+      { ...grant, field: message.field }, { ...grant, id: message.id }, { ...grant, pin_version: 1 },
+    ]) expect(() => verifyPrivateCiphertext(invalid, keys, "test")).toThrow(/^private recovery key verification failed$/);
+    expect(() => verifyPrivateCiphertext(grant, keys, "production")).toThrow(/^private recovery key verification failed$/);
   });
 });

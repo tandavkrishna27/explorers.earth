@@ -121,8 +121,10 @@ migration_rank() { local id="$1"; printf '%d' "$((10#${id%%_*}))"; }
 backup() {
   install_staged_env
   preflight
+  [[ -f "$staging/admin-schema.mjs" ]] || fail "staging is missing admin-schema.mjs"
   [[ -f "$staging/platform-backup.mjs" ]] || fail "staging is missing platform-backup.mjs"
   install -d -m 0700 "$OPT"
+  install -m 0700 "$staging/admin-schema.mjs" "$OPT/admin-schema.mjs"
   install -m 0700 "$staging/platform-backup.mjs" "$OPT/platform-backup.mjs"
   rm -f "$staging/backup-result" "$staging/backup-manifest.json"
   local running volume db_head=""

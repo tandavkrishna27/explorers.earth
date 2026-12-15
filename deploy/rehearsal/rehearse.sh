@@ -157,6 +157,7 @@ stage_bootstrap() {
   # The owner's age identity. In production it is generated on the owner's machine
   # and only the public key reaches GitHub; here it is a throwaway, and the
   # backup stage's drill reads the private half from $OUT.
+  docker cp "$(hp "$repo/tunes/deployment/admin-schema.mjs")" "$HOST:/root/deploy/admin-schema.mjs"
   docker cp "$(hp "$repo/tunes/deployment/platform-backup.mjs")" "$HOST:/root/deploy/platform-backup.mjs"
   docker cp "$(hp "$here/standin-host/make-age-identity.sh")" "$HOST:/root/deploy/make-age-identity.sh"
   step "generate the backup age identity" on_host bash /root/deploy/make-age-identity.sh
@@ -275,6 +276,7 @@ stage_release() { # <commit> <site-path> <compose-file>
       EXPLORERS_TLS_CERTIFICATE_KEY=$TLS_DIR/privkey.pem sh '$repo/deploy/nginx/render-site.sh' '$repo/deploy/nginx/explorers.conf' '$stage/explorers.conf'
     cp '$compose_file' '$stage/production.compose.yml'
     cp '$repo/deploy/host/explorers-deploy.sh' '$stage/explorers-deploy.sh'
+    cp '$repo/tunes/deployment/admin-schema.mjs' '$stage/admin-schema.mjs'
     cp '$repo/tunes/deployment/platform-backup.mjs' '$stage/platform-backup.mjs'
     printf 'IMAGE_NAME=%s\nIMAGE_DIGEST=%s\nCOMMIT=%s\nNGINX_SITE_PATH=%s\nSERVER_NAME=%s\n' \
       '$IMAGE_NAME' '$(digest_of "$commit")' '$commit' '$site_path' '$SERVER_NAME' > '$stage/deploy.env'

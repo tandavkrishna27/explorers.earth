@@ -30,9 +30,12 @@ import {
   type BackupManifest, type DrillReceipt,
 } from "../tunes/shared/platformRecoveryContract";
 import { PUBLIC_RECOMMENDATION_CATEGORIES } from "../tunes/server/publicProfile/publicProfilePolicy";
+import { DRILL_DATABASE, quarantinePrivateRestore, restorePrivateRoles } from "./platform-private-recovery";
 import type { ObjectStorage, StorageEnvironment } from "../tunes/server/services/objectStorage";
 import {
   AWS_CLI_IMAGE, buildDecryptCommand, ensureAgeImage, parseEnvFile, readTar, runCommand, sha256Hex,
+  capturedRoles, matchesRecoveryRoles, PERMITTED_GLOBAL_ROLES, ROLE_INHERITANCE,
+  matchesPrivateSchema, PRIVATE_ROW_COUNT_QUERY,
 } from "../tunes/deployment/platform-backup.mjs";
 
 /** Forbidden ambient authority. Mirrors `music-uat-database.ts` and
@@ -41,7 +44,6 @@ import {
 const FORBIDDEN_AMBIENT = ["DATABASE_URL", "DATABASE_URL_TEST", "GATE_PROD", "DOCKER_HOST", "DOCKER_CONTEXT"] as const;
 const FORBIDDEN_AMBIENT_PREFIXES = [/^MUSIC_DEPLOY_/i, /^MUSIC_C10_STANDALONE_POSTGRES_/i] as const;
 
-const DRILL_DATABASE = /^explorers_restore_drill_[a-f0-9]{8}$/;
 const OWNED_PORT_MIN = 56_000;
 const OWNED_PORT_MAX = 60_999;
 
@@ -105,39 +107,38 @@ export function parseDrillCommand(args: string[]): DrillCommand {
 
 /* ------------------------------------------------------------ role bootstrap */
 
-/** The only capability roles a restore may create. Five NOLOGIN roles, nothing
- *  more: music_runtime from migrations/0010, and the four Apps roles that
- *  prepareAppWorkerCustody creates around 0056 and that 0056 then asserts exist
- *  with exact attributes. */
-export const PERMITTED_RESTORE_ROLES = [
-  "music_runtime",
-  "app_enrichment_worker",
-  "app_enrichment_worker_owner",
-  "app_enrichment_retention",
-  "app_enrichment_retention_owner",
-] as const;
+/** No ambient login or unreviewed cluster grant is replayed from the archive. */
+export const PERMITTED_RESTORE_ROLES = PERMITTED_GLOBAL_ROLES;
 
-/** prepareAppWorkerCustody creates the four Apps roles NOINHERIT; 0010 creates
- *  music_runtime with INHERIT. Getting this wrong fails the Apps capability matrix. */
-const ROLE_INHERITANCE: Record<string, "INHERIT" | "NOINHERIT"> = {
-  music_runtime: "INHERIT",
-  app_enrichment_worker: "NOINHERIT",
-  app_enrichment_worker_owner: "NOINHERIT",
-  app_enrichment_retention: "NOINHERIT",
-  app_enrichment_retention_owner: "NOINHERIT",
-};
+export function assertRestoredEnvironment(
+  manifest: Pick<BackupManifest, "databaseName" | "migratorRole" | "runtimeLoginRole" | "environment">,
+  values: ReadonlyMap<string, string>,
+): void {
+  if (values.get("DB_NAME") !== manifest.databaseName || values.get("DB_MIGRATOR_USER") !== manifest.migratorRole
+    || values.get("DB_RUNTIME_USER") !== manifest.runtimeLoginRole
+    || (manifest.environment === "local"
+      ? !values.get("EXPLORERS_MEDIA_LOCAL_ROOT") || !values.get("EXPLORERS_BACKUP_LOCAL_DESTINATION")
+      : !values.get("EXPLORERS_MEDIA_S3_BUCKET") || values.has("EXPLORERS_MEDIA_LOCAL_ROOT") || values.has("EXPLORERS_BACKUP_LOCAL_DESTINATION"))) {
+    throw new Error("restored host environment does not match the backup");
+  }
+}
 
 export function planRoleBootstrap(
   globals: string,
-  manifest: { roles: readonly string[]; migratorRole: string; runtimeLoginRole: string },
+  manifest: { roles: readonly string[]; migrationMarker: string; migratorRole: string; runtimeLoginRole: string },
   observed: { existingRoles: readonly string[] },
 ): { create: string[]; statements: string[] } {
   for (const role of manifest.roles) {
     if (!(PERMITTED_RESTORE_ROLES as readonly string[]).includes(role)) throw new Error(`${role} is not a permitted restore role`);
   }
-  const declared = [...globals.matchAll(/^CREATE ROLE ([a-z_][a-z0-9_]*)/gm)].map(match => match[1]);
+  if (!matchesRecoveryRoles(manifest.migrationMarker, manifest.roles)) throw new Error("invalid required restore roles");
+  const declared = capturedRoles(globals, manifest.migrationMarker);
   for (const role of manifest.roles) {
     if (!declared.includes(role)) throw new Error(`${role} is declared in the manifest but absent from the globals capture`);
+  }
+  if (declared.length !== manifest.roles.length || manifest.migratorRole === manifest.runtimeLoginRole
+    || PERMITTED_RESTORE_ROLES.includes(manifest.migratorRole) || PERMITTED_RESTORE_ROLES.includes(manifest.runtimeLoginRole)) {
+    throw new Error("conflicting restore roles");
   }
   if (!/^[a-z_][a-z0-9_]{1,62}$/.test(manifest.migratorRole)) throw new Error("migrator role name is invalid");
   const existing = new Set(observed.existingRoles);
@@ -267,7 +268,7 @@ export function assertRowCounts(actual: Record<string, number>, expected: Record
 }
 
 export async function proveRestoredDatabase(pool: Pool, manifest: Pick<BackupManifest,
-  "migrationMarker" | "journalChecksum" | "schemaChecksum" | "tableRowCounts">): Promise<{ rows: number; currentId: string; pending: string[] }> {
+  "migrationMarker" | "journalChecksum" | "schemaChecksum" | "tableRowCounts" | "privateSchema">): Promise<{ rows: number; currentId: string; pending: string[] }> {
   const { inspectMusicDatabase } = await import("../tunes/server/db/migrate");
   const state = await inspectMusicDatabase(pool);
   if (state.conflictTables?.length) throw new Error("restored schema has unversioned conflicting tables");
@@ -281,6 +282,13 @@ export async function proveRestoredDatabase(pool: Pool, manifest: Pick<BackupMan
     counts[table] = result.rows[0]?.rows ?? 0;
   }
   assertRowCounts(counts, manifest.tableRowCounts);
+  // inspectMusicDatabase verified the live projection against the reviewed
+  // fingerprint. Require the archive to report that exact version and inventory.
+  if (!matchesPrivateSchema(manifest.migrationMarker, manifest.privateSchema)) throw new Error("invalid private schema evidence");
+  const privateCounts = JSON.parse((await pool.query<{ row_counts: string }>(PRIVATE_ROW_COUNT_QUERY)).rows[0].row_counts);
+  const expected = manifest.privateSchema?.tableRowCounts ?? {};
+  assertRowCounts(privateCounts, expected);
+  assertRowCounts(expected, privateCounts);
   return proof;
 }
 
@@ -499,6 +507,7 @@ export async function runRestoreDrill(argv: string[], environment: Record<string
       throw new Error("restored production.env lost its 0600 mode");
     }
     const restoredValues = parseEnvFile(productionEnvironment.bytes.toString("utf8"));
+    assertRestoredEnvironment(manifest, restoredValues);
     const inventory = members.get("media/inventory.jsonl")!.toString("utf8").split(/\r?\n/).filter(Boolean)
       .map(line => JSON.parse(line) as { media_id: string; object_key: string; sha256: string; bytes: number });
     if (inventory.length !== manifest.media.objects) throw new Error("media inventory does not match the manifest's object count");
@@ -516,7 +525,7 @@ export async function runRestoreDrill(argv: string[], environment: Record<string
     await adminPool.query(`CREATE DATABASE ${drillDatabase}`);
     ownerPool = new pg.Pool({ connectionString: `${base}/${drillDatabase}`, max: 4 });
     const existingTables = (await ownerPool.query<{ table_name: string }>(
-      "SELECT table_name FROM information_schema.tables WHERE table_schema='public'")).rows.map(row => row.table_name);
+      "SELECT table_name FROM information_schema.tables WHERE table_schema IN ('public','ops')")).rows.map(row => row.table_name);
     assertDisposableRestoreTarget({ connectionString: `${base}/${drillDatabase}`, containerId: authority.containerId, owned: true, port: authority.port },
       environment, { existingTables });
 
@@ -546,11 +555,18 @@ export async function runRestoreDrill(argv: string[], environment: Record<string
       await timed("migrate-forward", () => migrateRestoredForward(`${base}/${drillDatabase}`, manifest.migratorRole));
     }
 
+    // Verify and quarantine the upgraded schema even on restore-forward from a
+    // public-only backup. No admin HTTP listener or maintenance job runs here.
+    const privateProof = await timed("quarantine-admin", () =>
+      quarantinePrivateRestore(ownerPool!, manifest, environment.EXPLORERS_ADMIN_RECOVERY_KEYS_FILE));
+
     // 6. The restricted-role attestation the application runs before it creates its pool.
     const runtimePassword = randomBytes(32).toString("base64url");
     await timed("attest-runtime-role", async () => {
       const roles = await import("../tunes/server/db/music-runtime-role");
       await roles.provisionMusicRuntimeLogin(ownerPool!, { loginRole: manifest.runtimeLoginRole, password: runtimePassword });
+      await restorePrivateRoles(ownerPool!, manifest.migratorRole);
+      proofs.privateSchema = { ...privateProof, rolesVerified: true };
       const connectionString = `postgresql://${manifest.runtimeLoginRole}:${runtimePassword}@127.0.0.1:${authority!.port}/${drillDatabase}`;
       try {
         await roles.verifyMusicRuntimeDatabaseConnection({ connectionString, user: manifest.runtimeLoginRole } as never, manifest.migratorRole);
@@ -598,7 +614,7 @@ export async function runRestoreDrill(argv: string[], environment: Record<string
     });
 
     // 8. Probe: health, the unauthenticated principal, every public category, and
-    //    a restored session authenticating with the restored secret.
+    //    a restored public creator session. All private sessions were revoked.
     await timed("probe", async () => {
       const handle = (await ownerPool!.query<{ handle: string }>(`
         SELECT a.handle FROM creator_accounts a

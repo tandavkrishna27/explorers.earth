@@ -231,6 +231,7 @@ jobs:
           sh deploy/nginx/render-site.sh deploy/nginx/explorers.conf "$stage/explorers.conf"
           cp deploy/production.compose.yml "$stage/production.compose.yml"
           cp deploy/host/explorers-deploy.sh "$stage/explorers-deploy.sh"
+          cp tunes/deployment/admin-schema.mjs "$stage/admin-schema.mjs"
           cp tunes/deployment/platform-backup.mjs "$stage/platform-backup.mjs"
           {
             echo "IMAGE_NAME=${{ steps.image.outputs.image_name }}"

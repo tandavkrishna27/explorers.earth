@@ -35,7 +35,7 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-process.umask(0o077);
+import { ADMIN_SCHEMA_QUERY, adminFingerprint, adminTables, expectedAdminFingerprint } from "./admin-schema.mjs";
 
 /** amazon/aws-cli:2.31.18, pinned by digest (owner decision 10, chosen 2026-10-18). */
 export const AWS_CLI_IMAGE = "amazon/aws-cli@sha256:1a491b258590cc66866cd550f592edff80082f44daf1d903820daeca2f4954de";
@@ -282,6 +282,38 @@ export const ROW_COUNT_QUERY = `
       (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM public.%I', c.relname), false, true, '')))[1]::text::bigint AS rows
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relkind = 'r') counted;`;
+
+// Independent of the public journal checksum. Counts and catalog come from the
+// very same exported snapshot as pg_dump. Fields are always schema-qualified.
+export const PRIVATE_ROW_COUNT_QUERY = `
+  SELECT coalesce(json_object_agg('ops.' || table_name, rows ORDER BY table_name), '{}'::json)::text AS row_counts
+  FROM (
+    SELECT c.relname AS table_name,
+      (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM ops.%I', c.relname), false, true, '')))[1]::text::bigint AS rows
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'ops' AND c.relkind IN ('r','p')) counted;`;
+
+export async function capturePrivateSchema(session, marker) {
+  const tableRowCounts = JSON.parse(await session.query(PRIVATE_ROW_COUNT_QUERY));
+  if (Number(marker.slice(0, 4)) < 72) {
+    if (Object.keys(tableRowCounts).length) refuse("unversioned private schema");
+    return undefined;
+  }
+  const projection = JSON.parse(await session.query(ADMIN_SCHEMA_QUERY.trim().replace(/;?$/, ";")));
+  const evidence = { version: "ops/v1", schemaChecksum: adminFingerprint(projection), tableRowCounts };
+  if (!matchesPrivateSchema(marker, evidence)) refuse("private schema drift");
+  return evidence;
+}
+
+export function matchesPrivateSchema(marker, evidence) {
+  if (Number(marker.slice(0, 4)) < 72) return evidence === undefined;
+  const expected = expectedAdminFingerprint(marker);
+  if (!expected || evidence?.version !== "ops/v1" || evidence.schemaChecksum !== expected) return false;
+  const counts = evidence.tableRowCounts ?? {};
+  const tables = adminTables(marker);
+  return tables.length > 0 && tables.length === Object.keys(counts).length &&
+    tables.every(name => Number.isSafeInteger(counts[`ops.${name}`]) && counts[`ops.${name}`] >= 0);
+}
 
 export const JOURNAL_HEAD_QUERY = `
   SELECT CASE WHEN to_regclass('public.music_schema_migrations') IS NULL THEN '{}'
@@ -550,7 +582,9 @@ export function buildManifest(input) {
   const names = new Set((input.members ?? []).map(member => member.name));
   const absent = REQUIRED_MEMBERS.filter(name => !names.has(name));
   if (absent.length) throw new Error(`archive is missing a required member: ${absent.join(", ")}`);
-  return { version: "explorers-platform-backup/v1", complete: true, ...input };
+  if (!matchesPrivateSchema(input.migrationMarker, input.privateSchema)) refuse("invalid private schema evidence");
+  if (!matchesRecoveryRoles(input.migrationMarker, input.roles)) refuse("invalid required restore roles");
+  return { ...input, version: "explorers-platform-backup/v1", complete: true };
 }
 
 export function writeJson(path, value) {
@@ -667,8 +701,62 @@ export function resolveRunningImage(project, run = runCommand) {
   return { digest, commit: revision };
 }
 
-const PERMITTED_GLOBAL_ROLES = ["music_runtime", "app_enrichment_worker", "app_enrichment_worker_owner",
-  "app_enrichment_retention", "app_enrichment_retention_owner"];
+// The backup, manifest reader and restore planner use the same allowlist.
+// Operator logins are never reconstructed from globals.
+export const ROLE_INHERITANCE = Object.freeze({
+  music_runtime: "INHERIT",
+  app_enrichment_worker: "NOINHERIT",
+  app_enrichment_worker_owner: "NOINHERIT",
+  app_enrichment_retention: "NOINHERIT",
+  app_enrichment_retention_owner: "NOINHERIT",
+  ops_reader: "NOINHERIT",
+  ops_command: "NOINHERIT",
+  ops_support: "NOINHERIT",
+  ops_retention: "NOINHERIT",
+});
+export const PERMITTED_GLOBAL_ROLES = Object.freeze(Object.keys(ROLE_INHERITANCE));
+const PRIVATE_ROLES = PERMITTED_GLOBAL_ROLES.filter(role => role.startsWith("ops_"));
+
+export function matchesRecoveryRoles(marker, roles) {
+  if (!Array.isArray(roles) || new Set(roles).size !== roles.length || !roles.includes("music_runtime")) return false;
+  const rank = Number(marker.slice(0, 4));
+  if (rank < 72) return roles.every(role => PERMITTED_GLOBAL_ROLES.includes(role) && !PRIVATE_ROLES.includes(role))
+    && (rank < 56 || roles.length === PERMITTED_GLOBAL_ROLES.length - PRIVATE_ROLES.length);
+  return roles.length === PERMITTED_GLOBAL_ROLES.length && PERMITTED_GLOBAL_ROLES.every(role => roles.includes(role));
+}
+
+export function capturedRoles(globals, marker) {
+  const declared = [...globals.matchAll(/^CREATE ROLE ([a-z_][a-z0-9_]*);\r?$/gm)].map(match => match[1]);
+  // Roles are cluster-global. A sibling database can already have the private
+  // capabilities when the archived database is still at the public-only head.
+  const legacy = Number(marker.slice(0, 4)) < 72;
+  const roles = PERMITTED_GLOBAL_ROLES.filter(role => declared.includes(role) && !(legacy && PRIVATE_ROLES.includes(role)));
+  if (!matchesRecoveryRoles(marker, roles)) refuse("required restore roles are absent from the globals capture");
+  if (legacy) return roles;
+
+  // Validate pg_dumpall's PG15 role attributes without ever executing the file.
+  // A clean-room restore must not hide privilege escalation in the source.
+  const grants = globals.split(/\r?\n/).filter(line => line.startsWith("GRANT "));
+  for (const role of PRIVATE_ROLES) {
+    const login = `${role}_login`;
+    for (const name of [role, login]) {
+      if (name === login && !declared.includes(name)) continue;
+      const lines = globals.split(/\r?\n/).filter(line => line.startsWith(`ALTER ROLE ${name} WITH `));
+      const expected = ["NOSUPERUSER", "NOCREATEROLE", "NOCREATEDB", "NOREPLICATION", "NOBYPASSRLS",
+        name === role ? "NOLOGIN" : "LOGIN", name === role ? ROLE_INHERITANCE[role] : "INHERIT"];
+      const attributes = lines[0]?.slice(`ALTER ROLE ${name} WITH `.length).replace(/;$/, "").split(/\s+/);
+      if (lines.length !== 1 || attributes.length !== expected.length || !expected.every(attribute => attributes.includes(attribute))) {
+        refuse("unsafe private role attributes");
+      }
+    }
+    const related = grants.filter(line => new RegExp(`\\b${role}(?:_login)?\\b`).test(line));
+    if (related.length !== (declared.includes(login) ? 1 : 0)
+      || related.some(line => !new RegExp(`^GRANT ${role} TO ${login}(?: GRANTED BY [a-z_][a-z0-9_]*)?;$`).test(line))) {
+      refuse("unsafe private role membership");
+    }
+  }
+  return roles;
+}
 
 /* --------------------------------------------------------------- entry point */
 
@@ -687,6 +775,7 @@ if (isEntryPoint()) {
 }
 
 export async function main(argv, { run = runCommand, now = () => new Date() } = {}) {
+  process.umask(0o077);
   const command = parseBackupCommand(argv);
   const context = preflight(process.env.EXPLORERS_BACKUP_ROOT ?? "/opt/explorers", command.environment);
   const { values } = context;
@@ -721,6 +810,7 @@ export async function main(argv, { run = runCommand, now = () => new Date() } = 
     if (!journal.id) refuse("the database has no migration journal; there is nothing to back up");
     const tableRowCounts = Object.fromEntries(Object.entries(JSON.parse(await session.query(ROW_COUNT_QUERY)))
       .map(([table, rows]) => [table, Number(rows)]));
+    const privateSchema = await capturePrivateSchema(session, journal.id);
     const inventoryText = await session.query(MEDIA_INVENTORY_QUERY);
     log({ stage: "snapshot", migrationMarker: journal.id, tables: Object.keys(tableRowCounts).length });
 
@@ -738,8 +828,7 @@ export async function main(argv, { run = runCommand, now = () => new Date() } = 
     const globals = buildGlobalsCommand({ values, containerId });
     const globalsText = run(globals.file, globals.args, { encoding: "utf8" });
     if (/SCRAM-SHA-256|PASSWORD\s+'/i.test(globalsText)) throw new Error("globals capture contains a password verifier");
-    const declared = [...globalsText.matchAll(/^CREATE ROLE ([a-z_][a-z0-9_]*);?/gm)].map(match => match[1]);
-    if (!declared.includes("music_runtime")) throw new Error("globals capture does not contain music_runtime");
+    const roles = capturedRoles(globalsText, journal.id);
     writeFileSync(join(work, "members", "database", "globals.sql"), globalsText, { mode: 0o600, flag: "wx" });
 
     stage = "configuration";
@@ -777,7 +866,7 @@ export async function main(argv, { run = runCommand, now = () => new Date() } = 
       migrationMarker: journal.id, journalChecksum: journal.checksum, schemaChecksum: journal.schemaChecksum,
       archive: { key: archiveKey, bytes: ciphertext.length, sha256: sha256Hex(ciphertext) },
       members: members.map(({ name, bytes, sha256 }) => ({ name, bytes: bytes.length, sha256 })),
-      roles: PERMITTED_GLOBAL_ROLES.filter(role => declared.includes(role)),
+      roles, ...(privateSchema ? { privateSchema } : {}),
       migratorRole: values.get("DB_MIGRATOR_USER"), runtimeLoginRole: values.get("DB_RUNTIME_USER"), databaseName: values.get("DB_NAME"),
       media: { objects: inventory.length, bytes: inventory.reduce((total, row) => total + row.bytes, 0), prefix: mediaPrefix },
       tableRowCounts,

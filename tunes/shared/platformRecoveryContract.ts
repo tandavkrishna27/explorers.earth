@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod/v3";
+import { expectedAdminFingerprint } from "../deployment/admin-schema.mjs";
+import { matchesPrivateSchema, matchesRecoveryRoles, PERMITTED_GLOBAL_ROLES } from "../deployment/platform-backup.mjs";
 
 /** Freshness budgets. A backup older than this cannot authorize a deploy; a drill
  *  older than this cannot either. Both are deliberately short enough that the
@@ -50,7 +52,16 @@ export const backupManifestSchema = z.object({
   databaseName: roleName,
   media: z.object({ objects: z.number().int().nonnegative(), bytes: z.number().int().nonnegative(), prefix: z.string().min(1) }).strict(),
   tableRowCounts: z.record(z.string().regex(/^[a-z_][a-z0-9_]*$/), z.number().int().nonnegative()),
+  privateSchema: z.object({
+    version: z.literal("ops/v1"),
+    schemaChecksum: sha256,
+    tableRowCounts: z.record(z.string().regex(/^ops\.[a-z_][a-z0-9_]*$/), z.number().int().nonnegative().safe()),
+  }).strict().optional(),
 }).strict()
+  .refine(m => matchesPrivateSchema(m.migrationMarker, m.privateSchema), { message: "invalid private schema evidence" })
+  .refine(m => matchesRecoveryRoles(m.migrationMarker, m.roles)
+    && !PERMITTED_GLOBAL_ROLES.includes(m.migratorRole) && !PERMITTED_GLOBAL_ROLES.includes(m.runtimeLoginRole),
+    { message: "invalid required restore roles" })
   .refine(m => REQUIRED_ARCHIVE_MEMBERS.every(name => m.members.some(member => member.name === name)),
     { message: "archive is missing a required member" })
   .refine(m => m.archive.key.startsWith(`${m.environment}/backups/`) && m.media.prefix.startsWith(`${m.environment}/backups/`),
@@ -80,6 +91,20 @@ export const drillReceiptSchema = z.object({
     categories: z.record(z.string(), z.number().int().nonnegative()),
     media: z.object({ objects: z.number().int().nonnegative(), hashesMatched: z.number().int().nonnegative(), gatedRouteResolved: z.number().int().nonnegative() }).strict(),
     rowCountsMatched: z.boolean(),
+    // Forward migration can install ops even when the archived marker predates it.
+    // Older receipts remain readable, but cannot prove the new recovery path.
+    privateSchema: z.object({
+      version: z.literal("ops/v1"),
+      environment: z.enum(["prod", "local"]),
+      migrationMarker,
+      schemaChecksum: sha256,
+      rolesVerified: z.literal(true),
+      keysVerified: z.literal(true),
+      sessionsRemaining: z.literal(0),
+      attemptsRemaining: z.literal(0),
+      previewsRemaining: z.literal(0),
+      unreconciled: z.literal(0),
+    }).strict().optional(),
   }).strict(),
 }).strict();
 
@@ -101,7 +126,7 @@ export function canonicalRecoveryDigest(value: unknown): string {
 
 export type RecoveryEvidenceCode =
   | "BACKUP_INVALID" | "BACKUP_STALE" | "BACKUP_CANDIDATE_MISMATCH"
-  | "DRILL_INVALID" | "DRILL_FAILED" | "DRILL_STALE" | "DRILL_MARKER_MISMATCH";
+  | "DRILL_INVALID" | "DRILL_FAILED" | "DRILL_STALE" | "DRILL_MARKER_MISMATCH" | "DRILL_PRIVATE_MISMATCH";
 
 const markerRank = (marker: string) => Number(marker.slice(0, 4));
 
@@ -130,8 +155,19 @@ export function verifyRecoveryEvidence(input: {
     || markerRank(input.candidate.migrationMarker) < markerRank(manifest.data.migrationMarker)) {
     return { admitted: false, code: "BACKUP_CANDIDATE_MISMATCH" };
   }
-  if (receipt.data.result !== "passed") return { admitted: false, code: "DRILL_FAILED" };
+  if (receipt.data.result !== "passed" || receipt.data.cleanup !== "database-dropped-container-removed"
+    || !receipt.data.proofs.rowCountsMatched) return { admitted: false, code: "DRILL_FAILED" };
   if (input.now - Date.parse(receipt.data.drilledAt) > DRILL_FRESHNESS_MS) return { admitted: false, code: "DRILL_STALE" };
-  if (receipt.data.migrationMarker !== manifest.data.migrationMarker) return { admitted: false, code: "DRILL_MARKER_MISMATCH" };
+  if (receipt.data.migrationMarker !== manifest.data.migrationMarker
+    || receipt.data.proofs.journal.currentId !== manifest.data.migrationMarker
+    || receipt.data.schemaChecksum !== manifest.data.schemaChecksum) return { admitted: false, code: "DRILL_MARKER_MISMATCH" };
+  if (markerRank(input.candidate.migrationMarker) >= 72) {
+    const proof = receipt.data.proofs.privateSchema;
+    if (!proof || proof.environment !== manifest.data.environment
+      || proof.migrationMarker !== input.candidate.migrationMarker
+      || proof.schemaChecksum !== expectedAdminFingerprint(input.candidate.migrationMarker)) {
+      return { admitted: false, code: "DRILL_PRIVATE_MISMATCH" };
+    }
+  }
   return { admitted: true };
 }

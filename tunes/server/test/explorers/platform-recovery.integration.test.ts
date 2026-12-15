@@ -2,13 +2,20 @@
  * The first executed restore in this repository's history, as a test: a migrated
  * database through a custom-format dump and back, against real PostgreSQL 15.
  *
- * pg_dump, pg_dumpall and pg_restore run from the pinned postgres:15-alpine image
- * against DATABASE_URL_TEST (host networking on Linux CI, host.docker.internal on
- * Docker Desktop), so the client major always matches the server and nothing has to
- * be installed - the same choice the host backup makes.
+ * Clients run in the exact attested disposable postgres:15-alpine container.
+ * No container, port or password is accepted from the restore fixture itself.
  */
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { attestC10StandalonePostgresAuthority } from "../../../scripts/music-qualification-postgres";
+import { attestUatDatabaseAuthority } from "../../../scripts/music-uat-database";
+import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
+import { encryptedFixture, recoveryKeys } from "../helpers/adminRecoveryFixture";
+import { capturePrivateSchema } from "../../../deployment/platform-backup.mjs";
+import { provisionAdminRoles } from "../../db/adminRoles";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inspectMusicDatabase, loadMusicMigrations, migrateMusicDatabase } from "../../db/migrate";
@@ -16,7 +23,9 @@ import { provisionMusicRuntimeLogin, verifyMusicRuntimeDatabaseConnection } from
 import {
   assertDisposableRestoreTarget, assertRestoredSchema, assertRowCounts, migrateRestoredForward, planRoleBootstrap,
   PERMITTED_RESTORE_ROLES, RESTORE_DEPARSE_REPAIRS, repairRestoreDeparseDrift,
+  proveRestoredDatabase,
 } from "../../../../scripts/platform-restore-drill";
+import { restorePrivateRoles, quarantinePrivateRestore } from "../../../../scripts/platform-private-recovery";
 
 // Same gate the other real-database suites use (music-migration.integration.test.ts).
 const runIntegration = process.env.MUSIC_C3_POSTGRES_TEST === "1";
@@ -26,17 +35,22 @@ describePostgres("platform recovery round trip", () => {
   let admin: pg.Pool;
   const databases: string[] = [];
   const adminUrl = process.env.DATABASE_URL_TEST ?? "";
-  const target = () => new URL(adminUrl);
+  const target = () => validateIntegrationDatabaseTarget(adminUrl);
+  function attestedContainer() {
+    const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim();
+    const authority = attestC10StandalonePostgresAuthority(process.env, commit) ?? attestUatDatabaseAuthority(process.env, commit);
+    if (!authority || authority.port !== Number(target().port) || process.env.DATABASE_URL_TEST !== adminUrl) {
+      throw new Error("platform recovery requires the attested disposable PostgreSQL container");
+    }
+    return authority.containerId;
+  }
+  let containerId: string;
   const url = (name: string) => { const value = target(); value.pathname = `/${name}`; return value.toString(); };
 
-  /** A PostgreSQL 15 client in a throwaway container, connecting back to the test server. */
-  function client(program: string, args: string[], input?: Buffer) {
-    const server = target();
-    const linux = process.platform === "linux";
-    const result = spawnSync("docker", ["run", "--rm", "-i", ...(linux ? ["--network", "host"] : []), "--env", "PGPASSWORD",
-      "postgres:15-alpine", program, "--host", linux ? server.hostname : "host.docker.internal", "--port", server.port,
-      "--username", decodeURIComponent(server.username), "--no-password", ...args],
-    { env: { ...process.env, PGPASSWORD: decodeURIComponent(server.password) }, input, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
+  function client(program: "pg_dump" | "pg_dumpall" | "pg_restore", args: string[], input?: Buffer) {
+    if (attestedContainer() !== containerId) throw new Error("restore authority changed");
+    const result = spawnSync("docker", ["exec", "-i", containerId, program, "--username", target().username,
+      "--no-password", ...args], { input, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
     return { status: result.status, stdout: result.stdout as Buffer, stderr: String(result.stderr ?? "") };
   }
 
@@ -55,7 +69,7 @@ describePostgres("platform recovery round trip", () => {
   }
 
   beforeAll(async () => {
-    expect(adminUrl).toMatch(/^postgresql:\/\/[^@]+@127\.0\.0\.1:\d+\//);
+    containerId = attestedContainer();
     admin = new pg.Pool({ connectionString: adminUrl, max: 2 });
     expect((await admin.query("SHOW server_version")).rows[0].server_version).toMatch(/^15\./);
   });
@@ -76,7 +90,54 @@ describePostgres("platform recovery round trip", () => {
     await migrateMusicDatabase(source);
     const sourceState = await inspectMusicDatabase(source);
     expect(sourceState.ready).toBe(true);
+    const keys = recoveryKeys();
+    const grant = encryptedFixture(keys, "admin_grants.verified_email_ciphertext");
+    const attempt = encryptedFixture(keys, "auth_attempts.verifier_ciphertext", 2);
+    const preview = encryptedFixture(keys, "actions.preview_ciphertext");
+    const pending = encryptedFixture(keys, "actions.preview_ciphertext", 2);
+    const session = randomUUID();
+    const migratorRole = decodeURIComponent(target().username);
+    const db = await source.connect();
+    try {
+      // Set up the same PUBLIC boundary as the real deployment, without a second
+      // long-lived runtime login in this shared disposable cluster.
+      await db.query(`REVOKE ALL ON DATABASE ${sourceName} FROM PUBLIC`);
+      await db.query("REVOKE ALL ON SCHEMA public FROM PUBLIC");
+      await db.query("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC");
+      await provisionAdminRoles(db);
+      await db.query(`INSERT INTO ops.admin_grants
+          (id,environment,google_issuer,google_subject_digest,verified_email_digest,verified_email_ciphertext,pin_key_version,verified_at,provision_ref)
+        VALUES ($1,'test','https://accounts.google.com',$2,$3,$4,3,now(),gen_random_uuid())`,
+        [grant.id, randomBytes(32), grant.email_digest, grant.value]);
+      await db.query(`INSERT INTO ops.admin_sessions
+          (id,grant_id,grant_version,token_digest,last_activity_at,verified_at,idle_expires_at,expires_at)
+        VALUES ($1,$2,1,$3,now(),now(),now()+interval '10 minutes',now()+interval '1 hour')`,
+        [session, grant.id, randomBytes(32)]);
+      await db.query(`INSERT INTO ops.auth_attempts
+          (id,grant_id,grant_version,purpose,state_digest,nonce_digest,browser_binding_digest,verifier_ciphertext,expires_at)
+        VALUES ($1,$2,1,'sign_in',$3,$4,$5,$6,now()+interval '4 minutes')`,
+        [attempt.id, grant.id, randomBytes(32), randomBytes(32), randomBytes(32), attempt.value]);
+      for (const action of [preview, pending]) {
+        await db.query(`INSERT INTO ops.actions
+            (id,actor_grant_id,grant_version,session_id,session_generation,request_key,digest_version,preview_ciphertext,request_digest,
+              action_type,reason_code,preview_id,preview_expires_at,target_type,target_id,subject_uuid,expected_target_version)
+          VALUES ($1,$2,1,$3,1,gen_random_uuid(),1,$4,$5,'edit_profile','fixture',gen_random_uuid(),
+            now()+interval '4 minutes','account',$6::uuid::text,$6::uuid,'1')`,
+          [action.id, grant.id, session, action.value, randomBytes(32), randomUUID()]);
+      }
+      await db.query(`UPDATE ops.actions SET receipt_state='pending',requested_at=now(),
+        verified_at=(SELECT verified_at FROM ops.admin_sessions WHERE id=session_id) WHERE id=$1`, [pending.id]);
+    } finally { db.release(); }
+    const privateSchema = (await capturePrivateSchema({
+      query: async sql => {
+        const value = Object.values((await source.query(sql)).rows[0])[0];
+        return typeof value === "string" ? value : JSON.stringify(value);
+      },
+    }, sourceState.currentId!))!;
+    expect(Object.keys(privateSchema.tableRowCounts)).toHaveLength(18);
+    expect(privateSchema.tableRowCounts["ops.actions"]).toBe(2);
     const manifest = {
+      privateSchema,
       migrationMarker: sourceState.currentId!,
       journalChecksum: sourceState.currentChecksum!,
       schemaChecksum: sourceState.schemaChecksum!,
@@ -100,7 +161,7 @@ describePostgres("platform recovery round trip", () => {
     const restoredPool = await freshDatabase(targetName);
     const existing = (await admin.query<{ rolname: string }>("SELECT rolname FROM pg_roles")).rows.map(row => row.rolname);
     const plan = planRoleBootstrap(globalsText,
-      { roles: [...PERMITTED_RESTORE_ROLES], migratorRole: decodeURIComponent(target().username), runtimeLoginRole: "explorers_runtime" },
+      { roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: manifest.migrationMarker, migratorRole, runtimeLoginRole: "explorers_runtime" },
       { existingRoles: existing });
     // The cluster already carries every role from the source migration, so nothing to create.
     expect(plan.create).toEqual([]);
@@ -123,7 +184,115 @@ describePostgres("platform recovery round trip", () => {
       rows: sourceState.appliedIds.length, currentId: manifest.migrationMarker, pending: [],
     });
     expect(assertRowCounts(await tableCounts(restoredPool), sourceCounts)).toBe(true);
-    await restoredPool.end();
+    await proveRestoredDatabase(restoredPool, { ...manifest, tableRowCounts: sourceCounts });
+    await expect(proveRestoredDatabase(restoredPool, { ...manifest, tableRowCounts: sourceCounts,
+      privateSchema: { ...privateSchema, tableRowCounts: { ...privateSchema.tableRowCounts, "ops.actions": 1 } },
+    })).rejects.toThrow(/ops.actions/);
+
+    const folder = mkdtempSync(join(tmpdir(), "platform-recovery-test-"));
+    const keyFile = join(folder, "fixture.json");
+    try {
+      writeFileSync(keyFile, JSON.stringify(keys), { mode: 0o600 });
+      const local = { environment: "local" as const, migratorRole };
+      await expect(quarantinePrivateRestore(restoredPool, { ...local, environment: "prod" }, keyFile)).rejects.toThrow(/environment/);
+      await expect(quarantinePrivateRestore(restoredPool, local, keyFile)).rejects.toThrow(/reconciliation/);
+      await expect(quarantinePrivateRestore(restoredPool, local)).rejects.toThrow(/key verification/);
+      expect((await restoredPool.query("SELECT count(*)::int AS n FROM ops.admin_sessions WHERE revoked_at IS NULL")).rows[0].n).toBe(0);
+      expect((await restoredPool.query("SELECT count(*)::int AS n FROM ops.auth_attempts")).rows[0].n).toBe(0);
+      expect((await restoredPool.query("SELECT receipt_state,preview_ciphertext FROM ops.actions WHERE id=$1", [preview.id])).rows)
+        .toEqual([{ receipt_state: "expired", preview_ciphertext: null }]);
+      expect((await restoredPool.query("SELECT receipt_state,preview_ciphertext FROM ops.actions WHERE id=$1", [pending.id])).rows)
+        .toEqual([{ receipt_state: "pending", preview_ciphertext: pending.value }]);
+
+      // The authority's simulated reconciliation occurs outside the drill.
+      await restoredPool.query(`UPDATE ops.actions SET receipt_state='rejected',completed_at=now(),preview_ciphertext=NULL WHERE id=$1`, [pending.id]);
+      await restoredPool.query(`INSERT INTO ops.job_runs(environment,job_key,state,started_at) VALUES ('test','fixture','running',now())`);
+      await expect(quarantinePrivateRestore(restoredPool, local, keyFile)).rejects.toThrow(/reconciliation/);
+      await restoredPool.query("UPDATE ops.job_runs SET state='failed',finished_at=now() WHERE job_key='fixture'");
+      await expect(quarantinePrivateRestore(restoredPool, local, keyFile)).resolves.toMatchObject({
+        sessionsRemaining: 0, attemptsRemaining: 0, previewsRemaining: 0, unreconciled: 0, keysVerified: true,
+      });
+
+      // Per-database ACLs are not included by pg_dump. Re-provision before
+      // verification and demonstrate the actual role still cannot read a pin.
+      await restoredPool.query(`REVOKE ALL ON DATABASE ${targetName} FROM PUBLIC`);
+      await restoredPool.query("REVOKE EXECUTE ON FUNCTION ops.expire_admin_attempts() FROM ops_retention");
+      await restorePrivateRoles(restoredPool, migratorRole);
+      await restorePrivateRoles(restoredPool, migratorRole);
+      const actor = await restoredPool.connect();
+      try {
+        for (const role of ["music_runtime","ops_reader","ops_command","ops_support","ops_retention"]) {
+          await actor.query(`SET ROLE ${role}`);
+          await expect(actor.query("SELECT * FROM ops.admin_grants")).rejects.toMatchObject({ code: "42501" });
+          await expect(actor.query("UPDATE ops.audit_events SET actor='system'")).rejects.toMatchObject({ code: "42501" });
+          if (role === "ops_retention") await actor.query("SELECT ops.expire_admin_attempts()");
+          else await expect(actor.query("SELECT ops.expire_admin_attempts()")).rejects.toMatchObject({ code: "42501" });
+        }
+      } finally { await actor.query("RESET ROLE"); actor.release(); }
+      await restoredPool.query("GRANT SELECT ON ops.admin_grants TO ops_reader");
+      await expect(restorePrivateRoles(restoredPool, migratorRole)).rejects.toThrow(/admin privilege/i);
+    } finally {
+      rmSync(folder, { force: true, recursive: true });
+      await restoredPool.end();
+    }
+  }, 600_000);
+
+  it("restores the real 0071 dump without ops, then migrates in quarantine and verifies both access boundaries", async () => {
+    const sourceName = `platform_recovery_0071_${process.pid}`;
+    const prior = loadMusicMigrations().filter(migration => migration.id < "0072");
+    const source = await freshDatabase(sourceName);
+    const migratorRole = target().username;
+    const roles = ["music_runtime", "app_enrichment_worker", "app_enrichment_worker_owner",
+      "app_enrichment_retention", "app_enrichment_retention_owner"];
+    const loginRole = `drill_prior_runtime_${process.pid}`;
+    const password = randomBytes(32).toString("base64url");
+    const manifest = await (async () => {
+      try {
+        const original = await migrateMusicDatabase(source, { migrations: prior, testOnlyExpectedIds: prior.map(migration => migration.id) });
+        expect(original.currentId).toBe("0071_explorers_samples");
+        expect((await source.query("SELECT to_regnamespace('ops') AS n")).rows[0].n).toBeNull();
+        expect(await capturePrivateSchema({ query: async sql => (await source.query(sql)).rows[0].row_counts },
+          original.currentId!)).toBeUndefined();
+        return {
+          migrationMarker: original.currentId!, journalChecksum: original.currentChecksum!,
+          schemaChecksum: original.schemaChecksum!, tableRowCounts: await tableCounts(source),
+          roles, migratorRole, runtimeLoginRole: loginRole,
+        };
+      } finally { await source.end(); }
+    })();
+    const globals = client("pg_dumpall", ["--globals-only", "--no-role-passwords"]);
+    expect(globals.status, globals.stderr).toBe(0);
+    const existingRoles = (await admin.query<{ rolname: string }>("SELECT rolname FROM pg_roles")).rows.map(row => row.rolname);
+    expect(planRoleBootstrap(globals.stdout.toString("utf8"), manifest, { existingRoles }).create).toEqual([]);
+    const dump = client("pg_dump", ["--format=custom", "--compress=9", "--dbname", sourceName]);
+    expect(dump.status, dump.stderr).toBe(0);
+    const targetName = `explorers_restore_drill_${randomBytes(4).toString("hex")}`;
+    const restored = await freshDatabase(targetName);
+    try {
+      const restore = client("pg_restore", ["--exit-on-error", "--single-transaction", "--dbname", targetName], dump.stdout);
+      expect(restore.status, restore.stderr).toBe(0);
+      await repairRestoreDeparseDrift(restored);
+      expect((await restored.query("SELECT to_regnamespace('ops') AS n")).rows[0].n).toBeNull();
+      const before = await proveRestoredDatabase(restored, manifest);
+      expect(before).toEqual({ rows: 71, currentId: "0071_explorers_samples",
+        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics"] });
+
+      await migrateRestoredForward(url(targetName), migratorRole);
+      const upgraded = await inspectMusicDatabase(restored);
+      expect(upgraded.ready).toBe(true);
+      expect(upgraded.schemaChecksum).toBe(manifest.schemaChecksum);
+      const proof = await quarantinePrivateRestore(restored, { environment: "local", migratorRole });
+      expect(proof).toMatchObject({ migrationMarker: "0074_super_admin_metrics", keysVerified: true, unreconciled: 0 });
+      await provisionMusicRuntimeLogin(restored, { loginRole, password });
+      await restorePrivateRoles(restored, migratorRole);
+      const runtime = new URL(url(targetName)); runtime.username = loginRole; runtime.password = password;
+      await expect(verifyMusicRuntimeDatabaseConnection({ connectionString: runtime.toString(), user: loginRole } as never,
+        migratorRole)).resolves.toBeUndefined();
+    } finally {
+      await restored.end();
+      await admin.query(`DROP DATABASE IF EXISTS ${targetName}`);
+      await admin.query(`DROP ROLE IF EXISTS ${loginRole}`);
+    }
   }, 600_000);
 
   it("refuses to restore into a populated namespace", async () => {
@@ -167,8 +336,8 @@ describePostgres("platform recovery round trip", () => {
     const owner = `drill_prod_migrator_${process.pid}`, login = `drill_runtime_${process.pid}`;
     await admin.query(`DROP ROLE IF EXISTS ${owner}`);
     await admin.query(`CREATE ROLE ${owner} NOLOGIN SUPERUSER`);
-    const name = `platform_recovery_forward_${process.pid}`;
-    (await freshDatabase(name)).end();
+    const name = `explorers_restore_drill_${randomBytes(4).toString("hex")}`;
+    await (await freshDatabase(name)).end();
     await admin.query(`ALTER DATABASE ${name} OWNER TO ${owner}`);
     const restored = new pg.Pool({ connectionString: url(name), max: 2 });
     restored.on("connect", connection => { connection.query(`SET ROLE ${owner}`).catch(() => undefined); });
@@ -183,7 +352,11 @@ describePostgres("platform recovery round trip", () => {
       expect((await ownerPool.query("SELECT DISTINCT r.rolname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_roles r ON r.oid=c.relowner WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f')")).rows)
         .toEqual([{ rolname: owner }]);
       const password = createHash("sha256").update(name).digest("base64url");
+      await expect(quarantinePrivateRestore(ownerPool, { environment: "local", migratorRole: owner })).resolves.toMatchObject({
+        migrationMarker: "0074_super_admin_metrics", sessionsRemaining: 0, keysVerified: true,
+      });
       await provisionMusicRuntimeLogin(ownerPool, { loginRole: login, password });
+      await restorePrivateRoles(ownerPool, owner);
       const runtime = new URL(url(name)); runtime.username = login; runtime.password = password;
       await expect(verifyMusicRuntimeDatabaseConnection({ connectionString: runtime.toString(), user: login } as never, owner)).resolves.toBeUndefined();
     } finally {
