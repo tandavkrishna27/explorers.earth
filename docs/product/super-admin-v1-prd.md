@@ -374,7 +374,7 @@ Commit each successful change with its append-only receipt. If recording fails, 
 
 ### Deliberately outside this release
 
-Self-service claims belong to the separate authentication plan. Defer profile merges, multiple owners, team administration, claim invitations, recommendation messages, bulk actions, financial operations, provider credentials and AI workflows. Keep scaled imports, full assisted onboarding, public badges and adding recommendations for others out of v1. See 27–28 for the public seeding and future outreach. Add Experiences, Explore, Saved and Trips when their access rules are ready.
+Self-service claims belong to the separate authentication plan. Defer profile merges, multiple owners, team administration, claim invitations, recommendation messages, bulk actions, financial operations, provider credentials and AI workflows. Keep scaled imports, full assisted onboarding, public badges and adding recommendations for others out of v1. See 27–28 for the separate phase two seeding extension and deferred outreach. Add Experiences, Explore, Saved and Trips when their access rules are ready.
 
 ### Smallest useful pilot
 
@@ -586,7 +586,7 @@ Account changes, expiry and lock clear private data. Guest preview uses actual p
 Open **Manage login** on the account. End user sessions under **Users**. Defer onboarding resets and assisted setup. Never impersonate an owner or replay sample creation.
 ## 27. Public profiles without a login
 
-> An unclaimed profile is visible to everyone once published. The founder can prepare and publish one profile at a time in v1. Phase two will define the wider seeding workflow, including Instagram as a potential source.
+> An unclaimed profile is visible to everyone once published. The founder can prepare and publish one profile at a time in v1. The phase two extension below adds externally prepared drafts and sourced recommendations.
 
 | Step | What happens |
 |---|---|
@@ -597,9 +597,41 @@ Open **Manage login** on the account. End user sessions under **Users**. Defer o
 | Claim | Self-service is owned by Identity. Super Admin handles assisted cases separately. Compare existing accounts, including blank accounts made at signup. Never silently merge or replace. Connect once if eligible. Preserve URL, QR, saved references, history and original attribution. |
 | After handover | Give the owner control over their own profile and content. Keep third-party recommendations with their authors. Recheck verification. A later disconnect never returns the account to public claimability. |
 
-### Scope for phase two
+### Phase two · External seeding and founder approval
 
-Keep any Instagram seeding source separate from sign-in proof. Record separate permission for media and keep ownership verification independent. Review sources and permissions before reuse. Defer imports, bulk workflows, automated identity matching and assisted onboarding. Private recommendations never create public profiles or messages.
+The [seeding implementation plan](../superpowers/plans/2026-12-15-super-admin-seeding.md) extends §27. It supersedes the earlier deferral of agent-prepared drafts and opportunity matching for this phase only. H4 remains the publication gate.
+
+**Scope.** Start with public adult influencers on Instagram, especially travel creators, and businesses and brands. Use the existing Personal, Creator and Business fields. Exclude minors, private people and uncertain cases. An external agent handles research and scheduling. Explorers supplies an MCP interface, field definitions, agent guidelines, review, settings and history. No in-app scraper, model subscription, scheduler, autonomous publication or automatic outreach.
+
+**Matching.** Keep the public Instagram profile URL on the reviewed profile. Store platform, normalized handle, source URL, observation time and a stable provider ID when available. Support TikTok as a separate namespace when enabled. Same names, similar handles across networks, renamed or recycled usernames and conflicting IDs require review. A suggested match to an existing account prevents duplicate creation until reviewed. A public handle is never proof of ownership. Keep sign-in and claim verification with Identity. Respect suppression and prior removal requests.
+
+**Submission.** An external routine may send daily drafts and changes for all eight categories, including complete lists, guide sections and references. Collect evidence per recommendation. Show public source links for the profile and each supported recommendation. Link to the relevant post when available. Do not infer endorsement from a visit, photo or mention. Exclude invented opinions, contact details, unlicensed media and copied captions. Keep internal notes private. Require source and rights review before publication.
+
+**Publication.** Preserve the current edition until the founder approves the exact next revision after a guest preview and comparison. MCP may request approval and report the result. Use a one-time link to a founder-only confirmation screen on the main site, with fresh founder authentication, bound to the reviewed revision. A link opens the review and cannot authorize a write. The scheduled agent cannot approve its own submissions. Decline, stale data, a competing claim, account restrictions or changed permissions must leave the public edition untouched. Publish eligible content on the normal URL with the unclaimed label, attribution, claim help, correction and removal options. Include eligible pages in discovery, search and sitemaps. Indexing is outside our control.
+
+**Handover.** A successful claim preserves approved content, links, QR and seeded origin. The new owner may edit or remove inherited content. Freeze all pending seed edits, revoke agent writes and keep recommendations made by others with their authors. A later disconnect never opens seeding or claiming again.
+
+### How opportunities work
+
+Count distinct eligible organic recommending accounts per target across currently public placements. One account counts once regardless of repeats or guide references. Exclude self-recommendations where known, private, removed, restricted, suppressed and seed-generated material, including inherited seed content. Exclude seeded accounts from the initial count. Recompute on eligibility changes. Record the current total, last update and evidence. An existing match routes to account review. A threshold creates one research suggestion only. Dropping below it pauses the suggestion without deleting a draft or changing a live page. Dismissals persist across reruns. An unresolved match goes to manual review.
+
+Proposed configurable defaults below. The first four categories generate opportunities first. Agents may submit content in all eight from day one.
+
+| Category | Initial trigger | What the signal means |
+|---|---|---|
+| People | 2 | Same platform identity. A name alone is insufficient. |
+| Places | 3 | Same Google Place ID for a location. Resolve a Maps link to that ID where supported. Hold ambiguous links or manual locations for review. |
+| Apps | 3 | Same verified store listing or canonical app URL. Review the developer independently. |
+| Products | 3 | Same identified product. Check brand separately from reseller and listing. |
+| Books | 5, later | A book may surface an author for research. Keep editions distinct until reconciled. |
+| Games | 5, later | Identify the game first. Separate studio from publisher. |
+| Movies & Shows | Later, initially off | Separate the work from cast, director and production company. |
+| Guides | Later, initially off | Count explicit direct guide recommendations separately when supported. Deduplicate referenced items across guides and lists. Never infer endorsement of the author. |
+
+**Branches.** One business profile may have several reviewed location links with a branch label, address, Maps destination and optional primary flag. A branch retains its own place ID, count, recommendations and map pin. Example — two accounts recommend the Indiranagar branch and one recommends Koramangala. Neither reaches three. A third distinct recommendation for Indiranagar creates one opportunity for that location. The founder can associate it with an existing brand or propose a business draft. Franchise, relocation and conflicting operator cases require explicit review. Removing a link preserves the place and recommendations. A location link confers no management rights.
+
+**Operations.** Seeding has Review queue, Opportunities and Run history. Settings has Seeding and Integrations → MCP. Show origin, current ownership, publication state, source, created and claim dates in Accounts. Report submissions, retries, duplicate matches, failures, approvals, published profiles, claim conversion and time to claim separately from organic growth. Keep agent access confined to seeding. Broader analytics through MCP is deferred.
+
 ## 28. Future invitations and recommendations
 
 > The founder deferred both message types. Design the tables now. V1 has no outreach controls, jobs, emailed claim links or recipient imports. Self-service claims belong to Identity. Help remains available for exceptions. Support replies remain available.

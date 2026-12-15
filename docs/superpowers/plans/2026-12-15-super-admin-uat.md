@@ -162,3 +162,12 @@ Keep the interactive pilot and combined walkthrough unchanged. This rehearsal us
 The first reload rehearsal lost **Retry verification**. With the revised 0080 reader, Chromium reloaded the record, retried the original verification, confirmed exactly one hide and one release and observed no external requests. The guest role independently confirmed the list was hidden through renewal and visible after release. The six suites for F2, S3, S5, S6, moderation and browser moderation passed all 38 checks on disposable PostgreSQL 15. The local regression runs passed 144 dashboard and Help tests, 20 browser tests and 962 server and contract tests. The web type check passed and the server stayed within its existing baseline of 137 diagnostics.
 
 These results cover the local fixture. Live ownership changes, production writes and founder sign-off remain outside this run.
+
+## Planned seeding acceptance
+
+Follow [SEED7](2026-12-15-super-admin-seeding.md). These cases have not run.
+
+- [ ] Prepare all eight categories from synthetic sources. Replay the daily job and verify one draft. Hold same-name and recycled-handle conflicts for review.
+- [ ] Check two branches with two plus one distinct accounts and then three plus one. Confirm one suggestion, no automatic business creation and no extra count for a repeat in a guide.
+- [ ] Open review from MCP. Reject agent approval. Confirm founder preview, changed edition rejection, attribution, guest links, QR, search eligibility and unpublish.
+- [ ] Race a claim against an update using fake Identity. Confirm the owner inherits approved content, can remove it and every later agent write fails. Verify no login is created during seeding.
