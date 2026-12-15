@@ -8,7 +8,7 @@ export type AuthKeys = {
   encryption: Record<string, string>;
   pins: Record<string, string>;
 };
-type Field = "admin_grants.verified_email_ciphertext" | "auth_attempts.verifier_ciphertext";
+type Field = "admin_grants.verified_email_ciphertext" | "auth_attempts.verifier_ciphertext" | "actions.preview_ciphertext" | "actions.explanation_ciphertext";
 
 function key(map: Record<string,string>, version: number) {
   if (!Number.isSafeInteger(version) || version <= 0 || version > 2147483647 ||

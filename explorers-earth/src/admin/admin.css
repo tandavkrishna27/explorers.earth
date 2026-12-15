@@ -197,6 +197,8 @@ kbd { margin-left: auto; border: 1px solid var(--line); border-radius: 5px; back
 dialog { width: min(440px, 94vw); max-width: 100vw; max-height: 94dvh; border: 0; border-radius: 18px; box-shadow: 0 24px 110px #10244833; padding: 0; color: var(--text); }
 dialog > div { padding: 24px; }
 dialog.review-dialog { width: min(540px, 94vw); }
+.decision-fields { padding: 0; border: 0; margin: 0; min-width: 0; }
+.decision-fields textarea { resize: vertical; }
 .review-dialog h3[data-initial-focus] { outline: none; }
 .review-dialog .record-link > span { min-width: 0; }
 dialog::backdrop { background: #14243c73; }

@@ -2965,6 +2965,27 @@
     },
     {
       "method": "POST",
+      "path": "/actions/preview",
+      "classification": "private-admin-decisions",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/actions/commit",
+      "classification": "private-admin-decisions",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/actions/:requestKey",
+      "classification": "private-admin-decisions",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
       "path": "/holds/query",
       "classification": "private-admin-records",
       "source": "tunes/server/admin/auth/requireFounder.ts",
@@ -3155,6 +3176,27 @@
     {
       "method": "ALL",
       "path": "/inspections/media",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/actions/preview",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/actions/commit",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/actions/:requestKey",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57

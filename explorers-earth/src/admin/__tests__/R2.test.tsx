@@ -1,6 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { alex, group, openApp, river, session } from './fixtures';
+import { alex, at, group, openApp, river, session } from './fixtures';
 afterEach(() => vi.unstubAllGlobals());
 it('keeps six account tabs and opens the login as a separate record', async () => {
   openApp('/accounts/' + river.id);
@@ -48,4 +48,50 @@ it('distinguishes incomplete coverage from a content search with no matches', as
   openApp('/content', { '/content/query': { ...group([]), restrictedCount: null, coverage: 'partial' } });
   expect(await screen.findByText(/Some records are missing/)).toBeVisible();
   expect(screen.queryByText(/No matching content/)).toBeNull();
+});
+
+const ticket = {
+  id: '4ea826b8-166c-41d6-a83b-2f4332e9dd08', status: 'waiting', type: 'technical', priority: 'normal',
+  source: 'dashboard', subject: 'Library question', receivedAt: at, updatedAt: at, firstReviewDueAt: at,
+  name: alex.name, email: alex.email, userId: alex.id, accountId: river.id, threadCount: 1, version: '1',
+  messages: [{ kind: 'requester', at, body: 'My saved list is missing' }], related: [],
+};
+const support = {
+  '/session': { ...session, capabilities: [...session.capabilities, 'support'] },
+  '/inbox': { ...group([ticket]), needsReviewCount: 1 }, ['/inbox/' + ticket.id]: ticket,
+};
+
+it.each([['View account', 'River Club'], ['View user', 'Alex Rivera']])(
+  'returns from %s to the same thread, draft and queue without storing private details in router state', async (link, heading) => {
+    openApp('/inbox?status=waiting', support);
+    fireEvent.click(await screen.findByRole('link', { name: /Library question/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: /Private note/ }), { target: { value: 'Internal draft' } });
+    fireEvent.click(screen.getByRole('link', { name: link }));
+    await screen.findByRole('heading', { name: heading });
+    const expected = '/super-admin/inbox/' + ticket.id + '?status=waiting';
+    expect(screen.getByRole('link', { name: 'Back to message' })).toHaveAttribute('href', expected);
+    const state = location.href + JSON.stringify(history.state);
+    for (const value of [ticket.subject, ticket.email, ticket.messages[0].body, 'Internal draft']) expect(state).not.toContain(value);
+    fireEvent.click(screen.getByRole('link', { name: 'Activity' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back to message' }));
+    expect(await screen.findByRole('textbox', { name: /Private note/ })).toHaveValue('Internal draft');
+    expect(location.pathname + location.search).toBe(expected);
+    fireEvent.click(screen.getByRole('link', { name: 'Back to results' }));
+    await screen.findByRole('heading', { name: 'Inbox' });
+    expect(location.search).toBe('?status=waiting');
+  },
+);
+
+it('drops invalid support return destinations and keeps the ordinary directory link', async () => {
+  openApp('/users/' + alex.id, support);
+  await screen.findByRole('heading', { name: alex.name });
+  for (const message of [
+    { id: '//example.invalid/redirect', status: 'waiting' },
+    { id: ticket.id, status: 'open&unexpected=1' },
+  ]) {
+    history.pushState({ usr: { message } }, '', location.href);
+    fireEvent.popState(window, { state: history.state });
+    expect(screen.queryByRole('link', { name: 'Back to message' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back to results' })).toHaveAttribute('href', '/super-admin/users');
+  }
 });

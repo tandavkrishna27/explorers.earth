@@ -5,7 +5,7 @@ import type { QueueQuery, QueueStatus, Summary } from '../../../../tunes/shared/
 import { Coverage, Notice, Pages, Refresh, ResultLink } from '../Common';
 import { label, usePages, utc } from '../ui';
 import { SessionContext } from '../session';
-import { threadPath, useQueue } from './queue';
+import { queueStatus, threadPath, useQueue } from './queue';
 import { Pending } from '../metrics/parts';
 import { age } from '../metrics/format';
 import { Thread } from './Thread';
@@ -85,8 +85,7 @@ export function Inbox() {
   const {pathname,search} = useLocation();
   const enabled = useSupport();
   const requested = new URLSearchParams(search).get('status');
-  const status = [...Object.keys(tabs),'new','in_review','all'].find(key => key === requested) as QueueStatus | undefined;
-  const active = status ?? 'needs_review';
+  const active = queueStatus(requested) ?? 'needs_review';
   const id = /^\/inbox\/([a-f0-9-]{36})\/?$/i.exec(pathname)?.[1];
   if (!enabled) return disabled;
   if (id) return <Thread key={id} id={id} status={active} back={queuePath(active)}/>;

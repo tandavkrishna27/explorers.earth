@@ -20,9 +20,20 @@ export type ActionType =
   | "publish_unclaimed" | "unpublish_unclaimed" | "correct_unclaimed" | "remove_unclaimed"
   | "verify" | "revoke_verification";
 
-// Populate with a command's validated change fields only when its handler
-// ships. Until then ActionPayload and DecisionRequest are uninhabitable.
-type EnabledChanges = {};
+type EnabledChanges = {
+  edit_profile: {displayName:string; bio:string|null};
+  change_type: {accountType:import("./records").AccountType};
+  change_handle: {handle:string};
+  verify: {};
+  revoke_verification: {};
+};
+export type DecisionPreview = {
+  requestKey:string;
+  previewId:string;
+  expiresAt:string;
+  confirmation:string;
+  summary:string;
+};
 type EnabledAction = keyof EnabledChanges & ActionType;
 export type ActionPayload<K extends EnabledAction = EnabledAction> =
   K extends EnabledAction ? { type: K } & EnabledChanges[K] : never;

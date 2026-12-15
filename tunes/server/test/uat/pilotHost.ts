@@ -13,6 +13,7 @@ import { workspaceEndpoints } from "../../admin/workspace";
 import { pin, seal } from "../../admin/auth/keys";
 import { adminApi } from "../../admin/auth/attempts";
 import type { GoogleProvider } from "../../admin/auth/google";
+import type { SupportKeys } from "../../application/supportCrypto";
 import type { workspaceDatabase } from "../admin/workspaceDatabase";
 
 const bundle=resolve("../explorers-earth/dist/super-admin");
@@ -80,7 +81,11 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean){
+export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys){
+  const combined=decisions && !!supportKeys;
+  if(manual && (decisions !== !!supportKeys || process.env.EE_ADMIN_WALKTHROUGH !== (combined ? "combined" : "interactive"))) {
+    throw Error("Explicit matching walkthrough mode required");
+  }
   if(process.env.NODE_ENV!=="test"||!process.env.MUSIC_C10_STANDALONE_POSTGRES_CONTAINER_ID||
     process.env.MUSIC_C10_STANDALONE_POSTGRES_ACK!=="C10_LABELED_LOCAL_PG15")throw Error("Disposable test database required");
   const {chromium}=project("playwright") as typeof import("../../../../explorers-earth/node_modules/playwright");
@@ -109,7 +114,7 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
     mkdirSync(review,{recursive:true});
     writeFileSync(resolve(review,"pilot-"+id+".json"),JSON.stringify({
       phase,at:new Date().toISOString(),revision:process.env.MUSIC_C10_STANDALONE_POSTGRES_COMMIT,
-      synthetic:true,minutes:60,
+      synthetic:true,minutes:60,mode:combined?"combined":"interactive",
     })+"\n");
   };
   async function close(){
@@ -126,11 +131,13 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
     const config=parseConfig({origin,keys,creatorClientId:"ordinary",clientId:"admin",clientSecret:"test-only",
       reader:"postgresql://ops_reader_login:demo@postgres:5432/fixture",
       command:"postgresql://ops_command_login:distinct@postgres:5432/fixture",
-      capabilities:["records","analytics","operations","audit","privateInspection"]});
+      supportKeys, capabilities:["records","analytics","operations","audit","privateInspection",
+        ...(decisions ? ["decisions"] : []),...(supportKeys ? ["support"] : [])]});
     const html=readFileSync(resolve(bundle,"index.html"));
     const revision=process.env.MUSIC_C10_STANDALONE_POSTGRES_COMMIT;
     if(!revision||!/^[a-f0-9]{40}$/.test(revision))throw Error("Expected a test commit");
     const welcome=readFileSync(resolve(import.meta.dirname,"pilot-guide.html"),"utf8")
+      .replace('data-combined="no"',combined?'data-combined="yes"':'data-combined="no"')
       .replace("Local preview</small>","Build "+revision.slice(0,12)+" · Run "+id.slice(0,8)+"</small>");
     app.use((req,res,next)=>{
       res.set({"Cache-Control":"private, no-store","Referrer-Policy":"same-origin","X-Content-Type-Options":"nosniff",

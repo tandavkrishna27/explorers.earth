@@ -1,3 +1,4 @@
+import { createDecisions } from "./decisions";
 import type { Pool } from "pg";
 import { createInbox } from "./inbox";
 import { localAdminMedia, productionAdminMedia } from "./records/media";
@@ -12,6 +13,7 @@ export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoin
   configureRecordReads({publicOrigin:config.origin,privateInspection:has("privateInspection"),
     media:config.mediaS3?productionAdminMedia(config.mediaS3):config.mediaRoot?localAdminMedia(config.mediaRoot):undefined});
   const routes=[
+    ...(has("decisions")?createDecisions(command,config.keys).endpoints:[]),
     ...(has("support")&&config.supportKeys?createInbox(command,config.supportKeys).endpoints:[]),
     ...recordEndpoints.filter(e=>has("records")&&(!e.path.startsWith("/inspections")||has("privateInspection"))),
     ...metricEndpoints.filter(e=>e.path==="/operations"?has("operations"):e.path==="/today"?

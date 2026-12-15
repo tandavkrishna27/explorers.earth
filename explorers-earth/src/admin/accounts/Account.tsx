@@ -5,6 +5,7 @@ import type { AccountRecord, PrivateProfile } from '../../../../tunes/shared/adm
 import { AccountControls, ManageLogin } from '../ManageLogin';
 import { ProfileActions } from '../ProfileActions';
 import { AccountMessages } from '../support/Inbox';
+import { useMessageOrigin } from '../support/queue';
 import { Avatar, Breadcrumbs, Facts, Notice, Refresh, Waiting } from '../Common';
 import { Content } from '../Content';
 import { RestrictionSummary } from '../HoldReviews';
@@ -23,11 +24,13 @@ function SavedProfile({ inspectionId }: { inspectionId: string }) {
     {result.data ? <SavedValues values={result.data} inspectionId={inspectionId} /> : <Waiting resource={result} />}</section>;
 }
 
-function Overview({ record, retry, inspectionId }: { record: AccountRecord; retry: () => void; inspectionId?: string }) {
+function Overview({ record, retry, inspectionId, refresh }: {
+  record: AccountRecord; retry: () => void; inspectionId?: string; refresh: (message: string) => void;
+}) {
   return <div className="columns">
     <div className="stack">
       <section className="panel stack">
-        <div className="between"><h2>Profile</h2><ProfileActions record={record} /></div><p className="prose">{record.bio || 'No public biography available.'}</p>
+        <div className="between"><h2>Profile</h2><ProfileActions record={record} inspecting={!!inspectionId} refresh={refresh} /></div><p className="prose">{record.bio || 'No public biography available.'}</p>
         <Facts rows={[['Language', record.locale], ['Verification', record.verified ? 'Verified' : 'Unverified']]} />
         <div className="row">{record.categories.map(c => <span className="badge" key={c.category}>
           {categories[c.category]} · {c.isPublic ? 'Public' : 'Private'}
@@ -63,18 +66,28 @@ export function Account() {
   const path = '/accounts/' + encodeURIComponent(id);
   const result = useRead<AccountRecord>(path);
   const record = result.data;
+  const [changeMessage, announce] = useState('');
+  function refresh(message: string) {
+    announce(message);
+    result.retry();
+  }
   const inspectable = !tab || tab === 'content' || tab === 'account';
   const inspection = useInspection(id, !!record && inspectable);
   const inspectionId = inspection.scope?.id;
   const [origin] = useMemory('origin:' + (itemId ? path + '/' + relative : path), '');
-  const parent = origin || (itemId ? path + '/content' : '/accounts');
+  const message = useMessageOrigin();
+  const parent = message?.path || origin || (itemId ? path + '/content' : '/accounts');
+  const back = message ? 'Back to message' : origin.startsWith('/content?reviews=') ? 'Back to reviews'
+    : itemId ? 'Back to content' : 'Back to results';
 
   return <div className="stack">
     <div className="between">
       {record ? <Breadcrumbs name={record.name} origin={origin} path={path} /> : <span>Users &amp; accounts</span>}
       <Refresh at={result.updated} retry={result.retry} />
     </div>
-    <div className="record-back"><Link className="row" to={parent}><ArrowLeft size={16} />{origin?.startsWith('/content?reviews=') ? 'Back to reviews' : itemId ? 'Back to content' : 'Back to results'}</Link></div>
+    <div className="record-back"><Link className="row" to={parent}><ArrowLeft size={16} />{back}</Link></div>
+    {changeMessage && <div className="between panel"><p role="status">{changeMessage}</p>
+      <button className="quiet" onClick={() => announce('')}>Dismiss</button></div>}
     {!record ? <Waiting resource={result} /> : <>
       <div className="between">
         <div className="row record-title">
@@ -87,10 +100,10 @@ export function Account() {
         {inspectable && <InspectionBanner accountId={id} inspection={inspection} />}
       </div>
       <nav className="tabs" aria-label="Account sections">
-        {Object.entries(tabs).map(([key, text]) => <NavLink key={key} end={!key} to={key ? path + '/' + key : path}>{text}</NavLink>)}
+        {Object.entries(tabs).map(([key, text]) => <NavLink key={key} state={message?.state} end={!key} to={key ? path + '/' + key : path}>{text}</NavLink>)}
       </nav>
       <div key={inspectionId ?? 'guest'}>
-        {!tab ? <Overview record={record} retry={result.retry} inspectionId={inspectionId} />
+        {!tab ? <Overview record={record} retry={result.retry} inspectionId={inspectionId} refresh={refresh} />
           : tab === 'content' ? itemId ? <ItemDetail accountId={id} type={kind} id={itemId} inspectionId={inspectionId} />
             : inspectionId ? <ScopedLibrary id={id} inspectionId={inspectionId} /> : <Content accountId={id} />
           : tab === 'links' ? <Links record={record} />

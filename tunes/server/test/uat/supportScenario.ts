@@ -1,0 +1,56 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import pg from "pg";
+import { createSupport } from "../../application/support";
+import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
+import type { workspaceDatabase } from "../admin/workspaceDatabase";
+
+type Fixture = ReturnType<ReturnType<typeof workspaceDatabase>>;
+
+// Submit through the same restricted requester service as the public app.
+// The browser receives neither the requester login nor the test support keys.
+export async function supportScenario({db,fixture}:Fixture) {
+  const url = new URL(validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? ""));
+  url.pathname = "/" + (await db.query("SELECT current_database() AS name")).rows[0].name;
+  url.username = "ops_support_login";
+  url.password = randomBytes(32).toString("base64url");
+  const keys = {environment:"test" as const,encryptionVersion:8,encryption:{8:randomBytes(32).toString("hex")}};
+  const pool = new pg.Pool({connectionString:url.href,max:2});
+  const support = createSupport({pool,keys,origin:"https://test.invalid",bindingKey:randomBytes(32).toString("hex"),inbox:true,intake:true});
+
+  async function signedIn(userId:string) {
+    const caller = {userId,sessionToken:randomUUID()};
+    await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$1,'google',$1,now()) ON CONFLICT (id) DO NOTHING",[userId]);
+    await db.query("INSERT INTO auth_session(id,token,user_id,expires_at,updated_at) VALUES ($1,$2,$1,now()+interval '1 hour',now())",
+      [userId,caller.sessionToken]);
+    const {intent} = await support.context(caller,"dashboard");
+    return {caller,intent};
+  }
+  async function close() {
+    await pool.end();
+    await db.query("DROP ROLE ops_support_login");
+  }
+
+  await db.query("CREATE ROLE ops_support_login LOGIN INHERIT PASSWORD '"+url.password+"'");
+  try {
+    await db.query("GRANT ops_support TO ops_support_login");
+    await db.query("INSERT INTO account_presentation(account_id) VALUES ($1) ON CONFLICT (account_id) DO NOTHING",[fixture.linked]);
+    const creator = await signedIn(fixture.creator);
+    const unrelated = await signedIn(fixture.emptySignup.userId);
+    const complaint = {topic:"complaint",subject:"Missing reading list",body:"My club listing disappeared."};
+    const {reference} = await support.submitTicket(creator.caller,creator.intent,{...complaint,requestKey:randomUUID()});
+    // A contact message alone is not proof. Supply a separately verified account
+    // association only for the signed-in ticket, as in the S2 integration fixture.
+    const primary = await db.query("UPDATE ops.tickets SET target_type='account',target_id=$2 WHERE reference=$1 RETURNING id",
+      [reference,fixture.linked]);
+    const visitor = {guest:randomBytes(32).toString("base64url")};
+    const {intent} = await support.context(visitor,"contact");
+    const report = {topic:"feedback",subject:"Guest reading list report",body:"Guest-only details",email:"guest@example.invalid"};
+    const submitted = await support.submitTicket(visitor,intent,{...report,requestKey:randomUUID(),link:"/river-club"});
+    const guest = await db.query("SELECT id FROM ops.tickets WHERE reference=$1",[submitted.reference]);
+    return {
+      keys,close,primary:{...complaint,id:primary.rows[0].id as string},guest:{...report,id:guest.rows[0].id as string},
+      reader:()=>support.readThread(creator.caller,creator.intent,reference),
+      other:()=>support.readThread(unrelated.caller,unrelated.intent,reference),
+    };
+  } catch (error) { await close(); throw error; }
+}

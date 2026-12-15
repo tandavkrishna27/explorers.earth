@@ -164,14 +164,15 @@ function Conversation({ ticket }: {ticket:FounderThread}) {
 }
 
 function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
+  const state = { message: { id: ticket.id, status } };
   return <aside className="stack s-side">
     <section className="panel stack tight">
       <h2>Requester</h2>
       <strong>{ticket.name || 'No name recorded'}</strong>
       <p>{ticket.email || 'No email recorded'}</p>
       <div className="row">
-        {ticket.userId && <Link to={'/users/'+encodeURIComponent(ticket.userId)}>View user</Link>}
-        {ticket.accountId && <Link to={'/accounts/'+encodeURIComponent(ticket.accountId)}>View account</Link>}
+        {ticket.userId && <Link state={state} to={'/users/'+encodeURIComponent(ticket.userId)}>View user</Link>}
+        {ticket.accountId && <Link state={state} to={'/accounts/'+encodeURIComponent(ticket.accountId)}>View account</Link>}
       </div>
       <small>Check the account relationship independently of the supplied contact details.</small>
     </section>

@@ -68,7 +68,7 @@
   }
 </style>
 </head>
-<body>
+<body data-combined="no">
 <header><div>
   <strong class="brand">
     <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -85,7 +85,7 @@
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" style="color:inherit" stroke="currentColor" stroke-width="1.8"><path d="M3 13 13 3M3 3h10v10"/></svg>
       </a>
     </div>
-    <p>All data is fictional. Sign-in is simulated. QR codes point to the local test origin and do not open live pages. Inbox and live ownership changes are off.</p>
+    <p id="scope">All data is fictional. Sign-in is simulated. QR codes point to the local test origin and do not open live pages. Inbox and live ownership changes are off.</p>
     <p>Keep this tab open. Links open in a new tab. The rehearsal ends after 60 minutes or when you close the browser.</p>
   </section>
   <section aria-labelledby="checks">
@@ -157,12 +157,37 @@ const checks = [
     links: [['Analytics', 'analytics'], ['Operations', 'operations'], ['Audit', 'audit']]
   }
 ];
+if (document.body.dataset.combined === 'yes') {
+  document.querySelector('#title').textContent = 'Combined Super Admin walkthrough';
+  document.querySelector('#scope').textContent = 'All data and Google sign-in are simulated. Inbox and profile changes affect this temporary workspace only. QR codes stay local. Login transfers, claims, deletion and live outreach are off.';
+  checks[1].steps[3] = 'Open Inbox and find both new requests. Today should show two investigations before you begin the support check.';
+  checks.push({
+    title: 'Support and follow-ups',
+    steps: [
+      'Open Missing reading list. Check the complaint, open Alex Rivera and River Club, then use Back to message to return to the same thread.',
+      'Start review, save a private note and preview a reply. Confirm the recipient before sending. In Guest reading list report, check that a direct reply is unavailable.',
+      'Choose Waiting on the complaint. Schedule a follow-up a few minutes ahead in UTC. Check Follow-ups and return to Today after the deadline. Resolve the ticket and reopen it.'
+    ],
+    expected: 'The note is private. Replies stay with the signed-in requester. Guest contact details stay separate. This check starts with two submitted requests and covers the founder side of support.',
+    links: [['Inbox', 'inbox'], ['Today', '']]
+  }, {
+    title: 'Profile changes',
+    steps: [
+      'Open River Club and choose Review profile. A recent username change prevents another rename. Check that the linked login stays unchanged.',
+      'Open Mira Reads. Edit the profile, choose a reason, preview the result and cancel. Repeat and enter the current username to apply the change.',
+      'Try internal verification, then change account type. Compare Personal, Creator and Business. Review any verification change. Try a username change last, then review Audit.'
+    ],
+    expected: 'Only reviewed test changes take effect. Incorrect confirmation does not apply a change. If verification expires, sign in again. Keep ownership changes and untested cases marked as pending or blocked.',
+    links: [['Accounts', 'accounts'], ['Audit', 'audit']]
+  });
+}
+document.querySelector('progress').max = checks.length;
 const records = [];
 const format = date => date.toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
 function recount() {
   const done = records.filter(row => row.result.value !== 'Pending').length;
   document.querySelector('progress').value = done;
-  document.querySelector('#count').textContent = done + ' of 5 reviewed';
+  document.querySelector('#count').textContent = done + ' of ' + checks.length + ' reviewed';
 }
 for (const [index, check] of checks.entries()) {
   const id = 'U0' + (index + 1);
@@ -200,7 +225,7 @@ for (const [index, check] of checks.entries()) {
 }
 recount();
 document.querySelector('#download').addEventListener('click', () => {
-  const summary = ['Explorers.earth Super Admin', 'Founder walkthrough · Local synthetic rehearsal',
+  const summary = ['Explorers.earth Super Admin', (document.body.dataset.combined === 'yes' ? 'Combined founder walkthrough' : 'Founder walkthrough') + ' · Local synthetic rehearsal',
     document.querySelector('#build-ref').textContent, 'Exported ' + format(new Date()), 'Observations only. Release approval is pending.'];
   for (const row of records) {
     summary.push('', row.id + ' · ' + row.check.title + ' · ' + row.result.value,

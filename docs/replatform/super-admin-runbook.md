@@ -33,6 +33,34 @@ sh deploy/nginx/validate-offline.sh
 
 The [browser scenarios](../../explorers-earth/e2e/admin/dashboard.pw.ts) use synthetic responses to exercise the built interface at five viewport widths. The [HTTPS rehearsal](../../tunes/server/test/uat/workspace.integration.test.ts) runs the real private Express routes with restricted PostgreSQL logins and a local identity double. The local UAT command must run both browser scenarios and the data check. Treat a skipped browser suite as missing evidence. Run the broad application and operating-system checks from the [test matrix](../superpowers/plans/2026-12-14-super-admin-v1-tests.md) before promotion.
 
+## Combined founder review
+
+Use `npm --prefix tunes run admin:combined` from the repository root for the seven-check review. It builds the private entry and starts one local HTTPS workspace on a fresh disposable PostgreSQL 15 instance. The window closes after the rehearsal. Save the guide notes before closing. The original `admin:walkthrough` command still opens the five read-only checks. Neither launcher uses real Google credentials, sends external mail or grants production access.
+
+1. Complete the five read checks first. Use **Different account** to check denial and **Test founder** for the workspace. Check Today before working on either ticket.
+2. Open **Missing reading list**, review the account and user, then choose **Back to message**. Check the status filter. Save an internal note, preview a reply, set a follow-up, resolve and reopen. A guest report cannot authorize an account link or a private reply.
+3. Use **Mira Reads** for profile edits. Try cancel and a wrong username before confirming. Check History after applying. Change the username last. River Club already has a cooldown. If recent verification is required, lock and sign in again before starting a fresh review.
+4. Keep unsupported rows marked blocked. Record any missed result alongside its fixture, build and step. Re-run with a fresh fixture to reset all changes.
+
+### Operational boundaries
+
+- The test-only decisions capability requires the records and audit capabilities, a loopback origin, a test grant and a live founder session. It is absent in the default workspace. Production configuration rejects it. Every command uses a server-issued preview and the current username. Session validity suffices for display name and plain biography changes. Type, username and verification changes also require Google verification within five minutes.
+- Profile changes require a connected, complete, active, guest-visible account. Rich biographies cannot be overwritten with plain text. A username change uses the creator lock order and 30-day hold. Verification is internal. It follows a reviewed admin display-name or bio edit. Any ordinary owner save that changes the revision requires another review, even if the owner restores the prior values.
+- In an interrupted submission choose **Check status**. The UI preserves the key through in-app navigation only. After a full reload, inspect Audit and the current record before creating a new request. Never retry an unknown outcome with a new key. Frozen previews are cleared on completion, expiry or shutdown. Optional explanations use a separate encrypted field with a 30-day cleanup deadline in this rehearsal.
+- The requester service supplies synthetic tickets. The signed-in account association is a verified fixture. A guest-supplied URL cannot establish ownership. Public intake, real delivery, ownership transfers, unclaimed publishing, moderation writes and lifecycle changes remain outside this candidate.
+
+### Repeat the release checks
+
+Run these sequentially after the pinned dependencies and local prerequisites above are available. The restore suite needs its own cluster to exercise missing-role creation. Preserve the existing production recovery receipt.
+
+```sh
+npm --prefix tunes run test:admin-db -- server/test/explorers/platform-recovery.integration.test.ts
+npm --prefix tunes run test:admin-db -- server/test/admin/decisions.integration.test.ts server/test/admin/F2.integration.test.ts server/test/admin/F3.integration.test.ts server/test/admin/Q1.forward.integration.test.ts
+npm --prefix tunes run test:admin-uat
+```
+
+Stop if any scenario skips, the public checksum changes, or a prior binary accepts the forward probe. A local pass does not establish host rollback, real sign-in, backup freshness, deployment identity or founder acceptance. Keep the read pilot separate and the command routes disabled on every real host.
+
 ## Open the local founder walkthrough
 
 From the repository root, run `npm --prefix tunes run admin:walkthrough` with the same local prerequisites as the automated rehearsal. Keep the checkout on one commit until the window closes. The launcher validates a fresh dashboard build, uses the disposable PostgreSQL 15 runner, and opens an isolated Chromium window. No Google account or website credentials are needed.

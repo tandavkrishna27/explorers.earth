@@ -204,16 +204,19 @@ export function runGuestVisibilityTests(ambient: NodeJS.ProcessEnv=process.env, 
 
 // Keep the manual switch outside the filtered child environment. Standard
 // integration and CI runs cannot open a visible browser via ambient values.
-export function runFounderWalkthrough(ambient:NodeJS.ProcessEnv=process.env,deps=defaults){
-  return runAdminIntegration(["server/test/uat/interactive.integration.test.ts"],ambient,{
+export function runFounderWalkthrough(ambient:NodeJS.ProcessEnv=process.env,deps=defaults,
+  mode:"interactive"|"combined"="interactive"){
+  const fixture=mode==="combined"?"server/test/uat/combined.integration.test.ts":"server/test/uat/interactive.integration.test.ts";
+  return runAdminIntegration([fixture],ambient,{
     ...deps,
-    run:(command,environment,options)=>deps.run(command,{...environment,EE_ADMIN_WALKTHROUGH:"interactive"},options),
+    run:(command,environment,options)=>deps.run(command,{...environment,EE_ADMIN_WALKTHROUGH:mode},options),
   });
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
   const result = args.length===1 && args[0]==="--walkthrough" ? runFounderWalkthrough()
+    : args.length===1 && args[0]==="--combined" ? runFounderWalkthrough(process.env,defaults,"combined")
     : args.length===1 && args[0]==="--visibility" ? runGuestVisibilityTests() : runAdminIntegration(args);
   result.then(code => { process.exitCode = code; }).catch(error => {
     console.error(error instanceof InputError ? error.message

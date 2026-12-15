@@ -374,10 +374,12 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/admin/Audit.tsx
 !explorers-earth/src/admin/Common.tsx
 !explorers-earth/src/admin/Content.tsx
+!explorers-earth/src/admin/DecisionReview.tsx
 !explorers-earth/src/admin/HoldReviews.tsx
 !explorers-earth/src/admin/InspectionBanner.tsx
 !explorers-earth/src/admin/ManageLogin.tsx
 !explorers-earth/src/admin/ProfileActions.tsx
+!explorers-earth/src/admin/ProfileEditor.tsx
 !explorers-earth/src/admin/Search.tsx
 !explorers-earth/src/admin/Settings.tsx
 !explorers-earth/src/admin/Shell.tsx
@@ -412,6 +414,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/admin/support/queue.ts
 !explorers-earth/src/admin/support/support.css
 !explorers-earth/src/admin/ui.ts
+!explorers-earth/src/admin/useDecision.ts
 !explorers-earth/src/assets/avatar.avif
 !explorers-earth/src/assets/icons/AddIcon.tsx
 !explorers-earth/src/assets/icons/Analytics.tsx

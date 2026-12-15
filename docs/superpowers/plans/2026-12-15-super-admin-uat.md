@@ -8,6 +8,29 @@
 
 The founder requested one joint review after all three phases. Engineering runs U01–U05 during Phase 1 and continues with the applicable Phase 2 and 3 checks independently. During the joint session, revisit the core read paths alongside the supported operations and recovery checks on the same candidate. Keep unapproved live ownership changes disabled. Mark any unavailable scenario as blocked and leave the founder decision pending until reviewed.
 
+### Phase 2 and Phase 3 engineering review · 15 December 2026
+
+The [combined review command](../../replatform/super-admin-runbook.md#combined-founder-review) gives the founder one disposable session for the five read checks, two support messages and account changes. Use **Test founder**. No human sign-off has been recorded.
+
+- **Support** uses the requester service, a fixture-approved account association and the real private browser entry. Check **Back to message** from the user and account, queue filters, notes, replies, follow-up, overdue work on Today and reopening. Public form delivery is outside this rehearsal.
+- **Accounts** use a preview, exact username and matching receipt. Test owner edits, stale sessions, two submissions, missing audit writes and lost replies. Owner revisions invalidate verification. The ordinary creator schema and login remain separate.
+- **Recovery** runs on a separate fresh cluster to prove missing-role creation. A first attempt changed the public checksum. The replacement uses private projections only. The six isolated recovery checks passed, including the 0071 restore and upgrade. The older production receipt remains unchanged and cannot qualify 0079.
+- **Open gates** include the Identity decision, command-specific moderation checks, seeding, account-only deletion, actual Google sign-in, production backup evidence, host rollback, founder review and release authorization. A successful local run leaves these open.
+
+#### Local evidence for 0079
+
+| Check | Result |
+|---|---|
+| Server contracts, security and selected application regressions | 950 passed in 53 files |
+| Dashboard and support components | 122 passed in 14 files |
+| Built dashboard Playwright suite | 20 passed |
+| PostgreSQL 15 and HTTPS | 53 passed in 10 files, including 15 decision cases, six UAT scenarios, F2, F3 and the forward probe |
+| Separate fresh-cluster recovery | Six passed with no skips |
+| Selected simulated deployment checks | Upgrades from 0022 and 0078 passed. The 0078 ledger retained its history and refused an incompatible rollback. The full deployment suite was outside this run. |
+| Type checks | Dashboard passed. The server baseline comparison passed with 137 existing diagnostics. |
+
+The combined session uses a simulated identity provider. The checks above are engineering evidence. Leave founder acceptance pending.
+
 ### Phase 1 engineering review · 15 December 2026
 
 Use the built private entry and the local HTTPS pilot with disposable PostgreSQL 15. The guided run in `tunes/server/test/uat/interactive.integration.test.ts` includes `reviewDailyWork.ts`. Synthetic Google responses and local records exercise the screens without changing a real user or grant.
@@ -89,8 +112,9 @@ Copy this row for each case in each rehearsal. Link the automated evidence and t
 | U02 and U04 · restriction review | Local HTTPS, PostgreSQL 15 and migration 0078 | 15 Dec 2026 · automated | Opened a due private list from Today, checked the scoped inspection and closed it. Desktop and mobile checks covered filtering, retry, return focus and linked records. | Partial | Repeat with founder and candidate | Pending |
 | U04 | Synthetic inspection and audit | 15 Dec 2026 · automated | Verified the private reading list was hidden, visible for the selected purpose and hidden again after ending inspection. Also tested withdrawal during a pending response. History coverage depends on source events. | Partial | Compare with guest and owner views | Pending |
 | U05 | Known analytics fixtures | 15 Dec 2026 · automated | Verified 843 views and 178 QR views for seven completed UTC days, 2,223 and 470 for thirty. Checked filters, geography, retention, job status and stale inputs. Real feed and capacity evidence outstanding. | Partial | Reconcile against qualified deployment | Pending |
-| U06 | Optional isolated build | 15 Dec 2026 · automated | Signed-in and guest requests, linked reporters, replies, notes, appeal and erasure checks. Full deployment and founder walkthrough outstanding. | Partial | Keep out of read pilot | Pending |
-| U07–U10 | Post-pilot gates | — | Mutating handlers remain unavailable. Require the reviewed command protocol, Identity contract, public enforcement and lifecycle separation as applicable. | Blocked | See implementation dependencies | Pending |
+| U06 | Local HTTPS and restricted requester service | 15 Dec 2026 · automated | Guest and signed-in requests, linked navigation, private notes, replies, follow-up, resolution, reopening and separation. | Partial | Verify public intake, real delivery and retention on candidate | Pending |
+| U07 | Local HTTPS and PostgreSQL 15 | 15 Dec 2026 · automated | Five account operations exercised on synthetic records. Login and membership preserved. | Partial | Ownership changes await Identity approval | Pending |
+| U08–U10 | Post-pilot gates | — | Unclaimed publishing, moderation writes and lifecycle operations remain disabled. | Blocked | See implementation dependencies | Pending |
 | U11 · forward migration | PostgreSQL 15 and isolated release assembly | 15 Dec 2026 · automated | The synthetic image contract adds one entry after 0078. The prior verifier and migrator both refused the future journal without changing it. Public assembly excluded the private entry. | Partial | Repeat the full host script and verify the serving image digest | Pending |
 | U11 | Local PostgreSQL and nginx | 15 Dec 2026 · automated | Tested revocation, pending callbacks, clean and upgraded database paths, restoration and three routing configurations. Live host and release reversal remain outstanding. | Partial | Repeat at exact image digest and static hashes | Pending |
 

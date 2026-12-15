@@ -1,9 +1,24 @@
 import { useContext, useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import type { QueuePage, QueueQuery, QueueStatus } from '../../../../tunes/shared/admin/inbox';
 import { SessionContext } from '../session';
 import { useReport } from '../metrics/useReport';
 
 export const threadPath = (id:string, status:QueueStatus) => '/inbox/' + encodeURIComponent(id) + '?status=' + status;
+
+const statuses: QueueStatus[] = ['all', 'open', 'needs_review', 'new', 'in_review', 'waiting', 'resolved', 'appeals'];
+export const queueStatus = (value: unknown) => statuses.find(status => status === value);
+
+// History can be restored or modified independently of the workspace.
+// Rebuild only a known ticket URL and carry no contact or message details.
+export function useMessageOrigin() {
+  const enabled = useContext(SessionContext)?.session.capabilities.includes('support');
+  const message = useLocation().state?.message;
+  const status = queueStatus(message?.status);
+  const id: unknown = message?.id;
+  if (!enabled || !status || typeof id !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+  return { path: threadPath(id, status), state: { message: { id, status } } };
+}
 
 export function useQueue(enabled:boolean, query:QueueQuery) {
   const read = useReport<QueuePage>(enabled ? '/inbox' : null, query, enabled);

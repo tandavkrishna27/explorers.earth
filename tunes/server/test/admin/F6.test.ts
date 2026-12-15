@@ -11,10 +11,10 @@ const config={origin,clientId:"test-client",creatorClientId:"different",clientSe
  reader:"postgresql://ops_reader_login:example@postgres:5432/demo",command:"postgresql://ops_command_login:different@postgres:5432/demo",
  keys:{environment:"test",pinVersion:1,encryptionVersion:1,pins:{1:"ab".repeat(32)},encryption:{1:"cd".repeat(32)}},
  capabilities:["audit"]};
-function fixture(capabilities=config.capabilities){
+function fixture(capabilities=config.capabilities,base=origin){
  const query=vi.fn(async()=>({rows:[]}));
  const pool={query} as any;
- const runtime=parseConfig({...config,capabilities});
+ const runtime=parseConfig({...config,capabilities,origin:base});
  return {app:createAdminApp({config:runtime,command:pool,reader:pool,aggregate:pool,ready:async()=>true,
    endpoints:workspaceEndpoints(runtime,pool)}),query};
 }
@@ -44,6 +44,17 @@ describe("F6 optional private runtime",()=>{
    await request(app).get(adminApi+"/session").set("Cookie","user=normal").expect(401);
    expect(query).not.toHaveBeenCalled();
  });
+ it("isolates decision routes from normal sessions and requires records plus audit",async()=>{
+   const path=adminApi+"/actions/preview";
+   for(const capabilities of [["decisions"],["records","decisions"],["audit","decisions"]])
+     expect(()=>parseConfig({...config,capabilities})).toThrow();
+   await request(fixture(["records","audit"]).app).post(path).set("Origin",origin).send({}).expect(404);
+   expect(()=>fixture(["records","audit","decisions"])).toThrow();
+   const local="https://127.0.0.1:5499";
+   const {app,query}=fixture(["records","audit","decisions"],local);
+   await request(app).post(path).set("Origin",local).set("Cookie","user=normal").send({}).expect(401);
+   expect(query).not.toHaveBeenCalled();
+ });
  it("mounts hold reviews only for records, rejects creator cookies and never exposes GET",async()=>{
    const path=adminApi+"/holds/query";
    await request(fixture(["analytics"]).app).post(path).set("Origin",origin).send({}).expect(404);
@@ -61,6 +72,7 @@ describe("F6 optional private runtime",()=>{
    const mediaS3={bucket:"approved-media",region:"ap-south-1",accessKeyId:"A".repeat(20),secretAccessKey:"a".repeat(40)};
    const prod={...config,origin:"https://explorers.earth",keys:{...config.keys,environment:"production"},
      capabilities:["records"],mediaS3};
+   expect(()=>parseConfig({...prod,capabilities:["records","audit","decisions"]})).toThrow();
    expect(parseConfig(prod).mediaS3).toEqual(mediaS3);
    for(const patch of [{...config,mediaS3}, {capabilities:[]},{mediaRoot:"/tmp"},{mediaS3:{...mediaS3,bucket:"a/path"}},
      {mediaS3:{...mediaS3,region:"somewhere.invalid"}},{mediaS3:{...mediaS3,endpoint:"https://invalid.test"}},

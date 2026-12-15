@@ -63,6 +63,18 @@ describe("isolated admin PostgreSQL runner", () => {
     await expect(runFounderWalkthrough({...ambient,DATABASE_URL:"not-allowed"},dependencies)).rejects.toThrow(/ambient/i);
     expect(children).toHaveLength(2);
   });
+  it("confines the combined walkthrough to its own disposable fixture",async()=>{
+    const {children,dependencies,stops}=fixture();
+    const ambient={...environment,EE_ADMIN_WALKTHROUGH:"combined"};
+    await runAdminIntegration(filters,ambient,dependencies);
+    expect(children[0].env.EE_ADMIN_WALKTHROUGH).toBeUndefined();
+    await runFounderWalkthrough(ambient,dependencies,"combined");
+    expect(children[1].env.EE_ADMIN_WALKTHROUGH).toBe("combined");
+    expect(children[1].args.slice(1)).toEqual(["run","test:integration","--","server/test/uat/combined.integration.test.ts"]);
+    expect(stops).toHaveLength(2);
+    await expect(runFounderWalkthrough({...ambient,DATABASE_URL:"not-allowed"},dependencies,"combined")).rejects.toThrow(/ambient/i);
+    expect(children).toHaveLength(2);
+  });
   it("passes file filters directly to npm with only the fresh C10 target and preserves a failing exit code", async () => {
     const { commit, starts, stops, children, dependencies } = fixture();
     const parentTarget = process.env.DATABASE_URL_TEST;
