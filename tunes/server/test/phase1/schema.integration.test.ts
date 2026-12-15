@@ -21,13 +21,21 @@ describe.sequential('M1 command receipts',()=>{
       await owner.query("INSERT INTO auth_user(id,name,email) VALUES ('actor','Owner','actor@example.invalid')");
       const stale=await checkMusicDatabaseReadiness(owner);
       const failed=[...prior,createMigrationDefinition('0072_test_failure','CREATE TABLE partial_state(n int); SELECT 1/0')];
-      await expect(migrateMusicDatabase(owner,{migrations:failed,testOnlyExpectedIds:failed.map(m=>m.id)})).rejects.toThrow();
+      await expect(migrateMusicDatabase(owner,{migrations:failed,testOnlyExpectedIds:failed.map(m=>m.id)})).rejects.toMatchObject({code:'22012'});
       expect((await owner.query("SELECT to_regclass('partial_state') AS partial")).rows[0].partial).toBeNull();
+      const withCommands=loadMusicMigrations().filter(m=>m.id<'0073');
+      await migrateMusicDatabase(owner,{migrations:withCommands,testOnlyExpectedIds:withCommands.map(m=>m.id)});
+      const action=randomUUID(), result=randomUUID();
+      const tx=await owner.connect();
+      try {
+        await tx.query('BEGIN');
+        await tx.query(insert,[randomUUID(),randomUUID(),action]);
+        await tx.query(complete,[action,result,4]);
+        await tx.query('COMMIT');
+      } finally { tx.release(); }
       await migrateMusicDatabase(owner);
-      const action=randomUUID();
-      await owner.query(insert,[randomUUID(),randomUUID(),action]);
-      await migrateMusicDatabase(owner);
-      expect((await owner.query('SELECT action_id FROM command_receipts')).rows).toEqual([{action_id:action}]);
+      expect((await owner.query('SELECT action_id,result_ref,revision FROM command_receipts')).rows)
+        .toEqual([{action_id:action,result_ref:result,revision:'4'}]);
       const fresh=await checkMusicDatabaseReadiness(db.owner);
       const upgraded=await checkMusicDatabaseReadiness(owner);
       expect([fresh.ready,upgraded.ready,stale.ready]).toEqual([true,true,false]);
@@ -60,7 +68,13 @@ describe.sequential('M1 command receipts',()=>{
       try {
         await tx.query('BEGIN');
         await tx.query(insert,[randomUUID(),randomUUID(),reserved]);
+        await tx.query('SAVEPOINT invalid_revision');
+        await expect(tx.query(complete,[reserved,result,-1])).rejects.toMatchObject({code:'23514'});
+        await tx.query('ROLLBACK TO invalid_revision');
         await tx.query(complete,[reserved,result,1]);
+        await tx.query('SAVEPOINT duplicate_completion');
+        await expect(tx.query(complete,[reserved,randomUUID(),2])).rejects.toMatchObject({code:'23514'});
+        await tx.query('ROLLBACK TO duplicate_completion');
         await tx.query('COMMIT');
       } finally { tx.release(); }
       await expect(runtime.query(complete,[reserved,randomUUID(),2])).rejects.toThrow();
@@ -74,4 +88,13 @@ describe.sequential('M1 command receipts',()=>{
         .toEqual([{status:'retired',result_ref:null,revision:null}]);
     }
   },45_000);
+
+  it('rejects a disabled reservation guard even without a change in grants',async()=>{
+    await db.owner.query('ALTER TABLE command_receipts DISABLE TRIGGER command_receipts_pending');
+    try {
+      await expect(verifyMusicRuntimeLogin(db.owner,db.runtime,db.login)).rejects.toThrow(/trigger/);
+    } finally {
+      await db.owner.query('ALTER TABLE command_receipts ENABLE TRIGGER command_receipts_pending');
+    }
+  });
 });

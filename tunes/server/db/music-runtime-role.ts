@@ -968,6 +968,17 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
   loginRole: string,
   approvedOwnerRole: string,
 ): Promise<void> {
+  // The schema fingerprint covers trigger definitions, but a disabled trigger
+  // has the same definition. Check the actual firing mode before serving traffic.
+  const guards = (await runtimePool.query<{ guard: string }>(`
+    SELECT c.relname || '.' || t.tgname AS guard
+    FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+    WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
+      AND t.tgname IN ('command_receipts_pending')
+    ORDER BY 1`)).rows.map(row => row.guard);
+  if (!sameRuntimeInventory(guards, ["command_receipts.command_receipts_pending"])) {
+    throw new Error("Phase 1 trigger checks failed");
+  }
   const tableRows = (await runtimePool.query<{
     object_name: string; object_owner: string;
     can_select: boolean; can_insert: boolean; can_update: boolean; can_delete: boolean;
