@@ -1,3 +1,4 @@
+import {isPublicSeedUrl} from "../../shared/admin/seedEvidence";
 import type { Pool } from "pg";
 import { z } from "zod/v3";
 import type { ClientContext, SeedRef, SeedWrite } from "../../shared/admin/seeding";
@@ -14,25 +15,23 @@ const text = (limit: number) => z.string().trim().min(1).max(limit).refine(value
 
 const source = z.object({
   field: z.string().max(100).regex(/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$/),
-  url: z.string().max(2048).regex(/^https:\/\/[^/?#@\s\\\x00-\x1f]+(?:[/?#][^\s\\\x00-\x1f]*)?$/i).refine(value => {
-    if (!URL.canParse(value)) return false;
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password;
-  }),
+  url: z.string().max(2048).refine(isPublicSeedUrl),
 }).strict();
+
+export const seedProfileSchema = z.object({
+    accountType: z.enum(["personal", "creator", "business"]),
+    name: text(120),
+    username: text(64).optional(),
+    bio: text(2000).optional(),
+    sources: z.array(source).min(1).max(32),
+  }).strict();
 
 const write = z.object({
   requestKey: uuid,
   runId: uuid,
   externalKey: z.string().regex(/^[a-zA-Z0-9._:-]{1,160}$/),
   expectedRevision: z.number().int().min(0).max(2147483646),
-  payload: z.object({
-    accountType: z.enum(["personal", "creator", "business"]),
-    name: text(120),
-    username: text(64).optional(),
-    bio: text(2000).optional(),
-    sources: z.array(source).min(1).max(32),
-  }).strict(),
+  payload: seedProfileSchema,
 }).strict() satisfies z.ZodType<SeedWrite>;
 
 const failure = z.enum(["conflict", "forbidden", "invalid_input", "stale_record"]);
@@ -48,12 +47,17 @@ export class SeedDraftError extends Error {
   }
 }
 
-export function validateSeedWrite(ctx:ClientContext,request:SeedWrite) {
+export function validateSeedClient(ctx:ClientContext) {
   const auth = client.safeParse(ctx);
   if (process.env.NODE_ENV !== "test" || !auth.success) throw new SeedDraftError("forbidden");
+  return auth.data.clientId;
+}
+
+export function validateSeedWrite(ctx:ClientContext,request:SeedWrite) {
+  const clientId=validateSeedClient(ctx);
   const input = write.safeParse(request);
   if (!input.success) throw new SeedDraftError("invalid_input");
-  return {clientId:auth.data.clientId,input:input.data};
+  return {clientId,input:input.data};
 }
 
 // Internal persistence only. External submissions must use prepareDraft.

@@ -55,9 +55,15 @@
 
 **Files:** Create tunes/server/application/seedContent.ts and tunes/server/test/admin/seedContent.test.ts. Reuse tunes/server/application/recommendations.ts and guides.ts for field rules. Extend tunes/shared/admin/seeding.ts.
 
-- [ ] Write fixtures for Places, Movies & Shows, Books, Games, Apps, Products, People and Guides. Run `npm --prefix tunes test -- server/test/admin/seedContent.test.ts` and confirm missing validators.
-- [ ] Implement validateEdition(ref:SeedRef):Promise<ValidationReport> with field paths and blocking errors. Describe profile fields, list metadata, typed recommendations, provider identifiers, guide sections, order, references and per-item evidence. Resolve references only within the approved scope. Preserve legitimate zero-list profiles. Reject invented ratings, private sources, missing evidence, unsafe media or attribution, broken links between items and unsupported categories.
-- [ ] Rerun eight valid round trips and invalid fixtures. Verify staged edits never call ordinary owner writes. Commit schemas and evidence rules.
+- [x] Write fixtures for Places, Movies & Shows, Books, Games, Apps, Products, People and Guides. Run `npm --prefix tunes test -- server/test/admin/seedContent.test.ts` and confirm missing validators.
+- [x] Implement validateEdition(ref:SeedRef):Promise<ValidationReport> with field paths and blocking errors. Describe profile fields, list metadata, typed recommendations, provider identifiers, guide sections, order, references and per-item evidence. Resolve references only within the approved scope. Preserve legitimate zero-list profiles. Reject invented ratings, private sources, missing evidence, unsafe media or attribution, broken links between items and unsupported categories.
+- [x] Rerun eight valid round trips and invalid fixtures. Verify staged edits never call ordinary owner writes. Commit schemas and evidence rules.
+
+**Implementation on schema 0083.** Supply optional `content` on the SEED2 submission. Use [the synthetic example](../../../tunes/server/test/admin/seedContentFixture.ts) and [shared validation contract](../../../tunes/shared/admin/seedContent.ts). Both input and normalized JSON are limited to 1 MiB per revision. List and guide keys share a namespace. Each list owns its item keys. Each guide owns its ordered sections. A list reference must name a list and item in the same document and uses that item's evidence. Standalone places and notes need their own evidence. Never resolve references via creator tables.
+
+Omitting content preserves the last snapshot on a profile edit. Explicit empty lists and guides clear the new revision. Earlier revisions stay intact. Each new content submission replaces the full snapshot. SEED4 partial edits must compose against the expected revision. The seed identity receipt binds the normalized document, so a changed submission requires a new request key.
+
+Use `validateContent(value)` to preview blocking field paths before submitting. Use `createSeedContent(pool, ctx).validateEdition({draftId, revision})` to check stored content and profile evidence. The context is server-supplied. A structurally valid draft is still private. SEED5 must verify public availability, attribution, explicit endorsement, any claimed score, free-text privacy and media rights before approval. The URL filter makes no network calls. Reject unsupported media fields and do not resolve provider identifiers or create owner entities during staging.
 
 ### SEED4 · Restricted MCP and agent instructions
 

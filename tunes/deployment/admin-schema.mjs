@@ -20,6 +20,7 @@ const versions = new Map([
   ["0080_super_admin_moderation", [metrics, "428a68d6992c1de78f3874e587fb5013aad2fbdeb0f99c21b88645fe7adbb98b"]],
   ["0081_super_admin_seeding", [[...metrics,"seed_clients","seed_runs","seed_drafts","seed_editions","seed_sources","seed_receipts","seed_review_events"], "a86a8dc7b490a5266533341fe7abdc47f1a34d893cb47788b4a09da5c21353df"]],
   ["0082_super_admin_seed_identity", [[...metrics,"seed_clients","seed_runs","seed_drafts","seed_editions","seed_sources","seed_receipts","seed_review_events","seed_identities","seed_match_conflicts"], "1b87e4f457f984f6b446fcc3cb80acac6869841f05e5e18c6312e7cd970200a1"]],
+  ["0083_super_admin_seed_content", [[...metrics,"seed_clients","seed_runs","seed_drafts","seed_editions","seed_sources","seed_receipts","seed_review_events","seed_identities","seed_match_conflicts","seed_content"], "6721b870689c910bb2b1ce39c8f06b4ee30ed72546753ea2117a53a2dd576aae"]],
 ]);
 
 export function adminTables(marker) {

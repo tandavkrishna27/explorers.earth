@@ -19,3 +19,6 @@ export type SeedWrite = {
     sources: Array<{ field: string; url: string }>;
   };
 };
+
+export type { SeedContent, ValidationReport } from "./seedContent";
+export type SeedSubmission = SeedWrite & { content?: import("./seedContent").SeedContent };

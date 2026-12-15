@@ -1,3 +1,4 @@
+import { editionFixture } from "../admin/seedContentFixture";
 /**
  * The first executed restore in this repository's history, as a test: a migrated
  * database through a custom-format dump and back, against real PostgreSQL 15.
@@ -93,7 +94,7 @@ describePostgres("platform recovery round trip", () => {
     expect(globals.status, globals.stderr).toBe(0);
     const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
     const manifest = {
-      roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: "0082_super_admin_seed_identity",
+      roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: "0083_super_admin_seed_content",
       migratorRole: target().username, runtimeLoginRole: "explorers_runtime",
     };
     const db = await admin.connect();
@@ -148,6 +149,8 @@ describePostgres("platform recovery round trip", () => {
       await provisionAdminRoles(db);
       await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled) VALUES($1,'test',true)", [seedClient]);
       await db.query("SELECT ops.save_seed_draft($1,$2)", [seedClient,seedRequest]);
+      await db.query(`INSERT INTO ops.seed_content(client_id,draft_id,revision,document)
+        SELECT client_id,draft_id,revision,$2::jsonb FROM ops.seed_receipts WHERE client_id=$1`,[seedClient,JSON.stringify(editionFixture())]);
       await db.query(`INSERT INTO ops.admin_grants
           (id,environment,google_issuer,google_subject_digest,verified_email_digest,verified_email_ciphertext,pin_key_version,verified_at,provision_ref)
         VALUES ($1,'test','https://accounts.google.com',$2,$3,$4,3,now(),gen_random_uuid())`,
@@ -177,7 +180,7 @@ describePostgres("platform recovery round trip", () => {
         return typeof value === "string" ? value : JSON.stringify(value);
       },
     }, sourceState.currentId!))!;
-    expect(Object.keys(privateSchema.tableRowCounts)).toHaveLength(27);
+    expect(Object.keys(privateSchema.tableRowCounts)).toHaveLength(28);
     expect(privateSchema.tableRowCounts["ops.actions"]).toBe(2);
     expect(privateSchema.tableRowCounts["ops.seed_receipts"]).toBe(1);
     const manifest = {
@@ -241,6 +244,8 @@ describePostgres("platform recovery round trip", () => {
       await expect(quarantinePrivateRestore(restoredPool, { ...local, environment: "prod" }, keyFile)).rejects.toThrow(/environment/);
       await expect(quarantinePrivateRestore(restoredPool, local, keyFile)).rejects.toThrow(/reconciliation/);
       await expect(quarantinePrivateRestore(restoredPool, local)).rejects.toThrow(/key verification/);
+      expect((await restoredPool.query("SELECT document FROM ops.seed_content WHERE client_id=$1",[seedClient])).rows)
+        .toEqual([{document:editionFixture()}]);
       expect((await restoredPool.query(`SELECT r.request_key,e.payload->>'name' AS name,s.source_url
         FROM ops.seed_receipts r JOIN ops.seed_editions e USING(client_id,draft_id,revision)
         JOIN ops.seed_sources s USING(client_id,draft_id,revision) WHERE r.client_id=$1`,[seedClient])).rows)
@@ -337,14 +342,14 @@ describePostgres("platform recovery round trip", () => {
       expect((await restored.query("SELECT to_regnamespace('ops') AS n")).rows[0].n).toBeNull();
       const before = await proveRestoredDatabase(restored, manifest);
       expect(before).toEqual({ rows: 71, currentId: "0071_explorers_samples",
-        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity"] });
+        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity", "0083_super_admin_seed_content"] });
 
       await migrateRestoredForward(url(targetName), migratorRole);
       const upgraded = await inspectMusicDatabase(restored);
       expect(upgraded.ready).toBe(true);
       expect(upgraded.schemaChecksum).toBe(manifest.schemaChecksum);
       const proof = await quarantinePrivateRestore(restored, { environment: "local", migratorRole });
-      expect(proof).toMatchObject({ migrationMarker: "0082_super_admin_seed_identity", keysVerified: true, unreconciled: 0 });
+      expect(proof).toMatchObject({ migrationMarker: "0083_super_admin_seed_content", keysVerified: true, unreconciled: 0 });
       await provisionMusicRuntimeLogin(restored, { loginRole, password });
       await restorePrivateRoles(restored, migratorRole);
       const runtime = new URL(url(targetName)); runtime.username = loginRole; runtime.password = password;
@@ -431,7 +436,7 @@ describePostgres("platform recovery round trip", () => {
         .toEqual([{ rolname: owner }]);
       const password = createHash("sha256").update(name).digest("base64url");
       await expect(quarantinePrivateRestore(ownerPool, { environment: "local", migratorRole: owner })).resolves.toMatchObject({
-        migrationMarker: "0082_super_admin_seed_identity", sessionsRemaining: 0, keysVerified: true,
+        migrationMarker: "0083_super_admin_seed_content", sessionsRemaining: 0, keysVerified: true,
       });
       await provisionMusicRuntimeLogin(ownerPool, { loginRole: login, password });
       await restorePrivateRoles(ownerPool, owner);

@@ -1,8 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import type { ClientContext, SeedWrite } from "../../shared/admin/seeding";
+import type { ClientContext, SeedSubmission } from "../../shared/admin/seeding";
 import { createSeedDrafts, SeedDraftError, validateSeedWrite } from "./seedDrafts";
 import { matchIdentity, normalizeIdentity, type Observation, type SeedIdentity } from "./seedMatch";
+import { parseContent } from "./seedContent";
 import { usernameCandidates } from "./seedUsername";
 
 // The caller receives a decision only. Account, People and prior draft IDs stay private.
@@ -58,12 +59,16 @@ async function chooseUsername(db: PoolClient, preferred: string, name: string, c
 
 export function createSeedIdentity(pool: Pool) {
   // Test-only entry point. Run duplicate checks and allocation together, never reserve a real user's URL.
-  async function prepareDraft(ctx:ClientContext, source:SeedIdentity, request:SeedWrite) {
-    const {clientId,input}=validateSeedWrite(ctx,request);
+  async function prepareDraft(ctx:ClientContext, source:SeedIdentity, request:SeedSubmission) {
+    const {content,...profile}=request ?? {};
+    const {clientId,input}=validateSeedWrite(ctx,profile);
+    const parsed=content===undefined ? undefined : parseContent(content);
+    if (parsed && !parsed.success) throw new SeedDraftError("invalid_input");
+    const document=parsed?.data;
     let identity:SeedIdentity;
     try { identity=normalizeIdentity(source); }
     catch { throw new SeedDraftError("invalid_input"); }
-    const digest=createHash("sha256").update(JSON.stringify([identity,input])).digest();
+    const digest=createHash("sha256").update(JSON.stringify(document ? [identity,input,document] : [identity,input])).digest();
     const db=await pool.connect().catch(()=>{throw new SeedDraftError("unavailable");});
     let completed=false;
     try {
@@ -108,6 +113,16 @@ export function createSeedIdentity(pool: Pool) {
       await db.query(`INSERT INTO ops.seed_identities(client_id,draft_id,revision,platform,handle,profile_url,provider_id,input_digest)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[clientId,saved.draftId,saved.revision,identity.platform,identity.handle,
           identity.url,identity.providerId,digest]);
+      // Omitting content is a profile-only edit. A deliberate empty document clears it.
+      // Keep the source edition immutable, even when the same content is carried forward.
+      if (document) {
+        await db.query(`INSERT INTO ops.seed_content(client_id,draft_id,revision,document)
+          VALUES($1,$2,$3,$4::jsonb)`,[clientId,saved.draftId,saved.revision,JSON.stringify(document)]);
+      } else if (saved.revision>1) {
+        await db.query(`INSERT INTO ops.seed_content(client_id,draft_id,revision,document)
+          SELECT client_id,draft_id,$3::integer,document FROM ops.seed_content
+          WHERE client_id=$1 AND draft_id=$2 AND revision=$3::integer-1`,[clientId,saved.draftId,saved.revision]);
+      }
       await db.query("COMMIT");
       return {...saved,username};
     } catch(error) {
