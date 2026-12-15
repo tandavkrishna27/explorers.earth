@@ -125,6 +125,9 @@ describe.sequential("M2.5 exact sharing",()=>{
  it("purging one list retires invitations, jobs and access without touching the recipient",async()=>{
    const {body:{id}}=await invite("editor").expect(200);
    const token=await tokenFor(id);
+   const event=randomUUID();
+   await db.owner.query("INSERT INTO change_events(id,target_id,action_id,event_type,subject_key,revision) VALUES($1,$2,$1,'schedule',$1,1)",[event,targetId]);
+   await db.owner.query("INSERT INTO deliveries(event_id,user_id,channel) VALUES($1,$2,'email')",[event,recipient.userId]);
    const repo=new ExplorersRecommendationRepository(db.runtime);
    const counts=async()=> (await db.owner.query(`SELECT
      (SELECT count(*)::int FROM content_targets WHERE id=$1) AS targets,
@@ -138,6 +141,7 @@ describe.sequential("M2.5 exact sharing",()=>{
    const key=randomUUID();
    await repo.purgeCollection(owner.accountId,list,revision,key);
    await expect(repo.purgeCollection(owner.accountId,list,revision,key)).resolves.toMatchObject({deleted:true});
+   expect((await db.owner.query("SELECT state FROM deliveries WHERE event_id=$1",[event])).rows).toEqual([{state:"skipped"}]);
    expect(await counts()).toEqual({targets:0,invitations:0,jobs:0,recipients:1});
    await post("invitations/"+id+"/preview",recipient.cookie).send({token}).expect(404);
  });

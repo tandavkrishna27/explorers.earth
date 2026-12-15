@@ -31,6 +31,7 @@ const phase1OwnerOnlyFunctions = [
   "phase1_membership_trigger()",
   "phase1_mirror(text,uuid)",
   "phase1_mirror_trigger()",
+  "phase1_retire_publisher(uuid,text,uuid)",
   "retire_phase1_commands(integer)",
 ];
 const phase1RuntimeFunctions = [
@@ -43,6 +44,7 @@ const phase1RuntimeFunctions = [
   "phase1_legacy_edit(text,uuid)",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
+  "phase1_release_publisher(uuid,uuid)",
   "phase1_share(text,text,text,uuid,jsonb)",
 ];
 const expectedRuntimeTables = [
@@ -320,6 +322,8 @@ const expectedRuntimeFunctions = [
   "phase1_mirror_trigger()",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
+  "phase1_release_publisher(uuid,uuid)",
+  "phase1_retire_publisher(uuid,text,uuid)",
   "phase1_share(text,text,text,uuid,jsonb)",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",

@@ -29,12 +29,12 @@ it('mocked maintenance: finalization locks people, places, then the four flat ca
   statements.push(sql);
   if (sql.includes('pg_try_advisory_lock')) return { rows: [{ locked: true }], rowCount: 1 };
   if (sql.includes('SELECT a.status,m.user_id')) return { rows: [{ status: 'pending_deletion', user_id: 'owner' }], rowCount: 1 };
-  if (sql.includes("state='running' FOR UPDATE")) return { rows: [{}], rowCount: 1 };
+  if (sql.includes("state='running' FOR UPDATE")) return { rows: [{purge_prepared_at:statements.includes('COMMIT') ? new Date() : null}], rowCount: 1 };
   return { rows: [], rowCount: 0 };
  };
  const pool = {
   query: async (sql: string) => sql.includes('RETURNING o.id,o.account_id')
-   ? { rows: [{ id: 'operation', account_id: 'account' }], rowCount: 1 }
+   ? { rows: [{ id: 'operation', account_id: 'account',kind:'delete' }], rowCount: 1 }
    : { rows: [], rowCount: 0 },
   connect: async () => ({ query, release: () => undefined }),
  } as unknown as Pool;

@@ -160,6 +160,34 @@ describe.sequential("M2.4 committed delivery",()=>{
     expect(new Set(sent.map(m=>m.key)).size).toBe(1);
     expect(await states()).toEqual([{state:"failed",outcome:"exhausted"}]);
   });
+  it("restore_never_redelivers after restoring an older pending queue",async()=>{
+    await queue([await target()]);
+    await worker().tick();
+    expect(sent).toHaveLength(1);
+    const confirmed=sent[0].key;
+    await worker(sender,true).tick();
+    await db.owner.query("UPDATE deliveries SET state='pending',attempts=0,next_at=now() WHERE id=$1",[confirmed]);
+    const {reconcileRestoredMail}=await import("../../application/phase1/restore");
+    await expect(reconcileRestoredMail(db.owner,[])).rejects.toThrow("UNRECONCILED_MAIL");
+    await worker().tick();
+    expect(sent).toHaveLength(1);
+    await expect(reconcileRestoredMail(db.owner,[{id:confirmed,outcome:"unsent"},{id:confirmed,outcome:"delivered"}])).rejects.toThrow("UNRECONCILED_MAIL");
+    await reconcileRestoredMail(db.owner,[{id:confirmed,outcome:"delivered"}]);
+    expect(await states()).toEqual([{state:"delivered",outcome:null}]);
+    await resume(); await worker().tick();
+    expect(sent).toHaveLength(1);
+    await expect(reconcileRestoredMail(db.owner,[])).rejects.toThrow("RESTORE_NOT_PAUSED");
+  });
+  it("restore does not give a fifth attempt another lease",async()=>{
+    await queue([await target()]);
+    const {rows:[{id}]}=await db.owner.query("UPDATE deliveries SET attempts=5 WHERE channel='email' RETURNING id");
+    await worker(sender,true).tick();
+    const {reconcileRestoredMail}=await import("../../application/phase1/restore");
+    await reconcileRestoredMail(db.owner,[{id,outcome:"unsent"}]);
+    await resume(); await worker().tick();
+    expect(sent).toEqual([]);
+    expect(await states()).toEqual([{state:"failed",outcome:"exhausted"}]);
+  });
   it("restore_paused persists until explicit reconciliation and invalidates old leases",async()=>{
     await queue([await target()]);
     const [old]=await call("claim",{limit:1});

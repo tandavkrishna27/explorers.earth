@@ -116,6 +116,8 @@ describe.sequential('M1 command receipts',()=>{
     'SELECT ON TABLE public.phase1_policy_state',
     'EXECUTE ON FUNCTION public.complete_phase1_command(uuid,uuid,bigint)',
     'EXECUTE ON FUNCTION public.phase1_claim(text,text,text,uuid,jsonb)',
+    'EXECUTE ON FUNCTION public.phase1_release_publisher(uuid,uuid)',
+    'EXECUTE ON FUNCTION public.phase1_retire_publisher(uuid,text,uuid)',
     'EXECUTE ON FUNCTION public.phase1_claim_state(text,text)',
     'EXECUTE ON FUNCTION public.phase1_change_access(uuid,text,text,bigint,text,boolean)',
     'EXECUTE ON FUNCTION public.phase1_legacy_edit(text,uuid)',

@@ -1,3 +1,4 @@
+import {cancelPendingRetirement} from "./retirementRecovery";
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
 import { CONTENT_CATEGORIES, lockContentCategories } from "../db/explorers-content-lock";
@@ -75,6 +76,7 @@ export async function consumeRecoveryProof(pool: Pick<Pool, "connect">, token: s
       FOR UPDATE OF p,a,b,m`, [digest(token)]);
     const row = proof.rows[0];
     if (!row) throw new Error("Recovery proof is invalid or expired");
+    await cancelPendingRetirement(client,row.account_id);
     await client.query(`UPDATE creator_accounts SET status='active',suspended_at=NULL,
       deletion_requested_at=NULL,revision=revision+1,updated_at=now() WHERE id=$1`, [row.account_id]);
     await client.query(`UPDATE user_security_state SET blocked_at=NULL,session_version=session_version+1,
