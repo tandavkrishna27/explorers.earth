@@ -205,7 +205,7 @@ jobs:
           server/test/deployment/music-deployment-files.test.ts
           server/test/deployment/music-readiness.test.ts
       - name: Check audience and connection controls
-        run: npm --prefix explorers-earth run test:unit -- src/features/Phase1/__tests__/access.test.tsx src/features/Phase1/__tests__/sharing.test.tsx
+        run: npm --prefix explorers-earth run test:unit -- src/features/Phase1/__tests__/access.test.tsx src/features/Phase1/__tests__/sharing.test.tsx src/features/Phase1/__tests__/claims.test.tsx
       - run: docker pull postgres:15-alpine
       - name: Verify policy changes, backfill and public reads in isolated PostgreSQL
         run: >-
@@ -215,6 +215,7 @@ jobs:
           server/test/phase1/delivery.integration.test.ts
           server/test/phase1/bell.integration.test.ts
           server/test/phase1/sharing.integration.test.ts
+          server/test/phase1/claims.integration.test.ts
           server/test/phase1/accessPublic.integration.test.ts
           server/test/explorers-search.integration.test.ts
           server/test/explorers/guides.integration.test.ts
@@ -223,6 +224,9 @@ jobs:
       - run: npm --prefix tunes run test:phase1:e2e -- --case A04
       - run: npm --prefix tunes run test:phase1:e2e -- --case A05
       - run: npm --prefix tunes run test:phase1:e2e -- --case A06
+      - run: npm --prefix tunes run test:phase1:e2e -- --case A07
+      - run: npm --prefix tunes run test:phase1:e2e -- --case A08
+      - run: npm --prefix tunes run test:phase1:e2e -- --case A09
       - name: Retain only redacted case outcomes
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -394,7 +394,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 83
+      "line": 85
     },
     {
       "method": "USE",
@@ -404,7 +404,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 85
+      "line": 87
     },
     {
       "method": "ALL",
@@ -414,7 +414,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 92
+      "line": 94
     },
     {
       "method": "ALL",
@@ -424,7 +424,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 93
+      "line": 95
     },
     {
       "method": "GET",
@@ -434,7 +434,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 97
+      "line": 99
     },
     {
       "method": "GET",
@@ -444,7 +444,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 100
+      "line": 102
     },
     {
       "method": "POST",
@@ -454,7 +454,7 @@
       "policy": "trusted-origin+signed-short-lived-recovery-intent",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 133
+      "line": 135
     },
     {
       "method": "GET",
@@ -464,7 +464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 151
+      "line": 153
     },
     {
       "method": "GET",
@@ -2645,6 +2645,66 @@
       "lifecycle": "request",
       "source": "tunes/server/routes/phase1Access.ts",
       "line": 114
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/public/profiles/:id/claim-offer",
+      "classification": "public",
+      "ownerSource": "none",
+      "policy": "reviewed-public-profile-only",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "line": 35
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/claims/current",
+      "classification": "canonical-explorers-claimant",
+      "ownerSource": "verified-google-session",
+      "policy": "claimant+origin-on-mutation",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "line": 36
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/claims/:id",
+      "classification": "canonical-explorers-claimant",
+      "ownerSource": "verified-google-session",
+      "policy": "claimant+origin-on-mutation",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "line": 37
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/claims",
+      "classification": "canonical-explorers-claimant",
+      "ownerSource": "verified-google-session",
+      "policy": "claimant+origin-on-mutation",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "line": 38
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/claims/:id/cancel",
+      "classification": "canonical-explorers-claimant",
+      "ownerSource": "verified-google-session",
+      "policy": "claimant+origin-on-mutation",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "line": 41
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/claims/:id/complete",
+      "classification": "canonical-explorers-claimant",
+      "ownerSource": "verified-google-session",
+      "policy": "claimant+trusted-origin+one-time-identity-proof",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "line": 43
     },
     {
       "method": "GET",

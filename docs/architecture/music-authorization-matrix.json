@@ -4415,6 +4415,125 @@
     },
     {
       "method": "GET",
+      "path": "/api/explorers/v1/public/profiles/:id/claim-offer",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "decision": "public",
+      "allowed": {
+        "unauthenticated": true,
+        "owner": false,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/claims/current",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "decision": "explorers-claimant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/claims/:id",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "decision": "explorers-claimant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/claims",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "decision": "explorers-claimant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/claims/:id/cancel",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "decision": "explorers-claimant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/claims/:id/complete",
+      "source": "tunes/server/routes/phase1Claims.ts",
+      "decision": "explorers-claimant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "GET",
       "path": "/api/explorers/v1/viewer",
       "source": "tunes/server/routes/phase1Identity.ts",
       "decision": "explorers-viewer",

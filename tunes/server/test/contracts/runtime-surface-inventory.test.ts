@@ -49,7 +49,13 @@ describe("runtime route/event/job inventory", () => {
     // The access review and change command both require owner authority.
     // The viewer bell adds a private page and a read acknowledgement.
     // Sharing adds three owner actions, three recipient checks and three proof routes.
-    expect(inventory.routes).toHaveLength(249);
+    // Claims add a public offer and five claimant-only operations.
+    expect(inventory.routes).toHaveLength(255);
+    const claims = inventory.routes.filter(route=>route.source === "tunes/server/routes/phase1Claims.ts");
+    const claimGet = (suffix:string)=>claims.find(route=>route.method==="GET" && route.path==="/api/explorers/v1/claims/"+suffix);
+    expect(claimGet("current")!.line).toBeLessThan(claimGet(":id")!.line);
+    expect(claims).toContainEqual(expect.objectContaining({method:"GET",path:"/api/explorers/v1/public/profiles/:id/claim-offer",classification:"public",policy:"reviewed-public-profile-only"}));
+    expect(claims).toContainEqual(expect.objectContaining({method:"POST",path:"/api/explorers/v1/claims/:id/complete",classification:"canonical-explorers-claimant",policy:"claimant+trusted-origin+one-time-identity-proof"}));
     expect(inventory.routes).toEqual(expect.arrayContaining([
       expect.objectContaining({method:"GET",path:"/api/explorers/v1/targets/collection/:collectionId/access",classification:"canonical-explorers-owner"}),
       expect.objectContaining({method:"PATCH",path:"/api/explorers/v1/targets/:id/access",classification:"canonical-explorers-owner"}),

@@ -68,9 +68,11 @@ export async function consumeRecoveryProof(pool: Pick<Pool, "connect">, token: s
     await lockContentCategories(client,scope.rows[0].account_id,CONTENT_CATEGORIES);
     const proof = await client.query<{ id: string; user_id: string; account_id: string }>(`SELECT p.id,p.user_id,p.account_id
       FROM account_recovery_proofs p JOIN creator_accounts a ON a.id=p.account_id
+      JOIN initial_account_bindings b ON b.account_id=p.account_id AND b.user_id=p.user_id
+      JOIN account_memberships m ON m.account_id=b.account_id AND m.user_id=b.user_id AND m.role='owner'
       WHERE p.token_hash=$1 AND p.purpose='account-recovery' AND p.consumed_at IS NULL
         AND p.revoked_at IS NULL AND p.expires_at>clock_timestamp() AND a.status IN ('suspended','pending_deletion')
-      FOR UPDATE OF p,a`, [digest(token)]);
+      FOR UPDATE OF p,a,b,m`, [digest(token)]);
     const row = proof.rows[0];
     if (!row) throw new Error("Recovery proof is invalid or expired");
     await client.query(`UPDATE creator_accounts SET status='active',suspended_at=NULL,

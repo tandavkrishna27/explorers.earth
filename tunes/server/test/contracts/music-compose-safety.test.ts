@@ -76,6 +76,9 @@ describe("Music Compose ownership safety", () => {
     expect(manifest).toEqual(expect.arrayContaining([
       "explorers-earth/src/lib/musicDevelopmentTransport.ts",
       "tunes/shared/phase1/identity.ts",
+      "tunes/shared/phase1/access.ts",
+      "tunes/shared/phase1/sharing.ts",
+      "tunes/shared/phase1/claims.ts",
       "tunes/shared/explorersOwnerContentContract.ts",
       "tunes/shared/explorersSearchContract.ts",
       "tunes/shared/explorersPublicContentContract.ts",
@@ -89,7 +92,7 @@ describe("Music Compose ownership safety", () => {
       expect(dockerfile).toContain(`COPY ${source} /workspace/${source}`);
       const contract = readFileSync(resolve(repositoryRoot, source), "utf8");
       for (const dependency of contract.matchAll(/from\s+['"]\.\/(\w+)['"]/g)) {
-        expect(manifest).toContain(`tunes/shared/${dependency[1]}.ts`);
+        expect(manifest).toContain(`${source.slice(0,source.lastIndexOf("/"))}/${dependency[1]}.ts`);
       }
     }
   });

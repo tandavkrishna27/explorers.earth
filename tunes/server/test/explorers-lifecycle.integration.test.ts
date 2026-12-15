@@ -979,10 +979,10 @@ describe("canonical account lifecycle", () => {
     let release!: () => void;
     const reached = new Promise<void>((resolve) => { entered = resolve; });
     const held = new Promise<void>((resolve) => { release = resolve; });
-    let firstPut = true;
+    let firstKey = "";
     const storage = { environment: "local" as const,
       put: async (key: string, bytes: Buffer) => {
-        if (firstPut) { firstPut = false; entered(); await held; }
+        if (!firstKey) { firstKey = key; entered(); await held; }
         return backing.put(key, bytes);
       }, get: (key: string) => backing.get(key), delete: (key: string) => backing.delete(key) };
     try {
@@ -995,11 +995,14 @@ describe("canonical account lifecycle", () => {
       const worker = runAccountLifecycleMaintenance(small, storage, 1);
       release();
       const outcomes = await within(Promise.allSettled([first, second, third, worker]));
-      expect(outcomes[0].status).toBe("fulfilled");
-      for (const outcome of outcomes.slice(1, 3)) {
+      // The first put was reserved while active. M2.3 rechecks authority
+      // again before marking it ready, after deletion has revoked the actor.
+      for (const outcome of outcomes.slice(0, 3)) {
         expect(outcome).toMatchObject({ status: "rejected", reason: { status: 403, code: "FORBIDDEN" } });
       }
       expect(outcomes[3]).toMatchObject({ status: "fulfilled", value: 1 });
+      await expect(backing.get(firstKey)).rejects.toMatchObject({code:"ENOENT"});
+      expect((await pool.query("SELECT id FROM media_assets WHERE account_id=$1",[owner.accountId])).rowCount).toBe(0);
       expect((await pool.query("SELECT state FROM account_lifecycle_operations WHERE id=$1", [operation])).rows[0].state)
         .toBe("succeeded");
     } finally { release(); await small.end(); rmSync(directory, { recursive: true, force: true }); }

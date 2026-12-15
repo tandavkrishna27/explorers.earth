@@ -1,3 +1,4 @@
+import { ClaimProfile } from "../../Phase1/ClaimProfile";
 import { getThemeTokenStyles, THEME_PRESETS } from "../../Profile/constants/themePresets";
 import { resolveReadableProfileTheme } from "../../Profile/constants/profileReadability";
 import {
@@ -647,6 +648,8 @@ const PublicProfile = memo(() => {
               data-testid="public-profile-header-metadata"
             >
               <PublicProfileIdentity account={accountData} interactive onAvatarClick={handleImageClick} primaryColor={headerPrimaryColor} secondaryColor={headerSecondaryColor} />
+
+              {!error && <ClaimProfile handle={accountData?.username} />}
 
               {/* Social Links */}
               <div

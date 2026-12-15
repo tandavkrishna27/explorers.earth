@@ -27,8 +27,15 @@ describe("generated full Music authorization matrix", () => {
       "/api/explorers/v1/invitations/:id/exchange","/api/explorers/v1/links/exchange","/api/explorers/v1/targets/:id/view",
     ]);
     const signedIn=matrix.routes.filter(entry => entry.requiresOwnGoogleSession);
-    expect(signedIn).toHaveLength(7);
+    expect(signedIn).toHaveLength(12);
+    expect(matrix.routes).toContainEqual(expect.objectContaining({
+      path:"/api/explorers/v1/public/profiles/:id/claim-offer",method:"GET",decision:"public",allowed:expect.objectContaining({unauthenticated:true}),
+    }));
     expect(signedIn).toEqual(expect.arrayContaining([
+      ...["","/current","/:id","/:id/cancel","/:id/complete"].map(suffix=>
+        expect.objectContaining({path:"/api/explorers/v1/claims"+suffix,decision:"explorers-claimant",allowed:expect.objectContaining({
+          owner:true,unauthenticated:false,otherUser:false,suspended:false,pendingDeletion:false,
+        })})),
       ...["/api/explorers/v1/invitations/:id/preview","/api/explorers/v1/invitations/:id/decision","/api/explorers/v1/grants/:id/revoke"].map(path=>
         expect.objectContaining({path,decision:"explorers-recipient",allowed:expect.objectContaining({
           owner:true,unauthenticated:false,otherUser:false,suspended:false,pendingDeletion:false,

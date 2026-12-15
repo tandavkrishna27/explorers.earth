@@ -13,7 +13,8 @@ export function command(request:APIRequestContext, method:'post'|'put'|'patch'|'
 
 type Account = { userId:string; accountId:string; handle:string };
 type Role = 'owner'|'other'|'guest';
-type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string; visitorId?:string};
+type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string; visitorId?:string;secondCode?:string;
+  school?:{accountId:string;publicationId:string;revision:number;handle:string};privateHandle?:string;venueHandle?:string;};
 type IdentitySnapshot = {
   loginId:string|null; sessions:number; publishers:number; memberships:number; samples:number;
   publisher:{id:string;handle:string|null;accountType:string;publicProfile:boolean}|null;
@@ -33,11 +34,16 @@ async function observe(action:string, title:string, project:string) {
 }
 
 export const test=playwright.extend<{
+  claim:()=>Promise<{identity:IdentitySnapshot;proofRef?:string;claimId?:string}>;
   mail:()=>Promise<{grants:number; pending:{id:string;role:string;generation:number;token:string}[]}>;
   expireInvitations:()=>Promise<void>;
   accounts:Accounts; owner:Account; session:(role:Role)=>Promise<BrowserContext>;
   snapshot:<Id extends string>(id:Id,variant:string)=>Promise<Id extends 'A01'|'A02' ? IdentitySnapshot : CaseSnapshot>;
 }>({
+  claim:async ({accounts},use,info)=>{
+    if (!accounts.school || !/^\[A0[789]\]/.test(info.title)) throw Error('Wrong claim fixture');
+    await use(()=>observe('snapshot',info.title,info.project.name));
+  },
   mail:async ({accounts},use,info)=>{
     if (!accounts.other || !/^\[A0[56]\]/.test(info.title)) throw Error('Wrong invitation fixture');
     await use(()=>observe('snapshot',info.title,info.project.name));

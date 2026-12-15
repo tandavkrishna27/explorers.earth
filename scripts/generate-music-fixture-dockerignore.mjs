@@ -20,6 +20,9 @@ const deniedSegments = new Set([
 const sharedContractEntryPoints = [
   "tunes/shared/musicPublicationContract.ts",
   "tunes/shared/phase1/identity.ts",
+  "tunes/shared/phase1/access.ts",
+  "tunes/shared/phase1/sharing.ts",
+  "tunes/shared/phase1/claims.ts",
   "tunes/shared/explorersContract.ts",
   "tunes/shared/explorersOwnerContentContract.ts",
   "tunes/shared/explorersSearchContract.ts",
@@ -63,7 +66,7 @@ function sharedContractClosure(entryPoints) {
     closure.add(file);
     const source = readFileSync(resolve(repositoryRoot, file), "utf8");
     for (const [, specifier] of source.matchAll(/from\s+['"]\.\/([\w.-]+)['"]/g)) {
-      const dependency = `tunes/shared/${specifier.replace(/\.(?:ts|js)$/, "")}.ts`;
+      const dependency = `${file.slice(0,file.lastIndexOf("/"))}/${specifier.replace(/\.(?:ts|js)$/, "")}.ts`;
       if (!closure.has(dependency)) queue.push(dependency);
     }
   }

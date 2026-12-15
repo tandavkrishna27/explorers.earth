@@ -71,6 +71,7 @@ function classificationFor(method: string, path: string, priorClassification: st
     unclassified: "unclassified",
     "explorers-auth": "canonical-explorers-auth",
     "explorers-proof": "canonical-explorers-proof",
+    "explorers-claimant": "canonical-explorers-claimant",
     "explorers-recipient": "canonical-explorers-recipient",
     "explorers-notifications": "canonical-explorers-viewer",
     "explorers-viewer": "canonical-explorers-viewer",
@@ -97,6 +98,7 @@ function ownerFor(path: string, classification: string): string {
   if (classification === "admin-tombstone" || classification === "tombstone") return "none-fail-closed";
   if (classification === "native-session") return "native-session-only";
   if (classification === "canonical-explorers-proof") return "restricted-proof-or-live-grant";
+  if (classification === "canonical-explorers-claimant") return "verified-google-session";
   if (classification === "canonical-explorers-recipient") return "verified-google-session";
   if (classification === "canonical-explorers-viewer" || classification === "canonical-explorers-publisher") return "verified-google-session";
   if (classification === "canonical-explorers-owner") return "verified-google-session+active-initial-account-binding";
@@ -152,7 +154,8 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
             const legacyClassification = routePolicy !== "none" ? "authenticated" : "handler-authorization-unknown";
             const classification = classificationFor(method.toUpperCase(), path, legacyClassification, source);
             let policy = routePolicy;
-            if (classification === "public") policy = path === "/api/explorers/v1/media/:id/content"
+            if (classification === "public" && path === "/api/explorers/v1/public/profiles/:id/claim-offer") policy = "reviewed-public-profile-only";
+            else if (classification === "public") policy = path === "/api/explorers/v1/media/:id/content"
               ? "ready-media+owner-or-live-public-profile-or-book-recommendation-attachment" : "explicit-public-contract";
             else if (path === "/{*musicRetiredPath}") policy = "normalized-executable-retirement-matcher";
             else if (classification === "local-music-owner") policy = "c5-principal+local-lifecycle+owner-sql";
@@ -165,6 +168,8 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
             else if (classification === "native-session") policy = "standalone-native-only";
             else if (classification === "canonical-explorers-auth") policy = "better-auth-handler+trusted-origin-for-mutations";
             else if (classification === "canonical-explorers-proof") policy = path.endsWith("/view") ? "live-link-or-grant+parent-access" : "origin+bounded-exchange";
+            else if (classification === "canonical-explorers-claimant") policy = path.endsWith("/complete")
+              ? "claimant+trusted-origin+one-time-identity-proof" : "claimant+origin-on-mutation";
             else if (classification === "canonical-explorers-recipient") policy = "recipient-proof-or-grant-or-target-owner+origin";
             else if (classification === "canonical-explorers-viewer") policy = path.startsWith("/api/explorers/v1/viewer/notifications")
               ? "own-login+live-target-access+origin-on-mutation" : "own-session+lifecycle-state-only";

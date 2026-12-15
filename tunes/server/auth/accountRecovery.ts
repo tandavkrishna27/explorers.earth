@@ -19,6 +19,7 @@ export async function requireRecoveryPrincipal(request: Request, pool: Pool): Pr
   const result = await pool.query<{ id: string; user_id: string; account_id: string }>(
     `SELECT p.id,p.user_id,p.account_id FROM account_recovery_proofs p
       JOIN creator_accounts a ON a.id=p.account_id
+      JOIN initial_account_bindings b ON b.user_id=p.user_id AND b.account_id=p.account_id
       WHERE p.token_hash=$1 AND p.purpose='account-recovery'
         AND p.consumed_at IS NULL AND p.revoked_at IS NULL
         AND p.expires_at>clock_timestamp() AND a.status IN ('suspended','pending_deletion')`, [digest]);
@@ -100,10 +101,11 @@ export async function recoverAccount(pool: Pool, principal: RecoveryPrincipal, i
     const proof = await client.query<{ id: string; revision: string; status: string }>(
       `SELECT p.id,a.revision::text,a.status FROM account_recovery_proofs p
         JOIN creator_accounts a ON a.id=p.account_id
+      JOIN initial_account_bindings b ON b.user_id=p.user_id AND b.account_id=p.account_id
         JOIN account_memberships m ON m.account_id=p.account_id AND m.user_id=p.user_id AND m.role='owner'
        WHERE p.id=$1 AND p.user_id=$2 AND p.account_id=$3 AND p.purpose='account-recovery'
          AND p.consumed_at IS NULL AND p.revoked_at IS NULL AND p.expires_at>clock_timestamp()
-         AND a.status IN ('suspended','pending_deletion') FOR UPDATE OF p,a`, [principal.proofId, principal.userId, principal.accountId]);
+         AND a.status IN ('suspended','pending_deletion') FOR UPDATE OF p,a,b,m`, [principal.proofId, principal.userId, principal.accountId]);
     if (!proof.rows[0]) throw new AccountLifecycleFailure(403, "RECOVERY_INVALID", "Recovery proof is unavailable");
     if (Number(proof.rows[0].revision) !== input.expectedRevision) {
       throw new AccountLifecycleFailure(409, "CONFLICT", "Account changed");

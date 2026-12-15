@@ -103,8 +103,10 @@ describe("public profile visitor", () => {
     render(<RouterProvider router={router} />);
     expect(await screen.findByRole("tablist", { name: "Profile sections" })).toBeInTheDocument();
     // The anonymous view event went out, naming the creator by handle.
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    await waitFor(() => expect(calls.some(([, init]) => !!init.body)).toBe(true));
+    expect(calls).toContainEqual(["/api/explorers/v1/public/profiles/alice/claim-offer", expect.objectContaining({method:"GET",cache:"no-store"})]);
+    const [, init] = calls.find(([, options]) => !!options.body)!;
     expect(JSON.parse(String(init.body))).toMatchObject({ basis: "anonymous-v1", accountId: "alice" });
     expect(localWrites).not.toHaveBeenCalled();
     expect(sessionWrites).not.toHaveBeenCalled();

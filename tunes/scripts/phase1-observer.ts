@@ -1,3 +1,4 @@
+import type { TrustedClaim } from '../server/application/phase1/claimProof';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -56,16 +57,17 @@ async function onboard(db:pg.Pool, composed:App, config:Auth, api:string, origin
 // This app and provider instance exist for one variant. As in the lifecycle
 // fixture, only the remote code exchange and profile lookup are simulated.
 // Better Auth creates the new login, verifies state and issues the session.
-async function freshGoogleLogin(db:pg.Pool, composed:App) {
+async function freshGoogleLogin(db:pg.Pool, composed:App, reauthenticate=false) {
   const google=(await composed.auth.$context).socialProviders.find(provider=>provider.id==='google');
   if (!google) throw Error('Fixture Google provider missing');
   const code=randomBytes(24).toString('hex');
   const subject='phase1-google-'+randomUUID();
   const email=subject+'@example.invalid';
-  let consumed=false;
+  const secondCode=reauthenticate?randomBytes(24).toString('hex'):undefined;
+  let consumed=0;
   google.validateAuthorizationCode=async input=>{
-    assertProviderCode(input.code,consumed ? undefined : code);
-    consumed=true;
+    assertProviderCode(input.code,consumed===0 ? code : consumed===1 ? secondCode : undefined);
+    consumed++;
     return {accessToken:'fixture-only',tokenType:'Bearer'};
   };
   google.getUserInfo=async ()=>{
@@ -84,7 +86,7 @@ async function freshGoogleLogin(db:pg.Pool, composed:App) {
       (SELECT json_build_object('id',a.id,'handle',a.handle,'accountType',a.account_type,'publicProfile',a.public_profile)
         FROM visitor JOIN initial_account_bindings b USING(user_id)
         JOIN creator_accounts a ON a.id=b.account_id) AS publisher`,[subject])).rows[0];
-  return {code,read,subject};
+  return {code,read,subject,secondCode};
 }
 
 async function snapshot(db:pg.Pool, accountId:string, id:string) {
@@ -153,11 +155,45 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     // Enable policy enforcement only in the disposable privacy clones, before the
     // first publisher exists. The runtime login cannot change this switch.
     const sharing=['A04','A05','A06'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
-    const accessRehearsal=entry.id==='A03'||!!sharing;
+    const proofs=new Map<string,TrustedClaim>();
+    const claims=['A07','A08','A09'].includes(entry.id)
+      ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
+    const accessRehearsal=entry.id==='A03'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims});
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
+    if (claims) {
+      const visitor=await freshGoogleLogin(db,composed,true);
+      const school={accountId:randomUUID(),publicationId:randomUUID(),revision:1,handle:'s'+randomBytes(6).toString('hex')};
+      const subjectDigest=randomBytes(32).toString('hex');
+      const privateId=randomUUID(),privateHandle='s'+randomBytes(6).toString('hex');
+      const venueId=randomUUID(),venueHandle='s'+randomBytes(6).toString('hex');
+      for (const id of [school.accountId,privateId,venueId]) {
+        const handle=id===school.accountId?school.handle:id===privateId?privateHandle:venueHandle;
+        const pub=id===school.accountId?school.publicationId:randomUUID();
+        await db.query("INSERT INTO creator_accounts(id,handle,display_name,account_type,onboarding_status,public_profile) VALUES($1,$2,'Ridge Yoga School','Business','complete',$3)",[id,handle,id!==privateId]);
+        await db.query('INSERT INTO account_presentation(account_id) VALUES($1)',[id]);
+        await db.query('INSERT INTO account_category_settings(account_id,category,is_public,display_order) SELECT $1,category,is_public,display_order FROM account_category_settings WHERE account_id=$2',[id,owner.accountId]);
+        await db.query("INSERT INTO profile_editions(account_id,publication_id,revision,status,source_ref) VALUES($1,$2,1,'published',$3)",[id,pub,randomUUID()]);
+        if(id!==venueId) await db.query("INSERT INTO claim_authorities(account_id,publication_id,issuer,subject_digest) VALUES($1,$2,'fixture',$3)",
+          [id,pub,id===privateId?randomBytes(32):Buffer.from(subjectDigest,'hex')]);
+      }
+      // Only a pending attempt belonging to the local Google fixture can get
+      // this test-only assertion. No proof data is accepted over a public route.
+      read=async()=>{
+        const identity=await visitor.read();
+        const {rows:[attempt]}=await db.query("SELECT id FROM profile_claims WHERE user_id=$1 AND account_id=$2 AND state='pending'",[identity.loginId,school.accountId]);
+        if(!attempt) return {identity};
+        const proofRef=randomBytes(32).toString('base64url');
+        proofs.set(proofRef,{accountId:school.accountId,publicationId:school.publicationId,revision:1,
+          claimId:attempt.id,userId:identity.loginId,issuer:'fixture',purpose:'profile-claim',
+          subjectDigest:entry.id==='A08'?subjectDigest:randomBytes(32).toString('hex'),
+          proofId:randomUUID(),issuedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+240000).toISOString()});
+        return {identity,proofRef,claimId:attempt.id};
+      };
+      return {owner,other,school,privateHandle,venueHandle,callbackCode:visitor.code,secondCode:visitor.secondCode};
+    }
     if (sharing) {
       await db.query('UPDATE auth_user SET email_verified=true WHERE id=ANY($1::text[])',[[owner.userId,other.userId]]);
       // Resolve only synthetic pending mail. No provider, secret key or raw

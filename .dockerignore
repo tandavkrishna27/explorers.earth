@@ -855,7 +855,12 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/People/lib/detectPlatform.ts
 !explorers-earth/src/features/People/types/index.ts
 !explorers-earth/src/features/People/utils/personHelpers.ts
+!explorers-earth/src/features/Phase1/ClaimProfile.tsx
 !explorers-earth/src/features/Phase1/CollectionAccess.tsx
+!explorers-earth/src/features/Phase1/InvitationDecision.tsx
+!explorers-earth/src/features/Phase1/ReviewContent.tsx
+!explorers-earth/src/features/Phase1/SharePanel.tsx
+!explorers-earth/src/features/Phase1/shareEntry.ts
 !explorers-earth/src/features/Phase1/useCollectionReview.tsx
 !explorers-earth/src/features/Products/api/explorersAdapter.ts
 !explorers-earth/src/features/Products/api/mutation.ts
@@ -1252,4 +1257,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !tunes/shared/explorersSearchContract.ts
 !tunes/shared/explorersTaxonomyContract.ts
 !tunes/shared/musicPublicationContract.ts
+!tunes/shared/phase1/access.ts
+!tunes/shared/phase1/claims.ts
 !tunes/shared/phase1/identity.ts
+!tunes/shared/phase1/sharing.ts

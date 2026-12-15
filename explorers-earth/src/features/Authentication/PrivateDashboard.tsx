@@ -1,3 +1,4 @@
+import { PendingClaim } from "../Phase1/ClaimProfile";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -47,6 +48,7 @@ export default function PrivateDashboard({ signOut }: { signOut: () => void }) {
       <p className="mt-3 break-words text-sm text-dashboard-muted">
         {t("visitor.signedIn", "Signed in as {{name}}", { name: user?.email || user?.displayName || user?.username })}
       </p>
+      {pending && <PendingClaim />}
       {restricted || pending ? <p className="mt-8 max-w-lg text-dashboard-muted">
         {pending ? t("visitor.pendingDetail", "Your profile claim is under review. You can continue browsing while you wait.")
           : t("visitor.restrictedDetail", "You can’t publish with this account. Sign out to use another Google account.")}

@@ -1,3 +1,4 @@
+import { ReviewContent } from "../features/Phase1/ReviewContent";
 import { runtimeOrigin } from "../lib/publicRuntimeConfig";
 import { lazy, Suspense, memo, useState, useEffect, useMemo, useRef } from "react";
 import { usePlacesOwner } from "../features/Favorites/hooks/usePlacesOwner";
@@ -786,6 +787,8 @@ const Home = memo(() => {
               />
             )}
           </div>
+
+          <ReviewContent handle={canonicalHandle} />
 
           {/* Enhanced Profile Card */}
           {account?.Account_Name && (

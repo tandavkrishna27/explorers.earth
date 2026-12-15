@@ -106,7 +106,8 @@
     "0074_phase1_viewer",
     "0075_phase1_policy",
     "0076_phase1_delivery",
-    "0077_phase1_sharing"
+    "0077_phase1_sharing",
+    "0078_phase1_claims"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",
