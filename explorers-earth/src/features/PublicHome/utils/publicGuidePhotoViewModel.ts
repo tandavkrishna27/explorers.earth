@@ -1,3 +1,4 @@
+import { guidePoint } from './guideStops';
 import { guideDayPlaceSchema } from '../../../../../tunes/shared/explorersGuideContract';
 import { toDayPlace } from '../../Guides/api/guidesViewModel';
 import type { ActivityPhoto, DayPlace, TimelineData, StayData, ActivityData } from '../../Guides/types/guideSectionTypes';
@@ -31,8 +32,15 @@ function legacyPhoto(value: unknown): value is ActivityPhoto {
 }
 function legacyPlace(value: Record<string, unknown>): DayPlace | undefined {
   if (!filled(value.id) || !filled(value.name) || !filled(value.place_id) || typeof value.formatted_address !== 'string') return undefined;
-  if (value.geometry !== undefined && (!record(value.geometry) || !record(value.geometry.location)
-    || !finite(value.geometry.location.lat) || !finite(value.geometry.location.lng))) return undefined;
+  let geometry;
+  if (value.geometry !== undefined) {
+    // Only nested legacy locations are permitted in a public photo entry. Convert a
+    // Google LatLng instance before copying it so its methods retain their receiver.
+    if (!record(value.geometry) || !record(value.geometry.location)) return undefined;
+    const location = guidePoint(value.geometry);
+    if (!location) return undefined;
+    geometry = { ...value.geometry, location };
+  }
   if (value.types !== undefined && (!Array.isArray(value.types) || !value.types.every(v => typeof v === 'string'))) return undefined;
   for (const key of ['tips', 'priceRange', 'customBudget', 'budgetCurrency']) {
     if (value[key] !== undefined && typeof value[key] !== 'string') return undefined;
@@ -45,8 +53,6 @@ function legacyPlace(value: Record<string, unknown>): DayPlace | undefined {
   }
   if (value.source !== undefined && (typeof value.source !== 'string' || !['google', 'ai-unverified', 'manual'].includes(value.source))) return undefined;
   if (value.photos !== undefined && (!Array.isArray(value.photos) || !value.photos.every(legacyPhoto))) return undefined;
-  const geometry = record(value.geometry) && record(value.geometry.location)
-    ? { ...value.geometry, location: { ...value.geometry.location } } : undefined;
   // The shape has been checked deliberately above; copy nested values to keep cached input isolated.
   return { ...value, geometry,
     types: value.types === undefined ? undefined : [...value.types],

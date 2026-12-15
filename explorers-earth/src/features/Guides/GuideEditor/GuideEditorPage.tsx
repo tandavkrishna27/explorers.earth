@@ -19,7 +19,7 @@ import MyListsPanel from './MyListsPanel';
 import {loadMyListItems, loadMyListNames} from './myListsLoad';
 import PlanChips, {type PlanSection} from './PlanChips';
 import {LinkedListsUnderItems} from '../../shared/list/OwnerListLinks';
-import {dayChipLabel} from './dayItems';
+import {dayChipLabel, guideContent} from './dayItems';
 import {guideListAdapter} from './guideListAdapter';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
@@ -82,7 +82,16 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const g = plan.guide;
  const [tab, setTab] = useState<Tab>(((location.state as {tab?: Tab} | null)?.tab) ?? 'plan');
  const [section, setSection] = useState<PlanSection>('itinerary');
- const [selected, setSelected] = useState(g.sections[0]?.id ?? '');
+ const params = new URLSearchParams(location.search);
+ const returnDay = params.get("day");
+ const returnEntry = params.get("entry");
+ const [selected, setSelected] = useState(() => g.sections.find(s => s.id === returnDay)?.id ?? g.sections[0]?.id ?? "");
+ useEffect(() => {
+  if (!returnDay || !returnEntry) return;
+  const row = document.getElementById("guide-entry-" + returnDay + "-" + returnEntry);
+  row?.focus({preventScroll: true});
+  row?.scrollIntoView?.({block: "center"});
+ }, [returnDay, returnEntry]);
  const [adding, setAdding] = useState<string | null>(null);
  const wide = useWide();
  const [sheet, setSheet] = useState(false);
@@ -91,6 +100,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const index = Math.max(0, days.findIndex((d) => d.id === selected));
  const dayName = (i: number) => dayChipLabel(i, g.details.startDate, i18n.language);
  const place = g.details.place as {name?: string};
+ const {stops} = guideContent(days.map(day => day.items))!;
+ const stopLabel = t("dashboard.wp3a.itemCount.guides", {count: stops, defaultValue: stops === 1 ? "1 stop" : "{{count}} stops"});
  const meta = [place?.name || null, days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
  const add = (sectionId: string) => (item: GuideDayItemInput) => void plan.addItem(sectionId, item);
  const filled = {
@@ -103,7 +114,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const {replace} = plan;
  const collectionId = initial.collectionId;
  const reread = useCallback(() => void GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
- const adapter = useMemo(() => guideListAdapter({guide, list, dayCount: days.length, username, refresh, onWritten: reread}), [guide, list, days.length, username, refresh, reread]);
+ const adapter = useMemo(() => guideListAdapter({guide, list, stopCount: stops, username, refresh, onWritten: reread}), [guide, list, stops, username, refresh, reread]);
  // Mounted only when visible (desktop column or open phone sheet), so the lists load on open.
  const panel = <MyListsPanel loadLists={loadMyListNames} loadItems={loadMyListItems} selectedDayName={dayName(index)} onAdd={add(selected)}
   map={<p className="p-3 text-sm text-gray-500">{t('dashboard.wp9.mapSoon', {defaultValue: 'Map view is coming soon.'})}</p>} />;
@@ -122,7 +133,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    <header className="mt-2 flex items-start gap-3">
     <div className="min-w-0 flex-1">
      <h1 className="line-clamp-2 text-2xl font-semibold text-dashboard" title={guide.Title}>{guide.Title}</h1>
-     <p className="text-sm text-dashboard-muted">{meta}</p>
+     <p className="text-sm text-dashboard-muted">{meta} <span>· {stopLabel}</span></p>
     </div>
     {!wide && tab === 'plan' && !sample.isSample && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
      {t('dashboard.wp9.myLists', {defaultValue: 'My lists'})}</button>}

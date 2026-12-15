@@ -35,7 +35,8 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
   const shape = CATEGORY_CONFIG[category].coverShape;
   const coverClass = shape === "landscape" ? "w-[60px] h-10" : shape === "square" ? "w-10 h-10" : "w-[34px] h-12";
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
-  const empty = list.itemCount === 0;
+  const empty = !list.countPending && !(list.hasContent ?? list.itemCount > 0);
+  const cannotPublish = empty || list.countPending;
   const sample = list.isSample === true;
   const commands = useSampleCommands(list.id, onSampleChanged);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -75,7 +76,7 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
           {list.status === "public" ? t("dashboard.wp3a.card.public") : t("dashboard.wp3a.card.draft")}
         </span>
         <span className="relative z-10 hidden md:inline-flex" onClick={(event) => event.stopPropagation()} title={empty ? t("dashboard.wp3a.card.emptyCantPublish") : undefined}>
-          <Switch checked={list.status === "public"} disabled={empty || busy} loading={busy}
+          <Switch checked={list.status === "public"} disabled={(cannotPublish && list.status !== "public") || busy} loading={busy}
             ariaLabel={t("dashboard.wp3a.card.publishSwitch", { name: list.title })}
             onChange={() => onSetStatus(list.id, list.status === "public" ? "draft" : "public")} />
         </span>
@@ -99,7 +100,7 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
             <span role="menu" onClick={stop} className="absolute right-0 top-8 z-20 grid min-w-[150px] rounded-[10px] border border-white/[.09] bg-[#1f2430] p-1 text-xs">
               <button role="menuitem" type="button" className="rounded-md px-2.5 py-1.5 text-left hover:bg-white/5 md:hidden"
                 onClick={() => { setMenu(false); onSetStatus(list.id, "draft"); }}>{t("dashboard.wp3a.pill.draft")}</button>
-              <button role="menuitem" type="button" disabled={empty} className="rounded-md px-2.5 py-1.5 text-left hover:bg-white/5 disabled:opacity-50 md:hidden"
+              <button role="menuitem" type="button" disabled={cannotPublish} className="rounded-md px-2.5 py-1.5 text-left hover:bg-white/5 disabled:opacity-50 md:hidden"
                 onClick={() => { setMenu(false); onSetStatus(list.id, "public"); }}>{t("dashboard.wp3a.pill.public")}</button>
               <button role="menuitem" type="button" className="rounded-md px-2.5 py-1.5 text-left hover:bg-white/5"
                 onClick={() => { setMenu(false); onMove(list.id, -1); }}>{t("dashboard.wp3a.card.moveEarlier")}</button>
@@ -118,7 +119,7 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
         <div className="flex h-12 items-center justify-center rounded-lg border border-dashed border-white/10 text-[11px] text-gray-400">{empty ? t("dashboard.wp3a.card.noItems") : null}</div>
       )}
       <div className="flex items-center gap-2 text-[11px] text-gray-400">
-        <span>{t(`dashboard.wp3a.itemCount.${category}`, { count: list.itemCount })}</span>
+        {list.countPending ? <span aria-busy="true">…</span> : <span>{t(`dashboard.wp3a.itemCount.${category}`, { count: list.itemCount })}</span>}
         {list.pinnedCount > 0 && <span className="text-yellow-500">{t("dashboard.wp3a.card.pinned", { count: list.pinnedCount })}</span>}
       </div>
       {sample && <div className="text-[11px] text-gray-500">{t("samples.onlyYou", "Only you can see this")}</div>}

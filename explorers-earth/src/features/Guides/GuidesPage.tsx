@@ -1,3 +1,4 @@
+import { guideContent } from "./GuideEditor/dayItems";
 import CategoryPage from "../shared/category/CategoryPage";
 import { useArchivedLists } from "../shared/category/useArchivedLists";
 import { toListTopPicks, withSampleFallbackListPick } from "../shared/category/models";
@@ -536,12 +537,16 @@ const GuidesPage: React.FC = () => {
   const username = user?.username || "User";
 
   // Cards follow the location chips (and any other active filter), as the pre-template page did.
-  const guideCards = useMemo(() => [...guides].sort((a: any, b: any) => (a.display_order ?? 0) - (b.display_order ?? 0)).map((guide: any) => ({
+  const guideCards = useMemo(() => [...guides].sort((a: any, b: any) => (a.display_order ?? 0) - (b.display_order ?? 0)).map((guide: any) => {
+    const summary = guideContent(content?.aggregates.get(guide.documentId)?.aggregate.sections.map(section => section.blocks.items));
+    return {
     id: guide.documentId, title: guide.Title ?? "", status: guide.Visibility ? ("public" as const) : ("draft" as const),
-    itemCount: guide.sectionCount ?? guide.sections?.length ?? 0, pinnedCount: 0,
+    itemCount: summary?.stops ?? 0, pinnedCount: 0,
+    ...(summary ? { hasContent: summary.hasContent } : { countPending: true }),
     covers: guide.Guide_Media?.[0]?.url ? [guide.Guide_Media[0].url] : [],
     ...(guide.isSample === true ? { isSample: true } : {}),
-  })), [guides]);
+    };
+  }), [guides, content]);
   // The state and handlers above stay for WP9 (ownership ruling C6), which rebuilds the Guides
   // filters, delete confirmation and pin flows on this page; the shared template does not use them yet.
   void [t, showDeleteModal, showFilters, setShowFilters, isManageModalOpen, setIsManageModalOpen, mobileDropdownOpen, setMobileDropdownOpen,

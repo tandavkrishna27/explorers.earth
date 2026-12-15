@@ -8,6 +8,9 @@ export interface ListCardModel {
   title: string;
   status: ListStatus;
   itemCount: number;
+  /** A Guide can have saved content without any mapped stops. */
+  hasContent?: boolean;
+  countPending?: boolean;
   pinnedCount: number;
   covers: string[];
   /** WP11: a first-visit sample (badged, private, can't be published). */

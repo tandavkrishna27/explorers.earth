@@ -1,8 +1,8 @@
-import {useState} from 'react';
+import {useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useLocation, useNavigate} from 'react-router-dom';
 import type {GuideDayItem, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
-import {categoryPath, listPath} from '../../../lib/navigation/categoryRoutes';
+import {sourceItemPath} from '../../../lib/navigation/categoryRoutes';
 import TimeLabelChip from './TimeLabelChip';
 import {DRAG_TYPE} from './DayStrip';
 import {NEW_ITEM_DRAG_TYPE} from './MyListsPanel';
@@ -35,6 +35,7 @@ export default function DayList({days, startDate, addBox, onDropNew, readOnly, .
 function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, ...a}: DayListActions & {day: PlanDay; index: number; days: PlanDay[]; startDate: string | null; addBox?: Props['addBox']; onDropNew?: Props['onDropNew']; readOnly?: boolean}) {
  const {t, i18n} = useTranslation();
  const [menu, setMenu] = useState(false);
+ const trigger = useRef<HTMLButtonElement>(null);
  const name = dayChipLabel(index, startDate, i18n.language);
  const {headed, groups} = groupByTimeLabel(day.items);
  let position = -1;
@@ -69,9 +70,15 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, ...a
     <span aria-hidden className="cursor-grab text-gray-400">⠿</span>
     <h3 className="font-semibold">{name}</h3>
     {day.title && <span className="truncate text-gray-400" title={day.title}>{day.title}</span>}
-    {!readOnly && <span className="relative ml-auto">
-     <button type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={t('dashboard.wp9.dayOptions', {defaultValue: '{{day}} options', day: name})}
-      onClick={() => setMenu((v) => !v)} className="min-h-[44px] min-w-[44px] rounded text-gray-300 hover:bg-white/10">⋯</button>
+    {!readOnly && <span className="relative ml-auto" onKeyDown={event => {
+     if (!menu || event.key !== "Escape") return;
+     event.preventDefault();
+     event.stopPropagation();
+     setMenu(false);
+     trigger.current?.focus();
+    }}>
+     <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={t('dashboard.wp9.dayOptions', {defaultValue: '{{day}} options', day: name})}
+      onClick={event => {event.currentTarget.focus(); setMenu(v => !v);}} className="min-h-[44px] min-w-[44px] rounded text-gray-300 hover:bg-white/10">⋯</button>
      {menu && (
       <div role="menu" className={`${menuPanel} w-52`} onClick={() => setMenu(false)}>
        <MenuItem onClick={() => a.onInsertDay(index)}>{t('dashboard.wp9.insertBefore', {defaultValue: 'Insert day before'})}</MenuItem>
@@ -102,11 +109,12 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, ...a
 
 function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, ...a}: DayListActions & {item: GuideDayItem; index: number; day: PlanDay; days: PlanDay[]; startDate: string | null; onDrop: (e: React.DragEvent) => void; number?: number; readOnly?: boolean}) {
  const {t, i18n} = useTranslation();
+ const trigger = useRef<HTMLButtonElement>(null);
  const [menu, setMenu] = useState<'closed' | 'main' | 'days'>('closed');
  const [held, setHeld] = useState<number | null>(null);
  const title = itemTitle(item);
  return (
-  <li draggable onDragStart={(e) => {const v = JSON.stringify({sectionId: day.id, localId: item.localId, index}); e.dataTransfer.setData(DRAG_TYPE, v); e.dataTransfer.setData('text/plain', v); e.dataTransfer.effectAllowed = 'move';}}
+  <li id={"guide-entry-" + day.id + "-" + item.localId} tabIndex={-1} draggable onDragStart={(e) => {const v = JSON.stringify({sectionId: day.id, localId: item.localId, index}); e.dataTransfer.setData(DRAG_TYPE, v); e.dataTransfer.setData('text/plain', v); e.dataTransfer.effectAllowed = 'move';}}
    onDragOver={(e) => e.preventDefault()} onDrop={onDrop}
    className={`flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-white/5 ${held !== null ? 'ring-2 ring-blue-400' : ''}`}>
    <button type="button" aria-label={t('dashboard.wp9.reorder', {defaultValue: 'Reorder {{title}}', title})} aria-pressed={held !== null}
@@ -123,21 +131,27 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, .
     ? item.timeLabel !== null && <span className="text-xs text-gray-300">🕒 {timeLabelText(item.timeLabel)}</span>
     : <TimeLabelChip value={item.timeLabel} onChange={(label) => a.onSetTimeLabel(day.id, item.localId, label)} />}
    <span className="hidden rounded bg-white/10 px-2 py-0.5 text-xs text-gray-300 sm:inline">{itemSourceText(item)}</span>
-   {!readOnly && <span className="relative">
-    <button type="button" aria-haspopup="menu" aria-label={t('dashboard.wp9.itemActions', {defaultValue: 'Actions for {{title}}', title})}
-     onClick={() => setMenu((m) => (m === 'closed' ? 'main' : 'closed'))} className="min-h-[44px] min-w-[44px] rounded text-gray-300 hover:bg-white/10">⋯</button>
+   {!readOnly && <span className="relative" onKeyDown={event => {
+    if (menu === "closed" || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (menu === "days") setMenu("main");
+    else {setMenu("closed"); trigger.current?.focus();}
+   }}>
+    <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={menu !== "closed"} aria-label={t('dashboard.wp9.itemActions', {defaultValue: 'Actions for {{title}}', title})}
+     onClick={event => {event.currentTarget.focus(); setMenu(m => m === 'closed' ? 'main' : 'closed');}} className="min-h-[44px] min-w-[44px] rounded text-gray-300 hover:bg-white/10">⋯</button>
     {menu === 'main' && (
      <div role="menu" className={`${menuPanel} w-48`}>
-      <MenuItem onClick={() => setMenu('days')}>{t('dashboard.wp9.moveToDay', {defaultValue: 'Move to day…'})}</MenuItem>
+      <MenuItem disabled={days.length < 2} autoFocus={days.length > 1} onClick={() => setMenu('days')}>{t('dashboard.wp9.moveToDay', {defaultValue: 'Move to day…'})}</MenuItem>
       {item.kind === 'note' && <MenuItem onClick={() => {setMenu('closed'); const next = window.prompt(t('dashboard.wp9.editNote', {defaultValue: 'Edit note'}), item.text); if (next && next.trim()) a.onEditNote(day.id, item.localId, next.trim());}}>{t('dashboard.wp9.editNote', {defaultValue: 'Edit note'})}</MenuItem>}
-      {item.kind === 'listItem' && <OpenSourceItem source={item.ref} onDone={() => setMenu('closed')} />}
+      {item.kind === 'listItem' && <OpenSourceItem day={day.id} entry={item.localId} source={item.ref} onDone={() => setMenu('closed')} />}
       <MenuItem onClick={() => {setMenu('closed'); a.onRemoveItem(day.id, item.localId, {index, item});}}>{t('dashboard.wp9.removeItem', {defaultValue: 'Remove from guide'})}</MenuItem>
      </div>
     )}
     {menu === 'days' && (
      <div role="menu" className={`${menuPanel} w-48`}>
       {days.map((target, i) => target.id === day.id ? null : (
-       <MenuItem key={target.id} onClick={() => {setMenu('closed'); a.onMoveItem(day.id, item.localId, target.id, target.items.length, {fromIndex: index});}}>
+       <MenuItem autoFocus={i === (days[0].id === day.id ? 1 : 0)} key={target.id} onClick={() => {setMenu('closed'); a.onMoveItem(day.id, item.localId, target.id, target.items.length, {fromIndex: index});}}>
         {dayChipLabel(i, startDate, i18n.language)}
        </MenuItem>
       ))}
@@ -149,17 +163,26 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, .
 }
 
 type ListItemRef = Extract<GuideDayItem, {kind: 'listItem'}>['ref'];
-/** Opens the list the item lives in, keeping the guide as the Back origin (WP1). Places has no list route, so it opens the category. */
-function OpenSourceItem({source, onDone}: {source: ListItemRef; onDone: () => void}) {
+function OpenSourceItem({source, day, entry, onDone}: {source: ListItemRef; day: string; entry: string; onDone: () => void}) {
  const {t} = useTranslation();
  const navigate = useNavigate();
  const location = useLocation();
- const target = source.category === 'places' ? '/recommendations/places'
-  : source.collectionId ? listPath(source.category, source.collectionId) : categoryPath(source.category);
- return <MenuItem onClick={() => {onDone(); navigate(target, {state: {from: location}});}}>{t('dashboard.wp9.openSource', {defaultValue: 'Open source item'})}</MenuItem>;
+ const target = sourceItemPath(source);
+ if (!target) return null;
+ const open = () => {
+  onDone();
+  const params = new URLSearchParams(location.search);
+  params.set("day", day);
+  params.set("entry", entry);
+  const from = {pathname: location.pathname, search: "?" + params.toString(), label: t("dashboard.wp1.back.categories.guides", {defaultValue: "Guides"})};
+  // Keep the browser Back entry and the in-app Back target identical.
+  navigate(from, {replace: true, state: location.state});
+  navigate(target, {state: {from}});
+ };
+ return <MenuItem onClick={open}>{t("dashboard.wp9.openSource", {defaultValue: "Open source item"})}</MenuItem>;
 }
 
-function MenuItem({children, onClick, disabled}: {children: React.ReactNode; onClick: () => void; disabled?: boolean}) {
- return <button type="button" role="menuitem" disabled={disabled} onClick={onClick}
+function MenuItem({children, onClick, disabled, autoFocus}: {autoFocus?: boolean; children: React.ReactNode; onClick: () => void; disabled?: boolean}) {
+ return <button type="button" role="menuitem" autoFocus={autoFocus} disabled={disabled} onClick={onClick}
   className="block min-h-[44px] w-full rounded px-2 text-left text-sm hover:bg-white/10 disabled:opacity-40">{children}</button>;
 }

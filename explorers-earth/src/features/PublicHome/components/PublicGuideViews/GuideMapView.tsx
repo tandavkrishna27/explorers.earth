@@ -6,7 +6,7 @@ import { motion } from "framer-motion";
 import { Map, AdvancedMarker, Pin, useMap, MapCameraChangedEvent } from "@vis.gl/react-google-maps";
 import { useMapsUsable } from "../useMapsUsable";
 import { withGoogleMapsProvider } from "../../../../components/GoogleMapsProvider";
-import { parseTimeline } from "../../../Guides/utils/guideDataParser";
+import { guideStops } from "../../utils/guideStops";
 import GooglePlaceModal from "./GooglePlaceModal";
 import Card from "../../../../components/ui/Card";
 import Button from "../../../../components/ui/Button";
@@ -21,7 +21,7 @@ interface PlaceWithCoords {
   lng: number;
   dayNumber: number;
   sequence: number; // Overall sequence across all days
-  placeIndex: number; // Index within the day
+  id: string;
 }
 
 interface GuideMapViewProps {
@@ -31,6 +31,8 @@ interface GuideMapViewProps {
   onCloseMap: () => void;
   onPlaceClick?: (place: any) => void;
   highlightedPlaceId?: string | null;
+  initialDay?: string;
+  onSelection?: (day: string, id: string | null) => void;
 }
 
 // Map Camera Controller Component
@@ -135,75 +137,21 @@ const ClickableMarker = memo(({
   placeWithCoords: PlaceWithCoords;
   isActive: boolean;
   isHighlighted: boolean;
-  onMarkerClick: (placeWithCoords: PlaceWithCoords, event?: any) => void;
+  onMarkerClick: (placeWithCoords: PlaceWithCoords, event: google.maps.MapMouseEvent) => void;
 }) => {
-  const markerRef = useRef<any>(null);
-
-  useEffect(() => {
-    // Wait for marker to be rendered, then attach listener
-    const timer = setTimeout(() => {
-      if (markerRef.current) {
-        // Try to get the underlying marker element
-        const markerElement = markerRef.current;
-
-        // Attach click listener directly to the marker element
-        const clickListener = (event: Event) => {
-          event.stopPropagation();
-          onMarkerClick(placeWithCoords, event);
-        };
-
-        // Try multiple event types
-        if (markerElement.addEventListener) {
-          markerElement.addEventListener('gmp-click', clickListener);
-          markerElement.addEventListener('click', clickListener);
-        }
-
-        return () => {
-          if (markerElement.removeEventListener) {
-            markerElement.removeEventListener('gmp-click', clickListener);
-            markerElement.removeEventListener('click', clickListener);
-          }
-        };
-      }
-    }, 100);
-
-    return () => clearTimeout(timer);
-  }, [placeWithCoords, onMarkerClick]);
-
+  const selected = isActive || isHighlighted;
+  const color = selected ? "purple" : "red";
   return (
     <AdvancedMarker
-      ref={markerRef}
+      title={placeWithCoords.place.name}
       position={{ lat: placeWithCoords.lat, lng: placeWithCoords.lng }}
-      onClick={(event) => {
-        // Primary click handler - this should work for the marker
-        onMarkerClick(placeWithCoords, event);
-      }}
+      onClick={event => onMarkerClick(placeWithCoords, event)}
     >
-      <div
-        style={{
-          pointerEvents: 'auto',
-          cursor: 'pointer',
-          touchAction: 'manipulation',
-          width: '100%',
-          height: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center'
-        }}
-        onClick={(e) => {
-          // Backup: ensure clicks on the wrapper also trigger
-          e.stopPropagation();
-          onMarkerClick(placeWithCoords, e);
-        }}
-      >
-        {/* Pin - Directly clickable, no blocking elements */}
-        {/* Styled exactly like recommendations page markers */}
-        <Pin
-          background={isActive || isHighlighted ? "purple" : "red"}
-          borderColor={isActive || isHighlighted ? "3px solid purple" : "red"}
-          glyphColor={"white"}
-        />
-      </div>
+      <Pin background={color} borderColor={color} glyphColor="white">
+        <span data-guide-pin={placeWithCoords.id} data-selected={selected} className="text-xs font-bold text-white">
+          {placeWithCoords.sequence}
+        </span>
+      </Pin>
     </AdvancedMarker>
   );
 });
@@ -216,12 +164,24 @@ const GuideMapView = memo(({
   isMapView,
   onCloseMap,
   onPlaceClick,
-  highlightedPlaceId
+  highlightedPlaceId, initialDay, onSelection
 }: GuideMapViewProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
-  const [selectedDay, setSelectedDay] = useState<string>("all");
+  const mapsUsable = useMapsUsable();
+  const [selectedDay, setDay] = useState(initialDay ?? "all");
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [activeMarker, setActiveMarker] = useState<string | null>(null);
+  const [activeMarker, setMarker] = useState<string | null>(highlightedPlaceId ?? null);
+  const setActiveMarker = useCallback((id: string | null) => {
+    setMarker(id);
+    onSelection?.(selectedDay, id);
+  }, [selectedDay, onSelection]);
+  const setSelectedDay = (day: string) => {
+    if (day === selectedDay) return;
+    setDay(day);
+    setMarker(null);
+    setInfoWindowPlace(null);
+    onSelection?.(day, null);
+  };
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number }>({ lat: 20.5937, lng: 78.9629 });
   const [mapZoom, setMapZoom] = useState<number>(5);
   const [targetBounds, setTargetBounds] = useState<google.maps.LatLngBounds | null>(null);
@@ -234,73 +194,10 @@ const GuideMapView = memo(({
   const [isCardsExpanded, setIsCardsExpanded] = useState(true);
   const [infoWindowPlace, setInfoWindowPlace] = useState<PlaceWithCoords | null>(null);
   const markerClickRef = useRef<boolean>(false);
-  const lastClickTimeRef = useRef<number>(0);
 
-  // Extract all places with coordinates in strict order
-  const allPlacesWithCoords = useMemo(() => {
-    const places: PlaceWithCoords[] = [];
-    let globalSequence = 0;
-
-    // Sort sections by Sequence
-    const sortedSections = [...sections]
-      .filter(section => section.Timeline)
-      .sort((a, b) => (a.Sequence || 0) - (b.Sequence || 0));
-
-    sortedSections.forEach((section) => {
-      const timeline = parseTimeline(section.Timeline);
-      const dayNumber = section.Sequence || 0;
-
-      // Process in strict order: morning → afternoon → evening
-      const timeSlots = [
-        { key: 'morning', places: timeline.morning || [] },
-        { key: 'afternoon', places: timeline.afternoon || [] },
-        { key: 'evening', places: timeline.evening || [] },
-      ];
-
-      timeSlots.forEach(({ places: timeSlotPlaces }) => {
-        timeSlotPlaces.forEach((place: any, placeIndex: number) => {
-          if (!place || typeof place !== 'object') return;
-
-          // Extract coordinates
-          let lat: number | null = null;
-          let lng: number | null = null;
-
-          if (place.geometry?.location) {
-            if (typeof place.geometry.location.lat === 'function') {
-              lat = place.geometry.location.lat();
-              lng = place.geometry.location.lng();
-            } else {
-              lat = place.geometry.location.lat;
-              lng = place.geometry.location.lng;
-            }
-          }
-
-          // Validate coordinates
-          if (
-            typeof lat === 'number' &&
-            typeof lng === 'number' &&
-            !isNaN(lat) &&
-            !isNaN(lng) &&
-            lat >= -90 &&
-            lat <= 90 &&
-            lng >= -180 &&
-            lng <= 180
-          ) {
-            places.push({
-              place,
-              lat,
-              lng,
-              dayNumber,
-              sequence: globalSequence++,
-              placeIndex,
-            });
-          }
-        });
-      });
-    });
-
-    return places;
-  }, [sections]);
+  const allPlacesWithCoords = useMemo(() => guideStops(sections).map((stop, index) => ({
+    ...stop, dayNumber: stop.day, sequence: index + 1,
+  })), [sections]);
 
   // Filter places based on selected day
   const filteredPlaces = useMemo(() => {
@@ -324,6 +221,7 @@ const GuideMapView = memo(({
 
   // Calculate map bounds for filtered places
   useEffect(() => {
+    if (!mapsUsable) return;
     if (filteredPlaces.length === 0) {
       setTargetBounds(null);
       setTargetCenter({ lat: 20.5937, lng: 78.9629 });
@@ -355,47 +253,18 @@ const GuideMapView = memo(({
     setTargetBounds(bounds);
     setTargetCenter(undefined);
     setTargetZoom(undefined);
-  }, [filteredPlaces]);
+  }, [filteredPlaces, mapsUsable]);
 
 
   const getPlaceImage = useCallback((place: unknown): string => selectGuidePlaceThumbnail(place, sections)?.url ?? "https://placehold.co/400x400", [sections]);
 
   // Handle marker click - show InfoWindow (like recommendations map)
-  const handleMarkerClick = useCallback((placeWithCoords: PlaceWithCoords, event?: any) => {
-    // Prevent duplicate calls within 100ms (debounce)
-    const now = Date.now();
-    if (now - lastClickTimeRef.current < 100) {
-      return;
-    }
-    lastClickTimeRef.current = now;
-
-    // Mark that a marker was clicked to prevent map onClick from interfering
+  const handleMarkerClick = useCallback((placeWithCoords: PlaceWithCoords, event: google.maps.MapMouseEvent) => {
     markerClickRef.current = true;
-
-    // Prevent event propagation if event exists
-    if (event) {
-      if (typeof event.stopPropagation === 'function') {
-        event.stopPropagation();
-      }
-      if (typeof event.preventDefault === 'function') {
-        event.preventDefault();
-      }
-    }
-
-    // Immediately update state to show InfoWindow
-    // Close any previously open InfoWindow and open the new one
-    setInfoWindowPlace((currentInfoPlace) => {
-      if (currentInfoPlace?.sequence === placeWithCoords.sequence) {
-        // If clicking the same marker, toggle it closed
-        setActiveMarker(null);
-        markerClickRef.current = false;
-        return null;
-      } else {
-        // Open InfoWindow for clicked marker - close any previous one first
-        setActiveMarker(placeWithCoords.place.place_id || placeWithCoords.sequence.toString());
-        return placeWithCoords;
-      }
-    });
+    event?.stop?.();
+    const close = infoWindowPlace?.id === placeWithCoords.id;
+    setInfoWindowPlace(close ? null : placeWithCoords);
+    setActiveMarker(close ? null : placeWithCoords.id);
 
     // Reset the flag after a short delay
     setTimeout(() => {
@@ -405,21 +274,22 @@ const GuideMapView = memo(({
     if (onPlaceClick) {
       onPlaceClick(placeWithCoords.place);
     }
-  }, [onPlaceClick]);
+  }, [onPlaceClick, infoWindowPlace, setActiveMarker]);
 
   // Handle card click - center map on place
   const handleCardClick = useCallback((placeWithCoords: PlaceWithCoords) => {
     setTargetBounds(null);
     setTargetCenter({ lat: placeWithCoords.lat, lng: placeWithCoords.lng });
     setTargetZoom(14);
-    setActiveMarker(placeWithCoords.place.place_id || placeWithCoords.sequence.toString());
+    setInfoWindowPlace(null);
+    setActiveMarker(placeWithCoords.id);
 
     // Scroll to map if needed
     const mapElement = document.getElementById('guide-map-container');
     if (mapElement) {
-      mapElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      mapElement.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     }
-  }, []);
+  }, [setActiveMarker]);
 
   // Get polyline path for filtered places
   const polylinePath = useMemo(() => {
@@ -484,11 +354,11 @@ const GuideMapView = memo(({
     return { city, state, country, full };
   }, []);
 
-  if (!isMapView) {
+  if (isMapView === false) {
     return null;
   }
 
-  if (allPlacesWithCoords.length === 0) {
+  if (sections && allPlacesWithCoords.length === 0) {
     return (
       <div className="relative w-full h-screen md:h-[700px] flex items-center justify-center bg-[var(--category-panel,#111827)]">
         <div className="text-[var(--category-text,#FFFFFF)] text-center">
@@ -502,6 +372,24 @@ const GuideMapView = memo(({
             className="mt-4"
           />
         </div>
+      </div>
+    );
+  }
+
+  if (!mapsUsable) {
+    return (
+      <div className="h-full overflow-auto px-6 py-16 text-[var(--category-text,#FFFFFF)]">
+        <h2 className="text-xl font-semibold" role="status">Map Unavailable</h2>
+        <p>Use the itinerary while the map service is unavailable.</p>
+        {/* The Maps loader only starts once per document. The URL carries the selected stop on retry. */}
+        <button type="button" onClick={() => window.location.reload()} className="min-h-11 underline">Retry</button>
+        <button type="button" onClick={onCloseMap} className="ml-6 min-h-11 underline">Back to list</button>
+        <ol className="list-decimal pl-5">{filteredPlaces.map(({id, place, dayNumber}) => (
+          <li key={id}><button type="button" aria-pressed={activeMarker === id}
+            className="min-h-11 text-left aria-pressed:underline" onClick={() => setActiveMarker(id)}>
+            Day {dayNumber} · {place.name || place.formatted_address || "Place"}
+          </button></li>
+        ))}</ol>
       </div>
     );
   }
@@ -576,13 +464,13 @@ const GuideMapView = memo(({
         )}
 
         {/* Render markers */}
-        {filteredPlaces.map((placeWithCoords, index) => {
-          const isHighlighted = highlightedPlaceId === placeWithCoords.place.place_id;
-          const isActive = activeMarker === (placeWithCoords.place.place_id || placeWithCoords.sequence.toString());
-          const showInfoWindow = infoWindowPlace?.sequence === placeWithCoords.sequence;
+        {filteredPlaces.map((placeWithCoords) => {
+          const isHighlighted = highlightedPlaceId === placeWithCoords.id;
+          const isActive = activeMarker === placeWithCoords.id;
+          const showInfoWindow = infoWindowPlace?.id === placeWithCoords.id;
 
           return (
-            <React.Fragment key={`marker-wrapper-${placeWithCoords.sequence}-${placeWithCoords.place.place_id || index}`}>
+            <React.Fragment key={placeWithCoords.id}>
               <ClickableMarker
                 placeWithCoords={placeWithCoords}
                 isActive={isActive}
@@ -763,7 +651,7 @@ const GuideMapView = memo(({
 
             return (
               <Card
-                key={placeWithCoords.sequence}
+                key={placeWithCoords.id}
                 cardType="map"
                 title={placeWithCoords.place.name || placeWithCoords.place.formatted_address || "Place"}
                 image={placeImage}
@@ -772,7 +660,6 @@ const GuideMapView = memo(({
                 onClickhandler={() => {
                   // Only center map on clicked place, do not open modal for cards in map view
                   handleCardClick(placeWithCoords);
-                  setActiveMarker(placeWithCoords.place.place_id || placeWithCoords.sequence.toString());
                   if (onPlaceClick) {
                     onPlaceClick(placeWithCoords.place);
                   }
@@ -826,7 +713,7 @@ const GuideMapView = memo(({
         className={`relative w-full md:h-[700px] transition-all duration-300 ${isFullscreen ? 'opacity-0 pointer-events-none fixed -z-10' : 'opacity-100'
           }`}
       >
-        {MapContent}
+        {!isFullscreen && MapContent}
       </div>
 
       {/* Fullscreen overlay - render same map content via portal when fullscreen */}
@@ -866,24 +753,4 @@ const GuideMapView = memo(({
 
 GuideMapView.displayName = "GuideMapView";
 
-// The live map only mounts when Maps is usable; a rejected key otherwise throws while
-// mounting the markers and takes the guide page down with it.
-const GuideMapGate = (props: GuideMapViewProps) => {
-  const mapsUsable = useMapsUsable();
-  if (!mapsUsable) {
-    return (
-      <div className="flex items-center justify-center px-6 py-10 text-center text-[var(--category-text,#FFFFFF)]" role="status">
-        <div>
-          <h2 className="text-xl font-semibold mb-2">Map Unavailable</h2>
-          <p className="mb-5 text-[var(--category-muted,#9CA3AF)]">Use the list view while the map service is unavailable.</p>
-          <button type="button" onClick={props.onCloseMap} className="underline">
-            Back to list
-          </button>
-        </div>
-      </div>
-    );
-  }
-  return <GuideMapView {...props} />;
-};
-
-export default withGoogleMapsProvider(GuideMapGate);
+export default withGoogleMapsProvider(GuideMapView);

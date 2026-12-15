@@ -1,18 +1,8 @@
-import { memo, useMemo, useEffect, useState, useCallback, useRef } from "react";
+import { Fragment, memo, useMemo, useEffect, useState, useCallback, useRef } from "react";
 import { Map, AdvancedMarker, Pin, useMap, MapCameraChangedEvent } from "@vis.gl/react-google-maps";
 import { withGoogleMapsProvider } from "../../../../components/GoogleMapsProvider";
-import { parseTimeline } from "../../../Guides/utils/guideDataParser";
-
-interface PlaceWithCoords {
-  lat: number;
-  lng: number;
-  name: string;
-  place_id?: string;
-  index: number;
-  isFirst: boolean;
-  isLast: boolean;
-  dayNumber: number;
-}
+import { guideStops } from "../../utils/guideStops";
+import { useMapsUsable } from "../useMapsUsable";
 
 interface GuideCoverMapViewProps {
   sections: any[];
@@ -139,184 +129,10 @@ const GuideCoverMapView = memo(({ sections, isVisible }: GuideCoverMapViewProps)
   const [isInitialLoad, setIsInitialLoad] = useState(true);
   const polylineRef = useRef<google.maps.Polyline | null>(null);
 
-  // Extract all places with coordinates in EXACT itinerary order
-  // Order: Day 1 (morning → afternoon → evening) → Day 2 (morning → afternoon → evening) → ...
-  // IMPORTANT: Only extract places from the provided sections - no assumptions, no defaults
-  const placesWithCoords = useMemo(() => {
-    const places: PlaceWithCoords[] = [];
-
-    // Validate sections exist and are an array
-    if (!sections || !Array.isArray(sections) || sections.length === 0) {
-      console.log('[Map] No sections provided or sections is empty');
-      return places;
-    }
-
-    // Sort sections by Sequence to ensure Day 1, Day 2, Day 3 order
-    // Handle both numeric and string sequences, and ensure proper ordering
-    const sortedSections = [...sections].filter(section => {
-      // Only include sections that have a valid Timeline
-      return section && section.Timeline;
-    }).sort((a, b) => {
-      const seqA = typeof a.Sequence === 'number' ? a.Sequence : (typeof a.Sequence === 'string' ? parseInt(a.Sequence, 10) : 0);
-      const seqB = typeof b.Sequence === 'number' ? b.Sequence : (typeof b.Sequence === 'string' ? parseInt(b.Sequence, 10) : 0);
-      return (seqA || 0) - (seqB || 0);
-    });
-
-    // Debug: Log section order
-    console.log('[Map] Sections in order:', sortedSections.map(s => ({ 
-      sequence: s.Sequence, 
-      title: s.Title || `Day ${s.Sequence}`,
-      hasTimeline: !!s.Timeline 
-    })));
-
-    // Process each section in order
-    sortedSections.forEach((section, sectionIndex) => {
-      // Validate section has Timeline data
-      if (!section || !section.Timeline) {
-        console.warn(`[Map] Section ${sectionIndex} has no Timeline, skipping`);
-        return;
-      }
-
-      const dayNumber = typeof section.Sequence === 'number' 
-        ? section.Sequence 
-        : (typeof section.Sequence === 'string' ? parseInt(section.Sequence, 10) : 0);
-      
-      const timeline = parseTimeline(section.Timeline);
-      
-      // Process places in EXACT order: morning → afternoon → evening
-      // Process each time slot separately to maintain exact order
-      const morningPlaces = Array.isArray(timeline.morning) ? timeline.morning : [];
-      const afternoonPlaces = Array.isArray(timeline.afternoon) ? timeline.afternoon : [];
-      const eveningPlaces = Array.isArray(timeline.evening) ? timeline.evening : [];
-
-      // Debug: Log places in this section
-      console.log(`[Map] Section ${dayNumber} (Sequence ${section.Sequence}):`, {
-        morning: morningPlaces.map((p: any) => p?.name || 'Unknown'),
-        afternoon: afternoonPlaces.map((p: any) => p?.name || 'Unknown'),
-        evening: eveningPlaces.map((p: any) => p?.name || 'Unknown'),
-      });
-
-      // Helper function to extract and validate place coordinates
-      const extractPlace = (place: any): { lat: number; lng: number; name: string; place_id?: string } | null => {
-        // Validate place object exists
-        if (!place || typeof place !== 'object') {
-          return null;
-        }
-
-        // Validate place has geometry and location
-        if (!place.geometry || !place.geometry.location) {
-          return null;
-        }
-
-        // Extract coordinates - handle both function and direct value
-        let lat: number | undefined;
-        let lng: number | undefined;
-
-        if (typeof place.geometry.location.lat === "function") {
-          lat = place.geometry.location.lat();
-        } else {
-          lat = place.geometry.location.lat;
-        }
-
-        if (typeof place.geometry.location.lng === "function") {
-          lng = place.geometry.location.lng();
-        } else {
-          lng = place.geometry.location.lng;
-        }
-
-        // Validate coordinates are valid numbers
-        if (typeof lat !== "number" || typeof lng !== "number" || isNaN(lat) || isNaN(lng)) {
-          return null;
-        }
-
-        // Validate coordinates are within valid range
-        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) {
-          console.warn(`[Map] Invalid coordinates for place ${place.name}: lat=${lat}, lng=${lng}`);
-          return null;
-        }
-
-        // Extract place name - use actual name or fallback
-        const placeName = place.name || place.formatted_address || "Unknown Place";
-        
-        return {
-          lat,
-          lng,
-          name: placeName,
-          place_id: place.place_id,
-        };
-      };
-
-      // Process morning places first
-      morningPlaces.forEach((place: any) => {
-        const extracted = extractPlace(place);
-        if (extracted) {
-          places.push({
-            lat: extracted.lat,
-            lng: extracted.lng,
-            name: extracted.name,
-            place_id: extracted.place_id,
-            index: places.length,
-            isFirst: places.length === 0,
-            isLast: false,
-            dayNumber: dayNumber,
-          });
-        }
-      });
-
-      // Then afternoon places
-      afternoonPlaces.forEach((place: any) => {
-        const extracted = extractPlace(place);
-        if (extracted) {
-          places.push({
-            lat: extracted.lat,
-            lng: extracted.lng,
-            name: extracted.name,
-            place_id: extracted.place_id,
-            index: places.length,
-            isFirst: places.length === 0,
-            isLast: false,
-            dayNumber: dayNumber,
-          });
-        }
-      });
-
-      // Finally evening places
-      eveningPlaces.forEach((place: any) => {
-        const extracted = extractPlace(place);
-        if (extracted) {
-          places.push({
-            lat: extracted.lat,
-            lng: extracted.lng,
-            name: extracted.name,
-            place_id: extracted.place_id,
-            index: places.length,
-            isFirst: places.length === 0,
-            isLast: false,
-            dayNumber: dayNumber,
-          });
-        }
-      });
-    });
-
-    // Mark the last place
-    if (places.length > 0) {
-      places[places.length - 1].isLast = true;
-    }
-
-    // Debug: Log final place order to console with detailed info
-    if (places.length > 0) {
-      console.log('[Map] ===== FINAL PLACES ORDER =====');
-      places.forEach((p, idx) => {
-        console.log(`[Map] ${idx + 1}. ${p.name} (Day ${p.dayNumber}, Index ${p.index}, Lat: ${p.lat}, Lng: ${p.lng}) - ${p.isFirst ? 'START' : p.isLast ? 'END' : 'INTERMEDIATE'}`);
-      });
-      console.log('[Map] ===== END PLACES ORDER =====');
-      console.log(`[Map] Total places extracted: ${places.length} from ${sortedSections.length} sections`);
-    } else {
-      console.warn('[Map] No places with valid coordinates found in any section');
-    }
-
-    return places;
-  }, [sections]);
+  const placesWithCoords = useMemo(() => guideStops(sections).map(({id, day, lat, lng, place}, index, all) => ({
+    id, lat, lng, dayNumber: day, index, isFirst: index === 0, isLast: index === all.length - 1,
+    name: place.name || place.formatted_address || "Place",
+  })), [sections]);
 
   // Calculate optimal map bounds using Google Maps LatLngBounds for accurate fitting
   const calculateBoundsAndZoom = useMemo(() => {
@@ -449,69 +265,33 @@ const GuideCoverMapView = memo(({ sections, isVisible }: GuideCoverMapViewProps)
         )}
 
         {/* Markers for each place */}
-        {placesWithCoords.map((place) => (
-          <AdvancedMarker
-            key={`${place.place_id || place.index}-${place.lat}-${place.lng}`}
-            position={{ lat: place.lat, lng: place.lng }}
-            onClick={() => {
-              setActiveMarker(place.index === activeMarker ? null : place.index);
-            }}
-          >
-            <div className="relative flex flex-col items-center" style={{ zIndex: activeMarker === place.index ? 1000 : 'auto' }}>
-              <div className="relative cursor-pointer">
-                <Pin
-                  background={
-                    place.isFirst
-                      ? "#EF4444" // Red for start
-                      : place.isLast
-                      ? "#10B981" // Green for end
-                      : "#3B82F6" // Blue for intermediate
-                  }
-                  borderColor={
-                    activeMarker === place.index
-                      ? "4px solid #FBBF24"
-                      : place.isFirst
-                      ? "3px solid #DC2626"
-                      : place.isLast
-                      ? "3px solid #059669"
-                      : "3px solid #2563EB"
-                  }
-                  glyphColor="white"
-                />
-                {/* Sequence number badge - Shows order in itinerary (1, 2, 3, ...) */}
-                <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-yellow-500 flex items-center justify-center text-[10px] font-bold text-black shadow-lg border-2 border-white/80 z-10">
-                  {place.index + 1}
-                </div>
-              </div>
-              
-              {/* Info window on click - Higher z-index and better positioning */}
-              {activeMarker === place.index && (
-                <div 
-                  className="absolute -top-24 left-1/2 -translate-x-1/2 bg-gradient-to-br from-gray-900 to-black text-white px-4 py-2.5 rounded-xl text-sm font-semibold whitespace-nowrap backdrop-blur-md border-2 border-blue-400/60 shadow-2xl pointer-events-none"
-                  style={{ 
-                    zIndex: 10000,
-                    minWidth: 'max-content'
-                  }}
-                >
-                  <div className="flex flex-col items-center gap-1">
-                    <div className="flex items-center gap-2">
-                      <div className={`w-2.5 h-2.5 rounded-full ${
-                        place.isFirst
-                          ? "bg-red-500"
-                          : place.isLast
-                          ? "bg-green-500"
-                          : "bg-blue-500"
-                      }`}></div>
-                      <span className="text-blue-300 font-bold text-xs">Day {place.dayNumber} • #{place.index + 1}</span>
-                    </div>
-                    <span className="text-white font-bold text-base">{place.name}</span>
+        {placesWithCoords.map((place) => {
+          const selected = activeMarker === place.index;
+          const position = { lat: place.lat, lng: place.lng };
+          const color = place.isFirst ? "#EF4444" : place.isLast ? "#10B981" : "#3B82F6";
+          return (
+            <Fragment key={place.id}>
+              <AdvancedMarker
+                position={position}
+                title={place.name}
+                zIndex={selected ? 1000 : undefined}
+                onClick={() => setActiveMarker(selected ? null : place.index)}
+              >
+                <Pin background={color} borderColor={selected ? "#FBBF24" : color} glyphColor="white">
+                  <span className="text-xs font-bold text-white">{place.index + 1}</span>
+                </Pin>
+              </AdvancedMarker>
+              {selected && (
+                <AdvancedMarker position={position} zIndex={1001} clickable={false}>
+                  <div className="pointer-events-none mb-12 flex flex-col items-center gap-1 whitespace-nowrap rounded-xl border-2 border-blue-400/60 bg-gray-900 px-4 py-2.5 text-white shadow-2xl">
+                    <span className="text-xs font-bold text-blue-300">Day {place.dayNumber} &bull; #{place.index + 1}</span>
+                    <span className="text-base font-bold">{place.name}</span>
                   </div>
-                  <div className="absolute bottom-0 left-1/2 -translate-x-1/2 -mb-2 w-0 h-0 border-l-[8px] border-r-[8px] border-t-[8px] border-transparent border-t-gray-900"></div>
-                </div>
+                </AdvancedMarker>
               )}
-            </div>
-          </AdvancedMarker>
-        ))}
+            </Fragment>
+          );
+        })}
       </Map>
     </div>
   );
@@ -519,4 +299,7 @@ const GuideCoverMapView = memo(({ sections, isVisible }: GuideCoverMapViewProps)
 
 GuideCoverMapView.displayName = "GuideCoverMapView";
 
-export default withGoogleMapsProvider(GuideCoverMapView);
+export default withGoogleMapsProvider(function GuideCoverMap(props: GuideCoverMapViewProps) {
+  const ready = useMapsUsable();
+  return ready && props.isVisible ? <GuideCoverMapView {...props} /> : null;
+});

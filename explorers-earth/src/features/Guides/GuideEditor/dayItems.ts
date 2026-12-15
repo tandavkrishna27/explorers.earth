@@ -1,3 +1,4 @@
+import {guidePoint} from '../../PublicHome/utils/guideStops';
 import type {GuideDayItem, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
 
 const WORDS: Record<string, string> = {morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night'};
@@ -43,4 +44,16 @@ export function itemTitle(item: GuideDayItem): string {
 }
 export function itemSourceText(item: GuideDayItem): string {
  return item.kind === 'listItem' ? `from ${item.snapshot.collectionTitle ?? 'my lists'}` : item.kind === 'place' ? 'search' : 'note';
+}
+
+/** Counts are based on loaded entries. Eligibility stays independent of the mapped-stop policy planned for M5. */
+export function guideContent(days: readonly (readonly GuideDayItem[])[] | undefined) {
+ if (!days) return null;
+ let stops = 0;
+ for (const items of days) for (const item of items) {
+  const geometry = item.kind === "place" ? item.place.geometry
+   : item.kind === "listItem" && item.ref.category === "places" ? item.snapshot.geometry : null;
+  if (guidePoint(geometry)) stops++;
+ }
+ return {stops, hasContent: days.some(items => items.length > 0)};
 }

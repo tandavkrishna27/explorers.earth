@@ -1,3 +1,5 @@
+import { placeListPath } from "../../features/Favorites/placeListRoute";
+
 /** Seven non-Places categories (Places joins the shared route in WP6). */
 export type CategoryKey = "movies" | "books" | "games" | "apps" | "products" | "people" | "guides";
 
@@ -31,3 +33,9 @@ export const listPath = (key: CategoryKey, listId: string): string => `${categor
 export const addItemPath = (key: CategoryKey, listId: string): string =>
   `${listPath(key, listId)}/${byKey(key).addSuffix ?? "add"}`;
 export const categoryLabelKey = (key: CategoryKey) => byKey(key).labelKey;
+
+export function sourceItemPath(source: {category: Exclude<CategoryKey, "guides"> | "places"; collectionId: string | null; recommendationId: string}) {
+  if (!source.collectionId || !source.recommendationId) return null;
+  const list = source.category === "places" ? placeListPath(source.collectionId) : listPath(source.category, source.collectionId);
+  return list + "?" + new URLSearchParams({ item: source.recommendationId });
+}

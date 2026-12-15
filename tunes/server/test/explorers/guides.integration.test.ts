@@ -681,6 +681,16 @@ describePg("C6 guide aggregate", () => {
       expect(after.sections[0].blocks.items).toHaveLength(1);
     });
 
+    it("UAT-005 stores the chosen recommendation title and exact source on Day 2", async () => {
+      const t = await trip(2);
+      const ref = await recommendationIn(t.accountId, "places", "Original venue");
+      await pool.query("INSERT INTO recommendation_display_overrides(recommendation_id, account_id, display_values) VALUES ($1,$2,$3::jsonb)",
+        [ref.recommendationId, t.accountId, JSON.stringify({title: "Chosen venue"})]);
+      await service.addDayItem(t.actor, t.id, t.g.sections[1].id, {revision: t.g.revision, item: {kind: "listItem", ref}}, ctx());
+      const reopened = await service.getAggregate(t.actor, t.id);
+      expect(reopened.sections[1].blocks.items).toMatchObject([{kind: "listItem", ref, snapshot: {title: "Chosen venue"}}]);
+    });
+
     it("labels, clears, reorders days and never touches a source list item on remove", async () => {
       const t = await trip(2);
       const rec = await recommendationIn(t.accountId, "places", "Thalassa");   // helper: creates a places list + recommendation, returns {collectionId, recommendationId}

@@ -43,7 +43,7 @@ export const parseSectionData = <T>(data: string | T | null | undefined): T => {
 export const parseTimeline = (
   timeline: string | TimelineData | null | undefined
 ): TimelineData => {
-  const parsed = parseSectionData<TimelineData>(timeline);
+  const parsed = parseSectionData<TimelineData>(timeline) ?? {};
   return {
     morning: parsed.morning || [],
     afternoon: parsed.afternoon || [],

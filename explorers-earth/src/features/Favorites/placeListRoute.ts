@@ -9,3 +9,10 @@ export const PLACE_LIST_PARAM = "list";
 export function placeListPath(listId: string | null | undefined): string {
   return listId ? `/recommendations/places/${encodeURIComponent(listId)}` : "/recommendations/places";
 }
+
+/** Use the server slug verbatim for both directions of the public map switch. */
+export function publicPlacesPath(username: string, slug?: string, map = false, item?: string | null): string {
+  const list = slug ? "/" + encodeURIComponent(slug) : "";
+  const search = item ? "?" + new URLSearchParams({ item }) : "";
+  return "/" + encodeURIComponent(username) + "/places" + list + (map ? "/map" : "") + search;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { useNavigate } from "react-router-dom";
+import { useOriginBack } from "../../../lib/navigation/useOriginBack";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import ListTabs, { type TabKey } from "./ListTabs";
@@ -26,11 +27,26 @@ export default function ListPage({ adapter, onMount }: Props) {
     try { await adapter.setStatus(status); }
     catch (error) { toast.error(isSamplePublishRefusal(error) ? cannotPublish : (error as Error).message); }
   };
-  const back = () => navigate(`/recommendations/${adapter.category}`); // replaced by WP1 originBack when merged
+  const origin = useOriginBack({ to: "/recommendations/" + adapter.category, label: adapter.categoryLabel });
+  const back = () => origin.goBack();
+  const backLabel = origin.label || adapter.categoryLabel;
+  const item = new URLSearchParams(useLocation().search).get("item");
+  const unavailable = item && !adapter.loading && (adapter.error || !list || !adapter.items.some(row => row.id === item));
+  const backButton = (
+    <button type="button" onClick={back} className="justify-self-start text-[10px] uppercase tracking-[.08em] text-gray-400">
+      ‹ {t("dashboard.wp3b.backTo", "Back to {{category}}", { category: backLabel }).replace("{{category}}", backLabel)}
+    </button>
+  );
   // WP11: a sample can't be published; Make it mine turns it into a normal draft in place.
   const sample = list?.isSample === true;
   const { makeMine } = useSampleCommands(list?.id ?? "", adapter.retry);
 
+  if (unavailable) return (
+    <DashboardPageContainer className="grid gap-3 py-4 text-dashboard">
+      {backButton}
+      <p role="status">{t("dashboard.wp9.sourceUnavailable", "Source item unavailable")}</p>
+    </DashboardPageContainer>
+  );
   if (!list && adapter.error) {
     return (
       <DashboardPageContainer className="grid gap-3 py-4 text-dashboard"><div role="alert" className="grid gap-3">
@@ -41,9 +57,7 @@ export default function ListPage({ adapter, onMount }: Props) {
   }
   return (
     <DashboardPageContainer className="grid gap-3 pb-24 text-dashboard">
-      <button type="button" onClick={back} className="justify-self-start text-[10px] uppercase tracking-[.08em] text-gray-400">
-        ‹ {t("dashboard.wp3b.backTo", "Back to {{category}}", { category: adapter.categoryLabel }).replace("{{category}}", adapter.categoryLabel)}
-      </button>
+      {backButton}
       {list && sample && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
           <SampleBadge />
@@ -75,7 +89,7 @@ export default function ListPage({ adapter, onMount }: Props) {
         labels={{ recs: t("dashboard.wp3b.tabRecs", "Recommendations"), share: t("dashboard.wp3b.tabShare", "Share"), manage: t("dashboard.wp3b.tabManage", "Manage") }}
         trailing={tab === "recs" && adapter.items.length > 0 && !sample ? <button type="button" onClick={() => navigate(adapter.addPath)} className="hidden rounded-xl bg-blue-400 px-3 py-1.5 text-sm text-white sm:inline-flex">＋ {t("dashboard.wp3b.addItem", "Add item")}</button> : null}
         panels={{
-          recs: <Mounted tab="recs" onMount={onMount}><RecommendationsTab adapter={adapter} active={tab === "recs"} /></Mounted>,
+          recs: <Mounted tab="recs" onMount={onMount}><RecommendationsTab adapter={adapter} active={tab === "recs"} selectedId={item} /></Mounted>,
           share: <Mounted tab="share" onMount={onMount}>{sample ? <p className="pt-3 text-sm text-gray-400">{t("samples.cannotShare", "Samples can't be shared. Make it yours to publish and share it.")}</p> : <ShareTab adapter={adapter} />}</Mounted>,
           manage: <Mounted tab="manage" onMount={onMount}><ManageTab adapter={adapter} /></Mounted>,
         }} />

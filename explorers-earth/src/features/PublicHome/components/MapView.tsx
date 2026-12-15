@@ -1,12 +1,13 @@
 import { AdvancedMarker, Map, MapCameraChangedEvent, Pin, useMap } from "@vis.gl/react-google-maps";
 import { useMapsUsable } from "./useMapsUsable";
 import { withGoogleMapsProvider } from "../../../components/GoogleMapsProvider";
-import { memo, useState, useCallback, useEffect, useRef } from "react";
+import { memo, useState, useCallback, useEffect, useMemo } from "react";
 import Button from "../../../components/ui/Button";
 import WhiteMap from "../../../assets/icons/WhiteMap";
 import UpArrow from "../../../assets/icons/UpArrow";
 import Down from "../../../assets/icons/Down";
-import { useNavigate, useOutletContext, useParams } from "react-router-dom";
+import { publicPlacesPath } from "../../Favorites/placeListRoute";
+import { useLocation, useNavigate, useOutletContext, useParams } from "react-router-dom";
 import Card from "../../../components/ui/Card";
 import SEO from "../../../components/SEO";
 import { createMapGEOData } from "../../../utils/geoHelpers";
@@ -20,6 +21,7 @@ import { useTrackAnalytics, createAnalyticsOptions } from "../../../services/ana
 
 type List = {
   List_Name: string;
+  slug?: string;
   recommended_places: {
     Place_Details: {
       Place_Address: string;
@@ -225,18 +227,11 @@ const MapView = memo(() => {
     lng: 78.9629,
   });
   const [targetZoom, setTargetZoom] = useState<number>(13);
-  const [activeMarker, setActiveMarker] = useState<Geometry | null>(null);
+  const selectedId = new URLSearchParams(useLocation().search).get("item");
   // local state for handle categories
   const [selectedCategory, setSelectedCategory] = useState<string>("");
-  // local state for handle regions
-  const [selectedRegion, setSelectedRegion] = useState<string>("");
   // local state for collapsible wrapper
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
-  // ref to track if initial region has been set from URL
-  const initialRegionSet = useRef<boolean>(false);
-  // ref to track if we're currently setting region from URL to prevent URL updates
-  const isSettingFromUrl = useRef<boolean>(false);
-
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
 
   const toggleFullscreen = useCallback(() => {
@@ -288,14 +283,15 @@ const MapView = memo(() => {
 
   const { username } = useParams();
   const { placeSlug } = useParams();
+  const selectedRegion = placeSlug ?? "";
   const { data, loading, error, refetch } = usePublicRecommendationCategory(username, "places", Boolean(username));
   const rawRecommendationLists = data?.recommendationLists;
-  const recommendationLists: List[] = (Array.isArray(rawRecommendationLists) ? rawRecommendationLists : [])
+  const recommendationLists: List[] = useMemo(() => (Array.isArray(rawRecommendationLists) ? rawRecommendationLists : [])
     .filter(isRenderableMapList)
     .map((list) => ({
       ...list,
       recommended_places: list.recommended_places.filter(isRenderableMapPlace),
-    }));
+    })), [rawRecommendationLists]);
   const completeCollection = Array.isArray(rawRecommendationLists)
     && rawRecommendationLists.every((list) => (
       isRenderableMapList(list) && list.recommended_places.every(isRenderableMapPlace)
@@ -316,95 +312,29 @@ const MapView = memo(() => {
     if (!loading || hasUsableData) outlet?.setIsPageLoaded?.(true);
   }, [hasUsableData, loading, outlet?.setIsPageLoaded]);
 
-  // Get available regions from recommendation lists with fallback
-  const regions: string[] = Array.from(
-    new Set(
-      recommendationLists
-        .map((list: List) => list?.List_Name)
-        .filter((name: string | undefined): name is string => Boolean(name && name.trim()))
-    )
-  );
+  const regions = recommendationLists.filter(list => Boolean(list.slug));
+  const placeDataWithRegion = useMemo(() => recommendationLists.flatMap(list =>
+    list.recommended_places.map(place => ({
+      ...place.Place_Details,
+      Media: place.Media,
+      category: place.recommendation_category?.Category_Name,
+      slug: list.slug,
+      documentId: place.documentId,
+    }))
+  ), [recommendationLists]);
 
-  // Create place data with region information
-  const placeDataWithRegion = recommendationLists.flatMap(
-    (list: List) =>
-      list?.recommended_places?.map((place) => ({
-        ...place.Place_Details,
-        Media: place.Media,
-        category: place.recommendation_category?.Category_Name,
-        region: list.List_Name || 'Unknown Region',
-        documentId: place.documentId,
-      })) || []
-  );
-
-  // Helper function to convert region name to URL slug
-  const toUrlSlug = (str: string) => {
-    return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-  };
-
-  // Helper function to find region by URL slug
-  const findRegionBySlug = (slug: string) => {
-    return regions.find(region => toUrlSlug(region) === slug);
-  };
-
-  // Set initial region based on URL parameter
+  // A display name is neither unique nor necessarily related to its route slug.
+  const regionFilteredPlaces = useMemo(() => selectedRegion
+    ? placeDataWithRegion.filter(place => place.slug === selectedRegion)
+    : placeDataWithRegion, [placeDataWithRegion, selectedRegion]);
+  const selectedPlace = regionFilteredPlaces.find(place => place.documentId === selectedId);
   useEffect(() => {
-    if (placeSlug && regions.length > 0 && !initialRegionSet.current) {
-      const regionFromSlug = findRegionBySlug(placeSlug);
-      if (regionFromSlug) {
-        isSettingFromUrl.current = true;
-        setSelectedRegion(regionFromSlug);
-        initialRegionSet.current = true;
-
-        // Get places for the selected region and center the map
-        const regionPlaces = placeDataWithRegion.filter(
-          (place: { region: string }) => place?.region === regionFromSlug
-        );
-
-        const regionCoordinates = regionPlaces
-          .map((place: any) => place.Geometry)
-          .filter((geometry: any) => geometry !== undefined);
-
-        if (regionCoordinates.length > 0) {
-          const { center, zoom } = calculateBoundsAndZoom(regionCoordinates);
-          smoothTransitionTo(center, zoom);
-          setActiveMarker(null);
-        }
-
-        // Reset the flag after a short delay to allow state updates to complete
-        setTimeout(() => {
-          isSettingFromUrl.current = false;
-        }, 100);
-      }
+    if (selectedPlace) smoothTransitionTo(selectedPlace.Geometry, 15);
+    else if (regionFilteredPlaces.length) {
+      const {center, zoom} = calculateBoundsAndZoom(regionFilteredPlaces.map(place => place.Geometry));
+      smoothTransitionTo(center, zoom);
     }
-  }, [placeSlug, regions, placeDataWithRegion, smoothTransitionTo]);
-
-  // Handle initial "All Regions" view when no placeSlug is provided
-  useEffect(() => {
-    if (!placeSlug && regions.length > 0 && placeDataWithRegion.length > 0 && !initialRegionSet.current) {
-      // No specific region selected, show all regions
-      setSelectedRegion("");
-      initialRegionSet.current = true;
-
-      // Get all coordinates and fit them in the viewport
-      const allCoordinates = placeDataWithRegion
-        .map((place: any) => place.Geometry)
-        .filter((geometry: any) => geometry !== undefined);
-
-      if (allCoordinates.length > 0) {
-        const { center, zoom } = calculateBoundsAndZoom(allCoordinates);
-        smoothTransitionTo(center, zoom);
-        setActiveMarker(null);
-      }
-    }
-  }, [placeSlug, regions, placeDataWithRegion, smoothTransitionTo]);
-
-  // Filter places by selected region first
-  const regionFilteredPlaces = selectedRegion
-    ? placeDataWithRegion.filter(
-      (place: { region: string }) => place?.region === selectedRegion
-    )
-    : placeDataWithRegion;
+  }, [regionFilteredPlaces, selectedPlace, smoothTransitionTo]);
 
   // Then filter by selected category
   const filteredPlaces = selectedCategory
@@ -418,46 +348,17 @@ const MapView = memo(() => {
     .map((place: any) => place.Geometry)
     .filter((geometry: any) => geometry !== undefined);
 
-  const handleCardClick = (geometry: Geometry) => {
-    smoothTransitionTo(geometry, 15); // Smooth zoom in when clicking on a specific place
-    setActiveMarker(geometry);
+  const selectItem = (id: string | null) => {
+    navigate(publicPlacesPath(username ?? "", placeSlug, true, id), {replace: true});
+  };
+  const listPath = publicPlacesPath(username ?? "", placeSlug, false, selectedPlace?.documentId);
+  const handleRegionSelection = (slug: string) => {
+    setSelectedCategory("");
+    navigate(publicPlacesPath(username ?? "", slug, true), {replace: true});
   };
 
-  // Handle region selection with map repositioning
-  const handleRegionSelection = useCallback((region: string) => {
-    setSelectedRegion(region);
-    setSelectedCategory(""); // Reset category when region changes
-
-    // Update URL to reflect the selected region (only if not setting from URL)
-    if (!isSettingFromUrl.current) {
-      if (region) {
-        // If a specific region is selected, navigate to that region's map view
-        const regionSlug = toUrlSlug(region);
-        navigate(`/${username}/places/${regionSlug}/map`, { replace: true });
-      } else {
-        // If "All Regions" is selected, navigate to the general map view
-        navigate(`/${username}/places/map`, { replace: true });
-      }
-    }
-
-    // Get places for the selected region
-    const regionPlaces = region
-      ? placeDataWithRegion.filter((place: { region: string }) => place?.region === region)
-      : placeDataWithRegion;
-
-    const regionCoordinates = regionPlaces
-      .map((place: any) => place.Geometry)
-      .filter((geometry: any) => geometry !== undefined);
-
-    if (regionCoordinates.length > 0) {
-      const { center, zoom } = calculateBoundsAndZoom(regionCoordinates);
-      smoothTransitionTo(center, zoom);
-      setActiveMarker(null); // Clear active marker when switching regions
-    }
-  }, [placeDataWithRegion, navigate, username, toUrlSlug, smoothTransitionTo]);
-
   // Handle category selection (existing behavior)
-  const handleCategorySelection = useCallback((category: string) => {
+  const handleCategorySelection = (category: string) => {
     setSelectedCategory(category);
 
     // If a category is selected, center on the filtered places
@@ -473,10 +374,10 @@ const MapView = memo(() => {
       if (categoryCoordinates.length > 0) {
         const { center, zoom } = calculateBoundsAndZoom(categoryCoordinates);
         smoothTransitionTo(center, zoom);
-        setActiveMarker(null);
+        if (selectedPlace) selectItem(null);
       }
     }
-  }, [regionFilteredPlaces, smoothTransitionTo]);
+  };
 
   // fetching categories for the filtered places
   const categories: string[] = Array.from(
@@ -491,18 +392,13 @@ const MapView = memo(() => {
   const profileUsername = username || "";
 
   // Extract location names and place names for meta descriptions
-  const allLocationNames = regions.slice(0, 5); // Limit to first 5 for SEO
+  const allLocationNames = regions.slice(0, 5).map(list => list.List_Name); // Limit to first 5 for SEO
   const allPlaceNames = placeDataWithRegion.slice(0, 8).map((place: any) => place.Title || place.Place_Name).filter(Boolean);
 
   // Determine if this is All Regions Map or Location-specific Map
   const isAllRegionsMap = !placeSlug;
-  const currentLocationName = placeSlug ? findRegionBySlug(placeSlug) || placeSlug : "";
-
-  // Find the specific location data for location-specific map
-  const currentLocationData = currentLocationName ?
-    recommendationLists.find(
-      (list: List) => list.List_Name === currentLocationName
-    ) : null;
+  const currentLocationData = regions.find(list => list.slug === selectedRegion);
+  const currentLocationName = currentLocationData?.List_Name ?? placeSlug ?? "";
 
   const currentLocationNote = currentLocationData ?
     (currentLocationData as any).Note ||
@@ -611,6 +507,7 @@ const MapView = memo(() => {
           {Boolean(error) && hasUsableData && <PublicRoutePartialNotice message="Some map data is unavailable." />}
           <h2 className="text-xl font-semibold mb-2">Map Unavailable</h2>
           <p className="text-[var(--category-muted,#9CA3AF)]">Use the list view while the map service is unavailable.</p>
+          <button className="min-h-11 underline" onClick={() => navigate(listPath)}>List View</button>
         </div>
       </div>
     );
@@ -660,27 +557,13 @@ const MapView = memo(() => {
           fullscreenControl={false}
         >
           <SmoothMapController targetCoords={targetCoords} targetZoom={targetZoom} />
-          {latLngArray.map(
-            (coords: { lat: number; lng: number }, index: number) => (
-              <AdvancedMarker key={index} position={coords}>
-                <Pin
-                  background={
-                    activeMarker?.lat === coords.lat &&
-                      activeMarker?.lng === coords.lng
-                      ? "purple"
-                      : "red"
-                  }
-                  borderColor={
-                    activeMarker?.lat === coords.lat &&
-                      activeMarker?.lng === coords.lng
-                      ? "3px solid purple"
-                      : "red"
-                  }
-                  glyphColor={"white"}
-                />
-              </AdvancedMarker>
-            )
-          )}
+          {filteredPlaces.map(place => (
+            <AdvancedMarker key={place.slug + "/" + place.documentId} position={place.Geometry}
+              title={place.Title} onClick={() => selectItem(place.documentId)}>
+              <Pin background={selectedPlace === place ? "purple" : "red"}
+                borderColor={selectedPlace === place ? "purple" : "red"} glyphColor="white" />
+            </AdvancedMarker>
+          ))}
         </Map>
 
         {/* List View Button - Moved to Top Right */}
@@ -690,16 +573,7 @@ const MapView = memo(() => {
             btnText="List View"
             variant="primary"
             size="xsmall"
-            onClickHandler={() => {
-              if (selectedRegion) {
-                // If a specific region is selected, navigate to that region's list view
-                const regionSlug = toUrlSlug(selectedRegion);
-                navigate(`/${username}/places/${regionSlug}`);
-              } else {
-                // If "All Regions" is selected, navigate to the general places view
-                navigate(`/${username}/places`);
-              }
-            }}
+            onClickHandler={() => navigate(listPath)}
             className="bg-[var(--category-accent,hsl(var(--blue-cta)))] hover:bg-[var(--category-accent,hsl(var(--blue-final)))]"
           />
         </div>
@@ -720,14 +594,14 @@ const MapView = memo(() => {
                 }}
                 size="xsmall"
               />
-              {regions?.map((region: string, index: number) => (
+              {regions.map(region => (
                 <Button
-                  key={`${region}-${index}`}
-                  btnText={region}
+                  key={region.slug}
+                  btnText={region.List_Name}
                   type="button"
-                  variant={selectedRegion === region ? "tagSelected" : "tag"}
+                  variant={selectedRegion === region.slug ? "tagSelected" : "tag"}
                   onClickHandler={() => {
-                    handleRegionSelection(region);
+                    handleRegionSelection(region.slug!);
                   }}
                   size="xsmall"
                 />
@@ -822,7 +696,7 @@ const MapView = memo(() => {
                     reviews={place?.Rating_Count}
                     cardType={"default"}
                     recommendationType="place"
-                    onClickhandler={() => handleCardClick(place?.Geometry)}
+                    onClickhandler={() => selectItem(place.documentId)}
                   />
                 </div>
               )

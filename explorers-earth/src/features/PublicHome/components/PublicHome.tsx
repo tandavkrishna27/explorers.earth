@@ -22,7 +22,7 @@ import { useQRActions } from "../../../hooks/useQRActions";
 import { generateUserPlacesQRUrl } from "../../../utils/qrCodeService";
 import CircularPlacesModal from "../../../components/CircularPlacesModal";
 import { IMAGE_CONFIG } from "../../../config";
-import { toUrlSlug } from "../../../utils/formatAddress";
+import { publicPlacesPath } from "../../Favorites/placeListRoute";
 import SEO from "../../../components/SEO";
 import { createLocationGEOData } from "../../../utils/geoHelpers";
 import { getBaseUrl } from "../../../utils/getCurrentDomain";
@@ -344,7 +344,7 @@ const PublicHome = memo(() => {
   // Derive selection during render so analytics and modals never observe a
   // previous city's identity while the next scoped resource is loading.
   const selectedCity = placeSlug
-    ? normalizedRecommendationLists.find(city => (city.slug || toUrlSlug(city.List_Name || "")) === placeSlug)
+    ? normalizedRecommendationLists.find(city => city.slug === placeSlug)
     : normalizedRecommendationLists[0];
   const [activeTab, setActiveTab] = useState<"places" | "people" | "products">("places");
 
@@ -418,6 +418,11 @@ const PublicHome = memo(() => {
       placeOverlayOpenerRef.current = document.activeElement;
     }
     setExpandedState({ ...value, scope: modalScope });
+    const params = new URLSearchParams(location.search);
+    if (!value.visible && params.has("item")) {
+      params.delete("item");
+      navigate({search: params.toString()}, {replace: true, state: location.state});
+    }
   };
   const [productSelection, setProductSelection] = useState<{ scope: string; documentId: string; listId: string } | null>(null);
   const [personSelection, setPersonSelection] = useState<{ scope: string; documentId: string; listId: string } | null>(null);
@@ -490,11 +495,13 @@ const PublicHome = memo(() => {
     rawRecommendedPlaces.map(normalizePlaceCard).filter((place): place is CardDataItem => place !== null)
   ), [rawRecommendedPlaces]);
   const isPlacesDetailTerminalError = Boolean(placeSlug && !placesCategoryLoading && !selectedCity);
-  const expandedPlace = expandedState.scope === modalScope && !placesError
+  const requestedItem = new URLSearchParams(location.search).get("item");
+  const localItem = expandedState.scope === modalScope ? expandedState.documentId : null;
+  const expandedPlace = !placesError
     ? (placeSlug ? displayedPlaces : PublishedCities.flatMap((city: City) => city.recommended_places ?? []))
-      .find((place: CardDataItem) => place.documentId === expandedState.documentId)
+      .find((place: CardDataItem) => place.documentId === (requestedItem ?? localItem))
     : undefined;
-  const isExpanded = { ...expandedState, visible: expandedState.visible && Boolean(expandedPlace) };
+  const isExpanded = { ...expandedState, documentId: expandedPlace?.documentId ?? null, visible: Boolean(expandedPlace) && (Boolean(requestedItem) || expandedState.visible) };
   useEffect(() => {
     if (expandedState.visible && !isExpanded.visible) {
       setExpandedState({ visible: false, documentId: null, type: null, scope: modalScope });
@@ -611,7 +618,7 @@ const PublicHome = memo(() => {
     // CRITICAL: Only allow selection of published cities
     if (city.Visibility === true) {
       // Update URL with the new place slug using the /places/ structure
-      navigate(`/${username}/places/${(city.slug || toUrlSlug(city.List_Name || ""))}`);
+      navigate(publicPlacesPath(username ?? "", city.slug));
       analytics.trackClick("city-select", {
         cityName: city.List_Name,
         cityId: city.documentId,
@@ -622,22 +629,14 @@ const PublicHome = memo(() => {
         (c: City) => c.Visibility === true
       );
       if (firstPublishedCity) {
-        navigate(
-          `/${username}/places/${(firstPublishedCity.slug || toUrlSlug(firstPublishedCity.List_Name || ""))}`
-        );
+        navigate(publicPlacesPath(username ?? "", firstPublishedCity.slug));
       }
     }
   };
 
   // Helper function to handle map navigation based on current placeSlug
   const handleMapNavigation = () => {
-    if (placeSlug) {
-      // If a specific place is selected, navigate to its map view
-      navigate(`/${username}/places/${placeSlug}/map`);
-    } else {
-      // If no specific place is selected, navigate to the general map view
-      navigate(`/${username}/places/map`);
-    }
+    navigate(publicPlacesPath(username ?? "", placeSlug, true, expandedPlace?.documentId));
     analytics.trackClick("map-view-button", {
       placeSlug: placeSlug || "all",
       selectedCity: selectedCity?.List_Name,
@@ -789,7 +788,7 @@ const PublicHome = memo(() => {
     title: `${accountData?.Account_Name || username}'s Places`,
     text: "Check out these recommendations!",
     url: selectedCity?.List_Name
-      ? `${getBaseUrl()}/${username}/places/${(selectedCity.slug || toUrlSlug(selectedCity.List_Name))}`
+      ? `${getBaseUrl()}/${username}/places/${(placeSlug || selectedCity.slug)}`
       : `${getBaseUrl()}/${username}/places`,
     analyticsContext: "places-header",
     ...(selectedCity?.List_Name ? {
@@ -975,7 +974,7 @@ const PublicHome = memo(() => {
 
   // Create URL for current selection
   const currentUrl = selectedCityName
-    ? `${getBaseUrl()}/${username}/places/${(selectedCity?.slug || toUrlSlug(selectedCityName))}`
+    ? `${getBaseUrl()}/${username}/places/${(placeSlug || selectedCity?.slug)}`
     : `${getBaseUrl()}/${username}/places`;
 
   // Generate GEO data for enhanced structured data
@@ -1166,7 +1165,7 @@ const PublicHome = memo(() => {
                           if (slide.isMap) {
                             handleMapNavigation();
                           } else {
-                            navigate(`/${username}/places/${(slide.city?.slug || toUrlSlug(slide.title))}`);
+                            navigate(publicPlacesPath(username ?? "", slide.city?.slug));
                           }
                         }}
                       >
@@ -1282,7 +1281,7 @@ const PublicHome = memo(() => {
                                 if (slide.isMap) {
                                   handleMapNavigation();
                                 } else {
-                                  navigate(`/${username}/places/${(slide.city?.slug || toUrlSlug(slide.title))}`);
+                                  navigate(publicPlacesPath(username ?? "", slide.city?.slug));
                                 }
                               }}
                               className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-lg shadow-xl shadow-blue-500/20 transition-all hover:scale-105 cursor-pointer border-none"
@@ -1377,7 +1376,7 @@ const PublicHome = memo(() => {
                                 if (slide.isMap) {
                                   handleMapNavigation();
                                 } else {
-                                  navigate(`/${username}/places/${(slide.city?.slug || toUrlSlug(slide.title))}`);
+                                  navigate(publicPlacesPath(username ?? "", slide.city?.slug));
                                 }
                               }
                             }}
@@ -1468,7 +1467,7 @@ const PublicHome = memo(() => {
                                     if (slide.isMap) {
                                       handleMapNavigation();
                                     } else {
-                                      navigate(`/${username}/places/${(slide.city?.slug || toUrlSlug(slide.title))}`);
+                                      navigate(publicPlacesPath(username ?? "", slide.city?.slug));
                                     }
                                   }}
                                 >
@@ -1499,7 +1498,7 @@ const PublicHome = memo(() => {
                   onClose={() => setShowShareModal(false)}
                   url={
                     selectedCity?.List_Name
-                      ? `${url}/${username}/places/${(selectedCity.slug || toUrlSlug(selectedCity.List_Name))}`
+                      ? `${url}/${username}/places/${(placeSlug || selectedCity.slug)}`
                       : `${url}/${username}/places`
                   }
                   utmParams={utmParams}
@@ -1519,7 +1518,7 @@ const PublicHome = memo(() => {
                   <div className="px-4 max-w-4xl mx-auto w-full pb-16">
                     <div className="flex flex-col gap-8">
                       {PublishedCities.map((city: any, idx: number) => {
-                        const citySlug = (city.slug || toUrlSlug(city.List_Name || ""));
+                        const citySlug = city.slug;
                         const placesList = city.recommended_places || [];
 
                         return (
@@ -1528,7 +1527,7 @@ const PublicHome = memo(() => {
                               <div className="flex flex-col gap-0.5 max-w-[75%]">
                                 <h2 className="text-base font-extrabold text-[var(--category-text,#FFFFFF)]">
                                   <span
-                                    {...keyboardActivation(() => navigate(`/${username}/places/${citySlug}`))}
+                                    {...keyboardActivation(() => navigate(publicPlacesPath(username ?? "", citySlug)))}
                                     className="cursor-pointer hover:text-[var(--category-text,#3B82F6)] transition-colors duration-200 flex items-center gap-1.5"
                                   >
                                     <svg
@@ -1548,7 +1547,7 @@ const PublicHome = memo(() => {
                                 </h2>
                               </div>
                               <button
-                                onClick={() => navigate(`/${username}/places/${citySlug}`)}
+                                onClick={() => navigate(publicPlacesPath(username ?? "", citySlug))}
                                 className="text-xs font-bold text-[var(--category-text,#3B82F6)] hover:text-[var(--category-text,#60A5FA)] transition-colors flex items-center gap-0.5 border-none bg-transparent cursor-pointer"
                               >
                                 See All ➔

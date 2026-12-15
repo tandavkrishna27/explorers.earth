@@ -13,6 +13,7 @@ import PublicGuideTransportView from "./PublicGuideViews/PublicGuideTransportVie
 import PublicGuideStayView from "./PublicGuideViews/PublicGuideStayView";
 import PublicGuideBudgetView from "./PublicGuideViews/PublicGuideBudgetView";
 import PublicGuideTipsView from "./PublicGuideViews/PublicGuideTipsView";
+import { guideStops } from "../utils/guideStops";
 import GuideMapView from "./PublicGuideViews/GuideMapView";
 import PublicGuideControlPortal from "./PublicGuideControlPortal";
 import Button from "../../../components/ui/Button";
@@ -95,9 +96,18 @@ const PublicGuideDetailPage = memo(() => {
   const location = useLocation();
   const outlet = useOutletContext<{ setIsPageLoaded?: (loaded: boolean) => void } | null>();
   const [activeTab, setActiveTab] = useState("journey");
-  const [selectedDay, setSelectedDay] = useState<string>("overview");
-  const [isMapView, setIsMapView] = useState(false);
-  const [highlightedPlaceId, setHighlightedPlaceId] = useState<string | null>(null);
+  const params = new URLSearchParams(location.search);
+  const selectedDay = /^day-[1-9]\d*$/.test(params.get("day") ?? "") ? params.get("day")! : "overview";
+  const isMapView = params.get("view") === "map";
+  const highlightedPlaceId = params.get("entry");
+  const updateSelection = useCallback((day: string, entry: string | null, map: boolean) => {
+    const next = new URLSearchParams(location.search);
+    if (day === "all" || day === "overview") next.delete("day"); else next.set("day", day);
+    if (entry) next.set("entry", entry); else next.delete("entry");
+    if (map) next.set("view", "map"); else next.delete("view");
+    navigate({search: next.toString()}, {replace: true, state: location.state});
+  }, [location.search, location.state, navigate]);
+  const setSelectedDay = useCallback((day: string) => updateSelection(day, null, false), [updateSelection]);
   const [isMainTabsSticky, setIsMainTabsSticky] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const mainTabsRef = useRef<HTMLDivElement>(null);
@@ -444,54 +454,9 @@ const PublicGuideDetailPage = memo(() => {
     }
   }, [guide?.Place_Details]);
 
-  // Check if guide has places with coordinates for map view
-  const hasPlacesForMap = useMemo(() => {
-    if (!sections || sections.length === 0) return false;
-
-    for (const section of sections) {
-      if (!section.Timeline) continue;
-      const timeline = parseTimeline(section.Timeline);
-      const allPlaces = [
-        ...(timeline.morning || []),
-        ...(timeline.afternoon || []),
-        ...(timeline.evening || []),
-      ];
-
-      for (const place of allPlaces) {
-        if (!place || typeof place !== 'object') continue;
-
-        let lat: number | null = null;
-        let lng: number | null = null;
-
-        if (place.geometry?.location) {
-          const location = place.geometry.location;
-          // Handle both function and number types for lat/lng
-          if (typeof location.lat === 'function' && typeof location.lng === 'function') {
-            lat = Number((location.lat as any)());
-            lng = Number((location.lng as any)());
-          } else if (typeof location.lat === 'number' && typeof location.lng === 'number') {
-            lat = location.lat;
-            lng = location.lng;
-          }
-        }
-
-        if (
-          typeof lat === 'number' &&
-          typeof lng === 'number' &&
-          !isNaN(lat) &&
-          !isNaN(lng) &&
-          lat >= -90 &&
-          lat <= 90 &&
-          lng >= -180 &&
-          lng <= 180
-        ) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  }, [sections]);
+  const stops = useMemo(() => guideStops(sections), [sections]);
+  const hasPlacesForMap = stops.length > 0;
+  const mapDay = stops.some(stop => "day-" + stop.day === selectedDay) ? selectedDay : "all";
 
   // Extract location names for badges
   const locationNames = useMemo(() => {
@@ -1166,7 +1131,7 @@ const PublicGuideDetailPage = memo(() => {
             btnText="Map View"
             variant="primary"
             size="xsmall"
-            onClickHandler={() => setIsMapView(true)}
+            onClickHandler={() => updateSelection(mapDay, highlightedPlaceId, true)}
             className="bg-[var(--category-accent,hsl(var(--blue-cta)))] hover:bg-[var(--category-accent,hsl(var(--blue-final)))] shadow-lg shadow-blue-500/20"
           />
         </div>
@@ -1180,15 +1145,9 @@ const PublicGuideDetailPage = memo(() => {
             sections={sections}
             guide={guide}
             isMapView={isMapView}
-            onCloseMap={() => {
-              setIsMapView(false);
-              setHighlightedPlaceId(null);
-            }}
-            onPlaceClick={(place) => {
-              if (place?.place_id) {
-                setHighlightedPlaceId(place.place_id);
-              }
-            }}
+            initialDay={mapDay}
+            onSelection={(day, id) => updateSelection(day, id, true)}
+            onCloseMap={() => updateSelection(selectedDay, highlightedPlaceId, false)}
             highlightedPlaceId={highlightedPlaceId}
           />
         </PublicGuideControlPortal>

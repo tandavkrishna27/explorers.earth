@@ -5,6 +5,7 @@ import { memo, useState, useCallback, useEffect } from "react";
 import { Maximize2, Minimize2 } from "lucide-react";
 import Button from "../../../components/ui/Button";
 import WhiteMap from "../../../assets/icons/WhiteMap";
+import { publicPlacesPath } from "../../Favorites/placeListRoute";
 import { useNavigate, useOutletContext, useParams } from "react-router-dom";
 import Card from "../../../components/ui/Card";
 import { isNonNullObject, PublicRouteErrorState, PublicRouteLoadingState, PublicRoutePartialNotice } from "./PublicRouteContentState";
@@ -95,7 +96,7 @@ const PlaceMapView = memo(() => {
   const { username, place } = useParams();
   const { data, loading, error, refetch } = usePublicRecommendationCategory(username, "places", Boolean(username));
   const rawRecommendationLists = Array.isArray(data?.recommendationLists)
-    ? data.recommendationLists.filter((list: any) => list?.slug === place || list?.List_Name === place)
+    ? data.recommendationLists.filter((list: any) => list?.slug === place || (!list?.slug && list?.List_Name === place))
     : [];
   const recommendationLists: List[] = (Array.isArray(rawRecommendationLists) ? rawRecommendationLists : [])
     .filter(isRenderableMapList)
@@ -146,13 +147,13 @@ const PlaceMapView = memo(() => {
       list?.recommended_places.map((place) => ({
         ...place.Place_Details,
         Media: place.Media,
-        category: place.recommendation_category.Category_Name,
+        category: place.recommendation_category?.Category_Name,
       }))
   );
 
   // fetching categories for the recommendation list
   const categories: string[] = Array.from(
-    new Set(placeData?.map((place: { category: string }) => place?.category))
+    new Set(placeData.map(place => place.category).filter(Boolean))
   );
 
   // Filter the recommended places by the selected category
@@ -175,7 +176,7 @@ const PlaceMapView = memo(() => {
           backAction={(
             <button
               type="button"
-              onClick={() => navigate(`/${username}/places/${place}`)}
+              onClick={() => navigate(publicPlacesPath(username ?? "", place))}
               className="min-h-11 rounded-xl border px-4 py-2 font-poppins text-sm font-semibold"
               style={{ borderColor: "var(--category-control-border, var(--border-card, #ffffff1a))" }}
             >
@@ -201,7 +202,7 @@ const PlaceMapView = memo(() => {
           </p>
           <button
             type="button"
-            onClick={() => navigate(`/${username}/places/${place}`)}
+            onClick={() => navigate(publicPlacesPath(username ?? "", place))}
             className="min-h-11 rounded-xl border px-4 py-2 font-poppins text-sm font-semibold"
             style={{
               background: "var(--bg-card, #111827)",
@@ -262,7 +263,7 @@ const PlaceMapView = memo(() => {
           variant="primary"
           size="xsmall"
           onClickHandler={() =>
-            navigate(`/${username}/places/${place}`)
+            navigate(publicPlacesPath(username ?? "", place))
           }
           className="bg-[var(--category-accent,hsl(var(--blue-cta)))] hover:bg-[var(--category-accent,hsl(var(--blue-final)))]"
         />

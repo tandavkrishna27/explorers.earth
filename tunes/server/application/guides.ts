@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool, PoolClient} from 'pg';
 import {z} from 'zod/v3';
-import {contentIdSchema, type RequestContext} from '../../shared/explorersContract';
+import {contentIdSchema, displayOverridesReadSchema, type RequestContext} from '../../shared/explorersContract';
 import {
  GUIDE_SECTION_PAGE_LIMIT, attachGuideCoverSchema, createGuideSectionSchema, guideAggregateDtoSchema,
  guideEmptySectionBlocks, guideRevisionSchema, reorderGuideSectionsSchema, writeGuideDetailsSchema, writeGuideSectionSchema,
@@ -212,20 +212,22 @@ export class GuideService {
 
  /** A list item is resolved from the owner's own data; the client sends only the reference. */
  private async listItem(client:PoolClient,accountId:string,input:{recommendationId:string;collectionId:string|null},timeLabel:GuideTimeLabel|null):Promise<GuideDayItem>{
-  const row=(await client.query(`SELECT r.id,r.category,e.title,
+  const row=(await client.query(`SELECT r.id,r.category,e.title,o.display_values,
     to_jsonb(pe) - 'entity_id' AS place,
     c.id AS collection_id,c.title AS collection_title
    FROM recommendations r JOIN entities e ON e.id=r.entity_id
+   LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
    LEFT JOIN place_entity_details pe ON pe.entity_id=e.id
    LEFT JOIN LATERAL (SELECT c.id,c.title FROM collection_items i JOIN collections c ON c.id=i.collection_id
      WHERE i.recommendation_id=r.id AND i.account_id=r.account_id AND ($3::uuid IS NULL OR c.id=$3) AND c.archived_at IS NULL
      ORDER BY c.display_order LIMIT 1) c ON true
    WHERE r.id=$1 AND r.account_id=$2 AND r.archived_at IS NULL`,[input.recommendationId,accountId,input.collectionId])).rows[0];
   if(!row||(input.collectionId!==null&&!row.collection_id))throw new RecommendationFailure(404,'Resource unavailable');
+  const overrides=parseContent(displayOverridesReadSchema,row.display_values??{});
   const lat=row.place?.latitude,lng=row.place?.longitude;
   return {kind:'listItem',localId:randomUUID(),timeLabel,
    ref:{recommendationId:row.id,collectionId:row.collection_id??null,category:row.category},
-   snapshot:{title:String(row.title).slice(0,500),collectionTitle:row.collection_title??null,
+   snapshot:{title:String(overrides.title??row.title).slice(0,500),collectionTitle:row.collection_title??null,
     geometry:lat!=null&&lng!=null?{location:{lat:Number(lat),lng:Number(lng)}}:null}};
  }
 
