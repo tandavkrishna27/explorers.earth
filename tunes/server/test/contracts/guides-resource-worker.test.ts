@@ -19,7 +19,7 @@ describe('Guides worker rejects caller authority before original resource effect
   it.each(['extra-dependency', 'extra-clock', 'missing-clock', 'closed-authority'])('rejects %s without opening its original private pipe', async fault => {
     const connectPipe = vi.fn(async () => { throw Error('unexpected resource effect'); });
     const d: any = { platform: 'win32', argv: [], environment: { GUIDES_PRIVATE_PIPE: '\\\\.\\pipe\\explorers-guides-' + 'a'.repeat(32) + '-' + 'b'.repeat(32), GUIDES_PRIVATE_TOKEN: 'c'.repeat(64), GUIDES_PRIVATE_EPOCH: '1' }, clock: { now: () => 0, setTimeout: () => 1, clearTimeout() {} }, randomHex: () => 'd'.repeat(32), connectPipe };
-    for (const key of ['createPool', 'migrate', 'resolveConfig', 'createStorage', 'compose', 'listen', 'startControl', 'fetch']) d[key] = vi.fn(async () => { throw Error('unexpected resource effect'); });
+    for (const key of ['createPool', 'migrate', 'ensureInitialAccount', 'resolveConfig', 'createStorage', 'compose', 'listen', 'startControl', 'fetch']) d[key] = vi.fn(async () => { throw Error('unexpected resource effect'); });
     if (fault === 'extra-dependency') d.providerClosed = true;
     if (fault === 'extra-clock') d.clock.closed = true;
     if (fault === 'missing-clock') delete d.clock.clearTimeout;

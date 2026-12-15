@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import SEO from "../components/SEO";
 import AuthLayout from "../components/auth/AuthLayout";
@@ -10,12 +10,13 @@ import useAuthStore from "../store/store";
 export default function Login() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
+  const { state } = useLocation();
   const [error, setError] = useState("");
   const logoutError = useAuthStore((state) => state.logoutError);
   const status = useAuthStore((state) => state.status);
   const begin = () => {
     if (logoutError) return;
-    void authClient.startGoogleSignIn().catch(() => setError(t("auth.loginPage.googleUnavailable", "Google sign-in is unavailable. Please try again.")));
+    void authClient.startGoogleSignIn(false, { route: state?.from ?? "/home", action: "visit" }).catch(() => setError(t("auth.loginPage.googleUnavailable", "Google sign-in is unavailable. Please try again.")));
   };
   const retrySignOut = () => { const attemptId = useAuthStore.getState().logoutAttemptId;
     void authClient.signOut().then(() => {

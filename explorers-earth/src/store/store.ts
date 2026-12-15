@@ -3,7 +3,7 @@ import { persist, createJSONStorage, type StateStorage } from "zustand/middlewar
 
 // types for authentication
 interface AuthState {
-  status: "loading" | "signed-out" | "active-incomplete" | "active-complete" | "recovery-only" | "terminal" | "error";
+  status: "loading" | "signed-out" | "viewer" | "claim-pending" | "restricted" | "active-incomplete" | "active-complete" | "recovery-only" | "terminal" | "error";
   generation: number;
   accountId: string | null;
   /** Set only while status is "terminal" for a pending deletion: when it becomes final unless cancelled. */
@@ -15,12 +15,15 @@ interface AuthState {
     id: string;
     documentId: string;
     username: string;
+    displayName?: string;
     email: string;
     blocked: boolean;
   } | null;
   token: string | null;
   beginVerification: () => number;
-  acceptVerified: (generation: number, account: { id: string; userId: string; username: string; email: string;
+  acceptViewer: (generation: number, status: "viewer" | "claim-pending" | "restricted",
+    user: { id: string; displayName?: string; email: string }) => void;
+  acceptVerified: (generation: number, account: { id: string; userId: string; username: string; displayName?: string; email: string;
     onboardingStatus: "incomplete" | "complete"; revision: number }) => void;
   verificationFailed: (generation: number, status: "signed-out" | "recovery-only" | "terminal" | "error",
     scheduledDeletionAt?: string | null) => void;
@@ -34,6 +37,7 @@ interface AuthState {
     token: string;
   }) => void;
   logout: () => void;
+  markOnboarded: (generation: number, username: string) => void;
   updateUsername: (username: string) => void;
   updateUserBlocked: (blocked: boolean) => void;
 }
@@ -92,6 +96,11 @@ const useAuthStore = create<AuthState>()(
         set({ generation, status: "loading", isAuthenticated: false, accountId: null, scheduledDeletionAt: null, token: null, user: null });
         return generation;
       },
+      acceptViewer: (generation, status, user) => {
+        if (get().generation !== generation || get().status !== "loading") return;
+        set({ status, accountId: null, isAuthenticated: true, token: null,
+          user: { ...user, documentId: user.id, username: "", blocked: status === "restricted" } });
+      },
       acceptVerified: (generation, account) => {
         if (get().generation !== generation || get().status !== "loading") return;
         set({ status: account.onboardingStatus === "complete" ? "active-complete" : "active-incomplete",
@@ -102,7 +111,7 @@ const useAuthStore = create<AuthState>()(
           // contained E2E owner guard rejects as a wrong owner subject. The canonical
           // account id is `accountId`, above.
           user: { id: account.userId, documentId: account.userId, username: account.username,
-            email: account.email, blocked: false } });
+            displayName: account.displayName, email: account.email, blocked: false } });
       },
       verificationFailed: (generation, status, scheduledDeletionAt = null) => {
         if (get().generation !== generation) return;
@@ -155,6 +164,12 @@ const useAuthStore = create<AuthState>()(
         });
       },
 
+      markOnboarded: (generation, username) => {
+        const { user, status } = get();
+        if (generation !== get().generation || !user || status !== "active-incomplete") return;
+        set({ status: "active-complete", user: { ...user, username } });
+      },
+
       updateUsername: (username) =>
         set((state) => ({
           user: state.user ? { ...state.user, username } : null,
@@ -182,30 +197,46 @@ hasSession = () => useAuthStore.getState().isAuthenticated;
 // same event id (BroadcastChannel where available, a storage ping everywhere), and a
 // tab never receives its own BroadcastChannel post or storage event.
 const sessionLogoutKey = "explorers-session-logout";
-const seenSessionLogouts = new Set<string>();
+const seenSessionEvents = new Set<string>();
 const sessionLogoutChannel = typeof window !== "undefined" && typeof BroadcastChannel !== "undefined"
   ? new BroadcastChannel(sessionLogoutKey) : undefined;
 
-function receiveSessionLogout(eventId: unknown): void {
-  if (typeof eventId !== "string" || !eventId || seenSessionLogouts.has(eventId)) return;
-  seenSessionLogouts.add(eventId);
-  if (useAuthStore.getState().status !== "signed-out") useAuthStore.getState().logout();
+const sessionChangeKey = "explorers-session-changed";
+
+// Only a notification crosses tabs. Each tab resolves the current identity from its own cookies.
+function receiveSessionEvent(eventId: unknown, changed = false): void {
+  if (typeof eventId !== "string" || !eventId || seenSessionEvents.has(eventId)) return;
+  seenSessionEvents.add(eventId);
+  if (changed) window.dispatchEvent(new Event(sessionChangeKey));
+  else if (useAuthStore.getState().status !== "signed-out") useAuthStore.getState().logout();
 }
 
-export function broadcastSessionLogout(): void {
+export function onSessionChange(refresh: () => void) {
+  window.addEventListener(sessionChangeKey, refresh);
+  return () => window.removeEventListener(sessionChangeKey, refresh);
+}
+
+function broadcastSessionEvent(key: string) {
   const eventId = crypto.randomUUID();
-  seenSessionLogouts.add(eventId);
-  sessionLogoutChannel?.postMessage(eventId);
-  if (typeof localStorage !== "undefined") {
-    localStorage.setItem(sessionLogoutKey, eventId);
-    localStorage.removeItem(sessionLogoutKey);
-  }
+  seenSessionEvents.add(eventId);
+  sessionLogoutChannel?.postMessage(key === sessionChangeKey ? { changed: eventId } : eventId);
+  try {
+    localStorage.setItem(key, eventId);
+    localStorage.removeItem(key);
+  } catch { /* BroadcastChannel still works when storage is blocked. */ }
 }
 
-sessionLogoutChannel?.addEventListener("message", (event) => receiveSessionLogout(event.data));
+export const broadcastSessionLogout = () => broadcastSessionEvent(sessionLogoutKey);
+export const broadcastSessionChange = () => broadcastSessionEvent(sessionChangeKey);
+
+sessionLogoutChannel?.addEventListener("message", ({ data }) => {
+  if (typeof data === "string") receiveSessionEvent(data);
+  else receiveSessionEvent(data?.changed, true);
+});
 
 if (typeof window !== "undefined") window.addEventListener("storage", (event) => {
-  if (event.key === sessionLogoutKey) { receiveSessionLogout(event.newValue); return; }
+  if (event.key === sessionLogoutKey) { receiveSessionEvent(event.newValue); return; }
+  if (event.key === sessionChangeKey) { receiveSessionEvent(event.newValue, true); return; }
   if (event.key !== logoutMarker) return;
   const current = pendingServerLogout();
   useAuthStore.setState({ logoutError: current !== null, logoutAttemptId: current });

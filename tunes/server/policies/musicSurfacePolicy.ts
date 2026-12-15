@@ -55,6 +55,8 @@ export type MusicSurfaceDecision =
   | "admin-tombstone"
   | "owner-or-guest"
   | "explorers-auth"
+  | "explorers-viewer"
+  | "explorers-publisher"
   | "explorers-owner"
   | "explorers-recovery"
   | "unclassified";
@@ -135,6 +137,11 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
       if(route.method==='GET')return 'strapi-identity'; // Historical GET only, until Epic7.2.
     }
     if(route.source==='tunes/server/routes/explorersCanonicalAnalyticsRoutes.ts'&&route.method==='GET'&&route.path==='/api/explorers/analytics/summary')return 'explorers-owner';
+  }
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/phase1Identity.ts") {
+    if (route.method === "GET" && route.path === "/api/explorers/v1/viewer") return "explorers-viewer";
+    if (route.method === "POST" && route.path === "/api/explorers/v1/publisher") return "explorers-publisher";
   }
   if (route.source === "tunes/server/auth/canonicalApp.ts") {
     if (["USE", "ALL"].includes(route.method) && (route.path === "/api/auth" || route.path === "/api/auth/*splat")) return "explorers-auth";
@@ -287,10 +294,10 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
 }
 
 function allowedFor(decision: MusicSurfaceDecision) {
-  const identityFlow = decision === "explorers-auth" || decision === "explorers-recovery";
+  const identityFlow = decision === "explorers-viewer" || decision === "explorers-auth" || decision === "explorers-recovery";
   return {
     unauthenticated: decision === "public" || decision === "guest" || decision === "native-session" || decision === "explorers-auth" || decision === "explorers-recovery",
-    owner: decision === "owner" || decision === "paid-owner" || decision === "owner-or-guest" || decision === "explorers-owner" || decision === "explorers-auth",
+    owner: decision === "explorers-viewer" || decision === "explorers-publisher" || decision === "owner" || decision === "paid-owner" || decision === "owner-or-guest" || decision === "explorers-owner" || decision === "explorers-auth",
     otherUser: false,
     suspended: identityFlow,
     pendingDeletion: identityFlow,
@@ -322,13 +329,16 @@ export function authorizationMatrixFromInventory(inventory: {
       if (decision === "guest" && route.method !== "GET"
           && route.path !== "/api/playlist/:guestUrl/requests"
           && route.path !== "/api/explorers/analytics/music/:publicSlug/events") allowed.unauthenticated = false;
-      const flowAccess = decision === "explorers-auth"
+      const flowAccess = decision === "explorers-viewer"
+        ? { purpose: "own-signed-in-session-state", grantsApplicationAuthority: false }
+        : decision === "explorers-auth"
         ? { purpose: "provider-authentication", grantsApplicationAuthority: false }
         : decision === "explorers-recovery"
           ? { purpose: route.path.endsWith("/start") ? "recovery-intent-issuance" : "recovery-proof-consumption", grantsApplicationAuthority: false }
           : undefined;
       return {
         method: route.method, path: route.path, source: route.source, decision, allowed,
+        ...((decision === "explorers-viewer" || decision === "explorers-publisher") && { requiresOwnGoogleSession: true }),
         ...(flowAccess ? { flowAccess } : {}),
       };
     }),

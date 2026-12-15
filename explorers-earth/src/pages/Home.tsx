@@ -193,6 +193,7 @@ const Home = memo(() => {
   const nativeAccountId = useAuthStore((state) => state.accountId);
   const canonicalAccount = useCanonicalAccount();
   const contentSummary = useContentSummary();
+  const canShareProfile = canonicalAccount.data?.publicProfile === true && Boolean(canonicalAccount.data.handle);
   const canonicalHandle = canonicalAccount.data?.handle ?? "";
   const token = useAuthStore((state) => state.token);
   const { setSelectedCity } = useCityStore();
@@ -815,7 +816,12 @@ const Home = memo(() => {
                   {/* Gradient Overlay - Matching Profile Page */}
                   <div className="absolute inset-0 bg-gradient-to-br from-black/10 via-black/5 to-black/20 z-0 rounded-t-3xl pointer-events-none"></div>
 
-                  {/* Share Profile Button overlaid on top-right corner of map */}
+                  {!canShareProfile ? (
+                    <button type="button" onClick={() => navigate("/settings")}
+                      className="absolute top-2 right-2 z-10 rounded-full border border-white/20 bg-black/70 px-3 py-2 text-xs text-white">
+                      {t("dashboard.profile.account.audience.change", { defaultValue: "Private · Change audience" })}
+                    </button>
+                  ) : (
                   <div
                     title={t("home.shareProfile", "Share Profile")}
                     {...keyboardActivation(() => setShowProfileShareModal(true))}
@@ -824,6 +830,7 @@ const Home = memo(() => {
                     <span className="text-[10px] font-bold !text-white uppercase tracking-wider font-poppins">{t("home.shareProfile", "Share Profile")}</span>
                     <ShareIcon color="white" size={10} />
                   </div>
+                  )}
                 </div>
 
                 {/* Profile Content */}
@@ -877,7 +884,7 @@ const Home = memo(() => {
 
               <ShareModal
                 shareButtons={shareButtons}
-                isOpen={showProfileShareModal}
+                isOpen={canShareProfile && showProfileShareModal}
                 onClose={() => setShowProfileShareModal(false)}
                 url={`${url}/${canonicalHandle}`}
                 utmParams={profileUtmParams}
@@ -958,7 +965,7 @@ const Home = memo(() => {
                   >
                     <span>+</span> {t(`dashboard.home.add.${activeTab}`)}
                   </button>
-                  {<button
+                  {canShareProfile && <button
                     onClick={() => setShowCategoryShareModal(true)}
                     title={t("dashboard.home.shareRecommendationsLink")}
                     className="w-10 h-10 rounded-xl bg-[var(--dash-search-bg)] border border-dashboard flex items-center justify-center cursor-pointer transition-all duration-200 hover:bg-dashboard-muted flex-shrink-0 text-dashboard-muted hover:text-dashboard"
@@ -1018,7 +1025,7 @@ const Home = memo(() => {
                                   </p>
                                 </div>
                                 <div className="flex-shrink-0">
-                                  {isPub ? (
+                                  {isPub && !canShareProfile ? null : isPub ? (
                                     <Button
                                       startIcon={<ShareIcon color="white" />}
                                       size="xsmall"

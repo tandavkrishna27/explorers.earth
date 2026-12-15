@@ -168,14 +168,16 @@ const Sidebar = () => {
                     type="button"
                     onClick={() => {
                       setShowAccountMenu(false);
-                      if (account?.handle) navigate(`/${account.handle}`);
+                      if (account?.publicProfile && account.handle) navigate(`/${account.handle}`);
+                      else navigate("/settings");
                     }}
                     className="w-full flex items-center gap-3 px-4 py-2.5 text-left text-sm font-medium text-dashboard hover:bg-dashboard-muted transition-colors"
                   >
                     <div className="w-5 h-5 flex items-center justify-center">
                       <Profile fill="currentColor" />
                     </div>
-                    <span>{t("sidebar.viewPublicProfile", "View public profile")}</span>
+                    <span>{account?.publicProfile && account.handle ? t("sidebar.viewPublicProfile", "View public profile")
+                      : t("dashboard.profile.account.audience.change", { defaultValue: "Private · Change audience" })}</span>
                   </button>
                   <button
                     type="button"

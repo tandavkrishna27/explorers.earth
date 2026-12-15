@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { createOwnerFixture } from "./ownerFixture";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -65,20 +66,12 @@ afterAll(async () => {
 });
 
 async function persona() {
-  const userId = `cover-${randomUUID()}`;
-  await pool.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Owner',$2)", [userId, `${userId}@example.invalid`]);
-  await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())", [randomUUID(), `google-${userId}`, userId]);
-  const context = await composed.auth.$context;
-  const session = await context.internalAdapter.createSession(userId, false);
-  const signature = createHmac("sha256", config.secret).update(session.token).digest("base64");
-  const cookie = `${context.authCookies.sessionToken.name}=${session.token}.${signature}`;
-  const initial = await request(composed.app).get("/api/explorers/v1/me").set("cookie", cookie);
-  expect(initial.status).toBe(200);
+  const { accountId, cookie, revision } = await createOwnerFixture(pool, composed, config.secret, "cover");
   const handle = `p${randomUUID().replaceAll("-", "").slice(0, 20)}`;
   const completed = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", cookie).set("origin", config.baseURL)
-    .send({ expectedRevision: initial.body.account.revision, handle, displayName: "Public", accountType: "Creator", onboardingStatus: "complete" });
+    .send({ expectedRevision: revision, handle, displayName: "Public", accountType: "Creator", onboardingStatus: "complete", publicProfile: true });
   expect(completed.status).toBe(200);
-  return { accountId: initial.body.account.id as string, handle, cookie };
+  return { accountId, handle, cookie };
 }
 type Owner = Awaited<ReturnType<typeof persona>>;
 async function collection(owner: Owner, category = "guides") {
@@ -99,7 +92,7 @@ async function asset(owner: Owner, purpose = "collection", status = "ready", env
     VALUES($1,'original',$2,$3,'image/png',$4,$5)`, [id, environment, environment === "local" ? key : key.replace("local/", `${environment}/`), png.length, hash]);
   return { id, key, url: `/api/explorers/v1/media/${id}/content` };
 }
-type Asset = Awaited<ReturnType<typeof asset>>;
+type Asset = Awaited<ReturnType<typeof asset | typeof uploaded>>;
 async function attach(owner: Owner, list: { id: string }, media: Asset) {
   await pool.query("INSERT INTO collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)", [list.id, owner.accountId, media.id]);
 }

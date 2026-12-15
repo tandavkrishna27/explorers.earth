@@ -1,4 +1,5 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { ApolloClient, ApolloLink, ApolloProvider, InMemoryCache } from "@apollo/client";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -68,6 +69,8 @@ vi.mock("../ProfileRecommendationsTab", () => ({
 
 
 import PublicProfile from "../PublicProfile";
+import { PublicProfileFixedHeader } from "../PublicProfileChromePrimitives";
+const profile = <><PublicProfileFixedHeader showVisitor onTrackClick={() => {}} /><PublicProfile /></>;
 import useAuthStore from "../../../../store/store";
 
 const clearCookies = () => {
@@ -77,7 +80,7 @@ const clearCookies = () => {
   }
 };
 
-describe("public page as a signed-out visitor", () => {
+describe("public profile visitor", () => {
   const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
   beforeEach(() => {
     localStorage.clear();
@@ -96,7 +99,7 @@ describe("public page as a signed-out visitor", () => {
     const localWrites = vi.spyOn(localStorage, "setItem"), sessionWrites = vi.spyOn(sessionStorage, "setItem");
     const auth = useAuthStore.getState();
     auth.verificationFailed(auth.beginVerification(), "signed-out");
-    const router = createMemoryRouter([{ path: "/:username", element: <PublicProfile /> }], { initialEntries: ["/alice"] });
+    const router = createMemoryRouter([{ path: "/:username", element: profile }], { initialEntries: ["/alice"] });
     render(<RouterProvider router={router} />);
     expect(await screen.findByRole("tablist", { name: "Profile sections" })).toBeInTheDocument();
     // The anonymous view event went out, naming the creator by handle.
@@ -107,6 +110,36 @@ describe("public page as a signed-out visitor", () => {
     expect(sessionWrites).not.toHaveBeenCalled();
     expect(localStorage.getItem("auth-storage")).toBeNull();
     expect(document.cookie).toBe("");
+  });
+
+  it("shows the visitor's own identity on another person's profile", async () => {
+    useAuthStore.getState().login({ id: "sam", documentId: "acct", username: "sam", email: "sam@example.test", blocked: false, token: "t" });
+    const client = new ApolloClient({ cache: new InMemoryCache(), link: ApolloLink.empty() });
+    const router = createMemoryRouter([{ path: "/:username", element: profile }], { initialEntries: ["/alice"] });
+    render(<ApolloProvider client={client}><RouterProvider router={router} /></ApolloProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Your account" }));
+    expect(screen.getByTestId("public-profile-header-metadata")).toHaveTextContent("Alice");
+    expect(screen.getByText("sam")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/home");
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Saved|Timeline/ })).toBeNull();
+  });
+
+  it("keeps the QR route in this tab only and sends a fixed callback to Google", async () => {
+    useAuthStore.getState().logout();
+    const qr = "/alice?utm_source=qr_code_scan&utm_medium=qr_code";
+    let payload: unknown;
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url !== "/api/auth/sign-in/social") return new Response(null, { status: 204 });
+      payload = JSON.parse(String(init.body));
+      return new Promise<Response>(() => {});
+    });
+    const router = createMemoryRouter([{ path: "/:username", element: profile }], { initialEntries: [qr] });
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(payload).toEqual({ provider: "google", callbackURL: "/google-auth/callback", errorCallbackURL: "/google-auth/callback" });
+    expect(JSON.parse(sessionStorage.getItem("explorers-return-intent")!)).toMatchObject({ route: qr, action: "visit" });
+    expect(localStorage.getItem("explorers-return-intent")).toBeNull();
   });
 
   it("persists the auth record only while signed in and removes it on sign-out", () => {

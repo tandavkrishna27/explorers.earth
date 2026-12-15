@@ -1,3 +1,4 @@
+import { ensureInitialAccount } from "../auth/initialAccount";
 import { createHmac, randomUUID } from 'node:crypto';
 import { mkdirSync,writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -18,6 +19,7 @@ async function fixture(lists=27,children=53) {
   const userId=`owner-read-${randomUUID()}`;
   await pool.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Owner',$2)",[userId,`${userId}@example.invalid`]);
   await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),userId,userId]);
+  await ensureInitialAccount(pool, userId);
   const context=await composed.auth.$context,session=await context.internalAdapter.createSession(userId,false);
   const cookie=`${context.authCookies.sessionToken.name}=${session.token}.${createHmac('sha256',config.secret).update(session.token).digest('base64')}`;
   const me=await request(composed.app).get('/api/explorers/v1/me').set('cookie',cookie);expect(me.status).toBe(200);

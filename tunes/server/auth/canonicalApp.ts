@@ -11,9 +11,11 @@ import { contentBodyParser, phase1Authoring } from '../application/contentBodyPa
 import { randomUUID } from "node:crypto";
 import express, { type Express, type Request, type Response } from "express";
 import cookieParser from "cookie-parser";
-import { fromNodeHeaders, toNodeHandler } from "#auth-runtime";
+import { toNodeHandler } from "#auth-runtime";
 import type { Pool } from "pg";
-import { ensureInitialAccount } from "./initialAccount";
+import { requireViewer } from "../middleware/viewer";
+import { setupPhase1Identity } from "../routes/phase1Identity";
+import { requestIdFor } from "../http/requestId";
 import { createExplorersAuth, type ExplorersAuthConfig } from "./betterAuth";
 import { accountDtoSchema, type ApiError } from "../../shared/explorersContract";
 import { createRecoveryIntent, recoveryCookieOptions, recoveryIntentCookie, recoveryProofCookie,
@@ -142,33 +144,21 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   });
 
   app.get("/api/explorers/v1/me", async (request: Request, response: Response) => {
+    response.set("Cache-Control", "no-store").set("X-Request-Id", requestIdFor(request));
     try {
-      if (request.headers.authorization || request.headers["x-account-id"] || request.headers["x-user-id"])
-        throw new AuthorizationError(401, "UNAUTHENTICATED", "Ambiguous credentials");
-      const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
-      if (!session?.user?.id) return errorResponse(response, 401, "UNAUTHENTICATED", "Sign in is required");
-      if (Object.keys(request.query).length) throw new AuthorizationError(422, "INVALID_INPUT", "Query parameters are not accepted");
-      const userId = session.user.id;
-      const provider = await pool.query<{ exists: boolean }>(
-        "SELECT EXISTS(SELECT 1 FROM auth_account WHERE user_id=$1 AND provider_id='google') AS exists", [userId],
-      );
-      if (!provider.rows[0]?.exists) return errorResponse(response, 403, "FORBIDDEN", "Google identity is required");
-      const security = await pool.query<{ blocked_at: Date | null }>(
-        "SELECT blocked_at FROM user_security_state WHERE user_id=$1", [userId],
-      );
-      // The caller holds this account's own session, so a pending deletion's date is theirs to see.
-      const unavailable = async () => {
-        const scheduledDeletionAt = await pendingDeletionScheduleFor(pool, userId);
+      const {userId,viewer} = await requireViewer(request, auth, pool);
+      if (viewer.state === "restricted" || viewer.state === "recovery") {
+        const scheduledDeletionAt = viewer.state === "recovery" ? await pendingDeletionScheduleFor(pool, userId) : null;
         throw new AuthorizationError(403, "FORBIDDEN", "Account access is unavailable",
           scheduledDeletionAt ? { status: "pending_deletion", scheduledDeletionAt } : undefined);
-      };
-      if (security.rows[0]?.blocked_at) return await unavailable();
-      const existing = await pool.query<{ status: string }>(`SELECT a.status FROM initial_account_bindings b
-        JOIN creator_accounts a ON a.id=b.account_id WHERE b.user_id=$1`, [userId]);
-      if (existing.rows[0] && existing.rows[0].status !== "active") return await unavailable();
-      const { accountId } = await ensureInitialAccount(pool, userId);
+      }
+      if (viewer.state !== "publisher") {
+        response.status(409).json({error:{code:"PUBLISHER_REQUIRED", message:"Refresh to continue as a viewer.",
+          requestId:requestIdFor(request)}});
+        return;
+      }
       const actor = await requireActor(request, auth, pool);
-      if (actor.accountId !== accountId) throw new AuthorizationError(404, "NOT_FOUND", "Account is unavailable");
+      if (actor.accountId !== viewer.publisherId) throw new AuthorizationError(404, "NOT_FOUND", "Account is unavailable");
       const account = await new ProfileService(pool).getMyProfile(actor);
       response.json({ account: accountDtoSchema.parse(account) });
     } catch (error) {
@@ -176,6 +166,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
     }
   });
 
+  setupPhase1Identity(app, pool, auth, config);
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();
   return {composed:{app:actualApp,auth},custody:instrument?.custody,admission};

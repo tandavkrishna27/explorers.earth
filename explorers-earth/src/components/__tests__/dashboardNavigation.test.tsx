@@ -12,7 +12,7 @@ import DayList from '../../features/Guides/GuideEditor/DayList';
 
 vi.mock('../../store/store', () => ({default: () => ({isAuthenticated: true})}));
 vi.mock('../../hooks/useLogout', () => ({useLogout: () => vi.fn()}));
-vi.mock('../../features/Profile/api/useCanonicalAccount', () => ({useCanonicalAccount: () => ({data: {handle: 'traveller'}})}));
+vi.mock('../../features/Profile/api/useCanonicalAccount', () => ({useCanonicalAccount: () => ({data: {handle: 'traveller', publicProfile: true}})}));
 function chrome() {
  render(<MemoryRouter initialEntries={['/recommendations/books']}><DashboardThemeProvider>
   <Sidebar /><Header />

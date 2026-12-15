@@ -22,7 +22,7 @@ describe("complete C10 REST, GraphQL, and socket security qualification", () => 
       expect(Object.keys(surface.allowed).sort()).toEqual(expectedRoles);
       expect(surface.decision).not.toBe("unclassified");
       expect(surface.allowed.otherUser).toBe(false);
-      const identityFlow = surface.decision === "explorers-auth" || surface.decision === "explorers-recovery";
+      const identityFlow = surface.decision === "explorers-viewer" || surface.decision === "explorers-auth" || surface.decision === "explorers-recovery";
       expect(surface.allowed.suspended).toBe(identityFlow);
       expect(surface.allowed.pendingDeletion).toBe(identityFlow);
       if (identityFlow) expect(surface).toMatchObject({ flowAccess: { grantsApplicationAuthority: false } });

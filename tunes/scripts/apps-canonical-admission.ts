@@ -11,7 +11,7 @@ import {explorersAnalyticsInputSchema} from '../server/services/explorers-analyt
 import {parsePublicProfileRequest,parsePublicProfileDetailRequest} from '../server/publicProfile/publicProfileContract';
 type Persona=Readonly<{userId:string;accountId:string;handle:string}>;
 export type AppsCanonicalAdmissionOptions={pool:Pool;runAuthority:OwnedUatDatabaseAuthority;personas:{ownerA:Persona;ownerB:Persona};enrichmentSources?:readonly unknown[]};
-export const APPS_REQUEST_ROUTE_LABELS=Object.freeze(['unproved','me','auth-session','health','media-get','media-head','upload','media-delete','collections-read','collections-editable','recommendations-read','recommendations-editable','content-snapshot','content-snapshot/validate','memberships','top-picks','public-shell','public-apps','command'] as const);
+export const APPS_REQUEST_ROUTE_LABELS=Object.freeze(['unproved','me','viewer','auth-session','health','media-get','media-head','upload','media-delete','collections-read','collections-editable','recommendations-read','recommendations-editable','content-snapshot','content-snapshot/validate','memberships','top-picks','public-shell','public-apps','command'] as const);
 export const APPS_REQUEST_METHOD_LABELS=Object.freeze(['UNKNOWN','GET','HEAD','POST','PATCH','PUT','DELETE','OPTIONS','OTHER'] as const);
 export type AppsRequestRouteLabel=typeof APPS_REQUEST_ROUTE_LABELS[number];
 export type AppsRequestMethodLabel=typeof APPS_REQUEST_METHOD_LABELS[number];
@@ -48,7 +48,7 @@ export function createAppsCanonicalAdmission(options:AppsCanonicalAdmissionOptio
   const [path,search='']=raw.split('?');if(raw.split('?').length>2||path.includes('%')||path.includes('//')||path.endsWith('/'))throw Error('denied');
   const params=new URLSearchParams(search),q:Record<string,string>=Object.create(null);for(const [key,value] of params){if(Object.hasOwn(q,key))throw Error('denied');q[key]=value;}
   const method=req.method;let kind='',match:RegExpMatchArray|null=null;
-  if(method==='GET'&&['/api/auth/get-session',`${prefix}/me`,'/health/live'].includes(path)){if(Object.keys(q).length)throw Error('denied');kind='identity';}
+  if(method==='GET'&&['/api/auth/get-session',`${prefix}/viewer`,`${prefix}/me`,'/health/live'].includes(path)){if(Object.keys(q).length)throw Error('denied');kind='identity';}
   else if(method==='POST'&&path==='/api/explorers/analytics/events')kind='analytics';
   else if(path===`${prefix}/media`&&method==='POST'){if(req.get('x-media-purpose')!=='recommendation')throw Error('denied');kind='upload';}
   else if((match=path.match(new RegExp(`^${prefix}/media/(${id})(/content)?$`)))&&((match[2]&&['GET','HEAD'].includes(method))||(!match[2]&&method==='DELETE')))kind='media';
@@ -61,7 +61,7 @@ export function createAppsCanonicalAdmission(options:AppsCanonicalAdmissionOptio
   else if(path===`${prefix}/entities/resolve`&&method==='POST')kind='resolve';
   else if((match=path.match(new RegExp(`^${prefix}/categories/apps/(content-snapshot/validate|content-snapshot|memberships|top-picks)$`)))&&(method==='GET'||method==='PUT'&&match[1]==='top-picks'))kind=method==='PUT'?'pins':match[1];
   else if((match=path.match(new RegExp(`^${prefix}/profiles/([-a-z0-9]{3,30})(?:/recommendations/apps(?:/([a-z0-9]+(?:-[a-z0-9]+)*))?)?$`)))&&method==='GET'){if(!people.some(p=>p.handle===match![1]))throw Error('denied');return checked({kind:path.includes('/recommendations/')?'public-apps':'public-shell',handle:match[1],...(match[2]?{slug:match[2]}:{}),query:q});}
-  else throw Error('denied');return checked({kind,...(kind==='identity'?{label:(path==='/api/auth/get-session'?'auth-session':path==='/health/live'?'health':'me') as AppsRequestRouteLabel}:{}),...(kind==='media'?{id:match![1]}:{}),query:q});
+  else throw Error('denied');return checked({kind,...(kind==='identity'?{label:(path==='/api/auth/get-session'?'auth-session':path==='/health/live'?'health':path===`${prefix}/viewer`?'viewer':'me') as AppsRequestRouteLabel}:{}),...(kind==='media'?{id:match![1]}:{}),query:q});
  }
  function checked(scope:Scope){const q=scope.query;switch(scope.kind){
   case 'collections-read':if(q.category!=='apps')throw Error('denied');ownerCollectionsRequestSchema.parse(q);break;

@@ -61,6 +61,7 @@ it("reads the date from a pending-deletion refusal of the account read, and drop
   const { authClient } = await import("../../lib/authClient");
   const respond = (me: Response) => vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.endsWith("/get-session")) return Response.json({ user: { id: "user-a" }, session: { id: "session-a" } });
+    if (url.endsWith("/viewer")) return Response.json({ loginId: "user-a", publisherId: ACCOUNT, state: "recovery" });
     if (url.endsWith("/me")) return me;
     throw new Error(`Unexpected request: ${url}`);
   }));

@@ -284,7 +284,7 @@ async function captureProfileOnboarding(page: Page, info: TestInfo): Promise<voi
   let timer: ReturnType<typeof setTimeout> | undefined;
   const unavailable = { version: 1, step: 'unavailable', phone: 'unavailable', fieldError: 'unavailable', footer: 'unavailable' };
   try {
-    const snapshot = await Promise.race([page.evaluate(profileOnboardingProjection), new Promise<typeof unavailable>(resolve => { timer = setTimeout(() => resolve(unavailable), 900); })]).catch(() => unavailable);
+    const snapshot = await Promise.race([page.evaluate(profileOnboardingProjection, undefined), new Promise<typeof unavailable>(resolve => { timer = setTimeout(() => resolve(unavailable), 900); })]).catch(() => unavailable);
     info.errors.push({ message: `[profile-onboarding-v1:${snapshot.step}|${snapshot.phone}|${snapshot.fieldError}|${snapshot.footer}]` });
   } catch {/* Best-effort instrumentation: its own failure must not replace the result under test. */} finally { if (timer !== undefined) clearTimeout(timer); }
 }
@@ -438,8 +438,9 @@ for (const [width, height, owner] of [[1365, 900, 'ownerA'], [390, 844, 'ownerB'
     await page.locator('[name="accountName"]').fill('Fixture Explorer');
     await page.locator('[name="username"]').fill(persona.handle);
     await page.locator('[name="bio"]').fill('A real local API profile');
-    await page.getByRole('radio').first().check();
-    await page.locator('.ob-footer button').click();
+    await page.getByRole('radio', { name: 'Personal' }).check();
+    await page.getByRole('radio', { name: 'Public' }).check();
+    await page.getByRole('button', { name: 'Add contact details' }).click();
     try {
       await expect(page.getByRole('textbox', { name: 'Enter your mobile number' })).toBeVisible();
     } catch (error) {
@@ -448,17 +449,17 @@ for (const [width, height, owner] of [[1365, 900, 'ownerA'], [390, 844, 'ownerB'
     }
     await page.getByRole('textbox', { name: 'Enter your mobile number' }).fill('9876543210');
     await page.locator('.ob-footer button').click();
-    await expect(page.locator('.ob-footer button')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Publish profile' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Enter your address' }).fill('Fixture Street');
     await page.getByRole('textbox', { name: 'Enter city' }).fill('Jaipur');
     await page.getByRole('textbox', { name: 'Enter state' }).fill('Rajasthan');
     await page.getByRole('textbox', { name: 'Enter country' }).fill('India');
     await page.getByRole('textbox', { name: 'Enter postal code' }).fill('302001');
     await page.getByRole('textbox', { name: 'Enter primary address' }).fill('Fixture Street, Jaipur');
-    await page.locator('.ob-footer button').click();
+    await page.getByRole('button', { name: 'Publish profile' }).click();
     await expect.poll(async () => (await page.request.get(`${fixture.origin}/api/explorers/v1/me`, {
       headers: { Cookie: persona.cookie },
-    })).json()).toMatchObject({ account: { handle: persona.handle, onboardingStatus: 'complete' } });
+    })).json()).toMatchObject({ account: { handle: persona.handle, onboardingStatus: 'complete', publicProfile: true } });
     await page.goto('/profile');
     await expect(page.getByTestId('profile-editor-root')).toBeVisible();
     const stalePage = await page.context().newPage();
@@ -531,11 +532,12 @@ for (const [width, height, owner] of [[1365, 900, 'ownerA'], [390, 844, 'ownerB'
       details: expect.objectContaining({ aspectRatio: '1.91:1' }),
     })] } });
     await page.goto('/settings');
-    await expect(page.getByRole('tab', { name: 'Account', exact: true })).toBeVisible();
-    await page.getByRole('tabpanel', { name: 'Account' }).getByRole('button', { name: 'Account', exact: true }).click();
+    const accountSettings = page.locator('[data-profile-account-settings="account"]');
+    await expect(accountSettings).toBeVisible();
+    await accountSettings.getByRole('button', { name: 'Account', exact: true }).click();
     await expect(page.getByPlaceholder('Enter your username')).toHaveValue(persona.handle);
     await page.getByRole('radio', { name: 'Business' }).check();
-    await page.getByRole('tabpanel', { name: 'Account' }).getByRole('button', { name: /Save & Publish/i }).click();
+    await accountSettings.getByRole('button', { name: /Save & Publish/i }).click();
     await expect.poll(async () => (await page.request.get(`${fixture.origin}/api/explorers/v1/me`, {
       headers: { Cookie: persona.cookie },
     })).json()).toMatchObject({ account: { accountType: 'Business' } });
@@ -551,14 +553,14 @@ for (const [width, height, owner] of [[1365, 900, 'ownerA'], [390, 844, 'ownerB'
     await page.getByRole('button', { name: /How to reach us/i }).click();
     await expect(page.locator('[name="title"]')).toHaveValue(`Studio ${width}`);
     await page.goto('/settings');
-    await page.getByRole('tabpanel', { name: 'Account' }).getByRole('button', { name: 'Account', exact: true }).click();
+    await accountSettings.getByRole('button', { name: 'Account', exact: true }).click();
     await page.getByRole('radio', { name: 'Creator' }).check();
-    await page.getByRole('tabpanel', { name: 'Account' }).getByRole('button', { name: /Save & Publish/i }).click();
+    await accountSettings.getByRole('button', { name: /Save & Publish/i }).click();
     await expect.poll(async () => (await page.request.get(`${fixture.origin}/api/explorers/v1/me`, {
       headers: { Cookie: persona.cookie },
     })).json()).toMatchObject({ account: { accountType: 'Creator' } });
     await page.reload();
-    await page.getByRole('tabpanel', { name: 'Account' }).getByRole('button', { name: 'Account', exact: true }).click();
+    await accountSettings.getByRole('button', { name: 'Account', exact: true }).click();
     await expect(page.getByRole('radio', { name: 'Creator' })).toBeChecked();
     const current = (await (await page.request.get(`${fixture.origin}/api/explorers/v1/me`, {
       headers: { Cookie: persona.cookie },
@@ -627,7 +629,7 @@ async function navigationSession(page: Page, persona: Persona) {
   expect(account.id).toMatch(/^[0-9a-f-]{36}$/);
   if (account.onboardingStatus !== 'complete') {
     const response = await navigationPatch(page, { expectedRevision: account.revision,
-      onboardingStatus: 'complete', handle: persona.handle, displayName: 'Navigation Fixture', accountType: 'Personal' });
+      onboardingStatus: 'complete', handle: persona.handle, displayName: 'Navigation Fixture', accountType: 'Personal', publicProfile: true });
     expect(response.status()).toBe(200);
     account = await navigationAccount(page);
   }

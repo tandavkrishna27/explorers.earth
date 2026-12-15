@@ -45,7 +45,12 @@ describe("runtime route/event/job inventory", () => {
     // 232 = 230 + WP11 Make it mine (POST /api/explorers/v1/collections/:id/make-it-mine and its ALL guard)
     // 234 = 232 + WP10 list links (POST/PATCH/DELETE links and their 2 ALL guards replace
     // the 2 Places location commands and their ALL guard).
-    expect(inventory.routes).toHaveLength(234);
+    // 236 includes session state and explicit publisher creation.
+    expect(inventory.routes).toHaveLength(236);
+    expect(inventory.routes).toEqual(expect.arrayContaining([
+      expect.objectContaining({method:"GET",path:"/api/explorers/v1/viewer",classification:"canonical-explorers-viewer"}),
+      expect.objectContaining({method:"POST",path:"/api/explorers/v1/publisher",classification:"canonical-explorers-publisher"}),
+    ]));
     expect(inventory.events).toHaveLength(15);
     // 38 = 37 + the Google profile photo fetch deadline (googleAvatarFetch.ts).
     // 39 = 38 + the place photo fetch deadline (tunes/server/services/placePhotoFetch.ts).

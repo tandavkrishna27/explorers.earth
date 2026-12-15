@@ -149,11 +149,15 @@ async function main(): Promise<number> {
     const server = composed.app.listen(apiPort, '127.0.0.1', () => done(server));
   });
   const personas: Record<string, { userId: string; cookie: string; handle: string }> = {};
-  for (const name of ['ownerA', 'ownerB', 'ownerC']) {
+  const owners = ['ownerA', 'ownerB', 'ownerC'];
+  for (const name of suite === 'auth' ? [...owners, 'viewer'] : owners) {
     const userId = `profile-e2e-${randomUUID()}`;
     await db.query('INSERT INTO auth_user(id,name,email) VALUES ($1,$2,$3)', [userId, name, `${userId}@example.invalid`]);
     await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
       [randomUUID(), `google-${userId}`, userId]);
+    // Existing lanes start with incomplete publishers. Only the auth lane's
+    // separate viewer must have a login without a workspace.
+    if (name !== 'viewer') await ensureInitialAccount(db, userId);
     const context = await composed.auth.$context;
     const session = await context.internalAdapter.createSession(userId, false);
     const signature = createHmac('sha256', config.secret).update(session.token).digest('base64');
@@ -176,8 +180,8 @@ async function main(): Promise<number> {
         displayName: 'No-Strapi Fixture', accountType: 'Personal', onboardingStatus: 'complete', publicProfile: true }),
     });
     if (onboarded.status !== 200) throw new Error(`No-Strapi owner onboarding failed: HTTP ${onboarded.status}`);
-    // Public category pages sit behind TabVisibilityGuard defaultVisible={false}, and ensureInitialAccount
-    // writes category settings without an explicit visibility. Make every category public, or the public
+    // Public category pages sit behind TabVisibilityGuard defaultVisible={false}.
+    // Make every category public, or the public
     // cases render a hidden-category redirect instead of the page under test.
     const me = await (await fetch(`http://127.0.0.1:${apiPort}/api/explorers/v1/me`, { headers: { Cookie: owner.cookie } })).json() as
       { account: { revision: number; categories: { category: string; isPublic: boolean; displayOrder: number; pinnedOrder: number | null }[] } };

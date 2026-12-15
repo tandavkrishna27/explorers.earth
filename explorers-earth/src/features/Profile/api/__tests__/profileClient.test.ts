@@ -16,6 +16,12 @@ const account = {
 };
 
 describe("profile compatibility mapper", () => {
+  it("sends an audience only when the editor supplies a choice", () => {
+    expect(toAccountUpdate({ audience: "public" }, account)).toEqual({ expectedRevision: 3, publicProfile: true });
+    expect(toAccountUpdate({ audience: "private" }, account)).toEqual({ expectedRevision: 3, publicProfile: false });
+    expect(toAccountUpdate({ accountType: "business" }, account)).toEqual({ expectedRevision: 3, accountType: "Business" });
+  });
+
   it("maps canonical account identity and media to the existing view model", () => {
     const mapped = toProfileViewModel(account);
     expect(mapped.documentId).toBe(account.id);

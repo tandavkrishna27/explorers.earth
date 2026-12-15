@@ -13,7 +13,9 @@ export const canonicalAccountQuery = (identityKey: string, generation: number) =
   queryKey: ["explorers-account", identityKey, generation] as const,
   queryFn: async ({ signal }: { signal?: AbortSignal }) => {
     const profile = await explorersApiClient.getMyProfile(signal);
-    if (useAuthStore.getState().generation !== generation) throw new Error("Session changed");
+    const current = useAuthStore.getState();
+    if (!current.isAuthenticated || current.generation !== generation ||
+        current.user?.id !== identityKey || current.accountId !== profile.id) throw new Error("Session changed");
     // The revision this view shows is the one any save from it must be based on.
     recordViewedAccount(profile.revision);
     return profile;
@@ -29,7 +31,11 @@ export function useCanonicalAccount(options: { skip?: boolean } = {}) {
   const bindAccount = useSetupStore((state) => state.bindAccount);
   const account = useQuery({ ...canonicalAccountQuery(identityKey, generation), enabled: !options.skip });
   useEffect(() => {
-    if (account.data && useAuthStore.getState().generation === generation) bindAccount(account.data.id, account.data.onboardingStatus, generation);
-  }, [account.data, bindAccount, generation]);
+    const current = useAuthStore.getState();
+    if (account.data && current.isAuthenticated && current.generation === generation &&
+        current.user?.id === identityKey && current.accountId === account.data.id) {
+      bindAccount(account.data.id, account.data.onboardingStatus, generation);
+    }
+  }, [account.data, bindAccount, generation, identityKey]);
   return account;
 }

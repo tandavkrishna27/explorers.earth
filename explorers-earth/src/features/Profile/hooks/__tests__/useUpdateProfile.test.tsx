@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { authState, updateAccount, updateUsername, useAuthStoreMock } = vi.hoisted(() => ({
   authState: {
     user: { id: "user-1", documentId: "user-doc", username: "tinoue" },
+    generation: 1,
     token: "token",
     login: vi.fn(),
     updateUsername: vi.fn(),
@@ -80,8 +81,18 @@ describe("useUpdateProfile", () => {
   beforeEach(() => {
     updateAccount.mockReset();
     updateUsername.mockReset();
-    useAuthStoreMock.mockReturnValue({ user: authState.user });
+    useAuthStoreMock.mockReturnValue({ user: authState.user, generation: authState.generation });
     updateAccount.mockResolvedValue(account);
+  });
+
+  it("discards a previous session's rename result after switching accounts", async () => {
+    const refetch = vi.fn();
+    const { result } = renderHook(() => useUpdateProfile(ACCOUNT, refetch));
+    const response = result.current.handleSubmit({ ...values, username: "new-name" });
+    authState.generation++;
+    await expect(response).rejects.toThrow("Session changed");
+    expect(updateUsername).not.toHaveBeenCalled();
+    expect(refetch).not.toHaveBeenCalled();
   });
 
   it("builds a lossless social_media input while applying known form edits", () => {

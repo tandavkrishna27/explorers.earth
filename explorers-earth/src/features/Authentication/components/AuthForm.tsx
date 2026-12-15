@@ -88,15 +88,7 @@ const AuthForm: FC<AuthFormProps> = memo(
       const requiredFields = [
         "accountName",
         "username",
-        "bio",
         "accountType", // Account Details step
-        "mobile_number", // Contact Details step
-        "address",
-        "city",
-        "state",
-        "country",
-        "postalCode",
-        "primaryAddress", // Address Details step
       ];
 
       return requiredFields.includes(fieldName);
@@ -386,6 +378,7 @@ const AuthForm: FC<AuthFormProps> = memo(
                           )}
                         </label>
                         <Field
+                          id={field.name}
                           name={field.name}
                           as={field.as}
                           type={field.type}

@@ -105,7 +105,7 @@ test(GUIDES_CASES[3],async({browser},info)=>{
  }
 });
 type GuidesBootstrapIdentity={userId:string;accountId:string;handle:string}|null;
-type GuidesBootstrapRecord={kind:'session'|'me';work:Promise<void>;finished:()=>void;failed:()=>void};
+type GuidesBootstrapRecord={kind:'session'|'viewer'|'me';work:Promise<void>;finished:()=>void;failed:()=>void};
 const guidesBootstraps=new WeakMap<Page,{expected:GuidesBootstrapIdentity;records:Map<Request,GuidesBootstrapRecord>;floor:number;failed:boolean}>();
 // Observe original browser transports. APIRequestContext sign-in probes cannot
 // settle AuthSyncManager's independent session -> account bootstrap.
@@ -116,7 +116,7 @@ function trackGuidesBootstrap(page:Page,expected:GuidesBootstrapIdentity){
  const state={expected:identity,records:new Map<Request,GuidesBootstrapRecord>(),floor:0,failed:false};guidesBootstraps.set(page,state);
  page.on('request',request=>{
   const url=new URL(request.url());if(url.origin!==origin||request.method()!=='GET')return;
-  const kind=url.pathname==='/api/auth/get-session'?'session':url.pathname===`${base}/me`?'me':undefined;if(!kind)return;
+  const kind=url.pathname==='/api/auth/get-session'?'session':url.pathname===`${base}/viewer`?'viewer':url.pathname===`${base}/me`?'me':undefined;if(!kind)return;
   if(state.records.size>=128){state.failed=true;return;}
   const identity=state.expected;let finish!:()=>void,fail!:()=>void,respond!:(response:Response)=>void;
   const terminal=new Promise<void>((resolve,reject)=>{finish=resolve;fail=()=>reject(Error('Guides bootstrap request failed'));});
@@ -129,6 +129,8 @@ function trackGuidesBootstrap(page:Page,expected:GuidesBootstrapIdentity){
    const body=JSON.parse(bytes.toString('utf8'));
    if(kind==='session'){
     if(identity?body?.user?.id!==identity.userId||typeof body?.session?.id!=='string'||!body.session.id:body!==null)throw Error('Guides bootstrap session refused');
+   }else if(kind==='viewer'){
+    if(!identity||body?.loginId!==identity.userId||body.publisherId!==identity.accountId||body.state!=='publisher')throw Error('Guides bootstrap viewer refused');
    }else if(!identity||body?.account?.id!==identity.accountId||body.account.handle!==identity.handle||body.account.onboardingStatus!=='complete')throw Error('Guides bootstrap account refused');
    if(await value.finished()!==null)throw Error('Guides bootstrap response incomplete');
   })]).then(()=>undefined).catch(()=>{state.failed=true;throw Error('Guides bootstrap settlement refused');});
@@ -161,7 +163,10 @@ async function settleGuidesBootstrap(page:Page,budget=15000){
    },state.expected);
    if(state.failed)throw Error('Guides bootstrap settlement refused');
    const currentRecords=[...state.records.values()].slice(state.floor);
-   if(current&&records.length===state.records.size&&currentRecords.some(record=>record.kind==='session')&&(state.expected?currentRecords.some(record=>record.kind==='me'):currentRecords.every(record=>record.kind!=='me')))return;
+   const identities=state.expected
+    ?currentRecords.some(record=>record.kind==='viewer')&&currentRecords.some(record=>record.kind==='me')
+    :currentRecords.every(record=>record.kind==='session');
+   if(current&&records.length===state.records.size&&currentRecords.some(record=>record.kind==='session')&&identities)return;
    await new Promise<void>(resolve=>setTimeout(resolve,10));
   }
  })();void work.catch(()=>undefined);

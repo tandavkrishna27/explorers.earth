@@ -127,6 +127,7 @@ for (const phase of ["status", "complete"] as const) {
         vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
           requests.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
           if (url.endsWith("/get-session")) return Response.json({ user: { id: `user-${owner}` }, session: { id: `session-${owner}` } });
+          if (url.endsWith("/viewer")) return Response.json({ loginId: `user-${owner}`, publisherId: owner, state: "publisher" });
           if (url.endsWith("/me")) return Response.json({ account: { id: owner, onboardingStatus: "complete", revision: 1 } });
           if (url.endsWith(`/${phase}`)) return held.promise;
           if (url.endsWith("/status")) return Response.json({ recovery: pendingRecovery });

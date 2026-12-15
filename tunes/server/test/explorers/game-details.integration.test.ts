@@ -1,4 +1,5 @@
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import { createOwnerFixture } from "./ownerFixture";
 import pg from 'pg';import request from 'supertest';import {afterAll,beforeAll,expect,it} from 'vitest';
 import {createCanonicalApp} from '../../auth/canonicalApp';import {resolveExplorersAuthConfig} from '../../auth/betterAuth';
 
@@ -12,7 +13,7 @@ const config=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:'http://127.0.0
 let admin:pg.Pool,app:ReturnType<typeof createCanonicalApp>;
 beforeAll(()=>{admin=new pg.Pool({connectionString:process.env.DATABASE_URL_TEST,max:4});app=createCanonicalApp(admin,config);});
 afterAll(async()=>{await admin?.end();});
-async function persona(){const userId='game-details-'+randomUUID();await admin.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Games owner',$2)",[userId,userId+'@example.invalid']);await admin.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),'google-'+userId,userId]);const context=await app.auth.$context,session=await context.internalAdapter.createSession(userId,false);const cookie=`${context.authCookies.sessionToken.name}=${session.token}.${createHmac('sha256',config.secret).update(session.token).digest('base64')}`;const me=await request(app.app).get('/api/explorers/v1/me').set('cookie',cookie);expect(me.status).toBe(200);return {userId,accountId:me.body.account.id as string,cookie};}
+function persona() { return createOwnerFixture(admin, app, config.secret, "game-details"); }
 function command(owner:{cookie:string},method:'post'|'patch'|'delete',path:string,body:object,key=randomUUID()){return request(app.app)[method]('/api/explorers/v1'+path).set('cookie',owner.cookie).set('origin',config.baseURL).set('Idempotency-Key',key).send(body);}
 async function list(a:{cookie:string}){const reply=await command(a,'post','/collections',{category:'games',title:'Games',slug:'games-'+randomUUID(),visibility:'private',publicationState:'draft'});expect(reply.status).toBe(201);return reply.body.collection;}
 async function manual(a:{cookie:string},title:string){const reply=await command(a,'post','/entities/resolve',{kind:'manual',category:'games',details:{title}});expect(reply.status,JSON.stringify(reply.body)).toBe(200);return reply.body.entity;}

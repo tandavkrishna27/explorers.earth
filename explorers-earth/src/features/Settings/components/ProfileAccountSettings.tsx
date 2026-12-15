@@ -83,6 +83,7 @@ const ProfileAccountSettings = ({
   const { handleSubmit: updateProfile } = useUpdateProfile(
     account?.documentId,
     refetch,
+    section === "account" ? "account" : "profile",
   );
   const { currentLocation, mappedAddress, handleGetCurrentLocation } =
     useReverseGeocoding();
@@ -94,16 +95,19 @@ const ProfileAccountSettings = ({
       : mappedAddress || {};
 
   const initialValues = useMemo(
-    () =>
-      buildProfileInitialValues({
+    () => ({
+      ...buildProfileInitialValues({
         account,
         username: resolvedUsername,
         currentLocation,
         updatedPlaces,
         t: translate,
       }),
+      ...(section === "account" ? { audience: account?.public_profile === "Yes" ? "public" : "private" } : {}),
+    }),
     [
       account,
+      section,
       currentLocation,
       data?.usersPermissionsUser?.username,
       resolvedUsername,
@@ -156,7 +160,9 @@ const ProfileAccountSettings = ({
     try {
       const saved = await updateProfile(values);
       toast.success(
-        translate("dashboard.profile.common.savedAndPublishedSuccessfully"),
+        saved.public_profile === "No"
+          ? translate("dashboard.profile.common.savedPrivately", { defaultValue: "Profile saved privately" })
+          : translate("dashboard.profile.common.savedAndPublishedSuccessfully"),
       );
       return { status: "saved", committedRevision: saved.revision };
     } catch (saveError) {
@@ -259,6 +265,7 @@ const ProfileAccountSettings = ({
   return (
     <div data-profile-account-settings={section}>
       <ProfileForm
+        privateProfile={accountQuery.data?.publicProfile === false}
         key={`${section}-${account?.documentId}-${resolvedUsername}`}
         initialValues={initialValues}
         onSubmit={handleSubmit}

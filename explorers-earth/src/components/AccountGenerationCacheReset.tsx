@@ -1,27 +1,32 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect } from "react";
 import { useApolloClient } from "@apollo/client";
 import useAuthStore from "../store/store";
+import { useCityStore } from "../store/useCityStore";
+import useSetupStore from "../store/useSetupStore";
 import { queryClient } from "../lib/queryClient";
+import { useSessionLifecycle } from "../lib/sessionBootstrap";
+import { clearReturnIntent } from "../features/Authentication/returnIntent";
 
-/**
- * Clear mounted private caches on each auth-generation change, so nothing read for one
- * account survives into the next one in the same tab.
- *
- * This is the non-Music half of the former AuthSyncManager, kept when P3-4 removed Music
- * (the other half reset the Music identity and workspace). It does not bootstrap cookie
- * authority: the surfaces that gate on auth status do that through useSessionBootstrap.
- */
+/** Invalidate immediately, before a new generation can populate the same caches. */
 export default function AccountGenerationCacheReset() {
   const apollo = useApolloClient();
-  const generation = useAuthStore((state) => state.generation);
-  const previous = useRef<number | null>(null);
-  useEffect(() => {
-    if (previous.current === null) { previous.current = generation; return; }
-    if (previous.current === generation) return;
-    previous.current = generation;
+  useSessionLifecycle();
+  useLayoutEffect(() => useAuthStore.subscribe((current, previous) => {
+    if (current.generation === previous.generation) return;
+    if (current.status === "signed-out") clearReturnIntent();
+    if (!previous.isAuthenticated && previous.generation === 0) return;
+    useCityStore.getState().setSelectedCity(null);
     void queryClient.cancelQueries();
-    queryClient.removeQueries({ queryKey: ["explorers-account"] });
-    void apollo.clearStore();
-  }, [apollo, generation]);
+    queryClient.clear();
+    void apollo.clearStore().catch(() => undefined);
+    if (useSetupStore.getState().accountScope) {
+      useSetupStore.setState({ accountScope: null, sessionGeneration: null, isProfileComplete: false, isRecommendationsComplete: false });
+    }
+    try {
+      for (const key of ["explorers.publishNudge.v1", "recommendationStep", "recommendationCompletedSteps", "profileStep", "profileCompletedSteps"]) {
+        sessionStorage.removeItem(key);
+      }
+    } catch { /* Site storage is unavailable. */ }
+  }), [apollo]);
   return null;
 }

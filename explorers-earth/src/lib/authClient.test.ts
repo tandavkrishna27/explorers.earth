@@ -6,6 +6,8 @@ import { authClient } from "./authClient";
 import { queryClient } from "./queryClient";
 import { canonicalAccountQuery } from "../features/Profile/api/useCanonicalAccount";
 
+const publisherId = "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0";
+
 describe("verified browser session", () => {
   beforeEach(() => { useAuthStore.getState().setLogoutError(false); useAuthStore.getState().logout(); vi.restoreAllMocks(); });
 
@@ -13,19 +15,21 @@ describe("verified browser session", () => {
     const calls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: string) => {
       calls.push(input);
+      if (input === "/api/explorers/v1/viewer") return Response.json({ loginId: "user-a", publisherId, state: "publisher" });
       if (input === "/api/auth/get-session") return new Response(JSON.stringify({ user: { id: "user-a", email: "a@example.invalid" }, session: { id: "session-a" } }), { status: 200 });
-      return new Response(JSON.stringify({ account: { id: "account-a", handle: "alice", onboardingStatus: "complete", revision: 1 } }), { status: 200 });
+      return new Response(JSON.stringify({ account: { id: publisherId, handle: "alice", onboardingStatus: "complete", revision: 1 } }), { status: 200 });
     }));
     await authClient.refresh();
-    expect(calls).toEqual(["/api/auth/get-session", "/api/explorers/v1/me"]);
-    expect(useAuthStore.getState()).toMatchObject({ status: "active-complete", isAuthenticated: true, accountId: "account-a", token: null });
+    expect(calls).toEqual(["/api/auth/get-session", "/api/explorers/v1/viewer", "/api/explorers/v1/me"]);
+    expect(useAuthStore.getState()).toMatchObject({ status: "active-complete", isAuthenticated: true, accountId: publisherId, token: null });
     expect(localStorage.getItem("qrtoken")).toBeNull();
   });
 
   it("seeds the shared account query so the first page observer does not read /me again", async () => {
     queryClient.clear();
-    const account = { id: "account-a", handle: "alice", onboardingStatus: "complete", revision: 1 };
+    const account = { id: publisherId, handle: "alice", onboardingStatus: "complete", revision: 1 };
     vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+      if (input === "/api/explorers/v1/viewer") return Response.json({ loginId: "user-a", publisherId, state: "publisher" });
       if (input === "/api/auth/get-session") return new Response(JSON.stringify({ user: { id: "user-a", email: "a@example.invalid" }, session: { id: "session-a" } }), { status: 200 });
       return new Response(JSON.stringify({ account }), { status: 200 });
     }));
@@ -34,28 +38,31 @@ describe("verified browser session", () => {
     expect(queryClient.getQueryData(canonicalAccountQuery("user-a", generation).queryKey)).toEqual(account);
   });
 
-  it("does not seed a never-onboarded account, whose locale save changes its revision at once", async () => {
+  it("seeds the account query for an incomplete owner without a sign-in write", async () => {
     queryClient.clear();
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (input === "/api/explorers/v1/viewer") return Response.json({ loginId: "user-a", publisherId, state: "publisher" });
       if (input === "/api/auth/get-session") return new Response(JSON.stringify({ user: { id: "user-a", email: "a@example.invalid" }, session: { id: "session-a" } }), { status: 200 });
-      if (init?.method === "PATCH") return new Response(JSON.stringify({ account: { id: "account-a", onboardingStatus: "incomplete", revision: 2 } }), { status: 200 });
-      return new Response(JSON.stringify({ account: { id: "account-a", onboardingStatus: "incomplete", revision: 1, locale: "en" } }), { status: 200 });
+      if (init?.method === "PATCH") return new Response(JSON.stringify({ account: { id: publisherId, onboardingStatus: "incomplete", revision: 2 } }), { status: 200 });
+      return new Response(JSON.stringify({ account: { id: publisherId, onboardingStatus: "incomplete", revision: 1, locale: "en" } }), { status: 200 });
     }));
     await authClient.refresh();
-    expect(queryClient.getQueryData(canonicalAccountQuery("user-a", useAuthStore.getState().generation).queryKey)).toBeUndefined();
+    expect(queryClient.getQueryData(canonicalAccountQuery("user-a", useAuthStore.getState().generation).queryKey)).toMatchObject({ id: publisherId, revision: 1 });
   });
 
-  it("saves the visitor's current language on a never-onboarded account instead of overriding it", async () => {
+  it("keeps the visitor's current language without writing to an incomplete account", async () => {
     await i18n.changeLanguage("hi");
     const change = vi.spyOn(i18n, "changeLanguage");
     const patches: unknown[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (input === "/api/explorers/v1/viewer") return Response.json({ loginId: "user-a", publisherId, state: "publisher" });
       if (input === "/api/auth/get-session") return new Response(JSON.stringify({ user: { id: "user-a", email: "a@example.invalid" }, session: { id: "session-a" } }), { status: 200 });
-      if (init?.method === "PATCH") { patches.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ account: { id: "account-a", onboardingStatus: "incomplete", revision: 2, locale: "hi" } }), { status: 200 }); }
-      return new Response(JSON.stringify({ account: { id: "account-a", onboardingStatus: "incomplete", revision: 1, locale: "en" } }), { status: 200 });
+      if (init?.method === "PATCH") { patches.push(JSON.parse(String(init.body))); return new Response(JSON.stringify({ account: { id: publisherId, onboardingStatus: "incomplete", revision: 2, locale: "hi" } }), { status: 200 }); }
+      return new Response(JSON.stringify({ account: { id: publisherId, onboardingStatus: "incomplete", revision: 1, locale: "en" } }), { status: 200 });
     }));
     await authClient.refresh();
-    await vi.waitFor(() => expect(patches).toEqual([{ expectedRevision: 1, locale: "hi" }]));
+    expect(useAuthStore.getState().status).toBe("active-incomplete");
+    expect(patches).toEqual([]);
     expect(change).not.toHaveBeenCalled();
     await i18n.changeLanguage("en");
   });
@@ -63,8 +70,9 @@ describe("verified browser session", () => {
   it("applies the account's saved locale once the session is verified", async () => {
     const change = vi.spyOn(i18n, "changeLanguage").mockResolvedValue((() => "") as never);
     vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+      if (input === "/api/explorers/v1/viewer") return Response.json({ loginId: "user-a", publisherId, state: "publisher" });
       if (input === "/api/auth/get-session") return new Response(JSON.stringify({ user: { id: "user-a", email: "a@example.invalid" }, session: { id: "session-a" } }), { status: 200 });
-      return new Response(JSON.stringify({ account: { id: "account-a", handle: "alice", onboardingStatus: "complete", revision: 1, locale: "fr" } }), { status: 200 });
+      return new Response(JSON.stringify({ account: { id: publisherId, handle: "alice", onboardingStatus: "complete", revision: 1, locale: "fr" } }), { status: 200 });
     }));
     await authClient.refresh();
     expect(useAuthStore.getState().status).toBe("active-complete");

@@ -3,9 +3,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { explorersApiClient } from "../../../../lib/explorersApiClient";
 
-const { authState, harness, updateSubmit, updateTargets, toastError, toastSuccess } = vi.hoisted(() => ({
+const { authState, harness, updateAccount, toastError, toastSuccess } = vi.hoisted(() => ({
   authState: {
     generation: 0,
+    accountId: "11111111-1111-4111-8111-111111111111",
+    isAuthenticated: true,
     user: {
       id: "user-1",
       documentId: "user-doc",
@@ -16,8 +18,7 @@ const { authState, harness, updateSubmit, updateTargets, toastError, toastSucces
     profileFormProps: undefined as any,
     usernameModalProps: undefined as any,
   },
-  updateSubmit: vi.fn(),
-  updateTargets: [] as Array<string | undefined>,
+  updateAccount: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
@@ -42,13 +43,13 @@ const account = {
     state: "Telangana",
     country: "India",
     postalCode: "500001",
-  }],
+  }, { address: "Second address", city: "New Delhi", country: "India", postalCode: "110001" }],
   primaryAddress: { address: "Hyderabad, India" },
   publicAddress: { title: "Studio", placeId: "place-1", places: null },
   profilePlaceDetails: null,
   categories: [],
   feedItems: [{ id: "22222222-2222-4222-8222-222222222222", mediaId: null,
-    url: "https://example.invalid/feed", source: "instagram", type: "image", caption: null, details: {} }],
+    url: "https://example.invalid/feed", source: "google", type: "image", caption: null, details: {} }],
   mobileNumber: "+919999999999",
   mobileNumberVisible: true,
   socialLinks: [{ platform: "instagram", url: "https://instagram.com/tk", visible: true }],
@@ -56,15 +57,8 @@ const account = {
   businessDetails: {},
 };
 
-vi.mock("../../../../lib/explorersApiClient", () => ({ explorersApiClient: { getMyProfile: vi.fn() } }));
+vi.mock("../../../../lib/explorersApiClient", () => ({ explorersApiClient: { getMyProfile: vi.fn(), updateAccount } }));
 vi.mock("../../../../store/useSetupStore", () => ({ default: (selector: any) => selector({ bindAccount: vi.fn() }) }));
-
-vi.mock("../../../Profile/hooks/useUpdateProfile", () => ({
-  useUpdateProfile: (documentId?: string) => {
-    updateTargets.push(documentId);
-    return { handleSubmit: updateSubmit };
-  },
-}));
 
 vi.mock("../../../Profile/hooks/useReverseGeocoding", () => ({
   useReverseGeocoding: () => ({
@@ -131,9 +125,8 @@ describe("ProfileAccountSettings", () => {
   beforeEach(() => {
     harness.profileFormProps = undefined;
     harness.usernameModalProps = undefined;
-    updateSubmit.mockReset();
-    updateTargets.length = 0;
-    updateSubmit.mockResolvedValue({ documentId: account.id, revision: 5 });
+    updateAccount.mockReset();
+    updateAccount.mockResolvedValue({ ...account, revision: 5 });
     toastError.mockReset();
     toastSuccess.mockReset();
     vi.mocked(explorersApiClient.getMyProfile).mockReset();
@@ -164,36 +157,24 @@ describe("ProfileAccountSettings", () => {
     expect(harness.profileFormProps.initialValues.username).toBe("tk2727");
   });
 
-  it("uses Settings Account fields and preserves hidden profile data on save", async () => {
+  it("edits account type and audience without replacing the owner's two addresses or Google feed item", async () => {
+    updateAccount.mockResolvedValue({ ...account, accountType: "Business", publicProfile: false, revision: 5 });
     renderAccountSettings();
     await screen.findByTestId("profile-account-form");
 
     expect(screen.getByTestId("profile-account-form")).toBeInTheDocument();
-    expect(visibleFieldNames()).toEqual(["username", "accountType"]);
+    expect(visibleFieldNames()).toEqual(["username", "accountType", "audience"]);
 
     await act(async () => {
-      await harness.profileFormProps.onSubmit(
-        harness.profileFormProps.initialValues,
-      );
+      const result = await harness.profileFormProps.onSubmit({
+        ...harness.profileFormProps.initialValues, accountType: "business", audience: "private",
+      });
+      expect(result).toEqual({ status: "saved", committedRevision: 5 });
     });
 
-    expect(updateSubmit).toHaveBeenCalledWith(
-      expect.objectContaining({
-        username: "tk2727",
-        accountType: "creator",
-        documentId: account.id,
-        revision: 4,
-        Feed_Data: [expect.objectContaining({ id: account.feedItems[0].id })],
-        Public_Profile_Address: account.publicAddress,
-        social_media: expect.objectContaining({
-          instagram: { link: "https://instagram.com/tk", visibility: true },
-          theme_settings: {
-            preset: "minimal-light",
-            recommendations: { layout: "grid" },
-          },
-        }),
-      }),
-    );
+    expect(updateAccount.mock.calls).toEqual([[
+      { expectedRevision: 4, handle: "tk2727", accountType: "Business", publicProfile: false },
+    ]]);
     expect(toastSuccess).toHaveBeenCalledTimes(1);
   });
 
@@ -203,13 +184,15 @@ describe("ProfileAccountSettings", () => {
 
     expect(harness.profileFormProps.initialValues.accountName).toBe("TK Explorer");
     expect(harness.profileFormProps.initialValues.revision).toBe(4);
-    expect(updateTargets.at(-1)).toBe(account.id);
+    expect(harness.profileFormProps.initialValues.documentId).toBe(account.id);
     await act(async () => {
       await harness.profileFormProps.onSubmit(
         harness.profileFormProps.initialValues,
       );
     });
-    expect(updateSubmit).toHaveBeenCalledTimes(1);
+    expect(updateAccount).toHaveBeenCalledWith({
+      expectedRevision: 4, handle: "tk2727", accountType: "Creator", publicProfile: true,
+    });
   });
 
   it("uses every detailed address field in Settings Billing", async () => {
@@ -258,9 +241,9 @@ describe("ProfileAccountSettings", () => {
     });
 
     expect(result.status).toBe("deferred");
-    expect(updateSubmit).not.toHaveBeenCalled();
+    expect(updateAccount).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Cancel username" }));
     await expect(result.completion).resolves.toBe("cancelled");
-    expect(updateSubmit).not.toHaveBeenCalled();
+    expect(updateAccount).not.toHaveBeenCalled();
   });
 });

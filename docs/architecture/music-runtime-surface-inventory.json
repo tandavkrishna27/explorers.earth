@@ -394,7 +394,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 77
+      "line": 79
     },
     {
       "method": "USE",
@@ -404,7 +404,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 79
+      "line": 81
     },
     {
       "method": "ALL",
@@ -414,7 +414,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 86
+      "line": 88
     },
     {
       "method": "ALL",
@@ -424,7 +424,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 87
+      "line": 89
     },
     {
       "method": "GET",
@@ -434,7 +434,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 91
+      "line": 93
     },
     {
       "method": "GET",
@@ -444,7 +444,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 94
+      "line": 96
     },
     {
       "method": "POST",
@@ -454,7 +454,7 @@
       "policy": "trusted-origin+signed-short-lived-recovery-intent",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 126
+      "line": 128
     },
     {
       "method": "GET",
@@ -464,7 +464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 144
+      "line": 146
     },
     {
       "method": "GET",
@@ -2625,6 +2625,26 @@
       "lifecycle": "request",
       "source": "tunes/server/routes/musicSurfaceRoutes.ts",
       "line": 735
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/viewer",
+      "classification": "canonical-explorers-viewer",
+      "ownerSource": "verified-google-session",
+      "policy": "own-session+lifecycle-state-only",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Identity.ts",
+      "line": 29
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/publisher",
+      "classification": "canonical-explorers-publisher",
+      "ownerSource": "verified-google-session",
+      "policy": "active-session+trusted-origin+explicit-intent+claim-check",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/phase1Identity.ts",
+      "line": 40
     },
     {
       "method": "POST",

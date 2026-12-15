@@ -231,6 +231,13 @@ describe("Profile save orchestration", () => {
     toastSuccess.mockReset();
   });
 
+  it("points a private profile to audience settings instead of a public link", () => {
+    canonicalExtra.current = { publicProfile: false };
+    const { container } = render(<Profile />);
+    expect(screen.getByRole("button", { name: "dashboard.profile.account.audience.change" })).toBeInTheDocument();
+    expect(container.querySelector('[data-tooltip-id="view-public-profile-tooltip"]')).toBeNull();
+  });
+
   it("uses the existing translated image label for the background editor", () => {
     render(<Profile />);
 

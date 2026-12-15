@@ -2,15 +2,12 @@ import type { RevisionInput, UpdateAccountInput } from "../../../tunes/shared/ex
 
 export type OnboardingFormData = {
   username: string; accountName: string; accountType?: unknown; bio?: string; mobile_number?: string;
+  audience?: "private" | "public";
   primaryAddress?: string; address?: string; city?: string; country?: string; state?: string;
   streetName?: string; postalCode?: string;
 };
 
-/**
- * The account update that finishes onboarding. Every address field the form collects goes
- * out, the postal code included: it is required by the form, and leaving it out of this
- * payload meant it was asked for and then silently discarded.
- */
+/** Skipping optional details must not clear an unfinished owner's stored contact information. */
 export function buildOnboardingAccountUpdate(
   form: OnboardingFormData,
   expectedRevision: number,
@@ -21,14 +18,15 @@ export function buildOnboardingAccountUpdate(
     expectedRevision,
     handle: form.username.trim().toLowerCase(),
     displayName: form.accountName.trim(),
-    accountType: type.includes("business") ? "Business" : type.includes("creator") ? "Creator" : "Personal",
-    bioPlain: form.bio?.trim() || null,
-    mobileNumber: form.mobile_number?.trim() || null,
-    primaryAddress: form.primaryAddress ? { address: form.primaryAddress } : null,
-    additionalAddresses: [{
+    accountType: type === "business" ? "Business" : type === "creator" ? "Creator" : "Personal",
+    publicProfile: form.audience === "public",
+    ...(form.bio?.trim() ? { bioPlain: form.bio.trim() } : {}),
+    ...(form.mobile_number?.trim() ? { mobileNumber: form.mobile_number.trim() } : {}),
+    ...(form.primaryAddress ? { primaryAddress: { address: form.primaryAddress } } : {}),
+    ...([form.address, form.city, form.country, form.state, form.streetName, form.postalCode].some(Boolean) ? { additionalAddresses: [{
       address: form.address || "", city: form.city || "", country: form.country || "",
       state: form.state || "", streetName: form.streetName || "", postalCode: (form.postalCode || "").trim(),
-    }],
+    }] } : {}),
     ...(media.profileImageId ? { profileImageId: media.profileImageId } : {}),
     ...(media.backgroundImageId ? { backgroundImageId: media.backgroundImageId } : {}),
     onboardingStatus: "complete",

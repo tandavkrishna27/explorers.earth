@@ -9,6 +9,7 @@ import { ensureInitialAccount } from '../server/auth/initialAccount';
 import { LocalObjectStorage } from '../server/services/objectStorage';
 import { cleanup, responseTracker, type Disposal } from './phase1-process';
 import { title, type Entry } from './phase1-browser-guards';
+import { assertProviderCode } from './lifecycle-browser-guards';
 
 type App = ReturnType<typeof createCanonicalApp>;
 type Auth = ReturnType<typeof resolveExplorersAuthConfig>;
@@ -27,7 +28,7 @@ async function listen(server:Server, port:number) {
 
 // Use the same Better Auth adapter as profile-browser-fixture. Complete onboarding through
 // the product route so each newly created account has a real handle, revision and settings.
-async function onboard(db:pg.Pool, composed:App, config:Auth, api:string, origin:string) {
+async function onboard(db:pg.Pool, composed:App, config:Auth, api:string, origin:string, displayName:string) {
   const userId='phase1-'+randomUUID();
   const handle='p'+randomBytes(6).toString('hex');
   await db.query('INSERT INTO auth_user(id,name,email) VALUES ($1,$2,$3)',[userId,handle,userId+'@example.invalid']);
@@ -45,10 +46,44 @@ async function onboard(db:pg.Pool, composed:App, config:Auth, api:string, origin
     if (r.status!==200) throw Error('Onboarding rejected ('+r.status+')');
     await r.body?.cancel();
   }
-  await update({expectedRevision:Number(account.rows[0].revision),handle,displayName:'Phase One',accountType:'Personal',onboardingStatus:'complete',publicProfile:true});
+  await update({expectedRevision:Number(account.rows[0].revision),handle,displayName,accountType:'Personal',onboardingStatus:'complete',publicProfile:true});
   const me=await (await fetch(api+'/me',{headers,redirect:'error'})).json();
   await update({expectedRevision:me.account.revision,categories:me.account.categories.map((row:object)=>({...row,isPublic:true}))});
   return {userId,handle,accountId,cookie};
+}
+
+// This app and provider instance exist for one variant. As in the lifecycle
+// fixture, only the remote code exchange and profile lookup are simulated.
+// Better Auth creates the new login, verifies state and issues the session.
+async function freshGoogleLogin(db:pg.Pool, composed:App) {
+  const google=(await composed.auth.$context).socialProviders.find(provider=>provider.id==='google');
+  if (!google) throw Error('Fixture Google provider missing');
+  const code=randomBytes(24).toString('hex');
+  const subject='phase1-google-'+randomUUID();
+  const email=subject+'@example.invalid';
+  let consumed=false;
+  google.validateAuthorizationCode=async input=>{
+    assertProviderCode(input.code,consumed ? undefined : code);
+    consumed=true;
+    return {accessToken:'fixture-only',tokenType:'Bearer'};
+  };
+  google.getUserInfo=async ()=>{
+    if (!consumed) throw Error('Missing fixture code exchange');
+    return {user:{name:'Visitor',email,emailVerified:true},
+      data:{sub:subject,email,email_verified:true,name:'Visitor'}};
+  };
+  const read=async ()=>(await db.query(`
+    WITH visitor AS (SELECT user_id FROM auth_account WHERE provider_id='google' AND account_id=$1)
+    SELECT (SELECT user_id FROM visitor) AS "loginId",
+      (SELECT count(*)::int FROM auth_session JOIN visitor USING(user_id)) AS sessions,
+      (SELECT count(*)::int FROM creator_accounts) AS publishers,
+      (SELECT count(*)::int FROM account_memberships JOIN visitor USING(user_id)) AS memberships,
+      (SELECT count(*)::int FROM sample_seeding_receipts WHERE account_id IN
+        (SELECT account_id FROM account_memberships JOIN visitor USING(user_id))) AS samples,
+      (SELECT json_build_object('id',a.id,'handle',a.handle,'accountType',a.account_type,'publicProfile',a.public_profile)
+        FROM visitor JOIN initial_account_bindings b USING(user_id)
+        JOIN creator_accounts a ON a.id=b.account_id) AS publisher`,[subject])).rows[0];
+  return {code,read};
 }
 
 async function snapshot(db:pg.Pool, accountId:string, id:string) {
@@ -113,8 +148,13 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const config=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:origin,EXPLORERS_AUTH_SECRET:randomBytes(32).toString('hex'),
       GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
     composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media)});
-    const owner=await onboard(db,composed,config,api,origin);
-    const other=await onboard(db,composed,config,api,origin);
+    const owner=await onboard(db,composed,config,api,origin,'Phase One');
+    const other=await onboard(db,composed,config,api,origin,'Phase Two');
+    if (entry.id==='A01' || entry.id==='A02') {
+      const visitor=await freshGoogleLogin(db,composed);
+      read=visitor.read;
+      return {owner,other,callbackCode:visitor.code};
+    }
     read=()=>snapshot(db,owner.accountId,entry.id);
     return {owner,other};
   }

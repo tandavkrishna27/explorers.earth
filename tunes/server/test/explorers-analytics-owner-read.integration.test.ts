@@ -1,3 +1,4 @@
+import { ensureInitialAccount } from "../auth/initialAccount";
 import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 import request from "supertest";
@@ -26,6 +27,7 @@ async function owner() {
   await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
     [randomUUID(), `google-${userId}`, userId]);
   const context = await composed.auth.$context;
+  await ensureInitialAccount(pool, userId);
   const session = await context.internalAdapter.createSession(userId, false);
   const cookie = `${context.authCookies.sessionToken.name}=${session.token}.${createHmac("sha256", config.secret).update(session.token).digest("base64")}`;
   const me = await request(composed.app).get("/api/explorers/v1/me").set("cookie", cookie);

@@ -103,6 +103,7 @@ describe("Home place list click (OWN-18)", () => {
     Element.prototype.scrollIntoView = vi.fn();
     accountScope.current = "account-1";
     useAuthStore.setState({
+      accountId: accountScope.current,
       isAuthenticated: true,
       token: null,
       user: {

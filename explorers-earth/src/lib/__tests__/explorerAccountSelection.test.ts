@@ -15,6 +15,12 @@ const account = {
 };
 
 describe("Explorer account selection", () => {
+  it("uses canonical completion without asking for a phone and rejects an incomplete workspace", () => {
+    expect(selectCompletedAccount([{ ...account, mobile_number: null, onboardingStatus: "complete" }]))
+      .toEqual({ documentId: account.documentId });
+    expect(selectCompletedAccount([{ ...account, onboardingStatus: "incomplete" }])).toBeUndefined();
+  });
+
   it("selects a sole completed immutable Account and rejects ambiguity without positional fallback", () => {
     expect(selectCompletedAccount([account])).toEqual({ documentId: account.documentId });
     expect(selectCompletedAccount([{ ...account, mobile_number: "" }])).toBeUndefined();

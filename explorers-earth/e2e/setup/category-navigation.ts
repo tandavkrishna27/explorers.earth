@@ -299,13 +299,17 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
       return route.fulfill({ status: 200, contentType: 'application/json', body: '{}',
         headers: { 'set-cookie': `${sessionCookie}=; Path=/; Max-Age=0` } });
     }
-    if (url.origin === origin && url.pathname === '/api/explorers/v1/me' && request.method() === 'GET') {
+    const viewer = url.pathname === '/api/explorers/v1/viewer' && url.search === '';
+    if (url.origin === origin && (viewer || url.pathname === '/api/explorers/v1/me') && request.method() === 'GET') {
       if (!await hasOwnerSession()) {
         expectedHttpErrors.set(request.url(), 401);
         return route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: {
           code: 'UNAUTHENTICATED', message: 'Fixture session is required', requestId: 'category-fixture-account-read',
         } }) });
       }
+      if (viewer) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        loginId: fixtureUser.id, publisherId: canonicalCategoryAccount(state).id, state: 'publisher',
+      }) });
       state.reads.push({name:'GET /api/explorers/v1/me',variables:{},owner:true});
       const fault=state.faults.get(url.pathname)?.shift();
       if(fault?.gate)await fault.gate;

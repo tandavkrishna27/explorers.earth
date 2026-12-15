@@ -32,6 +32,20 @@ describe('Phase 1 mandatory inventory', () => {
     ].sort());
     expect(stage.every(row=>row.fixture==='guest-other-owner')).toBe(true);
   });
+  it('requires separate unbound logins and complete identity journeys without claiming all of M2', () => {
+    const profiles = expectedInventory(selectCases({id:'A01'}));
+    const publishing = expectedInventory(selectCases({id:'A02'}));
+    expect(profiles.map(row=>row.variant)).toEqual([
+      'profile return, visitor menu and sign out',
+      'dashboard return and cancelled sign-in',
+      'owner history and account change after logout',
+    ]);
+    expect(publishing.map(row=>row.variant)).toEqual(['Personal','Creator','Business'].map(type=>type+' publication and type changes'));
+    for (const row of [...profiles,...publishing]) {
+      expect(row).toMatchObject({stage:'M2',project:'chromium',spec:'journeys-auth.spec.ts',fixture:'guest-viewer-other-owner'});
+    }
+    expect(()=>expectedInventory(selectCases({stage:'M2'}))).toThrow(/missing required variant/);
+  });
   it.each([[], ['--stage', 'M4', '--all'], ['--case', 'UAT-011'], ['--all', '--ack'], ['--stage', '']].map(args => ({ args })))('fails closed for $args', ({ args }) => {
     expect(() => parseSelection(args)).toThrow();
   });

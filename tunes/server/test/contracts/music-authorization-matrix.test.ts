@@ -23,6 +23,14 @@ describe("generated full Music authorization matrix", () => {
       "utf8",
     ));
     expect(committed).toEqual(matrix);
+    expect(matrix.routes.filter(entry => entry.requiresOwnGoogleSession)).toEqual([
+      expect.objectContaining({decision:"explorers-viewer", allowed:expect.objectContaining({
+        owner:true, unauthenticated:false, otherUser:false, suspended:true, pendingDeletion:true,
+      }), flowAccess:{purpose:"own-signed-in-session-state",grantsApplicationAuthority:false}}),
+      expect.objectContaining({decision:"explorers-publisher", allowed:expect.objectContaining({
+        owner:true, unauthenticated:false, otherUser:false, suspended:false, pendingDeletion:false,
+      })}),
+    ]);
     expect(matrix.routes).toHaveLength(inventory.routes.length);
     expect(matrix.events).toHaveLength(inventory.events.length);
     expect(matrix.routes).toEqual(expect.arrayContaining([

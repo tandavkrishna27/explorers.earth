@@ -154,6 +154,7 @@ export interface FormSection {
 // types for profile form component
 interface ProfileFormBaseProps {
   initialValues: KeyValuePair;
+  privateProfile?: boolean;
   onSubmit: ProfileSubmit;
   setPlaces: (places: Places, setFieldValue?: (field: string, value: any) => void) => void;
   DetectLocation: (setFieldValue?: (field: string, value: any) => void) => void;
@@ -320,6 +321,7 @@ const ProfileFormSectionShell: FC<{
 };
 
 const ProfileFormActions: FC<{
+  privateProfile?: boolean;
   onRegisterSubmit?: ProfileFormProps["onRegisterSubmit"];
   submit: (
     values: KeyValuePair,
@@ -328,7 +330,7 @@ const ProfileFormActions: FC<{
   externalRevisionAdvance?: ProfileFormProps["externalRevisionAdvance"];
   isSaving: boolean;
   placement: "fixed" | "inline";
-}> = ({ onRegisterSubmit, submit, externalRevisionAdvance, isSaving, placement }) => {
+}> = ({ onRegisterSubmit, submit, externalRevisionAdvance, isSaving, placement, privateProfile }) => {
   const { t } = useTranslation();
   const { values, initialValues, resetForm, setValues } = useFormikContext<KeyValuePair>();
   const valuesRef = useRef(values);
@@ -396,7 +398,9 @@ const ProfileFormActions: FC<{
     >
       <div data-walkthrough="save-publish-button">
         <Button
-          btnText={t("dashboard.profile.common.saveAndPublish")}
+          btnText={(values.audience ? values.audience === "private" : privateProfile)
+            ? t("dashboard.profile.common.savePrivately", { defaultValue: "Save privately" })
+            : t("dashboard.profile.common.saveAndPublish")}
           type="button"
           variant="primary"
           size="small"
@@ -413,6 +417,7 @@ const ProfileFormActions: FC<{
 const ProfileFormSession: FC<ProfileFormProps> = memo(
   ({
     initialValues,
+    privateProfile,
     onSubmit,
     formFields,
     setPlaces,
@@ -986,7 +991,7 @@ const ProfileFormSession: FC<ProfileFormProps> = memo(
                                 onChange={handleAddressChange}
                               />
                             ) : field.type === "radio" ? (
-                              <div className="flex flex-wrap gap-4 md:gap-10">
+                              <div role="radiogroup" aria-label={field.label} className="flex flex-wrap gap-4 md:gap-10">
                                 {field.options?.map((option, index) => (
                                   <div
                                     key={option}
@@ -1520,6 +1525,7 @@ const ProfileFormSession: FC<ProfileFormProps> = memo(
                 })}
               </div>
               <ProfileFormActions
+                privateProfile={privateProfile}
                 onRegisterSubmit={onRegisterSubmit}
                 submit={formHandleSubmit}
                 externalRevisionAdvance={externalRevisionAdvance}

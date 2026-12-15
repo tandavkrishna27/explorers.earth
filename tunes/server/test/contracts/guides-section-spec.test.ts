@@ -43,21 +43,32 @@ class FakePage extends EventEmitter {
  async evaluate(fn:(expected:unknown)=>Promise<boolean>,expected:unknown){const state={status:this.positive?'active-complete':'loading',isAuthenticated:true,accountId:owner.accountId,user:{id:owner.userId,documentId:owner.userId,username:owner.handle},token:null};const callback=new Function('moduleValue','return ('+fn.toString().replace(/await import\([^)]*\)/,'moduleValue')+');')({default:{getState:()=>state}});return callback(expected);}
  async goto(path:string){this.href=path;this.actions.push('goto');this.onGoto();}async reload(){this.actions.push('reload');this.onReload();}
 }
-function transport(page:FakePage,kind:'session'|'me',{holdBody=false,holdFinished=false,wrong=false}={}){
- const body=kind==='session'?{user:{id:wrong?'foreign':owner.userId},session:{id:'session'}}:{account:{id:wrong?'foreign':owner.accountId,handle:owner.handle,onboardingStatus:'complete'}};
- const bytes=deferred<Buffer>(),done=deferred<null>(),request={url:()=>`http://127.0.0.1:6000${kind==='session'?'/api/auth/get-session':'/api/explorers/v1/me'}`,method:()=> 'GET'},response={request:()=>request,status:()=>200,body:()=>holdBody?bytes.promise:Promise.resolve(Buffer.from(JSON.stringify(body))),finished:()=>holdFinished?done.promise:Promise.resolve(null)};
+function transport(page:FakePage,kind:'session'|'viewer'|'me',{holdBody=false,holdFinished=false,wrong=false}={}){
+ const body=kind==='session'?{user:{id:wrong?'foreign':owner.userId},session:{id:'session'}}
+  :kind==='viewer'?{loginId:owner.userId,publisherId:wrong?'foreign':owner.accountId,state:'publisher'}
+  :{account:{id:wrong?'foreign':owner.accountId,handle:owner.handle,onboardingStatus:'complete'}};
+ const bytes=deferred<Buffer>(),done=deferred<null>(),request={url:()=>`http://127.0.0.1:6000${kind==='session'?'/api/auth/get-session':'/api/explorers/v1/'+kind}`,method:()=> 'GET'},response={request:()=>request,status:()=>200,body:()=>holdBody?bytes.promise:Promise.resolve(Buffer.from(JSON.stringify(body))),finished:()=>holdFinished?done.promise:Promise.resolve(null)};
  page.emit('request',request);page.emit('response',response);return {body:()=>bytes.resolve(Buffer.from(JSON.stringify(body))),responseDone:()=>done.resolve(null),finish:()=>page.emit('requestfinished',request),fail:()=>page.emit('requestfailed',request)};
 }
 function bootstrapped(){const api=actualBootstrap(),page=new FakePage();api.trackGuidesBootstrap(page,owner);page.href='/recommendations/guides';return {api,page};}
 it('actual bootstrap requires original body, response completion and terminal request event',async()=>{
- const {api,page}=bootstrapped(),session=transport(page,'session',{holdBody:true,holdFinished:true});transport(page,'me').finish();let settled=false;const work=api.settleGuidesBootstrap(page,1500).then(()=>{settled=true;});
+ const {api,page}=bootstrapped(),session=transport(page,'session',{holdBody:true,holdFinished:true});transport(page,'viewer').finish();transport(page,'me').finish();let settled=false;const work=api.settleGuidesBootstrap(page,1500).then(()=>{settled=true;});
  await new Promise(r=>setTimeout(r,5));expect(settled).toBe(false);session.body();await new Promise(r=>setTimeout(r,5));expect(settled).toBe(false);session.finish();await new Promise(r=>setTimeout(r,5));expect(settled).toBe(false);session.responseDone();await work;expect(settled).toBe(true);
 });
 it('actual bootstrap refuses missing, wrong and failed original requests despite positive state',async()=>{
- for(const variant of ['missing','wrong','failed']){const {api,page}=bootstrapped();if(variant!=='missing'){const session=transport(page,'session',{wrong:variant==='wrong'});variant==='failed'?session.fail():session.finish();transport(page,'me').finish();}await expect(api.settleGuidesBootstrap(page,25)).rejects.toThrow('Guides bootstrap');}
+ for(const variant of ['missing','wrong','failed']){const {api,page}=bootstrapped();if(variant!=='missing'){const session=transport(page,'session',{wrong:variant==='wrong'});variant==='failed'?session.fail():session.finish();transport(page,'viewer').finish();transport(page,'me').finish();}await expect(api.settleGuidesBootstrap(page,25)).rejects.toThrow('Guides bootstrap');}
+});
+it('requires the viewer transport to match the same publisher on this document',async()=>{
+ for(const missing of [false,true]){
+  const {api,page}=bootstrapped();
+  transport(page,'session').finish();
+  if(!missing)transport(page,'viewer',{wrong:true}).finish();
+  transport(page,'me').finish();
+  await expect(api.settleGuidesBootstrap(page,35)).rejects.toThrow('Guides bootstrap');
+ }
 });
 it('actual navigation and reload settle the prior document then require the new document requests',async()=>{
- for(const kind of ['navigate','reload']){const {api,page}=bootstrapped(),old=transport(page,'session');transport(page,'me').finish();let next:ReturnType<typeof transport>|undefined;const change=()=>{next=transport(page,'session');transport(page,'me').finish();};page.onGoto=change;page.onReload=change;
+ for(const kind of ['navigate','reload']){const {api,page}=bootstrapped(),old=transport(page,'session');transport(page,'viewer').finish();transport(page,'me').finish();let next:ReturnType<typeof transport>|undefined;const change=()=>{next=transport(page,'session');transport(page,'viewer').finish();transport(page,'me').finish();};page.onGoto=change;page.onReload=change;
   let settled=false;const work=(kind==='navigate'?api.navigateGuides(page,'/recommendations/guides/target'):api.reloadGuides(page)).then(()=>{settled=true;});await new Promise(r=>setTimeout(r,5));expect(page.actions).toEqual([]);old.finish();await new Promise(r=>setTimeout(r,5));expect(page.actions).toEqual([kind==='navigate'?'goto':'reload']);expect(settled).toBe(false);next!.finish();await work;
  }
 });

@@ -99,6 +99,7 @@ describe("profile form section destinations", () => {
     expect(names(getAccountSettingsFields(t))).toEqual([
       "username",
       "accountType",
+      "audience",
     ]);
   });
 
@@ -132,6 +133,7 @@ describe("profile form section destinations", () => {
       "theme_settings",
       "username",
       "accountType",
+      "audience",
       "address",
       "streetName",
       "state",

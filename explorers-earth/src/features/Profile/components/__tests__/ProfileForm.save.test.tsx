@@ -238,6 +238,14 @@ describe("ProfileForm save outcomes", () => {
     expect(surface).toHaveClass("rounded-2xl");
   });
 
+  it("shows the saved audience and updates the action when an owner makes a profile private", async () => {
+    render(<ProfileAccountSettings section="account" />);
+    fireEvent.click(screen.getByRole("button", { name: "dashboard.profile.account.sections.account" }));
+    expect(await screen.findByRole("radio", { name: "Public" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "Private" }));
+    expect(screen.getByRole("button", { name: "Save privately" })).toBeInTheDocument();
+  });
+
   it("marks a social visibility toggle dirty", async () => {
     const onFormDirtyChange = vi.fn();
     const { container } = render(

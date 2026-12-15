@@ -1,3 +1,4 @@
+import { ensureInitialAccount } from "../auth/initialAccount";
 import { createHmac, randomUUID } from "node:crypto";
 import express from "express";
 import pg from "pg";
@@ -23,6 +24,7 @@ async function owner(mode: "public" | "unlisted") {
   const userId = `music-public-lifecycle-${randomUUID()}`;
   await pool.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Owner',$2)", [userId, `${userId}@example.invalid`]);
   await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())", [randomUUID(), `google-${userId}`, userId]);
+  await ensureInitialAccount(pool, userId);
   const context = await canonical.auth.$context, session = await context.internalAdapter.createSession(userId, false);
   const cookie = `${context.authCookies.sessionToken.name}=${session.token}.${createHmac("sha256", config.secret).update(session.token).digest("base64")}`;
   const me = await request(canonical.app).get("/api/explorers/v1/me").set("Cookie", cookie);

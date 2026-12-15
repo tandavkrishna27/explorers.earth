@@ -6,7 +6,7 @@ import {
   FormValues,
   onboardingInitialValues,
 } from "../features/Authentication/data";
-import useAuthStore from "../store/store";
+import useAuthStore, { broadcastSessionChange } from "../store/store";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { lazy, Suspense, useState, useEffect, useMemo, useRef } from "react";
@@ -73,15 +73,15 @@ const getAccountFields = (t: any) => [
     type: "customRadio",
     options: [
       {
-        value: t("auth.validations.accountType.personal"),
+        value: "Personal",
         label: t("auth.onboarding.accountDetails.personal"),
       },
       {
-        value: t("auth.validations.accountType.creator"),
+        value: "Creator",
         label: t("auth.onboarding.accountDetails.creator"),
       },
       {
-        value: t("auth.validations.accountType.business"),
+        value: "Business",
         label: t("auth.onboarding.accountDetails.business"),
       },
     ],
@@ -105,7 +105,7 @@ const getAddressFields = (t: any) => [
     label: t("auth.onboarding.addressDetails.address"),
     type: "address",
     placeholder: t("auth.onboarding.addressDetails.addressPlaceholder"),
-    isRequired: true,
+    isRequired: false,
   },
   {
     name: "streetName",
@@ -118,28 +118,28 @@ const getAddressFields = (t: any) => [
     label: t("auth.onboarding.addressDetails.city"),
     type: "text",
     placeholder: t("auth.onboarding.addressDetails.cityPlaceholder"),
-    isRequired: true,
+    isRequired: false,
   },
   {
     name: "state",
     label: t("auth.onboarding.addressDetails.state"),
     type: "text",
     placeholder: t("auth.onboarding.addressDetails.statePlaceholder"),
-    isRequired: true,
+    isRequired: false,
   },
   {
     name: "country",
     label: t("auth.onboarding.addressDetails.country"),
     type: "text",
     placeholder: t("auth.onboarding.addressDetails.countryPlaceholder"),
-    isRequired: true,
+    isRequired: false,
   },
   {
     name: "postalCode",
     label: t("auth.onboarding.addressDetails.postalCode"),
     type: "text",
     placeholder: t("auth.onboarding.addressDetails.postalCodePlaceholder"),
-    isRequired: true,
+    isRequired: false,
   },
   // Separator item
   {
@@ -152,163 +152,56 @@ const getAddressFields = (t: any) => [
     label: t("auth.onboarding.addressDetails.primaryAddressDescription"),
     type: "primaryAddressCombined",
     placeholder: t("auth.onboarding.addressDetails.primaryAddressPlaceholder"),
-    isRequired: true,
+    isRequired: false,
   },
 ];
 
 // Step-specific validation schemas
 const createAccountValidationSchema = (t: any) =>
   Yup.object({
-    accountName: Yup.string()
+    accountName: Yup.string().trim()
       .required(t("auth.validations.onboarding.displayNameRequired"))
-      .min(2, t("auth.validations.onboarding.displayNameMinLength"))
       .max(50, t("auth.validations.onboarding.displayNameMaxLength")),
     username: createUsernameValidation(t),
-    bio: Yup.string()
-      .required(t("auth.validations.onboarding.bioRequired"))
-      .max(250, t("auth.validations.onboarding.bioMaxLength")),
+    bio: Yup.string().default("").max(250, t("auth.validations.onboarding.bioMaxLength")),
     accountType: Yup.string()
-      .oneOf(
-        [
-          t("auth.validations.accountType.personal"),
-          t("auth.validations.accountType.creator"),
-          t("auth.validations.accountType.business"),
-        ],
-        t("auth.validations.accountType.invalid")
-      )
+      .oneOf(["Personal", "Creator", "Business"], t("auth.validations.accountType.invalid"))
       .required(t("auth.validations.accountType.required")),
   });
 
 const contactValidationSchema = (t: any) =>
   Yup.object({
-    mobile_number: Yup.string()
-      .required(t("auth.validations.onboarding.mobileNumberRequired"))
-      .test(
-        "phone-validation",
-        t("auth.validations.onboarding.mobileNumberInvalid"),
-        function (value) {
-          if (!value) return false;
-
-          console.log("Validating phone number:", value);
-
-          try {
-            // Use libphonenumber-js to validate the phone number
-            const phoneNumber = parsePhoneNumberFromString(value);
-            console.log("Parsed phone number:", phoneNumber);
-
-            if (phoneNumber && phoneNumber.isValid()) {
-              console.log("Phone number is valid");
-              return true;
-            }
-
-            // If the phone number is not valid, try to provide a more specific error
-            if (phoneNumber) {
-              const error = phoneNumber.getPossibleCountries();
-              console.log("Possible countries:", error);
-              if (error.length === 0) {
-                return this.createError({
-                  message: t("auth.validations.onboarding.mobileNumberInvalid"),
-                });
-              }
-            }
-
-            console.log("Phone number validation failed");
-            return false;
-          } catch (error) {
-            console.warn("Phone number validation error:", error);
-
-            // Fallback: basic validation for international format
-            const internationalFormat = /^\+[1-9]\d{1,14}$/;
-            if (internationalFormat.test(value)) {
-              console.log("Phone number passed fallback validation");
-              return true;
-            }
-
-            return false;
-          }
-        }
-      ),
+    mobile_number: Yup.string().default("").test(
+      "phone-validation",
+      t("auth.validations.onboarding.mobileNumberInvalid"),
+      (value) => !value || !!parsePhoneNumberFromString(value)?.isValid(),
+    ),
   });
 
-// An untouched stored postal code is never re-judged against the format (only a new value is).
 const addressValidationSchema = (t: any, storedPostalCode?: string) =>
   Yup.object({
-    address: Yup.string().required(
-      t("auth.validations.onboarding.addressRequired")
+    postalCode: Yup.string().trim().default("").test(
+      "postal-code-format",
+      t("auth.validations.onboarding.postalCodeInvalid"),
+      (value) => !value || isValidPostalCode(value) || value === storedPostalCode?.trim(),
     ),
-    primaryAddress: Yup.string().required(
-      t("auth.validations.onboarding.primaryAddressRequired")
-    ),
-    city: Yup.string().required(t("auth.validations.onboarding.cityRequired")),
-    country: Yup.string().required(
-      t("auth.validations.onboarding.countryRequired")
-    ),
-    streetName: Yup.string().default(""),
-    state: Yup.string().required(
-      t("auth.validations.onboarding.stateRequired")
-    ),
-    postalCode: Yup.string()
-      .trim()
-      .required(t("auth.validations.onboarding.postalCodeRequired"))
-      .test("postal-code-format", t("auth.validations.onboarding.postalCodeInvalid"), (value) => isValidPostalCode(value) || (!!storedPostalCode && (value ?? "").trim() === storedPostalCode.trim())),
   });
-
-/**
- * ONBOARDING COMPONENT - REFACTORED FOR USERNAME SYNCHRONIZATION
- *
- * This component has been refactored to implement proper username handling:
- *
- * 1. USERNAME PRE-POPULATION:
- *    - Fetches user's registered username from Strapi using useUserForOnboarding hook
- *    - Automatically pre-fills username field in the first onboarding step
- *    - Provides visual indicator to user that field was pre-filled from registration
- *
- * 2. USERNAME VALIDATION & EDITING:
- *    - Uses OnboardingUsernameInput component with real-time validation
- *    - Allows users to edit username if needed during onboarding
- *    - Validates username availability and format in real-time
- *    - Provides suggestions for invalid usernames
- *
- * 3. USERNAME SYNCHRONIZATION:
- *    - If username is edited during onboarding, updates both:
- *      a) User collection (users-permissions-users) via GraphQL mutation
- *      b) Account document via the account creation mutation
- *    - Updates auth store with new username for consistent state
- *    - Maintains data integrity between user collection and account documents
- *
- * 4. ERROR HANDLING:
- *    - Graceful fallback if user data can't be fetched
- *    - Proper error messages if username update fails
- *    - Maintains original username if update operations fail
- *
- * 5. UX IMPROVEMENTS:
- *    - Loading state while fetching user data
- *    - Visual indicators for pre-filled fields
- *    - Helper text explaining username pre-population
- *    - Comprehensive validation feedback
- *
- * DEPENDENCIES:
- * - useUserForOnboarding: Centralized hook for fetching user data
- * - OnboardingUsernameInput: Specialized component for username input with validation
- * - updateUserMutation: GraphQL mutation for updating user collection
- * - Auth store: Global state management for user authentication
- */
 
 const OnBoarding = () => {
   const { t } = useTranslation();
   const [activeStep, setActiveStep] = useState(0);
+  const [audience, setAudience] = useState<"private" | "public">("private");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasSubmitted, setHasSubmitted] = useState(false);
-  // Synchronous re-entrancy lock for step submission. The floating footer button
-  // submits AuthForm via the form= attribute, but its disabled state reads the
-  // PARENT isSubmitting, which handleStepSubmit never sets (Formik's submitting
-  // state is internal). So a rapid double-click could fire two submits that both
-  // pass async validation and call handleNext() twice — skipping the required
-  // phone step (incomplete account) or overrunning the steps array (crash). This
-  // ref flips synchronously before the first await; released in the finally.
+  // The footer and optional contact action submit the same Formik snapshot.
+  const includeContact = useRef(false);
   const stepSubmitLock = useRef(false);
-  const [hasShownAccountExistsToast] =
-    useState(false);
+  const generation = useAuthStore((state) => state.generation);
+  const canonicalAccount = useCanonicalAccount();
+  const isCurrent = () => {
+    const state = useAuthStore.getState();
+    return state.generation === generation && state.accountId === canonicalAccount.data?.id;
+  };
   const [loadingTimeout, setLoadingTimeout] = useState(false);
 
   const storedUsername = useAuthStore((state) => state.user?.username);
@@ -332,7 +225,7 @@ const OnBoarding = () => {
 
   // Only fetch user data if we don't already have a username and haven't submitted
   const shouldFetchUser =
-    !storedUsername && !hasShownAccountExistsToast && !hasSubmitted;
+    !storedUsername && !hasSubmitted;
 
   /**
    * Fetch current user data from Strapi for pre-populating the username field.
@@ -347,6 +240,8 @@ const OnBoarding = () => {
 
   const [formData, setFormData] = useState({
     ...onboardingInitialValues,
+    accountName: canonicalAccount.data?.displayName ?? "",
+    accountType: canonicalAccount.data?.accountType ?? "Personal",
     address: "",
     primaryAddress: "",
     streetName: "",
@@ -441,7 +336,6 @@ const OnBoarding = () => {
   const { currentLocation, handleGetCurrentLocation } = useReverseGeocoding();
 
   // Check for existing accounts to prevent duplicates - only run on onboarding page
-  const canonicalAccount = useCanonicalAccount();
   const accountCheckLoading = canonicalAccount.isLoading;
   const refetch = canonicalAccount.refetch;
   // Check if the canonical account has completed onboarding.
@@ -584,66 +478,12 @@ const OnBoarding = () => {
     }
   }, [currentLocation, places, mappedAddressData]);
 
-  const handleSubmit = async (values: FormValues) => {
-    console.log("handleSubmit called with values:", values);
-    console.log("hasCompleteAccount:", hasCompleteAccount);
-
-    // Prevent duplicate submissions
-    if (isSubmitting || hasSubmitted) {
-      console.log("Submission already in progress or completed");
-      toast.error(t('toast.error.submissionInProgress'));
-      return;
-    }
-
-    // Check if account already exists to prevent duplicates
-    if (hasCompleteAccount) {
-      console.log("Account already exists, showing error");
-      toast.error(t('toast.error.accountExistsRefresh'));
-      return;
-    }
-
-    // Prevent submission if we've already shown the account exists toast
-    if (hasShownAccountExistsToast) {
-      console.log("Account exists toast already shown, preventing submission");
-      return;
-    }
-
-    setIsSubmitting(true);
-
-    try {
-      setActiveStep(4);
-      setIsSubmitting(false); // Reset submitting state since we're not creating account yet
-      return;
-    } catch (err) {
-      console.error("Onboarding error:", err);
-      toast.error(t("toast.error.onboardingFailed"));
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleStepSubmit = async (values: FormValues, formikHelpers: any) => {
-    console.log("handleStepSubmit called with:", {
-      values,
-      formikHelpers,
-      activeStep,
-      stepsLength: steps.length,
-    });
-
-    // Prevent submission if already submitted or in progress
-    if (hasSubmitted || isSubmitting) {
-      console.log("Submission already completed or in progress");
-      return;
-    }
-
-    // Synchronous guard: the footer button's disabled state can't see this step's
-    // in-flight submission (parent isSubmitting is never set here; Formik's is
-    // internal), so flip a ref before the first await to stop a double-click
-    // advancing the step twice. Released in the finally below.
-    if (stepSubmitLock.current) return;
+    if (hasSubmitted || hasCompleteAccount || isFinalizing || stepSubmitLock.current || !isCurrent()) return;
     stepSubmitLock.current = true;
-
-    // Validate the current step using the appropriate validation schema
+    const addContact = includeContact.current;
+    includeContact.current = false;
+    setIsSubmitting(true);
     try {
       const currentStepSchema = steps[activeStep].validationSchema;
       await currentStepSchema.validate(values, { abortEarly: false });
@@ -670,20 +510,12 @@ const OnBoarding = () => {
       } as typeof formData;
       setFormData(updatedFormData);
 
-      if (activeStep === 3) {
+      if (activeStep === 0 && !addContact) {
         await saveOnboardingAccount(updatedFormData);
-      } else if (activeStep === 4) {
-        // No step 5 is rendered; there is nothing to submit here.
-      } else if (activeStep === steps.length - 1) {
-        // Fallback for other final steps
-        console.log("Final step, calling handleSubmit with:", updatedFormData);
-        await handleSubmit(updatedFormData as any);
       } else {
-        console.log("Not final step, calling handleNext");
         handleNext();
       }
     } catch (error) {
-      console.log("Validation failed:", error);
       if (error instanceof Yup.ValidationError) {
         // Set field errors in Formik
         const errors: { [key: string]: string } = {};
@@ -699,6 +531,7 @@ const OnBoarding = () => {
       }
     } finally {
       stepSubmitLock.current = false;
+      setIsSubmitting(false);
     }
   };
 
@@ -711,49 +544,48 @@ const OnBoarding = () => {
   };
 
 
-  /**
-   * Finalizes the account at the end of onboarding: uploads any pending profile and
-   * background images, writes the account, and marks onboarding complete. The product
-   * is free, so there is no plan to select (backbone D3).
-   */
   const saveOnboardingAccount = async (currentFormData: typeof formData) => {
-
-    if (canonicalAccount.data) {
-      if (!beginFinalize(finalizeLockRef.current)) return;
-      setIsFinalizing(true);
-      const uploaded: string[] = [];
-      try {
-        const current = await explorersApiClient.getMyProfile();
-        const profile = tempProfileImage ? await explorersApiClient.createMedia(tempProfileImage, "profile")
-          : shouldImportGooglePhoto({ googlePhoto: offeredGooglePhoto, keepGooglePhoto, hasOwnPhoto: false })
-            // A Google photo that cannot be imported falls back to the default avatar, not a failed onboarding.
-            ? await explorersApiClient.importProviderAvatar().catch(() => null) : null;
-        if (profile) uploaded.push(profile.id);
-        const background = tempBackgroundImage ? await explorersApiClient.createMedia(tempBackgroundImage, "background") : null;
-        if (background) uploaded.push(background.id);
-        await explorersApiClient.updateAccount(buildOnboardingAccountUpdate(currentFormData, current.revision, {
-          profileImageId: profile?.id, backgroundImageId: background?.id }));
-        await refetch();
-        const onboardingKey = `onboarding_${current.id}`;
-        localStorage.setItem(onboardingKey, JSON.stringify({ status: "completed", timestamp: Date.now() }));
-        setHasSubmitted(true);
-        navigate("/home");
-      } catch (error: any) {
-        await Promise.all(uploaded.map((id) => explorersApiClient.deleteMedia(id).catch(() => undefined)));
-        toast.error(error?.message || "Couldn't save your account. Please try again.");
-      } finally {
-        setIsFinalizing(false);
-        endFinalize(finalizeLockRef.current);
+    const account = canonicalAccount.data;
+    if (!account || !isCurrent() || !beginFinalize(finalizeLockRef.current)) return;
+    setIsFinalizing(true);
+    const uploaded: string[] = [];
+    try {
+      const current = await explorersApiClient.getMyProfile();
+      if (!isCurrent() || current.id !== account.id) return;
+      if (current.revision !== account.revision || current.onboardingStatus === "complete") {
+        toast.error(t("conflict.changedElsewhere"));
+        return;
       }
-      return;
+      const profile = tempProfileImage ? await explorersApiClient.createMedia(tempProfileImage, "profile")
+        : shouldImportGooglePhoto({ googlePhoto: offeredGooglePhoto, keepGooglePhoto, hasOwnPhoto: !!current.profileImage })
+          ? await explorersApiClient.importProviderAvatar().catch(() => null) : null;
+      if (!isCurrent()) return;
+      if (profile) uploaded.push(profile.id);
+      const background = tempBackgroundImage ? await explorersApiClient.createMedia(tempBackgroundImage, "background") : null;
+      if (!isCurrent()) return;
+      if (background) uploaded.push(background.id);
+      const saved = await explorersApiClient.updateAccount(buildOnboardingAccountUpdate(
+        { ...currentFormData, audience }, account.revision,
+        { profileImageId: profile?.id, backgroundImageId: background?.id },
+      ));
+      uploaded.length = 0;
+      if (!isCurrent() || saved.id !== account.id) return;
+      useAuthStore.getState().markOnboarded(generation, saved.handle ?? "");
+      broadcastSessionChange();
+      await refetch();
+      if (!isCurrent()) return;
+      setHasSubmitted(true);
+      navigate("/home");
+    } catch (error) {
+      if (!isCurrent()) return;
+      await Promise.all(uploaded.map((id) => explorersApiClient.deleteMedia(id).catch(() => undefined)));
+      if (isCurrent()) toast.error(error instanceof Error ? error.message : t("toast.error.onboardingFailed"));
+    } finally {
+      setIsFinalizing(false);
+      endFinalize(finalizeLockRef.current);
     }
-    toast.error("Couldn't verify your account. Please check your connection and try again.");
-    return;
-
   };
 
-  // Final step (Address). Validates the address fields, then creates the account.
-  // Music setup begins automatically only after this Account exists.
   const handleFinalizeAddress = async () => {
     if (isSubmitting || hasSubmitted || isFinalizing) return;
     try {
@@ -991,23 +823,6 @@ const OnBoarding = () => {
     );
   }
 
-  console.log("OnBoarding: Rendering main component", {
-    accountCheckLoading,
-    hasCompleteAccount,
-    userLoading,
-    loadingTimeout,
-    storedUsername,
-    fetchedUsername,
-    hasShownAccountExistsToast,
-    hasSubmitted,
-  });
-
-  // Fallback: If we somehow get here without any of the above conditions,
-  // show a basic loading state to prevent blank page
-  if (!accountCheckLoading && !hasCompleteAccount && !userLoading) {
-    console.log("OnBoarding: Rendering onboarding form");
-  }
-
   // Ensure we always render something
   if (!documentId) {
     console.log("OnBoarding: Missing required data, showing error");
@@ -1022,8 +837,10 @@ const OnBoarding = () => {
     );
   }
 
-  // Final fallback - if we somehow get here, show the onboarding form
-  console.log("OnBoarding: Rendering onboarding form - all conditions passed");
+  const saveLabel = audience === "public"
+    ? t("dashboard.profile.common.publishProfile", { defaultValue: "Publish profile" })
+    : t("dashboard.profile.common.savePrivately", { defaultValue: "Save privately" });
+  const busy = isSubmitting || hasSubmitted || isFinalizing;
 
   return (
     <div className="ob-scene dashboard-theme dashboard-theme-dark">
@@ -1046,7 +863,10 @@ const OnBoarding = () => {
                 <span>Back</span>
               </button>
             ) : (
-              <span />
+              <button type="button" disabled={busy} onClick={() => navigate("/home")}
+                className="text-xs text-dashboard-light underline underline-offset-4 hover:text-white">
+                {t("auth.onboarding.notNow", { defaultValue: "Not now" })}
+              </button>
             )}
             <button
               onClick={() => setShowLogoutModal(true)}
@@ -1140,6 +960,7 @@ const OnBoarding = () => {
                 </div>
               ) : (
                 <AuthForm
+                  key={activeStep}
                   initialValues={formData as unknown as FormValues}
                   validationSchema={steps[activeStep].validationSchema}
                   onSubmit={handleStepSubmit}
@@ -1160,32 +981,44 @@ const OnBoarding = () => {
                   formId="onboarding-form"
                 />
               )}
+              {activeStep === 0 && (
+                <button className="mt-4 text-sm text-dashboard-light underline underline-offset-4"
+                  disabled={busy} form="onboarding-form" type="submit" onClick={() => { includeContact.current = true; }}>
+                  {t("auth.onboarding.addContact", { defaultValue: "Add contact details" })}
+                </button>
+              )}
             </div>
           </div>
         </div>
 
-        {/* Footer (pinned) — the single "floating" primary action. AuthForm steps
-            submit the form via its formId; the final Address step finalizes. */}
         <div className="ob-footer">
+          <fieldset disabled={busy} className="flex flex-wrap items-center gap-4 text-sm text-white">
+            <legend className="float-left mr-4 font-semibold">
+              {t("dashboard.profile.account.audience.label", { defaultValue: "Profile audience" })}
+            </legend>
+            {(["private", "public"] as const).map((choice) => (
+              <label key={choice} className="flex items-center gap-2">
+                <input type="radio" name="audience" value={choice} checked={audience === choice}
+                  onChange={() => setAudience(choice)} className="accent-dashboard-accent" />
+                {choice === "private"
+                  ? t("dashboard.profile.account.audience.private", { defaultValue: "Private" })
+                  : t("dashboard.profile.account.audience.public", { defaultValue: "Public" })}
+              </label>
+            ))}
+          </fieldset>
+          <p className="text-xs text-dashboard-light">
+            {audience === "public"
+              ? t("dashboard.profile.account.audience.publicHint", { defaultValue: "Anyone can see your name, username and profile details. Your sign-in email stays private." })
+              : t("dashboard.profile.account.audience.privateHint", { defaultValue: "Only you can see this profile. Change its audience later in Settings." })}
+          </p>
           {activeStep === 2 ? (
-            <button
-              type="button"
-              onClick={handleFinalizeAddress}
-              disabled={isSubmitting || hasSubmitted || isFinalizing}
-              className="ob-primary"
-            >
-              {isSubmitting || isFinalizing
-                ? t("auth.validations.general.processing")
-                : t("auth.onboarding.addressDetails.confirmDetails")}
+            <button type="button" onClick={handleFinalizeAddress} disabled={busy} className="ob-primary">
+              {busy ? t("auth.validations.general.processing") : saveLabel}
             </button>
           ) : (
-            <button
-              type="submit"
-              form="onboarding-form"
-              disabled={isSubmitting}
-              className="ob-primary"
-            >
-              {t("auth.onboarding.accountDetails.next")}
+            <button type="submit" form="onboarding-form" disabled={busy} className="ob-primary"
+              onClick={() => { includeContact.current = false; }}>
+              {activeStep === 0 ? saveLabel : t("auth.onboarding.accountDetails.next")}
             </button>
           )}
         </div>

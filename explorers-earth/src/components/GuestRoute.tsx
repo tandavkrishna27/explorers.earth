@@ -14,7 +14,7 @@ const GuestRoute = () => {
     useSessionBootstrap();
 
     if (status === "loading") return <EarthLoader context="login" />;
-    if (isAuthenticated && (status === "active-complete" || status === "active-incomplete")) {
+    if (isAuthenticated && ["viewer", "claim-pending", "restricted", "active-incomplete", "active-complete"].includes(status)) {
         return <Navigate to="/home" replace />;
     }
 

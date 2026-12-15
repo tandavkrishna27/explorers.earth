@@ -56,6 +56,8 @@ describe.sequential('M1 command receipts',()=>{
     for (const cycle of [1,2]) {
       if (cycle===2) await provisionMusicRuntimeLogin(owner,login);
       await verifyMusicRuntimeLogin(owner,runtime,login);
+      await expect(runtime.query("SELECT * FROM profile_claims")).rejects.toMatchObject({code:'42501'});
+      expect((await runtime.query("SELECT public.phase1_claim_state('actor','no-session') AS state")).rows[0]).toEqual({state:null});
       const action=randomUUID(), result=randomUUID();
       await runtime.query(insert,[randomUUID(),randomUUID(),action]);
       await expect(runtime.query("DELETE FROM command_receipts")).rejects.toMatchObject({code:'42501'});
@@ -94,6 +96,7 @@ describe.sequential('M1 command receipts',()=>{
     'SELECT ON TABLE public.command_receipts',
     'SELECT ON TABLE public.invitations',
     'EXECUTE ON FUNCTION public.complete_phase1_command(uuid,uuid,bigint)',
+    'EXECUTE ON FUNCTION public.phase1_claim_state(text,text)',
     'EXECUTE ON FUNCTION public.retire_phase1_commands(integer)',
     'EXECUTE ON FUNCTION public.phase1_default_policy()',
   ])('rejects a stray grantee after reprovision for %s',async permission=>{

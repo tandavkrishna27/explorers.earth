@@ -1,3 +1,4 @@
+import { ensureInitialAccount } from "../auth/initialAccount";
 import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 import request from "supertest";
@@ -28,6 +29,7 @@ async function persona() {
   await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
     [randomUUID(), `google-${userId}`, userId]);
   const context = await composed.auth.$context;
+  await ensureInitialAccount(pool, userId);
   const session = await context.internalAdapter.createSession(userId, false);
   const signature = createHmac("sha256", config.secret).update(session.token).digest("base64");
   const cookie = `${context.authCookies.sessionToken.name}=${session.token}.${signature}`;
@@ -291,7 +293,7 @@ describe("private local media", () => {
     const published = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
       .set("origin", config.baseURL).send({ expectedRevision: owner.revision + 1,
         handle: `p${randomUUID().replaceAll("-", "").slice(0, 12)}`, displayName: "Public",
-        accountType: "Creator", onboardingStatus: "complete" });
+        accountType: "Creator", onboardingStatus: "complete", publicProfile: true });
     expect(published.status).toBe(200);
     const servedPublicly = await request(composed.app).get(url);
     expect(servedPublicly.status).toBe(200);

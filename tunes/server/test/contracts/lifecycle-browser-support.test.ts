@@ -625,6 +625,7 @@ function guidesWorkerFake(options: Record<string, any> = {}) {
                 if(frame.type==='observed'&&!options.holdAfterObserved)push(null);},close:async()=>{events.push('pipe-close');}};},
         createPool:async(configuration:any)=>{events.push('pool');expect(configuration).toMatchObject({user:'music_migrator',host:'127.0.0.1',port:56001,database:init.authority.database,password:init.databasePassword});return pool;},
         migrate:async(received:any)=>{expect(received).toBe(pool);events.push('migrate');},
+        ensureInitialAccount:async(received:any,userId:string)=>{expect(received).toBe(pool);events.push('provision:'+userId);},
         resolveConfig:async(environment:any)=>{events.push('config');expect(environment).toEqual({EXPLORERS_PUBLIC_ORIGIN:init.origin,EXPLORERS_AUTH_SECRET:secret,GOOGLE_CLIENT_ID:'profile-fixture-google',GOOGLE_CLIENT_SECRET:'profile-fixture-secret'});return {baseURL:init.origin,secret};},
         createStorage:async(directory:string)=>{events.push('storage');expect(directory).toBe(init.storageDirectory);return storage;},
         compose:async(received:any,config:any,settings:any)=>{events.push('compose');expect(received).toBe(pool);expect(settings).toEqual({mediaStorage:storage});return composed;},
@@ -680,6 +681,8 @@ describe('Guides actual resource worker',()=>{
         const {runGuidesResourceWorker}=await load(),fake=guidesWorkerFake();await expect(runGuidesResourceWorker(fake.deps)).rejects.toThrow();
         expect(fake.sent[0]).toEqual({v:1,type:'hello',role:'worker',epoch:1,token:'f'.repeat(64)});expect(fake.sent.find(f=>f.type==='init-ack')).toMatchObject({seq:1,id:'c'.repeat(32),payload:{}});
         expect(fake.events.indexOf('pool')).toBeGreaterThan(fake.events.indexOf('init-ack'));expect(fake.events.filter(e=>e==='insert')).toHaveLength(6);expect(fake.events.filter(e=>e==='migrate')).toHaveLength(1);
+        expect(fake.events.filter(e=>e.startsWith('provision:'))).toEqual(Object.values(fake.init.personas).map((p:any)=>'provision:'+p.userId));
+        expect(fake.events.findLastIndex(e=>e.startsWith('provision:'))).toBeLessThan(fake.events.indexOf('me'));
         expect(fake.events.indexOf('database')).toBeLessThan(fake.events.indexOf('me'));expect(fake.events.filter(e=>e==='baseline')).toHaveLength(3);expect(fake.events.lastIndexOf('baseline')).toBeLessThan(fake.events.indexOf('helper'));
         expect(fake.events.filter(e=>e==='reset')).toHaveLength(1);expect(fake.sent.find(f=>f.type==='ready')?.payload).toEqual({epoch:1,apiOrigin:'http://127.0.0.1:54111',reset:fake.reset});expect(fake.sent.find(f=>f.type==='observed')?.id).toBe('2'.repeat(32));
         expect(fake.events.indexOf('ready')).toBeGreaterThan(fake.events.indexOf('reset'));expect(fake.events).not.toEqual(expect.arrayContaining(['helper-close','delete','pool-end','put']));

@@ -579,7 +579,9 @@ const Profile = memo(() => {
 
       markProcessingComplete();
       toast.success(
-        t("dashboard.profile.common.savedAndPublishedSuccessfully"),
+        saved.public_profile === "No"
+          ? t("dashboard.profile.common.savedPrivately", { defaultValue: "Profile saved privately" })
+          : t("dashboard.profile.common.savedAndPublishedSuccessfully"),
       );
 
       if (steps.length > 0 && stepIndex < steps.length) {
@@ -1815,6 +1817,12 @@ const Profile = memo(() => {
 
                 {/* View Public Profile Navigation Button - Top Right */}
                 <div className="absolute top-4 right-4 z-20">
+                  {accountQuery.data?.publicProfile === false ? (
+                    <button type="button" onClick={() => navigate("/settings")}
+                      className="rounded-full border border-white/20 bg-black/60 px-3 py-2 text-xs text-white">
+                      {t("dashboard.profile.account.audience.change", { defaultValue: "Private · Change audience" })}
+                    </button>
+                  ) : (
                   <button
                     type="button"
                     onClick={() => window.open(createCanonicalUrl(`/${initialValues.username}`), "_blank")}
@@ -1824,6 +1832,7 @@ const Profile = memo(() => {
                   >
                     <LinkTo size="20px" stroke="white" />
                   </button>
+                  )}
                 </div>
 
                 {/* Name & Location Preview */}
@@ -1977,6 +1986,7 @@ const Profile = memo(() => {
                 )}
                 <ProfileForm
                   mode="workspaces"
+                  privateProfile={accountQuery.data?.publicProfile === false}
                   initialValues={initialValues}
                   onSubmit={handleFormSubmit}
                   externalRevisionAdvance={mediaRevisionAdvance}

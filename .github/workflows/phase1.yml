@@ -105,3 +105,76 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+
+  # M2.1 exercises only the available profile controls. Full M2 remains gated
+  # on the access, claims and invitation journeys registered in the ledger.
+  m2-identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: |
+            tunes/package-lock.json
+            explorers-earth/package-lock.json
+      - run: npm ci --prefix tunes --legacy-peer-deps
+      - run: npm ci --prefix explorers-earth
+      - name: Verify viewer bootstrap and retained owner checks
+        run: >-
+          npm --prefix tunes test --
+          server/test/phase1-runner.test.ts
+          server/test/contracts/apps-bootstrap-fence.test.ts
+          server/test/contracts/apps-canonical-admission.test.ts
+          server/test/contracts/guides-section-spec.test.ts
+          server/test/contracts/guides-resource-worker.test.ts
+          server/test/contracts/guides-native-diagnostic.test.ts
+      - run: >-
+          npm --prefix explorers-earth run test:unit --
+          src/features/Phase1/__tests__/viewer.test.tsx
+          src/pages/__tests__/loginAccountAuthorityBoundary.test.tsx
+          src/pages/__tests__/OnBoarding.audience.test.tsx
+          src/pages/__tests__/onboardingPayload.test.ts
+          src/components/__tests__/ProtectedRoute.test.tsx
+          src/components/__tests__/ProtectedRoute.lifecycle-identity.test.tsx
+          src/components/__tests__/ProtectedRoute.bootSplash.test.tsx
+          src/components/__tests__/AccountGenerationCacheReset.test.tsx
+          src/__tests__/ProtectedRoutes.test.tsx
+          src/__tests__/Sidenav.test.tsx
+          src/lib/authClient.test.ts
+          src/lib/__tests__/sessionBootstrap.test.tsx
+          src/hooks/__tests__/useLogout.test.ts
+      - run: node --import ../tunes/node_modules/tsx/dist/loader.mjs --test e2e/setup/category-navigation-route.test.ts
+        working-directory: explorers-earth
+      - run: npx playwright install --with-deps chromium
+        working-directory: explorers-earth
+      - run: docker pull postgres:15-alpine
+      - name: Verify viewer, publisher and lifecycle boundaries in isolated PostgreSQL
+        run: >-
+          npm --prefix tunes run test:phase1:sql --
+          server/test/phase1/viewer.integration.test.ts
+          server/test/explorers-auth.integration.test.ts
+          server/test/explorers-profile.integration.test.ts
+          server/test/explorers-lifecycle.integration.test.ts
+          server/test/explorers-recovery-callback.integration.test.ts
+      - name: Require synthetic Google returns, cross-tab logout and account changes
+        run: npm --prefix tunes run test:phase1:e2e -- --case A01
+      - name: Require explicit publication under all three account types
+        run: npm --prefix tunes run test:phase1:e2e -- --case A02
+      - name: Recheck existing owner onboarding and session recovery
+        run: |
+          npm --prefix tunes run explorers:test:auth-browser -- --ack TASK4_FIXTURE_OWNED_DISPOSABLE_PG15
+          npm --prefix tunes run explorers:test:profile-browser -- --ack TASK4_FIXTURE_OWNED_DISPOSABLE_PG15
+      - name: Retain only redacted case outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase1-m2-identity
+          path: .artifacts/phase1/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

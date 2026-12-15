@@ -158,13 +158,8 @@ export function buildSocialMediaInput(
  * already read the account through useCanonicalAccount, so the id reaching this hook is
  * always a canonical UUID and the three Strapi paths were already unreachable.
  *
- * The create path is not replaced by a canonical equivalent, because canonically the
- * client cannot create an account: ensureInitialAccount provisions one, with its category
- * settings and presentation row, during authentication. An owner who is signed in has an
- * account. So a missing id is not "create one" - it is a form submitted before its own
- * snapshot arrived, and that is refused rather than guessed at.
- *
- * Two behaviours lived only in the removed code.
+ * Workspace creation has a separate, explicit action. A profile save must already have
+ * the snapshot of the workspace it is editing.
  *
  * The username write-back is kept, below, because it is load-bearing. Every public link
  * and QR code in the dashboard is built from the auth store's user.username, not from the
@@ -175,8 +170,12 @@ export function buildSocialMediaInput(
 export const useUpdateProfile = (
   documentId: string | undefined,
   refetch: () => unknown | Promise<unknown>,
+  scope: "account" | "profile" = "profile",
 ) => {
-  const { user } = useAuthStore();
+  const { user, generation } = useAuthStore();
+  const assertSession = () => {
+    if (useAuthStore.getState().generation !== generation) throw new Error("Session changed");
+  };
 
   const handleSubmit = async (values: KeyValuePair) => {
     if (!documentId || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(documentId))
@@ -193,15 +192,21 @@ export const useUpdateProfile = (
       incomingUsername && incomingUsername !== currentUsername,
     );
 
-    const updated = await explorersApiClient.updateAccount(toAccountUpdate(
-      { ...values, social_media: buildSocialMediaInput(values) }, { revision: values.revision },
-    ));
+    assertSession();
+    // The settings form shares the profile's display model. Rebuilding hidden fields
+    // from it would replace address and feed rows that the owner didn't edit.
+    const fields = scope === "account"
+      ? { username: values.username, accountType: values.accountType, audience: values.audience }
+      : { ...values, social_media: buildSocialMediaInput(values) };
+    const updated = await explorersApiClient.updateAccount(toAccountUpdate(fields, { revision: values.revision }));
 
     // After the account has accepted the handle, never before: a rejected save must not
     // leave the store advertising a username the account does not have.
+    assertSession();
     if (usernameChanged) useAuthStore.getState().updateUsername(incomingUsername);
 
     await refetch();
+    assertSession();
     return toProfileViewModel(updated);
   };
 

@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import VisitorMenu from "../../Authentication/VisitorMenu";
 import type { ThemeSettings } from "../../Profile/types/themeTypes";
 import PublicProfileFooter from "./PublicProfileFooter";
 import { IMAGE_CONFIG } from "../../../config";
@@ -12,12 +13,13 @@ import type { PublicHeaderShareDescriptor } from "./publicHeaderDescriptor";
 type Account = Record<string, any>;
 
 type PublicProfileFixedHeaderProps = {
+  showVisitor?: boolean;
   shareUrl?: string;
   profileName?: string;
   onTrackClick: (event: string, metadata: Record<string, string>) => void;
 };
 
-export function PublicProfileFixedHeader({ shareUrl, profileName, onTrackClick }: PublicProfileFixedHeaderProps) {
+export function PublicProfileFixedHeader({ showVisitor, shareUrl, profileName, onTrackClick }: PublicProfileFixedHeaderProps) {
   const activeDescriptor = useOptionalPublicHeaderDescriptor();
   const descriptor: PublicHeaderShareDescriptor = activeDescriptor ?? {
     navigationKey: "legacy",
@@ -64,7 +66,8 @@ export function PublicProfileFixedHeader({ shareUrl, profileName, onTrackClick }
   };
   return <header className={publicHeaderClassName}>
     <div className="public-brand-header-inner">
-      <Link to="/" aria-label="Explorers.Earth home" className="public-brand-logo profile-presentation-focus inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl"><PublicBrandIcon /></Link>
+      <Link to="/" aria-label="Explorers.Earth home" className="public-brand-logo mr-auto profile-presentation-focus inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl"><PublicBrandIcon /></Link>
+      {showVisitor && <VisitorMenu />}
       <button type="button" onClick={() => void share()} aria-label="Share" className={`${publicHeaderActionClassName} profile-presentation-focus flex min-h-11 min-w-11 items-center justify-center rounded-xl`}><PublicHeaderShareIcon /></button>
     </div>
   </header>;

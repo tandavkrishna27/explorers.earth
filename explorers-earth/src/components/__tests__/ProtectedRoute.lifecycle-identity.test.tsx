@@ -6,7 +6,7 @@ import ProtectedRoute from "../ProtectedRoute";
 
 const account = vi.hoisted(() => ({ status: "complete" as "complete" | "incomplete", loading: false, error: false }));
 vi.mock("../../features/Profile/api/useCanonicalAccount", () => ({ useCanonicalAccount: () => ({
-  data: account.error || account.loading ? undefined : { id: "current-account", onboardingStatus: account.status },
+  data: account.error || account.loading ? undefined : { id: useAuthStore.getState().accountId, onboardingStatus: account.status },
   isLoading: account.loading, error: account.error ? new Error("outage") : null, refetch: vi.fn(),
 }) }));
 vi.mock("../EarthLoader", () => ({ EarthLoader: () => <div>Verifying session</div>, BootSplash: () => <div>Verifying session</div> }));

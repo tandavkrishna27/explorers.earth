@@ -19,14 +19,14 @@ const db=new pg.Pool({host:'postgres',port:5432,user:'platform_owner',password,d
 await migrateMusicDatabase(db);
 await provisionMusicRuntimeLogin(db,{loginRole:authority.runtimeRole,password:runtimePassword},{ownershipComment:'platform-proxy:'+authority.runId});
 const runtime=new pg.Pool({host:'postgres',port:5432,user:authority.runtimeRole,password:runtimePassword,database:authority.database,max:6});
-const schema=await checkMusicDatabaseReadiness(runtime);if(!schema.ready||schema.currentId!=='0073_phase1_access')throw new Error('FIXTURE_SCHEMA_NOT_READY');
+const schema=await checkMusicDatabaseReadiness(runtime);if(!schema.ready||schema.currentId!=='0074_phase1_viewer')throw new Error('FIXTURE_SCHEMA_NOT_READY');
 const config=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:authority.origin,EXPLORERS_AUTH_SECRET:randomBytes(32).toString('hex'),GOOGLE_CLIENT_ID:'synthetic.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'synthetic-only'});
 const composed=createCanonicalApp(runtime,config,fixtureProviders(config.secret,'/private'));
 mkdirSync('/private/sessions',{recursive:true});
 let observerToken='';
 for(const group of ['auth','profile','books','analytics']){
  const personas:Record<string,any>={};let recoveryProof;
- for(const name of ['ownerA','ownerB','ownerC']){
+ for(const name of ['ownerA','ownerB','ownerC',...(group==='auth'?['viewer']:[])]){
   const userId=`proxy-${group}-${randomUUID()}`;
   await db.query('INSERT INTO auth_user(id,name,email) VALUES($1,$2,$3)',[userId,name,userId+'@example.invalid']);
   await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),'google-'+userId,userId]);
@@ -34,8 +34,9 @@ for(const group of ['auth','profile','books','analytics']){
   const cookie=context.authCookies.sessionToken.name+'='+session.token+'.'+createHmac('sha256',config.secret).update(session.token).digest('base64');
   const handle=`${group}${name.toLowerCase()}${authority.runId.slice(0,4)}`;
   personas[name]={userId,cookie,handle};
+  if(name==='viewer')continue;
+  const a=await ensureInitialAccount(db,userId);
   if(group==='books'||group==='analytics'){
-   const a=await ensureInitialAccount(db,userId);
    await db.query("UPDATE creator_accounts SET handle=$2,display_name=$3,account_type='Creator',public_profile=true,onboarding_status='complete' WHERE id=$1",[a.accountId,handle,name]);
    await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='books'",[a.accountId]);
    await seedBooks(db,a.accountId,name);

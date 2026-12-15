@@ -1,26 +1,11 @@
 import { useEffect } from "react";
-import useAuthStore from "../store/store";
+import { flushSync } from "react-dom";
+import { clearReturnIntent } from "../features/Authentication/returnIntent";
+import useAuthStore, { onSessionChange } from "../store/store";
 import { authClient } from "./authClient";
 
-/**
- * Bootstraps cookie authority exactly once per page load, for the surfaces that need it.
- *
- * This used to run unconditionally at the app root, which meant every anonymous visitor to
- * a public profile issued an auth request on the most cacheable pages in the product. No
- * public surface reads auth state - PublicLayout does not render Header, and nothing under
- * features/PublicHome, layouts or routes/validators touches the store - so a public view
- * has nothing to bootstrap for.
- *
- * It cannot simply be dropped from the root either. ProtectedRoute, GuestRoute and
- * ReactivateConfirm all gate on a terminal status, and GuestRoute wraps "/" and "/login"
- * while ReactivateConfirm sits outside ProtectedRoute, so removing the root bootstrap
- * without giving it to each of them leaves those pages on an EarthLoader forever. The
- * invariant to hold on every path: a surface that gates on status must also ensure the
- * status will settle.
- *
- * The guard is module-level rather than a ref so two gates mounting in the same commit
- * cannot both fire, and `started` is reset by resetSessionBootstrapForTests.
- */
+// Each cold entry that needs identity (including the public profile header) owns its bootstrap.
+// Two gates may mount together. Only the first starts a request.
 let started = false;
 
 export function ensureSessionBootstrap(): void {
@@ -47,4 +32,33 @@ export function resetSessionBootstrapForTests(): void {
  */
 export function useSessionBootstrap(): void {
   useEffect(() => { ensureSessionBootstrap(); }, []);
+}
+
+// The app root listens for invalidation even while no private route is mounted.
+export function useSessionLifecycle() {
+  useEffect(() => {
+    const refresh = () => {
+      clearReturnIntent();
+      void authClient.refresh();
+    };
+    const stop = onSessionChange(refresh);
+    const hide = (event: PageTransitionEvent) => {
+      if (!event.persisted || !useAuthStore.getState().isAuthenticated) return;
+      // Unmount private screens before the browser snapshots this document for Back.
+      flushSync(() => { useAuthStore.getState().beginVerification(); });
+    };
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) refresh();
+    };
+    const focus = () => { void authClient.revalidate(); };
+    window.addEventListener("pagehide", hide);
+    window.addEventListener("pageshow", restore);
+    window.addEventListener("focus", focus);
+    return () => {
+      stop();
+      window.removeEventListener("pagehide", hide);
+      window.removeEventListener("pageshow", restore);
+      window.removeEventListener("focus", focus);
+    };
+  }, []);
 }

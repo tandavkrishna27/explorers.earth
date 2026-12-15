@@ -1,5 +1,6 @@
 import pg from 'pg';import request from 'supertest';import {afterAll,beforeAll,expect,it} from 'vitest';
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import { createOwnerFixture } from "./ownerFixture";
 import {createCanonicalApp} from '../../auth/canonicalApp';import {resolveExplorersAuthConfig} from '../../auth/betterAuth';
 import {applyTaxonomyCatalogImport,dryRunTaxonomyCatalogImport} from '../../services/taxonomyCatalogImport';
 import {loadReviewedCuratedTaxonomy} from '../../../scripts/curated-taxonomy-reviewed-import';
@@ -59,7 +60,7 @@ it.each(['books','games','apps','products'] as const)('%s: dry-run clean, apply 
 });
 
 // Helpers follow category-data-shape.integration.test.ts.
-async function persona(){const userId='curated-'+randomUUID();await admin.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Curated owner',$2)",[userId,userId+'@example.invalid']);await admin.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),'google-'+userId,userId]);const context=await app.auth.$context,session=await context.internalAdapter.createSession(userId,false);const cookie=`${context.authCookies.sessionToken.name}=${session.token}.${createHmac('sha256',config.secret).update(session.token).digest('base64')}`;const me=await request(app.app).get('/api/explorers/v1/me').set('cookie',cookie);expect(me.status).toBe(200);return {cookie};}
+function persona() { return createOwnerFixture(admin, app, config.secret, "curated"); }
 function command(owner:{cookie:string},path:string,body:object){return request(app.app).post('/api/explorers/v1'+path).set('cookie',owner.cookie).set('origin',config.baseURL).set('Idempotency-Key',randomUUID()).send(body);}
 async function list(a:{cookie:string},category:string){const reply=await command(a,'/collections',{category,title:category,slug:category+'-'+randomUUID(),visibility:'private',publicationState:'draft'});expect(reply.status,JSON.stringify(reply.body)).toBe(201);return reply.body.collection;}
 

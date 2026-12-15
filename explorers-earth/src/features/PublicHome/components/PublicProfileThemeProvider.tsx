@@ -180,7 +180,7 @@ export default function PublicProfileThemeProvider({ children, showShellChrome =
       username={account?.username || username || ""}
       profileName={account?.Account_Name || account?.username || username || "Explorer"}
     >
-    {showShellChrome && <PublicProfileFixedHeader onTrackClick={analytics.trackClick} />}
+    {showShellChrome && <PublicProfileFixedHeader showVisitor={isProfileRoot && matched} onTrackClick={analytics.trackClick} />}
     <PublicCategoryThemeProvider styles={categoryStyles}>
       <div className={`public-profile-content-layer${isProfileRoot ? ' public-profile-content-layer--hero' : ''}`} data-public-content-layer>{children}</div>
       {navigation && <div className="public-profile-nav-layer">{navigation}</div>}

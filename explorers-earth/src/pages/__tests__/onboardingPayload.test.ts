@@ -5,6 +5,13 @@ import {buildOnboardingAccountUpdate} from '../onboardingPayload';
 const form={username:' Trail ',accountName:' Trail ',accountType:'Personal',bio:'',mobile_number:'',primaryAddress:'1 Main St',address:'1 Main St',city:'Leeds',country:'UK',state:'England',streetName:'Main St',postalCode:'  LS1 4AP '};
 
 describe('onboarding account payload',()=>{
+ it('keeps the profile private unless Public is chosen, including when optional details are skipped',()=>{
+  const identity = {username:'Trail',accountName:'Ada',accountType:'Creator'};
+  expect(buildOnboardingAccountUpdate(identity, 2, {})).toEqual({
+   expectedRevision:2,handle:'trail',displayName:'Ada',accountType:'Creator',onboardingStatus:'complete',publicProfile:false,
+  });
+  expect(buildOnboardingAccountUpdate({...identity,audience:'public'}, 2, {})).toMatchObject({publicProfile:true});
+ });
  it('sends the postal code the form collected, trimmed',()=>{
   const payload=buildOnboardingAccountUpdate(form,3,{});
   expect(payload.additionalAddresses?.[0]).toMatchObject({postalCode:'LS1 4AP',city:'Leeds',country:'UK',state:'England',streetName:'Main St'});

@@ -21,6 +21,7 @@ type Dependencies = {
   clock: Clock; randomHex(bytes: number): string; connectPipe(pipe: string): Promise<Stream>;
   createPool(configuration: { host: string; user: string; password: string; database: string; port: number; max: number; connectionTimeoutMillis: number; statement_timeout: number; lock_timeout: number }): Promise<Pool>;
   migrate(pool: Pool): Promise<unknown>;
+  ensureInitialAccount(pool: Pool, userId: string): Promise<unknown>;
   resolveConfig(environment: Record<string, string>): Promise<ExplorersAuthConfig>;
   createStorage(directory: string): Promise<Storage>;
   compose(pool: Pool, config: ExplorersAuthConfig, options: { mediaStorage: Storage }): Promise<Composed>;
@@ -98,6 +99,7 @@ function defaultDependencies(): Dependencies {
     },
     async createPool(configuration) { const { default: pg } = await import('pg'); return new pg.Pool(configuration); },
     async migrate(pool) { return (await import('../server/db/migrate')).migrateMusicDatabase(pool); },
+    async ensureInitialAccount(pool, userId) { return (await import('../server/auth/initialAccount')).ensureInitialAccount(pool, userId); },
     async resolveConfig(environment) { return (await import('../server/auth/betterAuth')).resolveExplorersAuthConfig(environment); },
     async createStorage(directory) { const { LocalObjectStorage } = await import('../server/services/objectStorage'); return new LocalObjectStorage(directory); },
     async compose(pool, config, options) { return (await import('../server/auth/canonicalApp')).createCanonicalApp(pool, config, options); },
@@ -119,9 +121,9 @@ function defaultDependencies(): Dependencies {
 /** Fixed private worker. It stays alive until the root terminates its retained process. */
 export async function runGuidesResourceWorker(dependencies?: Dependencies): Promise<void> {
   const d = dependencies ?? defaultDependencies();
-  exact(d, ['platform', 'argv', 'environment', 'clock', 'randomHex', 'connectPipe', 'createPool', 'migrate', 'resolveConfig', 'createStorage', 'compose', 'listen', 'startControl', 'fetch']);
+  exact(d, ['platform', 'argv', 'environment', 'clock', 'randomHex', 'connectPipe', 'createPool', 'migrate', 'ensureInitialAccount', 'resolveConfig', 'createStorage', 'compose', 'listen', 'startControl', 'fetch']);
   exact(d.clock, ['now', 'setTimeout', 'clearTimeout']);
-  for (const key of ['randomHex', 'connectPipe', 'createPool', 'migrate', 'resolveConfig', 'createStorage', 'compose', 'listen', 'startControl', 'fetch'] as const) if (typeof d[key] !== 'function') throw new Failure('protocol');
+  for (const key of ['randomHex', 'connectPipe', 'createPool', 'migrate', 'ensureInitialAccount', 'resolveConfig', 'createStorage', 'compose', 'listen', 'startControl', 'fetch'] as const) if (typeof d[key] !== 'function') throw new Failure('protocol');
   if (!d.clock || ['now', 'setTimeout', 'clearTimeout'].some(key => typeof Reflect.get(d.clock, key) !== 'function') || d.platform !== 'win32' || !Array.isArray(d.argv) || d.argv.length || !d.environment || typeof d.environment !== 'object') throw new Failure('protocol');
   const pipe = d.environment.GUIDES_PRIVATE_PIPE, token = d.environment.GUIDES_PRIVATE_TOKEN, rawEpoch = d.environment.GUIDES_PRIVATE_EPOCH;
   for (const key of Object.keys(d.environment)) if (/^GUIDES_PRIVATE_/i.test(key) && !['GUIDES_PRIVATE_PIPE', 'GUIDES_PRIVATE_TOKEN', 'GUIDES_PRIVATE_EPOCH'].includes(key)) throw new Failure('protocol');
@@ -184,7 +186,9 @@ export async function runGuidesResourceWorker(dependencies?: Dependencies): Prom
     if (init.initializeDatabase) {
       await step(() => d.migrate(pool), Math.min(startDeadline, d.clock.now() + 120000));
       for (const owner of owners) { const p = init.personas[owner]; await step(() => pool.query('INSERT INTO auth_user(id,name,email) VALUES ($1,$2,$3)', [p.userId, owner, `${p.userId}@example.invalid`]));
-        await step(() => pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())", [`guides-google-${p.userId}`, `google-${p.userId}`, p.userId])); }
+        await step(() => pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())", [`guides-google-${p.userId}`, `google-${p.userId}`, p.userId]));
+        await step(() => d.ensureInitialAccount(pool, p.userId));
+      }
     }
     const startupDeadline = Math.min(startDeadline, d.clock.now() + 180000);
     const config = await step(() => d.resolveConfig({ EXPLORERS_PUBLIC_ORIGIN: init.origin, EXPLORERS_AUTH_SECRET: init.authSecret, GOOGLE_CLIENT_ID: 'profile-fixture-google', GOOGLE_CLIENT_SECRET: 'profile-fixture-secret' }), startupDeadline);

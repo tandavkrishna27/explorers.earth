@@ -69,7 +69,7 @@ export const createProfileValidationSchema = (t: TFunction, currentUsername?: st
   postalCode: Yup.string(),
   country: Yup.string(),
   address: Yup.string(),
-  primaryAddressCombined: Yup.string().required(t('auth.validations.primaryAddress.required')),
+  primaryAddressCombined: Yup.string(),
 
   // Social Media Validations - Optional fields that only validate when filled
   instagramLink: Yup.string()

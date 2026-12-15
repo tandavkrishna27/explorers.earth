@@ -9,7 +9,7 @@ import {movieSearchRequestSchema,movieCandidatesSchema,movieEntityDtoSchema,reso
 import {importBookCoversSchema,bookCoverImportResultSchema} from '../../../tunes/shared/explorersBookCoverContract';
 import type { AccountDto, MediaDto, RevisionInput, UpdateAccountInput } from "../../../tunes/shared/explorersContract";
 import {searchRequestSchema,searchPageSchema,SEARCH_PAGE_BYTES,type SearchInput} from '../../../tunes/shared/explorersSearchContract';
-import useAuthStore from "../store/store";
+import useAuthStore, { broadcastSessionLogout } from "../store/store";
 import {categoryTopPicksInputSchema,categoryTopPicksResultSchema,commandKeySchema,topPickCategorySchema,type CategoryTopPicksInput} from '../../../tunes/shared/explorersContract';
 import { ownerCollectionPageSchema, ownerRecommendationPageSchema, ownerCollectionDtoSchema, ownerRecommendationDtoSchema,
   ownerCollectionsRequestSchema, ownerRecommendationsRequestSchema, ownerMembershipPageSchema, ownerSnapshotSchema,
@@ -288,7 +288,18 @@ async function completeCategory(input:Pick<OwnerCollectionsRequest,'category'|'s
 export function handleExpiredSession(response: Response, generation: number) {
   if (response.status !== 401) return;
   const current = useAuthStore.getState();
-  if (current.generation === generation && current.isAuthenticated) current.logout();
+  if (current.generation === generation && current.isAuthenticated) {
+    current.logout();
+    broadcastSessionLogout();
+  }
+}
+
+function assertCurrentProfile(generation: number, accountId: string | null, account: AccountDto) {
+  const current = useAuthStore.getState();
+  if (!current.isAuthenticated || current.generation !== generation || !accountId ||
+      current.accountId !== accountId || account?.id !== accountId) {
+    throw new ExplorersApiError(409, "CONFLICT", "Owner changed. Reopen the profile.");
+  }
 }
 
 async function responseBody<T>(response: Response, generation: number): Promise<T> {
@@ -792,12 +803,16 @@ export const explorersApiClient = {
     return result.recommendation;
   },
   async getMyProfile(signal?: AbortSignal): Promise<AccountDto> {
-    const generation = useAuthStore.getState().generation;
+    const { generation, isAuthenticated, accountId } = useAuthStore.getState();
+    if (!isAuthenticated || !accountId) throw new ExplorersApiError(403, "FORBIDDEN", "Profile required");
     const response = await fetch("/api/explorers/v1/me", { credentials: "include", cache: "no-store", signal });
-    return (await responseBody<{ account: AccountDto }>(response, generation)).account;
+    const { account } = await responseBody<{ account: AccountDto }>(response, generation);
+    assertCurrentProfile(generation, accountId, account);
+    return account;
   },
   async updateAccount(input: UpdateAccountInput & RevisionInput, signal?: AbortSignal): Promise<AccountDto> {
-    const generation = useAuthStore.getState().generation;
+    const { generation, isAuthenticated, accountId } = useAuthStore.getState();
+    if (!isAuthenticated || !accountId) throw new ExplorersApiError(403, "FORBIDDEN", "Profile required");
     // The revision must be the one the owner's view showed. A caller that re-read the
     // account right before saving would otherwise send the newest revision and defeat the lock.
     const viewedRevision = viewedAccountRevision();
@@ -807,9 +822,13 @@ export const explorersApiClient = {
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
     try {
       const { account } = await responseBody<{ account: AccountDto }>(response, generation);
+      assertCurrentProfile(generation, accountId, account);
       settleViewedAccount(account.revision);
       return account;
-    } catch (error) { throw announceRevisionConflict(error); }
+    } catch (error) {
+      if (useAuthStore.getState().generation !== generation) throw error;
+      throw announceRevisionConflict(error);
+    }
   },
   async createMedia(file: File, purpose: "profile" | "background" | "feed" | "recommendation" | "collection" | "guide", signal?: AbortSignal): Promise<MediaDto> {
     const problem = mediaUploadProblem(file, purpose);

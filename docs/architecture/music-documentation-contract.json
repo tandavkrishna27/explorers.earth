@@ -102,7 +102,8 @@
     "0070_explorers_list_links",
     "0071_explorers_samples",
     "0072_phase1_commands",
-    "0073_phase1_access"
+    "0073_phase1_access",
+    "0074_phase1_viewer"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { BrowserContext } from '@playwright/test';
-import { canonicalCategoryAccount, fixtureState, installContainedRoutes } from './category-navigation';
+import { canonicalCategoryAccount, fixtureState, fixtureUser, installContainedRoutes } from './category-navigation';
 
 const origin = 'http://127.0.0.1:59998';
 const me = '/api/explorers/v1/me';
@@ -23,6 +23,19 @@ async function harness() {
   }
   return { state, request };
 }
+
+test('viewer identity requires the owner session and does not consume an account read', async () => {
+  const { state, request } = await harness();
+  const viewer = '/api/explorers/v1/viewer';
+  assert.equal((await request(viewer, 'GET', undefined, false)).status, 401);
+  assert.deepEqual(JSON.parse((await request(viewer)).body!), {
+    loginId: fixtureUser.id, publisherId: canonicalCategoryAccount(state).id, state: 'publisher',
+  });
+  assert.deepEqual(await request(viewer + '?accountId=other'), { aborted: 'blockedbyclient' });
+  assert.deepEqual(await request(viewer, 'POST'), { aborted: 'blockedbyclient' });
+  assert.equal(state.reads.length, 0);
+  assert.equal(state.writes.length, 0);
+});
 
 test('canonical read consumes a fault and the next explicit read recovers', async () => {
   const { state, request } = await harness();

@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { api, auth, setup } = vi.hoisted(() => ({
   api: { getMyProfile: vi.fn(), updateAccount: vi.fn(), createMedia: vi.fn(), deleteMedia: vi.fn() },
-  auth: { user: { id: "synthetic-user", documentId: "synthetic-user", username: "synthetic" }, token: "synthetic", generation: 1, updateUsername: vi.fn() },
+  auth: { user: { id: "synthetic-user", documentId: "synthetic-user", username: "synthetic" }, token: "synthetic", generation: 1,
+    isAuthenticated: true, accountId: "00000000-0000-4000-8000-000000000001", updateUsername: vi.fn() },
   setup: { isProfileComplete: true, isRecommendationsComplete: true, setSetupStatus: vi.fn(), bindAccount: vi.fn() },
 }));
 vi.mock("../../../../lib/explorersApiClient", () => ({ explorersApiClient: api }));

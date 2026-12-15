@@ -1,5 +1,6 @@
 import pg from 'pg';import request from 'supertest';import {afterAll,beforeAll,expect,it} from 'vitest';
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import { createOwnerFixture } from "./ownerFixture";
 import {createCanonicalApp} from '../../auth/canonicalApp';import {resolveExplorersAuthConfig} from '../../auth/betterAuth';
 import {PlacesNearbyService} from '../../services/placesNearby';
 
@@ -10,7 +11,7 @@ const fakeFetch=async(url:string,init:RequestInit)=>{calls.push({url,init});retu
 let admin:pg.Pool,app:ReturnType<typeof createCanonicalApp>;
 beforeAll(()=>{admin=new pg.Pool({connectionString:process.env.DATABASE_URL_TEST,max:4});app=createCanonicalApp(admin,config,{placesNearby:new PlacesNearbyService({googleApiKey:'fixture-key',fetch:fakeFetch})});});
 afterAll(async()=>{await admin?.end();});
-async function persona(){const userId='places-nearby-'+randomUUID();await admin.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Places owner',$2)",[userId,userId+'@example.invalid']);await admin.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),'google-'+userId,userId]);const context=await app.auth.$context,session=await context.internalAdapter.createSession(userId,false);const cookie=`${context.authCookies.sessionToken.name}=${session.token}.${createHmac('sha256',config.secret).update(session.token).digest('base64')}`;const me=await request(app.app).get('/api/explorers/v1/me').set('cookie',cookie);expect(me.status).toBe(200);return {userId,accountId:me.body.account.id as string,cookie};}
+function persona() { return createOwnerFixture(admin, app, config.secret, "places-nearby"); }
 function command(owner:{cookie:string},method:'post'|'patch',path:string,body:object,key=randomUUID()){return request(app.app)[method]('/api/explorers/v1'+path).set('cookie',owner.cookie).set('origin',config.baseURL).set('Idempotency-Key',key).send(body);}
 const nearby=(query:string,cookie?:string)=>{const r=request(app.app).get('/api/explorers/v1/places/nearby'+query);return cookie?r.set('cookie',cookie):r;};
 

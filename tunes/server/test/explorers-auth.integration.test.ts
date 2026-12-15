@@ -78,7 +78,12 @@ describe("canonical Google session application", () => {
     await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
       [randomUUID(), `google-${userId}`, userId]);
     const cookie = await signedSession(userId);
-    const response = await request(composed.app).get("/api/explorers/v1/me").set("cookie", cookie);
+    const viewer = await request(composed.app).get("/api/explorers/v1/viewer").set("cookie", cookie)
+      .expect(200, { loginId: userId, publisherId: null, state: "viewer" });
+    await request(composed.app).get("/api/explorers/v1/me").set("cookie", cookie).expect(409);
+    const response = await request(composed.app).post("/api/explorers/v1/publisher").set("cookie", cookie)
+      .set("X-Viewer-Intent",viewer.headers["x-viewer-intent"])
+      .set("origin", config.baseURL).set("Idempotency-Key", randomUUID()).send({ intent: "publish" });
     expect(response.status).toBe(200);
     expect(response.body.account).toMatchObject({ onboardingStatus: "incomplete", handle: null, displayName: null, status: "active" });
     expect(response.body.account).not.toHaveProperty("accessToken");

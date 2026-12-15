@@ -1,3 +1,4 @@
+import { ensureInitialAccount } from "../auth/initialAccount";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,6 +33,7 @@ async function identity() {
   await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
     [randomUUID(), `google-${userId}`, userId]);
   const context = await app.auth.$context;
+  await ensureInitialAccount(pool, userId);
   const session = await context.internalAdapter.createSession(userId, false);
   const signature = createHmac("sha256", config.secret).update(session.token).digest("base64");
   const cookie = `${context.authCookies.sessionToken.name}=${session.token}.${signature}`;
@@ -348,6 +350,11 @@ describe("canonical account lifecycle", () => {
       .send({ expectedRevision: owner.revision });
     expect(changed.status).toBe(200);
     expect(changed.body.lifecycle).toMatchObject({ accountId: owner.accountId, status: "suspended", revision: owner.revision + 1 });
+    const context = await app.auth.$context;
+    const session = await context.internalAdapter.createSession(owner.userId, false);
+    const signedIn = `${context.authCookies.sessionToken.name}=${session.token}.${createHmac("sha256", config.secret).update(session.token).digest("base64")}`;
+    await request(app.app).get("/api/explorers/v1/viewer").set("cookie", signedIn)
+      .expect(200, { loginId: owner.userId, publisherId: owner.accountId, state: "recovery" });
     expect((await request(app.app).get("/api/explorers/v1/me").set("cookie", owner.cookie)).status).toBe(401);
   });
 

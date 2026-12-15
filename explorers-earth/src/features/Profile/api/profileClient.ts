@@ -39,6 +39,7 @@ export function buildBusinessPublicAddress(values: KeyValuePair): KeyValuePair {
 }
 export function toAccountUpdate(values: KeyValuePair, account: Pick<AccountDto, "revision">): UpdateAccountInput & RevisionInput {
   const result: UpdateAccountInput & RevisionInput = { expectedRevision: account.revision };
+  if (values.audience === "private" || values.audience === "public") result.publicProfile = values.audience === "public";
   if ("username" in values) result.handle = optional(values.username);
   if ("accountName" in values) result.displayName = optional(values.accountName);
   if ("accountType" in values) {

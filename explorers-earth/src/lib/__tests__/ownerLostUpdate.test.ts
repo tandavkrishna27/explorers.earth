@@ -4,13 +4,13 @@ import {explorersApiClient} from '../explorersApiClient';
 import {recordViewedAccount,recordViewedContent} from '../viewedRevisions';
 import {toAccountUpdate} from '../../features/Profile/api/profileClient';
 import {renameGuide,setGuidePublished} from '../../features/Guides/api/guideListWrites';
-import {conflictEvents,itemId,listId,signIn,stubOwnerApi,viewed} from '../../test/revisionLockHarness';
+import {account as accountId,conflictEvents,itemId,listId,signIn,stubOwnerApi,viewed} from '../../test/revisionLockHarness';
 
 beforeEach(()=>{vi.unstubAllGlobals();signIn();});
 afterEach(()=>{vi.unstubAllGlobals();useAuthStore.getState().logout();});
 
 describe('account saves',()=>{
- const account=(revision:number)=>({id:'acc',handle:'locks',revision});
+ const account=(revision:number)=>({id:accountId,handle:'locks',revision});
  function stubAccount(){
   const sent:Array<Record<string,unknown>>=[];
   vi.stubGlobal('fetch',vi.fn(async(_url:string,options:RequestInit)=>{const body=JSON.parse(String(options.body));sent.push(body);return new Response(JSON.stringify({account:account(Number(body.expectedRevision)+1)}),{status:200});}));

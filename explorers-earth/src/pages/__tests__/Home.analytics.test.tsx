@@ -118,6 +118,7 @@ describe("Home analytics", () => {
     Element.prototype.scrollIntoView = vi.fn();
     accountScope.current = "account-1";
     useAuthStore.setState({
+      accountId: accountScope.current,
       isAuthenticated: true,
       // The state every canonical owner is in: authenticated, no token.
       token: null,
@@ -246,6 +247,7 @@ describe("Home analytics", () => {
 
     accountScope.current = "account-2";
     useAuthStore.setState({
+      accountId: accountScope.current,
       user: { id: "2", documentId: "user-2", username: "other-explorer", email: "other@example.com", blocked: false },
     });
     view.rerender(<Home />);
@@ -282,6 +284,7 @@ describe("Home analytics", () => {
     await waitFor(() => expect(readEvents).toHaveBeenCalledTimes(1));
     accountScope.current = "account-2";
     useAuthStore.setState({
+      accountId: accountScope.current,
       user: {
         id: "2",
         documentId: "user-2",

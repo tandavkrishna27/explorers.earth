@@ -5,6 +5,7 @@ import { useApolloClient } from "@apollo/client";
 import useAuthStore, { broadcastSessionLogout } from "../store/store";
 import { queryClient } from "../lib/queryClient";
 import { authClient } from "../lib/authClient";
+import { clearReturnIntent } from "../features/Authentication/returnIntent";
 import useSetupStore from "../store/useSetupStore";
 
 /**
@@ -22,6 +23,7 @@ export const useLogout = () => {
   return async (options: { serverRevoked?: boolean } = {}) => {
     const logoutAttemptId = useAuthStore.getState().setLogoutError(true);
     logout();
+    clearReturnIntent();
     broadcastSessionLogout();
 
     // Clear all explorers storage
@@ -30,7 +32,7 @@ export const useLogout = () => {
 
     useSetupStore.setState({ accountScope: null, sessionGeneration: null, isProfileComplete: false, isRecommendationsComplete: false });
     void queryClient.cancelQueries();
-    queryClient.removeQueries({ queryKey: ["explorers-account"] });
+    queryClient.clear();
 
     // Reset the Apollo cache so the next login/account starts from server truth
     // (prevents a stale `accounts` read from surviving a same-tab account switch).

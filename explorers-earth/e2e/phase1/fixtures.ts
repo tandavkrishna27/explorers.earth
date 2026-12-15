@@ -13,7 +13,11 @@ export function command(request:APIRequestContext, method:'post'|'put'|'patch'|'
 
 type Account = { userId:string; accountId:string; handle:string };
 type Role = 'owner'|'other'|'guest';
-type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}>;
+type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string};
+type IdentitySnapshot = {
+  loginId:string|null; sessions:number; publishers:number; memberships:number; samples:number;
+  publisher:{id:string;handle:string|null;accountType:string;publicProfile:boolean}|null;
+};
 type CaseSnapshot = {
   savedHtml:string|null; revision:string; curatedTermId:string|null;
   sections:{id:string;collection_id:string;title:string;display_order:number;blocks:{items:unknown[];[key:string]:unknown}}[];
@@ -30,7 +34,7 @@ async function observe(action:string, title:string, project:string) {
 
 export const test=playwright.extend<{
   accounts:Accounts; owner:Account; session:(role:Role)=>Promise<BrowserContext>;
-  snapshot:(id:string,variant:string)=>Promise<CaseSnapshot>;
+  snapshot:<Id extends string>(id:Id,variant:string)=>Promise<Id extends 'A01'|'A02' ? IdentitySnapshot : CaseSnapshot>;
 }>({
   accounts:[async ({},use,info)=>{
     const accounts=await observe('prepare',info.title,info.project.name);
@@ -68,7 +72,7 @@ export const test=playwright.extend<{
         if (role!=='guest') {
           const account=accounts[role];
           const split=account.cookie.indexOf('=');
-          await ctx.addCookies([{name:account.cookie.slice(0,split),value:account.cookie.slice(split+1),url:origin,sameSite:'Lax'}]);
+          await ctx.addCookies([{name:account.cookie.slice(0,split),value:account.cookie.slice(split+1),url:origin,sameSite:'Lax',httpOnly:true}]);
           const me=await ctx.request.get(base+'/me',{maxRedirects:0});
           expect(me.status()).toBe(200);
           expect((await me.json()).account).toMatchObject({id:account.accountId,handle:account.handle});

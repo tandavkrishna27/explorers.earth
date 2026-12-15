@@ -1,3 +1,4 @@
+import { ensureInitialAccount } from "../auth/initialAccount";
 import { createHmac, randomUUID } from "node:crypto";
 import pg from "pg";
 import request from "supertest";
@@ -19,6 +20,7 @@ async function persona() {
   await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
     [randomUUID(), `google-${userId}`, userId]);
   const context = await composed.auth.$context;
+  await ensureInitialAccount(pool, userId);
   const session = await context.internalAdapter.createSession(userId, false);
   const signature = createHmac("sha256", config.secret).update(session.token).digest("base64");
   const cookie = `${context.authCookies.sessionToken.name}=${session.token}.${signature}`;
@@ -30,6 +32,43 @@ async function persona() {
 describe("canonical profile", () => {
   beforeAll(() => { pool = new pg.Pool({ connectionString: process.env.DATABASE_URL_TEST, max: 4 }); composed = createCanonicalApp(pool, config); });
   afterAll(async () => { await pool?.end(); });
+
+  it("requires a complete identity and an explicit public audience even on legacy incomplete accounts", async () => {
+    const owner = await persona();
+    const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const patch = (input: object) => request(composed.app).patch("/api/explorers/v1/account")
+      .set("cookie", owner.cookie).set("origin", config.baseURL).send(input);
+    for (const missing of [{ handle: null }, { displayName: "   " }, { accountType: null }]) {
+      const invalid = await patch({ expectedRevision: 1, publicProfile: true, handle, displayName: "Maya", ...missing });
+      expect(invalid.status).toBe(422);
+    }
+    // Before private provisioning, an unfinished workspace could still have the old default flag.
+    await pool.query("UPDATE creator_accounts SET public_profile=true WHERE id=$1", [owner.accountId]);
+    const saved = await patch({ expectedRevision: 1, handle, displayName: "Maya", accountType: "Personal", onboardingStatus: "complete" });
+    expect(saved.status).toBe(200);
+    expect(saved.body.account.publicProfile).toBe(false);
+    expect((await request(composed.app).get(`/api/explorers/v1/profiles/${handle}`)).status).toBe(404);
+    const published = await patch({ expectedRevision: 2, publicProfile: true });
+    expect(published.status).toBe(200);
+    expect((await request(composed.app).get(`/api/explorers/v1/profiles/${handle}`)).status).toBe(200);
+  });
+
+  it("publishes without optional profile details and keeps the same profile across account type edits", async () => {
+    const owner = await persona();
+    const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+    const patch = (input: object) => request(composed.app).patch("/api/explorers/v1/account")
+      .set("cookie", owner.cookie).set("origin", config.baseURL).send(input);
+    const released = await patch({ expectedRevision: 1, handle, displayName: "Maya", accountType: "Personal", publicProfile: true });
+    expect(released.status).toBe(200);
+    expect(released.body.account).toMatchObject({ onboardingStatus: "complete", mobileNumber: null, publicProfile: true });
+    let revision = 2;
+    for (const accountType of ["Creator", "Business", "Personal"]) {
+      const saved = await patch({ expectedRevision: revision++, accountType });
+      expect(saved.status).toBe(200);
+      expect(saved.body.account).toMatchObject({ id: owner.accountId, accountType, handle, publicProfile: true });
+      expect((await request(composed.app).get(`/api/explorers/v1/profiles/${handle}`)).status).toBe(200);
+    }
+  });
 
   it("round-trips editable fields and rejects a stale revision", async () => {
     const owner = await persona();
@@ -117,7 +156,7 @@ describe("canonical profile", () => {
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
       .set("origin", config.baseURL).send({ expectedRevision: 1, handle, displayName: "Public", accountType: "Creator",
-        mobileNumber: "+12025550123", mobileNumberVisible: false, onboardingStatus: "complete" });
+        mobileNumber: "+12025550123", mobileNumberVisible: false, onboardingStatus: "complete", publicProfile: true });
     expect(saved.status).toBe(200);
     const publicView = await request(composed.app).get(`/api/explorers/v1/profiles/${handle}`);
     expect(publicView.status).toBe(200);
@@ -129,7 +168,7 @@ describe("canonical profile", () => {
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const saved = await request(composed.app).patch("/api/explorers/v1/account")
       .set("cookie", owner.cookie).set("origin", config.baseURL).send({ expectedRevision: 1,
-        handle, displayName: "Localized", accountType: "Creator", onboardingStatus: "complete",
+        handle, displayName: "Localized", accountType: "Creator", onboardingStatus: "complete", publicProfile: true,
         locale: "hi", bioPlain: "Hello", bioRich: { blocks: [{ text: "नमस्ते" }] },
         primaryAddress: { address: "Jaipur, India" }, additionalAddresses: [{ city: "Jaipur" }],
         publicAddress: { city: "Jaipur", country: "India" }, profilePlaceDetails: { placeId: "fixture" },
@@ -169,7 +208,7 @@ describe("canonical profile", () => {
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const saved = await request(composed.app).patch("/api/explorers/v1/account")
       .set("cookie", owner.cookie).set("origin", config.baseURL).send({ expectedRevision: 1,
-        handle, displayName: "Feed", accountType: "Creator", onboardingStatus: "complete",
+        handle, displayName: "Feed", accountType: "Creator", onboardingStatus: "complete", publicProfile: true,
         feedItems: [{ mediaId: id, externalUrl: null, source: "manual", type: "image", caption: null, details: { width: 100 } }] });
     expect(saved.status).toBe(200);
     expect(saved.body.account.feedItems).toMatchObject([{ mediaId: id, details: { width: 100 } }]);

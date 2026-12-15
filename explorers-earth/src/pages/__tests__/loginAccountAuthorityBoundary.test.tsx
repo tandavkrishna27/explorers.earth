@@ -40,13 +40,14 @@ describe("Google login replaces the prior account authority centrally", () => {
     signInA();
     const fetcher = vi.fn(async (path: string) => path === "/api/auth/get-session"
       ? new Response(JSON.stringify({ user: { id: "user-b" }, session: { id: "session-b" } }), { status: 200 })
-      : new Response(JSON.stringify({ account: { id: "account-b", handle: "bravo", onboardingStatus: "complete", revision: 1 } }), { status: 200 }));
+      : path === "/api/explorers/v1/viewer" ? Response.json({ loginId: "user-b", publisherId: "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0", state: "publisher" })
+      : new Response(JSON.stringify({ account: { id: "0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0", handle: "bravo", onboardingStatus: "complete", revision: 1 } }), { status: 200 }));
     vi.stubGlobal("fetch", fetcher);
     mount("/google-auth/callback?access_token=legacy-strapi-jwt");
     await waitFor(() => expect(screen.getByText("Home")).toBeInTheDocument());
     // The verified session supplies the user subject; the canonical account id lives in
     // accountId, not in user.documentId, which is the user's own document id.
-    expect(useAuthStore.getState().accountId).toBe("account-b");
+    expect(useAuthStore.getState().accountId).toBe("0f1e2d3c-4b5a-4978-8796-a5b4c3d2e1f0");
     expect(useAuthStore.getState().user?.id).toBe("user-b");
     expect(useAuthStore.getState().user?.documentId).toBe("user-b");
     expect(useAuthStore.getState().token).toBeNull();

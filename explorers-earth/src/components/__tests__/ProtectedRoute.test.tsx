@@ -12,11 +12,12 @@ vi.mock("../../features/Profile/api/useCanonicalAccount", () => ({
 vi.mock("../EarthLoader", () => ({ EarthLoader: () => <div>LOADING</div>, BootSplash: () => <div>LOADING</div> }));
 vi.mock("../../hooks/useLogout", () => ({ useLogout: () => vi.fn() }));
 
-const signIn = () => useAuthStore.setState({ isAuthenticated: true, status: "active-complete",
+const signIn = () => useAuthStore.setState({ isAuthenticated: true, status: "active-complete", accountId: "account-a",
   user: { id: "user-a", documentId: "user-a", username: "google-name",
     email: "a@example.invalid", blocked: false }, token: "fixture" });
 const mount = (path = "/home") => render(<MemoryRouter initialEntries={[path]}><Routes>
   <Route element={<ProtectedRoute />}>
+    <Route path="/settings" element={<div>OWNER SETTINGS</div>} />
     <Route path="/home" element={<div>PROTECTED HOME</div>} />
     <Route path="/onboarding" element={<div>ONBOARDING PAGE</div>} />
   </Route>
@@ -55,11 +56,18 @@ describe("ProtectedRoute canonical onboarding gate", () => {
     expect(screen.getByText("PROTECTED HOME")).toBeInTheDocument();
   });
 
-  it("redirects an incomplete canonical account to onboarding", () => {
+  it("redirects an incomplete account to setup for owner-only settings", () => {
     query.current = { data: { id: "account-a", onboardingStatus: "incomplete" },
       isLoading: false, error: null, refetch: vi.fn() };
-    mount();
+    mount("/settings");
     expect(screen.getByText("ONBOARDING PAGE")).toBeInTheDocument();
+  });
+
+  it("does not expose tools if the account query returns a different publisher", () => {
+    query.current.data.id = "other-account";
+    mount();
+    expect(screen.queryByText("PROTECTED HOME")).toBeNull();
+    expect(screen.getByText("Try again")).toBeInTheDocument();
   });
 
   it("keeps failed owner reads in a recoverable retry state", () => {

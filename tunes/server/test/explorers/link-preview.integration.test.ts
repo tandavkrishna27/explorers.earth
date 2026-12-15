@@ -1,4 +1,5 @@
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import { createOwnerFixture } from "./ownerFixture";
 import {readFileSync} from 'node:fs';import {mkdtemp,rm} from 'node:fs/promises';
 import {createServer,type Server} from 'node:http';import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';import {join} from 'node:path';
@@ -36,7 +37,7 @@ beforeAll(async()=>{
  app=createCanonicalApp(admin,config,{mediaStorage:storage,linkPreviewService});
 });
 afterAll(async()=>{await admin?.end();await new Promise(r=>server?.close(r));if(root)await rm(root,{recursive:true,force:true});});
-async function persona(){const userId='link-preview-'+randomUUID();await admin.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Link owner',$2)",[userId,userId+'@example.invalid']);await admin.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),'google-'+userId,userId]);const context=await app.auth.$context,session=await context.internalAdapter.createSession(userId,false);const cookie=`${context.authCookies.sessionToken.name}=${session.token}.${createHmac('sha256',config.secret).update(session.token).digest('base64')}`;const me=await request(app.app).get('/api/explorers/v1/me').set('cookie',cookie);expect(me.status).toBe(200);return {userId,accountId:me.body.account.id as string,cookie};}
+function persona() { return createOwnerFixture(admin, app, config.secret, "link-preview"); }
 const post=(owner:{cookie:string},path:string,body:object,key?:string)=>{const r=request(app.app).post('/api/explorers/v1/catalog'+path).set('cookie',owner.cookie).set('origin',config.baseURL);return (key?r.set('Idempotency-Key',key):r).send(body);};
 
 it('prefills a product from a pasted link',async()=>{

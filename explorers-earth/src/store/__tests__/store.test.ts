@@ -108,6 +108,17 @@ describe('useAuthStore', () => {
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
   });
 
+  it("only finishes setup for the owner who started it", () => {
+    const store = useAuthStore.getState();
+    const generation = store.beginVerification();
+    store.acceptVerified(generation, { userId: "a", id: "publisher", email: "", username: "", onboardingStatus: "incomplete", revision: 1 });
+    store.markOnboarded(generation, "alice");
+    expect(useAuthStore.getState()).toMatchObject({ status: "active-complete", user: { username: "alice" } });
+    store.login(initialData);
+    store.markOnboarded(generation, "previous-owner");
+    expect(useAuthStore.getState().user?.username).toBe(initialData.username);
+  });
+
   it('signs this tab out when another tab announces a logout, once per event', () => {
     // Regression: the Music session boundary carried this until P3-4 removed it, after
     // which a receiving tab kept rendering owner pages on a revoked session.

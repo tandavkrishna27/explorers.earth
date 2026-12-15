@@ -15,7 +15,7 @@ import SnapchatIcon from "../../../assets/icons/SnapchatIcon";
 import { BriefcaseBusiness, Images, Palette, Share2, UserRound } from "lucide-react";
 import type { FormSection } from "../components/ProfileForm";
 
-type Translate = (key: string) => string;
+type Translate = (key: string, options?: { defaultValue: string }) => string;
 
 export const getProfileFields = (t: Translate): FormSection[] => [
   {
@@ -43,7 +43,7 @@ export const getProfileFields = (t: Translate): FormSection[] => [
         name: "primaryAddressCombined",
         label: t("dashboard.profile.publicProfile.fields.primaryAddress"),
         type: "primaryAddressCombined",
-        isRequired: true,
+        isRequired: false,
       },
     ],
   },
@@ -225,6 +225,16 @@ export const getAccountSettingsFields = (t: Translate): FormSection[] => [
           t("dashboard.profile.publicProfile.accountTypes.personal"),
           t("dashboard.profile.publicProfile.accountTypes.creator"),
           t("dashboard.profile.publicProfile.accountTypes.business"),
+        ],
+      },
+      {
+        name: "audience",
+        label: t("dashboard.profile.account.audience.label", { defaultValue: "Profile audience" }),
+        type: "radio",
+        options: ["private", "public"],
+        optionLabels: [
+          t("dashboard.profile.account.audience.private", { defaultValue: "Private" }),
+          t("dashboard.profile.account.audience.public", { defaultValue: "Public" }),
         ],
       },
     ],

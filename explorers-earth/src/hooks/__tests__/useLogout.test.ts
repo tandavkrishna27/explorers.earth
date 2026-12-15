@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useApolloClient } from "@apollo/client";
 import { useNavigate } from "react-router-dom";
@@ -27,13 +27,17 @@ describe("useLogout", () => {
 
   it("clears the Apollo cache, clears storage, and redirects to /login", async () => {
     localStorage.setItem("qrtoken", "jwt");
+    sessionStorage.setItem("explorers-return-intent", "private-route");
+    queryClient.setQueryData(["saved", "user"], { private: true });
     const { result } = renderHook(() => useLogout());
 
-    await result.current();
+    await act(async () => result.current());
 
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
     expect(mockClearStore).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem("qrtoken")).toBeNull();
+    expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
+    expect(queryClient.getQueryData(["saved", "user"])).toBeUndefined();
     expect(mockNavigate).toHaveBeenCalledWith("/login");
   });
 
@@ -41,7 +45,7 @@ describe("useLogout", () => {
     mockClearStore.mockRejectedValueOnce(new Error("cache boom"));
     const { result } = renderHook(() => useLogout());
 
-    await result.current();
+    await act(async () => result.current());
 
     expect(mockClearStore).toHaveBeenCalledTimes(1);
     expect(mockNavigate).toHaveBeenCalledWith("/login");
@@ -51,9 +55,10 @@ describe("useLogout", () => {
     localStorage.setItem("theme-storage", "dark");
     useAuthStore.getState().login({ id: "A", documentId: "A", username: "A", email: "a@example.invalid", blocked: false, token: "legacy" });
     const { result } = renderHook(() => useLogout());
-    const pending = result.current();
+    let pending!: Promise<void>;
+    act(() => { pending = result.current(); });
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
-    await pending;
+    await act(() => pending);
     expect(fetch).toHaveBeenCalledWith("/api/auth/sign-out", expect.objectContaining({ method: "POST", credentials: "include" }));
     expect(localStorage.getItem("theme-storage")).toBe("dark");
   });
@@ -62,7 +67,7 @@ describe("useLogout", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 503 })));
     useAuthStore.getState().login({ id: "A", documentId: "A", username: "A", email: "a@example.invalid", blocked: false, token: "legacy" });
     const { result } = renderHook(() => useLogout());
-    await result.current();
+    await act(async () => result.current());
     expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, status: "signed-out", logoutError: true });
     expect(localStorage.getItem("explorers-logout-pending")).toBe(useAuthStore.getState().logoutAttemptId);
   });

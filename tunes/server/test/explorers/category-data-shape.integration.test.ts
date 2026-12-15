@@ -1,5 +1,6 @@
 import pg from 'pg';import request from 'supertest';import {afterAll,beforeAll,expect,it} from 'vitest';
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import { createOwnerFixture } from "./ownerFixture";
 import {createCanonicalApp} from '../../auth/canonicalApp';import {resolveExplorersAuthConfig} from '../../auth/betterAuth';
 
 /** 0068 (DS-04, DS-14, Apps one link, Games developer). Additive only; nothing dropped. */
@@ -8,7 +9,7 @@ let admin:pg.Pool,app:ReturnType<typeof createCanonicalApp>;
 beforeAll(()=>{admin=new pg.Pool({connectionString:process.env.DATABASE_URL_TEST,max:4});app=createCanonicalApp(admin,config);});
 afterAll(async()=>{await admin?.end();});
 // Helpers follow game-details.integration.test.ts:14-21, generalised over the category.
-async function persona(){const userId='data-shape-'+randomUUID();await admin.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Data shape owner',$2)",[userId,userId+'@example.invalid']);await admin.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),'google-'+userId,userId]);const context=await app.auth.$context,session=await context.internalAdapter.createSession(userId,false);const cookie=`${context.authCookies.sessionToken.name}=${session.token}.${createHmac('sha256',config.secret).update(session.token).digest('base64')}`;const me=await request(app.app).get('/api/explorers/v1/me').set('cookie',cookie);expect(me.status).toBe(200);return {userId,accountId:me.body.account.id as string,cookie};}
+function persona() { return createOwnerFixture(admin, app, config.secret, "data-shape"); }
 function command(owner:{cookie:string},method:'post'|'patch',path:string,body:object,key=randomUUID()){return request(app.app)[method]('/api/explorers/v1'+path).set('cookie',owner.cookie).set('origin',config.baseURL).set('Idempotency-Key',key).send(body);}
 async function list(a:{cookie:string},category:string){const reply=await command(a,'post','/collections',{category,title:category,slug:category+'-'+randomUUID(),visibility:'private',publicationState:'draft'});expect(reply.status,JSON.stringify(reply.body)).toBe(201);return reply.body.collection;}
 async function manual(a:{cookie:string},category:string,details:object){const reply=await command(a,'post','/entities/resolve',{kind:'manual',category,details});expect(reply.status,JSON.stringify(reply.body)).toBe(200);return reply.body.entity;}

@@ -1,4 +1,5 @@
 import { BrowserContext } from '@playwright/test';
+import { canonicalAccountFixture } from '../../src/test/canonicalAccountFixture';
 
 interface MockAuthenticationOptions {
   token?: string;
@@ -43,6 +44,16 @@ export async function setupMockAuthentication(context: BrowserContext, options: 
       body: JSON.stringify(signedOut
         ? null
         : { user: { id: user.documentId, email: user.email }, session: { id: SESSION_ID } }),
+    });
+  });
+
+  await context.route('**/api/explorers/v1/viewer', route => {
+    if (route.request().method() !== 'GET' || new URL(route.request().url()).hostname !== cookieDomain)
+      return route.abort('blockedbyclient');
+    return route.fulfill({
+      status: signedOut ? 401 : 200,
+      json: signedOut ? { error: { code: 'UNAUTHENTICATED' } }
+        : { loginId: user.documentId, publisherId: canonicalAccountFixture().id, state: 'publisher' },
     });
   });
 

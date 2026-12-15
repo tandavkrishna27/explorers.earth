@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { explorersApiClient } from '../../../lib/explorersApiClient';
 import useAuthStore from '../../../store/store';
@@ -58,7 +58,11 @@ describe('canonical navigation API',()=>{
  });
 });
 describe('canonical navigation account through the shared query',()=>{
- afterEach(()=>{vi.restoreAllMocks();});
+ beforeEach(()=>{
+  useAuthStore.setState({isAuthenticated:true,accountId:origin.accountDocumentId,
+   user:{id:origin.userDocumentId,documentId:origin.userDocumentId,username:'owner',email:'',blocked:false}});
+ });
+ afterEach(()=>{vi.restoreAllMocks();useAuthStore.getState().logout();});
  const accounts=(client:QueryClient)=>({client,identity:()=>({identityKey:'auth-user-17',generation:useAuthStore.getState().generation})});
  it('reads the account the page already loaded without another /me',async()=>{
   const getMyProfile=vi.spyOn(explorersApiClient,'getMyProfile').mockResolvedValue(account());

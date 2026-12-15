@@ -1,9 +1,10 @@
 import {assertFixtureOrigin} from './proxy-fixture-authority.mjs';
 import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 
 type Persona = { userId: string; cookie: string; handle: string };
-type Fixture = { origin: string; personas: { ownerA: Persona; ownerB: Persona; ownerC: Persona }; recoveryProof: string };
+type Fixture = { origin: string; personas: { ownerA: Persona; ownerB: Persona; ownerC: Persona; viewer: Persona }; recoveryProof: string };
 const fixturePath = process.env.AUTH_E2E_FIXTURE_PATH;
 if (!fixturePath)
   throw new Error('Auth E2E requires the owned loopback fixture runner');
@@ -26,7 +27,7 @@ async function localOnly(page: Page) {
   });
 }
 
-test('stale local auth never opens a private deep link; public login remains reachable', async ({ page }) => {
+test('stale local auth never opens a private deep link; public login remains reachable', async ({ page, context }) => {
   await localOnly(page);
   await page.addInitScript(() => localStorage.setItem('auth-storage', JSON.stringify({ state: {
     isAuthenticated: true, token: 'old-strapi-token', user: { documentId: 'old-account' },
@@ -37,6 +38,28 @@ test('stale local auth never opens a private deep link; public login remains rea
   expect(await page.evaluate(() => localStorage.getItem('qrtoken'))).toBeNull();
   await page.reload();
   await expect(page.getByRole('button', { name: /Google/i }).first()).toBeVisible();
+  const api = fixture.origin + '/api/explorers/v1';
+  expect((await page.request.get(api + '/viewer')).status()).toBe(401);
+  const { viewer } = fixture.personas;
+  await browserSession(context, viewer);
+  const identity = { loginId: viewer.userId, state: 'viewer', publisherId: null };
+  expect(await (await page.request.get(api + '/viewer')).json()).toEqual(identity);
+  const legacy = await page.request.get(api + '/me');
+  expect(legacy.status()).toBe(409);
+  expect((await legacy.json()).error.code).toBe('PUBLISHER_REQUIRED');
+  expect(await (await page.request.get(api + '/viewer')).json()).toEqual(identity);
+  const created = await page.request.post(api + '/publisher', {
+    headers: { Origin: fixture.origin, 'Idempotency-Key': randomUUID() }, data: { intent: 'publish' },
+  });
+  expect(created.status()).toBe(200);
+  const { account } = await created.json();
+  expect(account).toMatchObject({ onboardingStatus: 'incomplete', accountType: 'Personal', publicProfile: false });
+  const me = await page.request.get(api + '/me');
+  expect(me.status()).toBe(200);
+  expect((await me.json()).account.id).toBe(account.id);
+  expect(await (await page.request.get(api + '/viewer')).json()).toEqual({
+    loginId: viewer.userId, publisherId: account.id, state: 'publisher',
+  });
 });
 
 test('failed Google start returns the routed login form with a retryable error', async ({ page }) => {

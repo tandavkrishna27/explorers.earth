@@ -1,5 +1,6 @@
 import {PublicContentService} from '../../application/publicContent';
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import { createOwnerFixture } from "./ownerFixture";
 import pg from 'pg';import request from 'supertest';import {beforeAll,afterAll,it,expect,vi} from 'vitest';
 import {createCanonicalApp} from '../../auth/canonicalApp';import {resolveExplorersAuthConfig} from '../../auth/betterAuth';
 import {MovieCatalog} from '../../services/movieCatalog';import {authorizeOperation} from '../../application/authorization';
@@ -8,15 +9,7 @@ let pool:pg.Pool,composed:ReturnType<typeof createCanonicalApp>;
 const upstream=vi.fn(async(url:URL)=>{if(url.pathname.includes('/search/'))return new Response(JSON.stringify({page:Number(url.searchParams.get('page')),total_pages:1,total_results:1,results:[{id:42,title:'Fixture movie',name:'Fixture show',poster_path:null,release_date:null,first_air_date:null}]}));const kind=url.pathname.includes('/tv/')?'tv':'movie';const id=Number(url.pathname.split('/')[3]);return new Response(JSON.stringify(url.pathname.endsWith('/watch/providers')?{id,results:{US:{link:'https://www.themoviedb.org/movie/42/watch',flatrate:[{provider_id:id===43?2:1,provider_name:'Fixture',logo_path:null,display_priority:0}]}}}:{id,title:'Fixture movie',name:'Fixture show',original_title:'Original',original_name:'Original',poster_path:null,backdrop_path:null,release_date:null,first_air_date:null,genres:[{id:id===900001?999998:999999,name:'Deterministic fixture genre'}],runtime:0,episode_run_time:[0],vote_average:0,overview:null,number_of_seasons:kind==='tv'?0:undefined,credits:{cast:[],crew:[]}}));});
 beforeAll(()=>{pool=new pg.Pool({connectionString:process.env.DATABASE_URL_TEST,max:4});const movies=new MovieCatalog({accessToken:'deterministic-only',fetch:upstream as any,authorize:a=>authorizeOperation(pool,a,'entities:resolve',a.accountId)});composed=createCanonicalApp(pool,config,{movieCatalog:movies});});
 afterAll(async()=>{await pool.end();});
-async function persona() {
-  const userId=`recommendation-${randomUUID()}`;
-  await pool.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Owner',$2)",[userId,`${userId}@example.invalid`]);
-  await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",[randomUUID(),`google-${userId}`,userId]);
-  const context=await composed.auth.$context, session=await context.internalAdapter.createSession(userId,false);
-  const cookie=`${context.authCookies.sessionToken.name}=${session.token}.${createHmac('sha256',config.secret).update(session.token).digest('base64')}`;
-  const me=await request(composed.app).get('/api/explorers/v1/me').set('cookie',cookie); expect(me.status).toBe(200);
-  return {userId,accountId:me.body.account.id as string,cookie,sessionId:session.id};
-}
+function persona() { return createOwnerFixture(pool, composed, config.secret, "recommendation"); }
 function command(owner:{cookie:string},method:'post'|'patch'|'delete',path:string,body:object,key:string=randomUUID()) {
   return request(composed.app)[method](`/api/explorers/v1${path}`).set('cookie',owner.cookie).set('origin',config.baseURL).set('Idempotency-Key',key).send(body);
 }

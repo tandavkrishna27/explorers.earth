@@ -8,6 +8,7 @@ export interface ExplorerAccountCandidate {
   documentId?: unknown;
   Account_Name?: unknown;
   Account_Type?: unknown;
+  onboardingStatus?: unknown;
   mobile_number?: unknown;
 }
 
@@ -51,7 +52,10 @@ export function selectExplorerAccountState(
     typeof account.documentId === "string" && account.documentId.length > 0
     && typeof account.Account_Name === "string" && account.Account_Name.trim().length > 0
     && typeof account.Account_Type === "string" && account.Account_Type.trim().length > 0
-    && typeof account.mobile_number === "string" && account.mobile_number.trim().length > 0,
+    // Legacy candidates have no completion flag. A canonical owner never needs to supply a phone.
+    && (account.onboardingStatus === undefined
+      ? typeof account.mobile_number === "string" && account.mobile_number.trim().length > 0
+      : account.onboardingStatus === "complete"),
   );
   if (complete.length === 1) return { kind: "selected", account: { documentId: complete[0].documentId as string } };
   if (complete.length > 1) return { kind: "ambiguous" };

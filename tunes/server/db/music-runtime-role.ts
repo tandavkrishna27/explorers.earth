@@ -25,7 +25,7 @@ const phase1OwnerOnlyFunctions = [
   "phase1_default_policy()",
   "retire_phase1_commands(integer)",
 ];
-const phase1Completion = "complete_phase1_command(uuid,uuid,bigint)";
+const phase1RuntimeFunctions = ["complete_phase1_command(uuid,uuid,bigint)", "phase1_claim_state(text,text)"];
 const expectedRuntimeTables = [
   "access_grants",
   "account_category_content_state",
@@ -284,6 +284,7 @@ const expectedRuntimeFunctions = [
   "lock_taxonomy_tree()",
   "music_compact_publication_operations(integer)",
   "music_lookup_publication_operation_archive(integer,text)",
+  "phase1_claim_state(text,text)",
   "phase1_default_policy()",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",
@@ -1155,7 +1156,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       UNION ALL
       SELECT acl.grantee,acl.is_grantable,
         procedure.oid::regprocedure::text=ANY($4::text[]) AND acl.grantee<>procedure.proowner,
-        procedure.oid::regprocedure::text=$5 AND acl.privilege_type='EXECUTE'
+        procedure.oid::regprocedure::text=ANY($5::text[]) AND acl.privilege_type='EXECUTE'
       FROM pg_proc procedure
         JOIN pg_namespace namespace ON namespace.oid=procedure.pronamespace
         CROSS JOIN LATERAL aclexplode(COALESCE(procedure.proacl,acldefault('f',procedure.proowner))) acl
@@ -1166,7 +1167,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         OR (grants.phase1_nonowner AND (NOT grants.runtime_allowed
           OR grants.grantee IS DISTINCT FROM principals.capability_oid))`, [
     loginRole, capabilityRole, ["command_receipts", ...phase1StagedTables],
-    [phase1Completion, ...phase1OwnerOnlyFunctions], phase1Completion,
+    [...phase1RuntimeFunctions, ...phase1OwnerOnlyFunctions], phase1RuntimeFunctions,
   ])).rows[0]?.count ?? "1");
   if (unexpectedSources !== 0) throw new Error("runtime database privilege grant source is unsafe");
 

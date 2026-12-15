@@ -16,6 +16,17 @@ function response(){return {code:0,status(n:number){this.code=n;return this;},js
 async function dispatch(s:ReturnType<typeof setup>,req:any){const res=response(),next=vi.fn();await s.gate.beforeDispatch(req,res,next);return {res,next};}
 const p='/api/explorers/v1';
 describe('fixed Apps canonical admission',()=>{
+ it('allows only the same viewer read used during owner verification',async()=>{
+  const s=setup(),viewer=request('GET',p+'/viewer');
+  expect((await dispatch(s,viewer)).next).toHaveBeenCalledOnce();
+  expect(extractAppsCanonicalRequestLabel(s.gate,viewer)).toEqual({route:'viewer',method:'GET'});
+  expect(isAppsCanonicalReadTransport(s.gate,viewer)).toBe(false);
+  for(const req of [request('GET',p+'/viewer?accountId='+a),request('POST',p+'/viewer'),request('POST',p+'/publisher')]){
+   expect((await dispatch(s,req)).next).not.toHaveBeenCalled();
+  }
+  s.state.database='foreign';
+  expect((await dispatch(s,request('GET',p+'/viewer'))).next).not.toHaveBeenCalled();
+ });
  it('admits only owned enrichment GETs as tracked read-only recommendation transports',async()=>{
   for(const endpoint of ['binding','suggestions','sources']){
    const s=setup(),req=request('GET',`${p}/recommendations/${r}/app-enrichment/${endpoint}`),result=await dispatch(s,req);

@@ -27,16 +27,28 @@ export class ProfileService {
     const parsed = updateAccountRequestSchema.safeParse(input);
     if (!parsed.success) throw new ProfileInputError("Invalid profile fields");
     const normalized = { ...parsed.data };
+    const completing = normalized.onboardingStatus === "complete";
+    const checkingPostalCodes = normalized.primaryAddress?.postalCode !== undefined ||
+      normalized.additionalAddresses?.some((a) => a.postalCode !== undefined);
+    // An incomplete legacy workspace may have public_profile=true by default. Only an
+    // explicit Public choice can activate it. Existing completed owners retain their audience.
+    const current = completing || normalized.publicProfile || typeof normalized.handle === "string" || checkingPostalCodes
+      ? await this.repository.get(actor.accountId) : undefined;
+    if (current && normalized.publicProfile === true) {
+      const identity = { ...current, ...normalized };
+      if (!identity.displayName?.trim() || !identity.handle?.trim() || !identity.accountType)
+        throw new ProfileInputError("A public profile needs a display name, username and account type");
+      normalized.onboardingStatus = "complete";
+    } else if (completing && current?.onboardingStatus === "incomplete") {
+      normalized.publicProfile = false;
+    }
     if (typeof normalized.handle === "string") {
       normalized.handle = normalized.handle.toLowerCase();
       // Only a changed handle is held to the rules; an existing holder keeps saving (see handleViolationsOnSave).
-      const current = (await this.repository.get(actor.accountId)).handle;
-      if (handleViolationsOnSave(current, normalized.handle).length > 0) throw new ProfileInputError("Handle is unavailable");
+      if (handleViolationsOnSave(current?.handle, normalized.handle).length > 0) throw new ProfileInputError("Handle is unavailable");
     }
-    if (normalized.primaryAddress?.postalCode !== undefined || normalized.additionalAddresses?.some((a) => a.postalCode !== undefined)) {
-      const stored = await this.repository.get(actor.accountId);
-      if (newInvalidPostalCodes(normalized, stored).length > 0) throw new ProfileInputError("Invalid postal code");
-    }
+    if (checkingPostalCodes && current && newInvalidPostalCodes(normalized, current).length > 0)
+      throw new ProfileInputError("Invalid postal code");
     const { expectedRevision, ...editable } = normalized;
     let updated: AccountDto;
     try { updated = accountDtoSchema.parse(await this.repository.update(actor.accountId, editable, expectedRevision)); }
@@ -48,7 +60,7 @@ export class ProfileService {
       throw error;
     }
     // WP11: onboarding has committed; first-visit samples are seeded after it, never inside it.
-    if (editable.onboardingStatus === "complete") await this.seedSamples(updated);
+    if (completing) await this.seedSamples(updated);
     return updated;
   }
 

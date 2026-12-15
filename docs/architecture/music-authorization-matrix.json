@@ -4376,6 +4376,50 @@
       }
     },
     {
+      "method": "GET",
+      "path": "/api/explorers/v1/viewer",
+      "source": "tunes/server/routes/phase1Identity.ts",
+      "decision": "explorers-viewer",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": true,
+        "pendingDeletion": true,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true,
+      "flowAccess": {
+        "purpose": "own-signed-in-session-state",
+        "grantsApplicationAuthority": false
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/publisher",
+      "source": "tunes/server/routes/phase1Identity.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
       "method": "POST",
       "path": "/api/user/request-reactivation",
       "source": "tunes/server/routes/reactivationRoutes.ts",
