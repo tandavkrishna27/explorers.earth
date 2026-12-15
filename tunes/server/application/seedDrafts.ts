@@ -1,0 +1,75 @@
+import type { Pool } from "pg";
+import { z } from "zod/v3";
+import type { ClientContext, SeedRef, SeedWrite } from "../../shared/admin/seeding";
+
+export type { ClientContext } from "../../shared/admin/seeding";
+
+const uuid = z.string().uuid().toLowerCase();
+const client = z.object({
+  clientId: uuid,
+  environment: z.literal("test"),
+  scopes: z.array(z.string()).refine(scopes => scopes.includes("seed:write")),
+});
+const text = (limit: number) => z.string().trim().min(1).max(limit).refine(value => !value.includes("\0"));
+
+const source = z.object({
+  field: z.string().max(100).regex(/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*$/),
+  url: z.string().max(2048).regex(/^https:\/\/[^/?#@\s\\\x00-\x1f]+(?:[/?#][^\s\\\x00-\x1f]*)?$/i).refine(value => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  }),
+}).strict();
+
+const write = z.object({
+  requestKey: uuid,
+  runId: uuid,
+  externalKey: z.string().regex(/^[a-zA-Z0-9._:-]{1,160}$/),
+  expectedRevision: z.number().int().min(0).max(2147483646),
+  payload: z.object({
+    accountType: z.enum(["personal", "creator", "business"]),
+    name: text(120),
+    username: text(64).optional(),
+    bio: text(2000).optional(),
+    sources: z.array(source).min(1).max(32),
+  }).strict(),
+}).strict() satisfies z.ZodType<SeedWrite>;
+
+const failure = z.enum(["conflict", "forbidden", "invalid_input", "stale_record"]);
+const outcome = z.union([
+  z.object({ error: failure }).strict(),
+  z.object({ draftId: uuid, revision: z.number().int().positive().max(2147483647) }).strict(),
+]);
+
+export class SeedDraftError extends Error {
+  constructor(readonly code: z.infer<typeof failure> | "unavailable") {
+    super(code);
+    this.name = "SeedDraftError";
+  }
+}
+
+export function createSeedDrafts(pool: Pool) {
+  return {
+    async saveDraft(ctx: ClientContext, request: SeedWrite): Promise<SeedRef> {
+      const auth = client.safeParse(ctx);
+      if (process.env.NODE_ENV !== "test" || !auth.success) throw new SeedDraftError("forbidden");
+      const input = write.safeParse(request);
+      if (!input.success) throw new SeedDraftError("invalid_input");
+
+      let result: unknown;
+      try {
+        const { rows } = await pool.query<{ result: unknown }>(
+          "SELECT ops.save_seed_draft($1::uuid,$2::jsonb) AS result",
+          [auth.data.clientId, JSON.stringify(input.data)],
+        );
+        if (rows.length === 1) result = rows[0].result;
+      } catch {
+        throw new SeedDraftError("unavailable");
+      }
+      const parsed = outcome.safeParse(result);
+      if (!parsed.success) throw new SeedDraftError("unavailable");
+      if ("error" in parsed.data) throw new SeedDraftError(parsed.data.error);
+      return parsed.data;
+    },
+  };
+}

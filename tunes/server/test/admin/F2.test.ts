@@ -32,12 +32,12 @@ describe("F2 private inventory", () => {
       expect(() => validatePrivateInventory({ ...data, privateSqlTables: ["ops.untracked"] }, ["users", "requests"])).toThrow(/private inventory/);
     } finally { rmSync(root, {recursive: true, force: true}); }
   });
-  it("pins 18 private tables separately from 107 creator tables", async () => {
-    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0080_super_admin_moderation");
+  it("pins 25 private tables separately from 107 creator tables", async () => {
+    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0081_super_admin_seeding");
     const { adminTables } = await import("../../../deployment/admin-schema.mjs");
     const data = inventoryRuntimeTables(resolve(import.meta.dirname, "../../../.."));
     expect(data.applicationTables.some(name => name === "ops" || name.startsWith("ops."))).toBe(false);
-    expect(adminTables(EXPECTED_MUSIC_MIGRATION_ID)).toHaveLength(18);
+    expect(adminTables(EXPECTED_MUSIC_MIGRATION_ID)).toHaveLength(25);
     expect(adminTables("0071_explorers_samples")).toEqual([]);
     validatePrivateInventory(data, adminTables(EXPECTED_MUSIC_MIGRATION_ID));
   });

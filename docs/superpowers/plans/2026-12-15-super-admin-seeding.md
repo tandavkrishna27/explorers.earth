@@ -30,12 +30,16 @@
 
 ### SEED1 · Private drafts and run history
 
-**Files:** Create tunes/shared/admin/seeding.ts, tunes/server/application/seedDrafts.ts, the next tunes/migrations/NNNN_super_admin_seeding.sql and tunes/server/test/admin/seedDrafts.integration.test.ts.
+**Files:** Create tunes/shared/admin/seeding.ts, tunes/server/application/seedDrafts.ts, the next tunes/migrations/0081_super_admin_seeding.sql and tunes/server/test/admin/seedDrafts.integration.test.ts.
 
-- [ ] Write replay, changed payload, stale revision, concurrent submission and permission tests. Run `npm --prefix tunes run test:admin-db -- server/test/admin/seedDrafts.integration.test.ts` and confirm no draft command exists.
-- [ ] Define SeedRef = {draftId:string, revision:number}, ClientContext from authenticated client and scope, and saveDraft(ctx:ClientContext, request:SeedWrite):Promise<SeedRef>. SeedWrite carries requestKey, runId, externalKey, expectedRevision and validated payload. Enforce unique client plus request key and compare payload digest. A matching retry returns the saved receipt. Changed payload or stale revision returns conflict.
-- [ ] Store restricted clients, runs, per-item receipts, drafts, immutable editions, field sources and review events under ops. Distinguish draft, submitted, changes requested, approved, published, withdrawn and frozen. Keep stable account origin apart from mutable ownership. No draft may create an auth user, membership, starter content or public result.
-- [ ] Rerun the suite, F2 and F3. Expect one revision per logical submission, zero guest reads and no direct table grants. Commit the draft boundary.
+- [x] Write replay, changed payload, stale revision, concurrent submission and permission tests. Run `npm --prefix tunes run test:admin-db -- server/test/admin/seedDrafts.integration.test.ts` and confirm no draft command exists.
+- [x] Define SeedRef = {draftId:string, revision:number}, ClientContext from authenticated client and scope, and saveDraft(ctx:ClientContext, request:SeedWrite):Promise<SeedRef>. SeedWrite carries requestKey, runId, externalKey, expectedRevision and validated payload. Enforce unique client plus request key and compare payload digest. A matching retry returns the saved receipt. Changed payload or stale revision returns conflict.
+- [x] Store restricted clients, runs, per-item receipts, drafts, immutable editions, field sources and review events under ops. Distinguish draft, submitted, changes requested, approved, published, withdrawn and frozen. Keep stable account origin apart from mutable ownership. No draft may create an auth user, membership, starter content or public result.
+- [x] Rerun the suite, F2 and F3. Expect one revision per logical submission, zero guest reads and no direct table grants. Commit the draft boundary.
+
+**Verified locally on 15 December 2026.** 1,003 selected unit and contract checks, 37 draft, migration and privilege checks, and six backup and recovery checks passed. The synthetic restore preserved the draft, its source and receipt. The server type baseline remained at 137 existing diagnostics. No routes or public accounts were added.
+
+**Boundary for SEED4.** The test-only service uses caller privileges. Only the disposable fixture owner exercises the write in integration tests. Never give an MCP process the migrator connection. Add a dedicated, narrowly authorized command and client binding with expiry and revocation before connecting a transport. Keep failed attempts separate from successful draft receipts. A changed published profile requires a separate proposed edition in SEED5, never a direct edit of a published row.
 
 ### SEED2 · Profile identity and duplicate review
 

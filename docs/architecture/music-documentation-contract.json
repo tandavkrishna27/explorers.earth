@@ -109,7 +109,8 @@
     "0077_super_admin_visibility",
     "0078_super_admin_reviews",
     "0079_super_admin_decisions",
-    "0080_super_admin_moderation"
+    "0080_super_admin_moderation",
+    "0081_super_admin_seeding"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",
