@@ -31,6 +31,8 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
   const [zoom, setZoom] = useState(1);
   // initalisng the useRef for triggering the input and to avoid the re-renders
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const selection = useRef(0);
+  const processing = useRef<number | null>(null);
   // handling the main crop modal
   const [showCropModal, setShowCropModal] = useState(false);
 
@@ -49,39 +51,54 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
     if (file) {
       const validationError = validateCanonicalImage(file);
       if (validationError) { toast.error(validationError); event.target.value = ""; return; }
+      event.target.value = '';
+      const current = ++selection.current;
+      setCroppedArea(null);
+      setZoom(1);
+      setCrop({ x: 0, y: 0 });
       // Initalising the File Reader to handle the uploaded File
       const reader = new FileReader();
       reader.onload = () => {
+        if (selection.current !== current) return;
         setSelectedImage(reader.result as string);
         // Open the modal when an image is selected
         setShowCropModal(true);
         onCropModalStateChange?.(true);
       };
+      reader.onerror = () => { if (selection.current === current) toast.error(t('toast.error.errorCroppingImage')); };
       reader.readAsDataURL(file);
     }
   };
 
   // handling the cropping part
   const handleCropComplete = async () => {
+    const current = selection.current;
+    if (!selectedImage || !croppedArea || processing.current === current) return;
+    processing.current = current;
     try {
-      // edge case
-      if (!selectedImage || !croppedArea) return;
       const croppedImage = await getCroppedImg(selectedImage, croppedArea);
+      if (selection.current !== current) return;
+      if (!croppedImage) throw new Error("Crop unavailable");
+      const error = validateCanonicalImage(croppedImage);
+      if (error) { toast.error(error); return; }
       // Close the modal
       setShowCropModal(false);
       onCropModalStateChange?.(false);
       // Clear the selected image
       setSelectedImage(null);
       // Pass the cropped image to the parent component
-      onFileUpload?.(croppedImage as File);
+      onFileUpload?.(croppedImage);
     } catch (error) {
-      // notification for handling the error
+      if (selection.current !== current) return;
       toast.error(t("toast.error.errorCroppingImage"));
       console.error("Error cropping image:", error);
+    } finally {
+      if (processing.current === current) processing.current = null;
     }
   };
 
   const handleCancel = () => {
+    selection.current++;
     setShowCropModal(false);
     onCropModalStateChange?.(false);
     setSelectedImage(null);
@@ -127,6 +144,7 @@ const ImageUpload: React.FC<ImageUploadProps> = ({
               />
             </div>
           )}
+          <p className="mt-2 text-sm">JPEG, PNG, WebP or GIF · Up to 5 MB</p>
           <div className="mt-4 flex justify-end gap-2">
             <Button
               btnText="Cancel "

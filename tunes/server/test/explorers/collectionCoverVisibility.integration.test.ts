@@ -100,7 +100,7 @@ async function positive(media: Asset, cookie?: string) {
   const response = cookie ? await request(composed.app).get(media.url).set("cookie", cookie) : await request(composed.app).get(media.url);
   expect(response.status).toBe(200);
   expect(response.body).toEqual(png);
-  expect(response.headers["cache-control"]).toBe(cookie ? "no-store" : "public, no-cache");
+  expect(response.headers["cache-control"]).toBe(cookie ? "private, no-store" : "public, no-cache");
   expect(response.headers.etag).toBe(`"${createHash("sha256").update(png).digest("hex")}"`);
   return response.headers.etag as string;
 }

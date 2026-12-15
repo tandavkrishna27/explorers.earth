@@ -18,18 +18,7 @@ export async function runMediaCleanupMaintenance(pool: Pool, storage: ObjectStor
   const media = new MediaService(pool, storage);
   let visited = 0;
   for (const accountId of accounts) {
-    const gate = await pool.connect();
-    let locked = false;
-    try {
-      locked = (await gate.query<{ locked: boolean }>(
-        "SELECT pg_try_advisory_lock(44024,hashtext($1)) AS locked", [accountId])).rows[0]?.locked === true;
-      if (!locked) continue;
-      await media.retryPendingDeletes(accountId);
-      visited += 1;
-    } finally {
-      if (locked) await gate.query("SELECT pg_advisory_unlock(44024,hashtext($1))", [accountId]).catch(() => undefined);
-      gate.release();
-    }
+    if (await media.retryPendingDeletes(accountId)) visited += 1;
   }
   return visited;
 }

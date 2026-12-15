@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import { DeleteObjectCommand, GetObjectCommand, ListObjectVersionsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { describe, expect, it, vi } from "vitest";
 import { resolveObjectStorage, S3ObjectStorage } from "../services/objectStorage";
@@ -46,7 +47,7 @@ describe("private environment-selected media storage", () => {
   });
 });
 it('rechecks publication after bytes arrive before returning anonymous media',async()=>{
- const record={id:'22222222-2222-4222-8222-222222222222',account_id:'11111111-1111-4111-8111-111111111111',status:'ready',purpose:'recommendation',storage_environment:'qa',object_key:key,mime_type:'image/png',byte_size:'8',alternative_text:null,caption:null,storage_version_id:null,content_sha256:Buffer.alloc(32)};
+ const record={id:'22222222-2222-4222-8222-222222222222',account_id:'11111111-1111-4111-8111-111111111111',status:'ready',purpose:'recommendation',storage_environment:'qa',object_key:key,mime_type:'image/png',byte_size:'8',alternative_text:null,caption:null,storage_version_id:null,content_sha256:createHash("sha256").update(Buffer.alloc(8)).digest()};
  const find=vi.spyOn(MediaRepository.prototype,'find').mockResolvedValue(record);
  let visible=true;const isPublic=vi.spyOn(MediaRepository.prototype,'isPublicAttachment').mockImplementation(async()=>visible);
  const service=new MediaService({} as Pool,{environment:'qa',put:async()=>undefined,get:async()=>{visible=false;return Buffer.alloc(8);},delete:async()=>undefined});

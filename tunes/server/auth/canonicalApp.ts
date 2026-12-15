@@ -120,7 +120,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   setupExplorersPlacesRoutes(app,pool,auth,options.placesNearby??new PlacesNearbyService({googleApiKey:process.env.GOOGLE_PLACES_API_KEY}));
   setupExplorersPublicContentRoutes(app, pool, config.secret,instrument?.routerFactory);
   setupExplorersLifecycleRoutes(app, pool, auth, config);
-  setupExplorersMediaRoutes(app, pool, auth, config, new MediaService(pool, options.mediaStorage),admission?.beforeMediaCommand);
+  setupExplorersMediaRoutes(app, pool, auth, config, new MediaService(pool, options.mediaStorage),admission?.beforeMediaCommand,
+    undefined,undefined,undefined,options.accessRehearsal===true);
   // Privacy changes must be visible on the very next public request, including across app replicas.
   const publicProfiles = new PublicProfileService(new PostgresPublicProfileGateway(pool,config.secret), { ttlMs: 0 });
   setupExplorersPublicProfileRoutes(app, { shell: publicProfiles.shell.bind(publicProfiles),

@@ -211,6 +211,7 @@ jobs:
         run: >-
           npm --prefix tunes run test:phase1:sql --
           server/test/phase1/access.integration.test.ts
+          server/test/phase1/media.integration.test.ts
           server/test/phase1/accessPublic.integration.test.ts
           server/test/explorers-search.integration.test.ts
           server/test/explorers/guides.integration.test.ts

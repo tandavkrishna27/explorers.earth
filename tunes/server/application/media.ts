@@ -1,3 +1,7 @@
+import { permits, type Policy } from "./phase1/access";
+import type { CommandActor } from "./phase1/command";
+import { acquireLocks } from "./phase1/locks";
+import { lockContentCategories } from "../db/explorers-content-lock";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "./actor";
@@ -46,7 +50,7 @@ const imageTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 /** The reason an upload is refused, or null when it is acceptable. */
 export function mediaUploadProblem(input: MediaUploadInput): { code: string; message: string } | null {
   const limit = limits[input.purpose];
-  if (!limit) return { code: "INVALID_INPUT", message: "Invalid media upload" };
+  if (!Object.hasOwn(limits,input.purpose) || !limit) return { code: "INVALID_INPUT", message: "Invalid media upload" };
   if (!/^[\w. -]{1,255}$/.test(input.filename)) return { code: "INVALID_INPUT", message: "Invalid file name" };
   const allowed = input.purpose === "feed" ? [...imageTypes, "video/mp4"] : imageTypes;
   if (!allowed.includes(input.mimeType)) return { code: "UNSUPPORTED_MEDIA_TYPE",
@@ -56,6 +60,37 @@ export function mediaUploadProblem(input: MediaUploadInput): { code: string; mes
   if (!Buffer.isBuffer(input.bytes) || input.length !== input.bytes.length || input.length < 1 || sniff(input.bytes) !== input.mimeType)
     return { code: "UNREADABLE_MEDIA", message: "The file could not be read as the image it claims to be. Try exporting it again" };
   return null;
+}
+
+type MediaScope = {actor:CommandActor;targetId:string};
+
+// Read the exact attachment and its policy in the same database snapshot.
+async function collectionPolicy(db:Pick<Pool,"query">,scope:MediaScope,op:"edit"|"read",id?:string,purpose="collection"){
+  const {actor,targetId}=scope;
+  const {rows:[row]}=await db.query<{policy:Policy}>(`
+    WITH requested AS MATERIALIZED (SELECT public.phase1_policy('target',$1,$2,$3,NULL) AS p)
+    SELECT p AS policy FROM requested WHERE p->>'kind'='collection' AND ($4::uuid IS NULL OR
+      EXISTS (SELECT FROM collection_media cm WHERE $5='collection' AND cm.slot='cover'
+        AND cm.collection_id=(p->>'parentId')::uuid AND cm.account_id=(p->>'ownerId')::uuid AND cm.media_id=$4)
+      OR EXISTS (SELECT FROM guide_section_photos ph JOIN guide_sections gs ON gs.id=ph.section_id AND gs.account_id=ph.account_id
+        WHERE $5='guide' AND gs.archived_at IS NULL AND gs.collection_id=(p->>'parentId')::uuid
+        AND ph.account_id=(p->>'ownerId')::uuid AND ph.media_id=$4))`,
+    [targetId,actor.userId,actor.sessionId,id??null,purpose]);
+  if (!row || !permits(row.policy,actor,op,{scoped:true}) &&
+      !(op==="read" && permits(row.policy,actor,"edit",{scoped:true}))) throw new MediaUnavailable();
+  return row.policy;
+}
+
+async function checkAttachment(db:Pool,scope:MediaScope,record:{purpose:string;id:string;account_id:string}) {
+  const p=await collectionPolicy(db,scope,"read",record.id,record.purpose);
+  if(p.ownerId!==record.account_id) throw new MediaUnavailable();
+}
+
+async function releaseGate(gate:PoolClient, accountId:string, locked:boolean) {
+  let discard=false;
+  if (locked) await gate.query("SELECT pg_advisory_unlock(44024,hashtext($1))", [accountId])
+    .catch(() => { discard=true; });
+  gate.release(discard);
 }
 
 export class MediaService {
@@ -74,7 +109,20 @@ export class MediaService {
   }
 
   /** Bounded retry for metadata retained after a failed object deletion. */
-  async retryPendingDeletes(accountId: string): Promise<void> {
+  async retryPendingDeletes(accountId: string): Promise<boolean> {
+    const gate = await this.db.connect();
+    let locked = false;
+    try {
+      locked = (await gate.query<{ locked: boolean }>(
+        "SELECT pg_try_advisory_lock(44024,hashtext($1)) AS locked", [accountId])).rows[0]?.locked === true;
+      if (locked) await this.usingConnection(gate).sweepLocked(accountId);
+      return locked;
+    } finally {
+      await releaseGate(gate, accountId, locked);
+    }
+  }
+
+  private async sweepLocked(accountId: string): Promise<void> {
     for (const candidate of await this.repo.abandoned(accountId, this.storage.environment)) {
       if (candidate.status === "ready") await this.repo.markDelete(candidate.id, accountId);
       else await this.repo.markUploadForCleanup(candidate.id);
@@ -121,11 +169,45 @@ export class MediaService {
   }
   async createMedia(actor: Actor, input: MediaUploadInput, _context: RequestContext, readyWrite?: (db: PoolClient, media: MediaDto) => Promise<void>): Promise<MediaDto> {
     await authorizeOperation(this.db, actor, "media:create", actor.accountId);
-    await this.retryPendingDeletes(actor.accountId);
+    const verify = (db:PoolClient) => authorizeOperation(db,actor,"media:create",actor.accountId);
+    return this.storeMedia(actor.accountId,input,async db=>{
+      await acquireLocks(db,{logins:[actor.userId],accounts:[actor.accountId]});
+      await verify(db);
+    },verify,readyWrite);
+  }
+
+  async createScopedCover(actor:CommandActor, targetId:string, revision:number, input:MediaUploadInput) {
+    if (input.purpose !== "collection" || !Number.isSafeInteger(revision) || revision<1)
+      throw new MediaInputError("A cover and current revision are required");
+    const scope={actor,targetId};
+    const initial=await collectionPolicy(this.db,scope,"edit");
+    if (!initial.category || initial.revision!==revision) throw new MediaUnavailable();
+    const {ownerId,parentId,category}=initial;
+    const dto=await this.storeMedia(ownerId,input,async db=>{
+      await acquireLocks(db,{logins:[actor.userId],accounts:[ownerId]});
+      await lockContentCategories(db,ownerId,[category]);
+      await db.query("SELECT id FROM collections WHERE id=$1 AND account_id=$2 FOR UPDATE",[parentId,ownerId]);
+      const p=await collectionPolicy(db,scope,"edit");
+      if (p.ownerId!==ownerId || p.parentId!==parentId || p.category!==category || p.revision!==revision)
+        throw new MediaUnavailable();
+    },async(db,id)=>{
+      const p=await collectionPolicy(db,scope,"edit",id);
+      if (p.ownerId!==ownerId || p.parentId!==parentId) throw new MediaUnavailable();
+    },async(db,media)=>{
+      await db.query(`INSERT INTO collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)
+        ON CONFLICT(collection_id,slot) DO UPDATE SET media_id=excluded.media_id`,[parentId,ownerId,media.id]);
+      await db.query("UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1",[parentId]);
+      await collectionPolicy(db,scope,"edit",media.id);
+    });
+    return {...dto,url:dto.url+"?targetId="+targetId};
+  }
+
+  private async storeMedia(accountId:string,input:MediaUploadInput,check:(db:PoolClient)=>Promise<void>,
+    recover:(db:PoolClient,id:string)=>Promise<void>,readyWrite?:(db:PoolClient,media:MediaDto)=>Promise<void>) {
     const problem = mediaUploadProblem(input);
     if (problem) throw new MediaInputError(problem.message, problem.code);
     const id = randomUUID();
-    const key = `${this.storage.environment}/${actor.accountId}/${id}`;
+    const key = `${this.storage.environment}/${accountId}/${id}`;
     const dto: MediaDto = { id, url: `/api/explorers/v1/media/${id}/content`, mimeType: input.mimeType,
       size: input.bytes.length, alternativeText: input.alternativeText ?? null, caption: input.caption ?? null };
     const hash = createHash("sha256").update(input.bytes).digest();
@@ -134,44 +216,52 @@ export class MediaService {
     const gate = await this.db.connect();
     let uploadLocked = false;
     try {
-    await gate.query("SELECT pg_advisory_lock(44024,hashtext($1))", [actor.accountId]);
-    uploadLocked = true;
-    try {
-      await this.repo.reserve({ id, accountId: actor.accountId, purpose: input.purpose, mimeType: input.mimeType,
-        filename: input.filename, bytes: input.bytes, hash, key, environment: this.storage.environment }, gate);
-    } catch (error) {
-      if (error instanceof MediaAccountInactive) throw new AuthorizationError(403, "FORBIDDEN", "Account access is unavailable");
-      throw error;
-    }
-    let versionId: string | undefined;
-    try {
-      versionId = (await this.storage.put(key, input.bytes)) || undefined;
-      await this.repo.markReady(id, versionId, gate, readyWrite ? db => readyWrite(db, dto) : undefined);
-    } catch (error) {
-      // A lost COMMIT acknowledgement may already have persisted ready metadata
-      // and the caller's receipt. Never compensate committed or uncertain work.
-      let existing;
-      try { existing = await this.repo.find(id); } catch { throw new MediaUnavailable("Storage completion uncertain"); }
-      if (existing?.status === "ready") return dto;
-      // The reservation survives even if both cleanup and metadata finalization fail.
-      await this.repo.markUploadForCleanup(id, versionId, gate).catch(() => undefined);
-      try { await this.storage.delete(key, versionId); await this.repo.finalizeDelete(id, gate); }
-      catch { /* durable reservation is retried by the cleanup pass */ }
-      throw new MediaUnavailable("Storage unavailable");
-    }
-    return dto;
+      await gate.query("SELECT pg_advisory_lock(44024,hashtext($1))", [accountId]);
+      uploadLocked = true;
+      await this.usingConnection(gate).sweepLocked(accountId);
+      try {
+        await this.repo.reserve({ id, accountId, purpose: input.purpose, mimeType: input.mimeType,
+          filename: input.filename, bytes: input.bytes, hash, key, environment: this.storage.environment }, gate, check);
+      } catch (error) {
+        if (error instanceof MediaAccountInactive) throw new AuthorizationError(403, "FORBIDDEN", "Account access is unavailable");
+        throw error;
+      }
+      let versionId: string | undefined;
+      try {
+        versionId = (await this.storage.put(key, input.bytes)) || undefined;
+        await this.repo.markReady(id, versionId, gate, readyWrite ? db => readyWrite(db, dto) : undefined, check);
+      } catch (error) {
+        // A lost COMMIT acknowledgement may already have persisted ready metadata
+        // and the caller's receipt. Never compensate committed or uncertain work.
+        let existing;
+        try { existing = await this.repo.find(id,gate); } catch { throw new MediaUnavailable("Storage completion uncertain"); }
+        if (existing?.status === "ready") {
+          if (existing.account_id !== accountId || existing.storage_environment !== this.storage.environment
+            || existing.object_key !== key || existing.purpose !== input.purpose || !existing.content_sha256.equals(hash))
+            throw new MediaUnavailable("Storage completion uncertain");
+          await recover(gate,id);
+          return dto;
+        }
+        if (!existing || existing.status !== "uploading") throw new MediaUnavailable("Storage completion uncertain");
+        // The reservation survives even if both cleanup and metadata finalization fail.
+        await this.repo.markUploadForCleanup(id, versionId, gate).catch(() => undefined);
+        try { await this.storage.delete(key, versionId); await this.repo.finalizeDelete(id, gate); }
+        catch { /* durable reservation is retried by the cleanup pass */ }
+        if (error instanceof AuthorizationError || error instanceof MediaUnavailable) throw error;
+        throw new MediaUnavailable("Storage unavailable");
+      }
+      return dto;
     } finally {
-      if (uploadLocked) await gate.query("SELECT pg_advisory_unlock(44024,hashtext($1))", [actor.accountId])
-        .catch(() => undefined);
-      gate.release();
+      await releaseGate(gate, accountId, uploadLocked);
     }
   }
 
-  async resolveMediaContent(actor: Actor | null, id: string): Promise<AuthorizedMediaObject> {
+  async resolveMediaContent(actor: Actor | null, id: string, scope?:MediaScope): Promise<AuthorizedMediaObject> {
     const record = await this.repo.find(id);
     if (!record || record.status !== "ready" || record.storage_environment !== this.storage.environment) throw new MediaUnavailable("Media unavailable");
-    const publicAttachment = record.purpose !== "claim-evidence" && await this.repo.isPublicAttachment(id);
-    if (!publicAttachment) {
+    const publicAttachment = !scope && record.purpose !== "claim-evidence" && await this.repo.isPublicAttachment(id);
+    if (scope) await checkAttachment(this.db,scope,record);
+    else if (!publicAttachment) {
       if (!actor || actor.accountId !== record.account_id) throw new MediaUnavailable("Media unavailable");
       try { await authorizeOperation(this.db, actor, "media:read", record.account_id); }
       catch { throw new MediaUnavailable("Media unavailable"); }
@@ -181,11 +271,14 @@ export class MediaService {
     // cache validators leave this service until the current relation is checked.
     const current = await this.repo.find(id);
     if (!current || current.status !== "ready" || current.storage_environment !== this.storage.environment
+      || current.purpose !== record.purpose || current.storage_version_id !== record.storage_version_id
+      || Number(current.byte_size)!==bytes.length || !createHash("sha256").update(bytes).digest().equals(current.content_sha256)
       || current.account_id !== record.account_id || current.object_key !== record.object_key
       || current.mime_type !== record.mime_type || !current.content_sha256.equals(record.content_sha256))
       throw new MediaUnavailable("Media unavailable");
-    const stillPublic = current.purpose !== "claim-evidence" && await this.repo.isPublicAttachment(id);
-    if (!stillPublic) {
+    const stillPublic = !scope && current.purpose !== "claim-evidence" && await this.repo.isPublicAttachment(id);
+    if (scope) await checkAttachment(this.db,scope,current);
+    else if (!stillPublic) {
       if (!actor || actor.accountId !== current.account_id) throw new MediaUnavailable("Media unavailable");
       try { await authorizeOperation(this.db, actor, "media:read", current.account_id); }
       catch { throw new MediaUnavailable("Media unavailable"); }
@@ -212,6 +305,6 @@ export async function createMedia(db: Pool, actor: Actor, input: MediaUploadInpu
 export async function deleteMedia(db: Pool, actor: Actor, id: string, context: RequestContext): Promise<void> {
   return new MediaService(db).deleteMedia(actor, id, context);
 }
-export async function resolveMediaContent(db: Pool, actor: Actor | null, id: string): Promise<AuthorizedMediaObject> {
-  return new MediaService(db).resolveMediaContent(actor, id);
+export async function resolveMediaContent(db: Pool, actor: Actor | null, id: string, scope?:MediaScope): Promise<AuthorizedMediaObject> {
+  return new MediaService(db).resolveMediaContent(actor, id, scope);
 }

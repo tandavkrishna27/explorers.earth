@@ -46,10 +46,12 @@ export class MediaRepository {
   constructor(private readonly db: Pool) {}
 
   async reserve(input: { id: string; accountId: string; purpose: string; mimeType: string; filename: string;
-    bytes: Buffer; hash: Buffer; key: string; environment: StorageEnvironment }, connection?: PoolClient): Promise<void> {
+    bytes: Buffer; hash: Buffer; key: string; environment: StorageEnvironment }, connection?: PoolClient,
+    beforeReserve?: (db:PoolClient)=>Promise<void>): Promise<void> {
     const client = connection ?? await this.db.connect();
     try {
       await client.query("BEGIN");
+      await beforeReserve?.(client);
       const account = await client.query(`SELECT id FROM creator_accounts WHERE id=$1 AND status='active' FOR UPDATE`,
         [input.accountId]);
       if (!account.rowCount) throw new MediaAccountInactive("Media account is no longer active");
@@ -64,10 +66,12 @@ export class MediaRepository {
     finally { if (!connection) client.release(); }
   }
 
-  async markReady(id: string, versionId?: string, connection?: PoolClient, readyWrite?: (db: PoolClient) => Promise<void>): Promise<void> {
+  async markReady(id: string, versionId?: string, connection?: PoolClient, readyWrite?: (db: PoolClient) => Promise<void>,
+    beforeReady?: (db:PoolClient)=>Promise<void>): Promise<void> {
     const client = connection ?? await this.db.connect();
     try {
       await client.query("BEGIN");
+      await beforeReady?.(client);
       await client.query("UPDATE media_objects SET storage_version_id=$2 WHERE media_id=$1", [id, versionId ?? null]);
       const result = await client.query(`UPDATE media_assets SET status='ready',ready_at=now(),updated_at=now()
         WHERE id=$1 AND status='uploading' RETURNING id`, [id]);
@@ -85,10 +89,11 @@ export class MediaRepository {
     if (versionId) await db.query("UPDATE media_objects SET storage_version_id=$2 WHERE media_id=$1", [id, versionId]);
   }
 
-  async find(id: string): Promise<MediaRecord | undefined> {
-    const result = await this.db.query<MediaRecord>(`SELECT m.id,m.account_id,m.purpose,m.status,m.mime_type,m.byte_size,
+  async find(id: string, db:Pick<Pool,"query">=this.db): Promise<MediaRecord | undefined> {
+    const result = await db.query<MediaRecord>(`SELECT m.id,m.account_id,m.purpose,m.status,m.mime_type,m.byte_size,
       m.alternative_text,m.caption,o.object_key,o.storage_environment,o.storage_version_id,o.content_sha256
-      FROM media_assets m JOIN media_objects o ON o.media_id=m.id AND o.variant='original' WHERE m.id=$1`, [id]);
+      FROM media_assets m JOIN media_objects o ON o.media_id=m.id AND o.variant='original' WHERE m.id=$1
+      AND (o.content_sha256,o.mime_type,o.byte_size)=(m.content_sha256,m.mime_type,m.byte_size)`, [id]);
     return result.rows[0];
   }
 

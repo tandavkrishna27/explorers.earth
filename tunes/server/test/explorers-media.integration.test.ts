@@ -283,7 +283,7 @@ describe("private local media", () => {
     expect(head.status).toBe(200);
     // Attached but not yet published, so these bytes are the owner's alone and must not be
     // stored by any cache between them and this server.
-    expect(head.headers["cache-control"]).toBe("no-store");
+    expect(head.headers["cache-control"]).toBe("private, no-store");
     const partial = await request(composed.app).get(url).set("cookie", owner.cookie).set("range", "bytes=0-3");
     expect(partial.status).toBe(206);
     expect(partial.headers["content-range"]).toBe(`bytes 0-3/${png.length}`);

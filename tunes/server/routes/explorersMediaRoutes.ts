@@ -1,3 +1,4 @@
+import { requireViewer } from "../middleware/viewer";
 import { randomUUID } from "node:crypto";
 import express, { type Express } from "express";
 import type { Pool } from "pg";
@@ -22,22 +23,32 @@ const failure = (status: number, code: string, message: string) => ({ status, bo
 
 export function setupExplorersMediaRoutes(app: Express, pool: Pool, auth: ExplorersAuth, config: ExplorersAuthConfig,
   service = new MediaService(pool),beforeMediaCommand?:express.RequestHandler,avatarFetcher = new GoogleAvatarFetcher(),
-  placePhotos = new PlacePhotoFetcher(), gameCovers = new GameCoverFetcher()): void {
+  placePhotos = new PlacePhotoFetcher(), gameCovers = new GameCoverFetcher(), scopedMedia=false): void {
   app.post("/api/explorers/v1/media", async (request, response, next) => {
     if (request.get("origin") !== config.baseURL) {
       const result = failure(403, "FORBIDDEN", "Origin is not trusted");
       return response.status(result.status).json(result.body);
     }
-    try { request.explorersActor = await requireActor(request, auth, pool); next(); }
+    try {
+      const target=request.get("x-media-target");
+      if (target !== undefined || request.get("x-expected-revision") !== undefined) {
+        if (!scopedMedia || !target || !uuid.test(target)) return response.sendStatus(404);
+        response.locals.editor=await requireViewer(request,auth,pool);
+      } else request.explorersActor = await requireActor(request, auth, pool);
+      next();
+    }
     catch (error) { sendActorError(request, response, error); }
   }, express.raw({ type: () => true, limit: "10mb" }), ...(beforeMediaCommand?[beforeMediaCommand]:[]), async (request, response) => {
     try {
-      const actor = request.explorersActor!;
-      const media = await service.createMedia(actor, { purpose: request.get("x-media-purpose") as MediaUploadInput["purpose"],
+      const input = { purpose: request.get("x-media-purpose") as MediaUploadInput["purpose"],
         filename: request.get("x-file-name") ?? "", mimeType: request.get("content-type") ?? "",
-        length: Number(request.get("content-length")), bytes: request.body } , { requestId: randomUUID() });
+        length: Number(request.get("content-length")), bytes: request.body };
+      const media=response.locals?.editor
+        ? await service.createScopedCover(response.locals?.editor,request.get("x-media-target")!,Number(request.get("x-expected-revision")),input)
+        : await service.createMedia(request.explorersActor!,input,{requestId:randomUUID()});
       return response.status(201).json({ media });
     } catch (error) {
+      if (error instanceof MediaUnavailable && response.locals?.editor) return response.sendStatus(404);
       if (error instanceof MediaInputError) { const result = failure(422, error.code, error.message); return response.status(result.status).json(result.body); }
       sendActorError(request, response, error);
     }
@@ -145,11 +156,17 @@ export function setupExplorersMediaRoutes(app: Express, pool: Pool, auth: Explor
     try {
       if (!uuid.test(request.params.id)) throw new MediaUnavailable("Media unavailable");
       let actor = null;
-      if (request.headers.cookie) {
+      const targetId=request.query.targetId;
+      let scope;
+      if (targetId !== undefined) {
+        if (!scopedMedia || typeof targetId!=="string" || !uuid.test(targetId)) throw new MediaUnavailable();
+        scope={targetId,actor:await requireViewer(request,auth,pool,targetId)};
+        response.setHeader("Cache-Control","private, no-store");
+      } else if (request.headers.cookie) {
         try { actor = await requireActor(request, auth, pool); }
         catch { actor = null; }
       }
-      const object = await service.resolveMediaContent(actor, request.params.id);
+      const object = await service.resolveMediaContent(actor, request.params.id,scope);
       // Media is written once per id, so bytes for a given URL never change and a cache
       // hit can never be wrong about content. What can change is whether they may be
       // served at all, which is why only an already-public attachment is cacheable and
@@ -160,6 +177,7 @@ export function setupExplorersMediaRoutes(app: Express, pool: Pool, auth: Explor
       // no-store meant browsers kept no ETag, so the 304 branch below could never be
       // reached from a browser.
       if (object.publicAttachment) response.setHeader("Cache-Control", PUBLIC_MEDIA_CACHE_CONTROL);
+      else response.setHeader("Cache-Control","private, no-store");
       const etag = `"${object.sha256}"`;
       response.setHeader("ETag", etag);
       response.setHeader("Content-Type", object.mimeType);

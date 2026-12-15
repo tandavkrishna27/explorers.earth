@@ -58,13 +58,13 @@ describe("media content cache policy", () => {
     expect(afterUnpublish.status).toBe(404);
     expect(afterUnpublish.headers["cache-control"]).toBe("no-store");
     const nowPrivate = await request(app(object(false))).get(url).set("if-none-match", served.headers.etag!);
-    expect(nowPrivate.headers["cache-control"]).toBe("no-store");
+    expect(nowPrivate.headers["cache-control"]).toBe("private, no-store");
   });
 
   it("keeps owner-only bytes out of every cache", async () => {
     const served = await request(app(object(false))).get(url);
     expect(served.status).toBe(200);
-    expect(served.headers["cache-control"]).toBe("no-store");
+    expect(served.headers["cache-control"]).toBe("private, no-store");
   });
 
   it("never caches a refusal, so a later publication is not hidden by it", async () => {
@@ -79,7 +79,7 @@ describe("media content cache policy", () => {
     expect(open.headers["cache-control"]).toBe("public, no-cache");
     const closed = await request(app(object(false))).get(url).set("range", "bytes=0-3");
     expect(closed.status).toBe(206);
-    expect(closed.headers["cache-control"]).toBe("no-store");
+    expect(closed.headers["cache-control"]).toBe("private, no-store");
   });
 
   it("answers HEAD with the same policy and no body", async () => {

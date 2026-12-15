@@ -44,14 +44,14 @@ async function recommendation(owner:{cookie:string},collection:any,entityId:stri
 
 
 
-async function fixture(){
+async function fixture(mediaHash=Buffer.alloc(32) as Buffer){
  const a=await persona(),c=await list(a);
  const entityId=(await pool.query("INSERT INTO entities(kind,title,origin) VALUES('movie','Provider media SQL','provider') RETURNING id")).rows[0].id;
  const externalId=String(Math.floor(Math.random()*1000000000)+1000000);
  await pool.query("INSERT INTO entity_identifiers(entity_id,provider,external_kind,external_id,fetched_at,source_url) VALUES($1,'tmdb','movie',$2,to_timestamp(1700000000),$3)",[entityId,externalId,`https://api.themoviedb.org/3/movie/${externalId}`]);
  await pool.query("INSERT INTO movie_entity_details(entity_id,media_type,poster_url,cast_details) VALUES($1,'movie','https://image.tmdb.org/t/p/w780/poster.jpg',$2)",[entityId,JSON.stringify([{personId:1,creditId:'same',name:'Actor',character:'',profileUrl:null,order:0},{personId:1,creditId:'same',name:'Actor',character:'',profileUrl:'https://image.tmdb.org/t/p/w185/actor.jpg',order:1}])]);
  const r=await recommendation(a,c,entityId);
- const mediaId=(await pool.query("INSERT INTO media_assets(account_id,purpose,status,mime_type,byte_size,content_sha256,ready_at) VALUES($1,'recommendation','ready','image/png',8,$2,now()) RETURNING id",[a.accountId,Buffer.alloc(32)])).rows[0].id;
+ const mediaId=(await pool.query("INSERT INTO media_assets(account_id,purpose,status,mime_type,byte_size,content_sha256,ready_at) VALUES($1,'recommendation','ready','image/png',8,$2,now()) RETURNING id",[a.accountId,mediaHash])).rows[0].id;
  return {a,c,r,entityId,externalId,mediaId};
 }
 async function attach(f:Awaited<ReturnType<typeof fixture>>,slotIndex=0,overrides:Record<string,unknown>={}){
@@ -475,8 +475,10 @@ it('the caller deadline aborts every in-flight provider fetch of a batch',async(
 });
 
 it('rechecks copied Movie public ancestry after an in-flight storage read before returning any bytes',async()=>{
- const f=await fixture();await attach(f);await pool.query("INSERT INTO media_objects(media_id,variant,object_key,storage_environment,mime_type,byte_size,content_sha256) VALUES($1,'original',$2,'local','image/png',8,decode(repeat('00',32),'hex'))",[f.mediaId,`local/${f.a.accountId}/${f.mediaId}`]);await pool.query("UPDATE creator_accounts SET handle=$2,display_name='Race owner',account_type='Creator',onboarding_status='complete',public_profile=true WHERE id=$1",[f.a.accountId,'race'+randomUUID().replaceAll('-','').slice(0,15)]);await pool.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='movies'",[f.a.accountId]);await pool.query("UPDATE collections SET visibility='public',publication_state='published' WHERE id=$1",[f.c.id]);await pool.query("UPDATE recommendations SET publication_state='published' WHERE id=$1",[f.r.id]);
- let reached!:()=>void,release!:()=>void;const entered=new Promise<void>(r=>reached=r),blocked=new Promise<void>(r=>release=r);const bytes=Buffer.from('owned copied bytes');
+ const bytes=Buffer.from([137,80,78,71,13,10,26,10]);
+ const hash=createHash('sha256').update(bytes).digest();
+ const f=await fixture(hash);await attach(f);await pool.query("INSERT INTO media_objects(media_id,variant,object_key,storage_environment,mime_type,byte_size,content_sha256) VALUES($1,'original',$2,'local','image/png',8,$3)",[f.mediaId,`local/${f.a.accountId}/${f.mediaId}`,hash]);await pool.query("UPDATE creator_accounts SET handle=$2,display_name='Race owner',account_type='Creator',onboarding_status='complete',public_profile=true WHERE id=$1",[f.a.accountId,'race'+randomUUID().replaceAll('-','').slice(0,15)]);await pool.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='movies'",[f.a.accountId]);await pool.query("UPDATE collections SET visibility='public',publication_state='published' WHERE id=$1",[f.c.id]);await pool.query("UPDATE recommendations SET publication_state='published' WHERE id=$1",[f.r.id]);
+ let reached!:()=>void,release!:()=>void;const entered=new Promise<void>(r=>reached=r),blocked=new Promise<void>(r=>release=r);
  const storage:ObjectStorage={environment:'local',put:async()=>undefined,delete:async()=>undefined,get:async()=>{reached();await blocked;return bytes;}};const service=new MediaService(pool,storage);const pending=service.resolveMediaContent(null,f.mediaId);const observed=pending.then(()=>({returned:true}),()=>({returned:false}));await entered;
  await pool.query("UPDATE collections SET publication_state='draft' WHERE id=$1",[f.c.id]);release();expect(await observed).toEqual({returned:false});
  await pool.query("UPDATE collections SET publication_state='published' WHERE id=$1",[f.c.id]);expect((await service.resolveMediaContent(null,f.mediaId)).bytes).toEqual(bytes);

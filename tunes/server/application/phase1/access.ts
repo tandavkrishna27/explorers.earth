@@ -25,7 +25,7 @@ async function resolve(db:Db, actor:CommandActor|null, kind:"target"|"collection
   return row;
 }
 
-function permits(p:Policy|null, actor:CommandActor|null, op:Operation, ctx:Context) {
+export function permits(p:Policy|null, actor:CommandActor|null, op:Operation, ctx:Context) {
   if (!p || (actor && p.sessionVersion !== actor.sessionVersion)) return false;
   if (p.owner) return true;
   if (op === "manage") return false;
