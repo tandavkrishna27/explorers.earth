@@ -175,7 +175,7 @@ async function main(): Promise<number> {
     const account = await db.query<{ revision: string }>('SELECT revision::text FROM creator_accounts WHERE id=$1', [selected.accountId]);
     const onboarded = await fetch(`http://127.0.0.1:${apiPort}/api/explorers/v1/account`, {
       method: 'PATCH',
-      headers: { Cookie: owner.cookie, Origin: origin, 'Content-Type': 'application/json' },
+      headers: { Cookie: owner.cookie, Origin: origin, 'X-Expected-Profile': selected.accountId, 'Content-Type': 'application/json' },
       body: JSON.stringify({ expectedRevision: Number(account.rows[0].revision), handle: owner.handle,
         displayName: 'No-Strapi Fixture', accountType: 'Personal', onboardingStatus: 'complete', publicProfile: true }),
     });
@@ -187,7 +187,7 @@ async function main(): Promise<number> {
       { account: { revision: number; categories: { category: string; isPublic: boolean; displayOrder: number; pinnedOrder: number | null }[] } };
     const visible = await fetch(`http://127.0.0.1:${apiPort}/api/explorers/v1/account`, {
       method: 'PATCH',
-      headers: { Cookie: owner.cookie, Origin: origin, 'Content-Type': 'application/json' },
+      headers: { Cookie: owner.cookie, Origin: origin, 'X-Expected-Profile': selected.accountId, 'Content-Type': 'application/json' },
       body: JSON.stringify({ expectedRevision: me.account.revision, categories: me.account.categories.map((c) => ({ ...c, isPublic: true })) }),
     });
     if (visible.status !== 200) throw new Error(`No-Strapi category visibility failed: HTTP ${visible.status}`);

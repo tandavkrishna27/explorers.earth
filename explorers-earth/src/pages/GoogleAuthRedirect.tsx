@@ -19,6 +19,14 @@ export default function GoogleAuthRedirect() {
     let live = true;
     const task = authClient.refresh();
     const generation = useAuthStore.getState().generation;
+    // Another tab can settle a newer verification before our response even arrives.
+    // Drop this tab's original navigation and let the normal route guard decide access.
+    const unsubscribe = useAuthStore.subscribe(current => {
+      if (!live || current.generation === generation || current.status === "loading") return;
+      live = false;
+      clearReturnIntent();
+      navigate(current.status === "signed-out" ? "/login" : "/home", { replace: true });
+    });
     void task.then(() => {
       if (!live || useAuthStore.getState().generation !== generation) return;
       const { status, isAuthenticated } = useAuthStore.getState();
@@ -27,7 +35,7 @@ export default function GoogleAuthRedirect() {
       navigate(isAuthenticated ? intent?.route ?? "/home"
         : status === "terminal" ? "/reactivate" : "/login?error=oauth_failed", { replace: true });
     });
-    return () => { live = false; };
+    return () => { live = false; unsubscribe(); };
   }, [navigate, search]);
   return <div className="bg-black"><EarthLoader context="login" statusMessage="Verifying your account..." /></div>;
 }

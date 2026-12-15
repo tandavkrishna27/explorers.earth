@@ -204,10 +204,17 @@ function dayItemPrior(actual:string):string{
  for(const [amended,prior,count] of DAY_ITEM_AMENDMENTS){expect(text.split(amended)).toHaveLength(count+1);text=text.split(amended).join(prior);}
  return text;
 }
+// Check the precise write precondition in both identity and historical business fingerprints.
+function beforeProfileGuard():string{
+ const source=readFileSync(new URL('../../../../explorers-earth/e2e/replatform/guides.spec.ts',import.meta.url),'utf8');
+ const exact="owner.request.patch(`${base}/account`,{headers:{Origin:origin,'X-Expected-Profile':previous.id},data:command})";
+ expect(source.split(exact)).toHaveLength(2);
+ return source.replace(exact,"owner.request.patch(`${base}/account`,{headers:{Origin:origin},data:command})");
+}
 // Recover only the four reviewed bootstrap changes. The owner must now prove
 // both the login binding and the publisher, while guests may only read session.
 function viewerBootstrapPrior():string{
- let text=readFileSync(new URL('../../../../explorers-earth/e2e/replatform/guides.spec.ts',import.meta.url),'utf8');
+ let text=beforeProfileGuard();
  const amendments=[
   ["type GuidesBootstrapRecord={kind:'session'|'viewer'|'me';","type GuidesBootstrapRecord={kind:'session'|'me';"],
   ["url.pathname===`${base}/viewer`?'viewer':",""],
@@ -223,7 +230,7 @@ function viewerBootstrapPrior():string{
  return text;
 }
 it('pins the signed-in viewer identity checks and preserves every prior native constraint',()=>{
- const source=readFileSync(new URL('../../../../explorers-earth/e2e/replatform/guides.spec.ts',import.meta.url),'utf8');
+ const source=beforeProfileGuard();
  expect(fingerprint(source)).toBe('16857b897d975c31a78b4b99f51e2bdb0b66d56d48c55c9841b785238cb9c5b2');
  expect(fingerprint(viewerBootstrapPrior())).toBe(DAY_ITEMS_SOURCE_FINGERPRINT);
 });

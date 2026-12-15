@@ -899,7 +899,7 @@ export async function startGuidesControl(options:ControlOptions,dependencies?:Co
         if(controlOwners.some(o=>bindings[o]?.accountId===dto.id))throw new Error('Duplicate account');
         const rows=(await query(db,'SELECT user_id,account_id FROM initial_account_bindings WHERE user_id=$1',[p.userId])).rows;
         if(rows.length!==1||rows[0].user_id!==p.userId||rows[0].account_id!==dto.id)throw new Error('Invalid binding');
-        const completed=accountDto(await canonical('account',p.cookie,{method:'PATCH',headers:{Origin:config.baseURL,'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+        const completed=accountDto(await canonical('account',p.cookie,{method:'PATCH',headers:{Origin:config.baseURL,'X-Expected-Profile':dto.id,'Content-Type':'application/json','Idempotency-Key':randomUUID()},
           body:JSON.stringify({expectedRevision:dto.revision,handle:p.handle,displayName:`Guides ${owner}`,accountType:'Creator',onboardingStatus:'complete'})}));
         if(completed.id!==dto.id)throw new Error('Account changed');bindings[owner]={userId:p.userId,accountId:dto.id,handle:p.handle};}
     }finally{db.release();}

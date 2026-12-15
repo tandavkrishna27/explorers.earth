@@ -199,6 +199,25 @@ describe("Google return intent", () => {
     expect(writes).toEqual([]);
   });
 
+  it.each(["sign-out","switch"])("abandons an obsolete callback after another tab completes %s", async change => {
+    let finish!: (r: Response) => void;
+    vi.stubGlobal("fetch", () => new Promise<Response>(resolve => { finish = resolve; }));
+    remember("/alice");
+    mount("/google-auth/callback");
+    if (change === "sign-out") {
+      act(() => useAuthStore.getState().logout());
+    } else {
+      backend();
+      await act(async () => authClient.refresh());
+    }
+    const landing = change === "sign-out" ? "/login" : "My dashboard";
+    expect(await screen.findByText(landing)).toBeVisible();
+    expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
+    await act(async () => finish(Response.json(session)));
+    expect(screen.getByText(landing)).toBeVisible();
+    expect(screen.queryByText("/alice")).toBeNull();
+  });
+
   it("cancel_callback: discards an intent even when a previous Google session is still signed in", async () => {
     const { writes } = backend(owner);
     remember("/alice");
@@ -289,13 +308,15 @@ describe("session revalidation", () => {
     expect(queryClient.getQueryData(["private-draft", publisherId])).toBeUndefined();
   });
 
-  it("sends a revoked session to login and invalidates other tabs on a definitive 401", async () => {
+  it.each([401,403])("sends a revoked session to login and invalidates other tabs on a definitive %s", async status => {
     backend(owner);
     await authClient.refresh();
     mount("/onboarding");
     const notices = vi.spyOn(localStorage, "setItem");
-    vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
+    queryClient.setQueryData(["private-draft", publisherId], "draft");
+    vi.stubGlobal("fetch", async () => new Response(null, { status }));
     await act(async () => authClient.revalidate());
+    expect(queryClient.getQueryData(["private-draft", publisherId])).toBeUndefined();
     expect(screen.getByText("/login")).toBeVisible();
     expect(notices).toHaveBeenCalledWith("explorers-session-logout", expect.any(String));
   });

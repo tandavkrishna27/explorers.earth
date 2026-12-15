@@ -33,8 +33,8 @@ async function persona() {
 }
 const me = async (owner: { cookie: string }) =>
   (await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie)).body.account;
-const patch = (owner: { cookie: string }, body: Record<string, unknown>) =>
-  request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("origin", config.baseURL).send(body);
+const patch = (owner: { cookie: string; accountId: string }, body: Record<string, unknown>) =>
+  request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId).set("origin", config.baseURL).send(body);
 /** A public, onboarded account at `handle`. */
 async function publicOwner(handle: string) {
   const owner = await persona();

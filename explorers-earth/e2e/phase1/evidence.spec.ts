@@ -119,7 +119,10 @@ test('[G01] held handle', async ({session, owner}) => {
   const list = await publish(author, 'books');
   const {account} = await (await author.request.get(base + '/me')).json();
   const movedTo = 'moved' + owner.handle;
-  const changed = await command(author.request, 'patch', '/account', {expectedRevision: account.revision, handle: movedTo});
+  const changed = await author.request.patch(base + '/account', {
+    headers: {Origin: origin, 'Idempotency-Key': crypto.randomUUID(), 'X-Expected-Profile': account.id},
+    data: {expectedRevision: account.revision, handle: movedTo}, maxRedirects: 0,
+  });
   expect(changed.status()).toBe(200);
   for (const role of roles) {
     await checkRoute(role === 'owner' ? author : await session(role), role, owner.handle, list, 'held', {movedTo});

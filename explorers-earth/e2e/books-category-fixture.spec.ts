@@ -99,7 +99,7 @@ test('Books category account uses current canonical revision and preserves unrel
     await fixture.page.goto('/logo.svg');
     const result=await fixture.page.evaluate(async()=>{
       const before=(await(await fetch('/api/explorers/v1/me')).json()).account;
-      const save=async(body:unknown)=>{const response=await fetch('/api/explorers/v1/account',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:response.status,body:await response.json()};};
+      const save=async(body:unknown)=>{const response=await fetch('/api/explorers/v1/account',{method:'PATCH',headers:{'Content-Type':'application/json','X-Expected-Profile':before.id},body:JSON.stringify(body)});return {status:response.status,body:await response.json()};};
       const categories=before.categories.map((c:any)=>c.category==='books'?{...c,isPublic:false,pinnedOrder:null}:c);
       const saved=await save({expectedRevision:before.revision,categories});
       const stale=await save({expectedRevision:before.revision,categories});

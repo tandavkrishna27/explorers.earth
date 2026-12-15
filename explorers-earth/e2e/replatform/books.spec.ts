@@ -91,7 +91,10 @@ async function signIn(page:Page,owner:Persona){
 async function command(api:APIRequestContext,method:'post'|'patch'|'put'|'delete',path:string,data:unknown){return api[method](`${base}${path}`,{headers:{Origin:fixture.origin,'Idempotency-Key':crypto.randomUUID()},data});}
 async function editable(api:APIRequestContext,kind:'collections'|'recommendations',id:string){const result=await api.get(`${base}/${kind}/${id}/editable`);expect(result.status()).toBe(200);return (await result.json())[kind==='collections'?'collection':'recommendation'];}
 async function profile(api:APIRequestContext){const r=await api.get(`${base}/me`);expect(r.status()).toBe(200);return (await r.json()).account;}
-async function setCategory(api:APIRequestContext,isPublic:boolean){const p=await profile(api);const result=await command(api,'patch','/account',{expectedRevision:p.revision,categories:p.categories.map((c:any)=>({...c,...(c.category==='books'?{isPublic}:{})}))});expect(result.status()).toBe(200);}
+function patchProfile(api:APIRequestContext,id:string,data:unknown){
+ return api.patch(`${base}/account`,{headers:{Origin:fixture.origin,'Idempotency-Key':crypto.randomUUID(),'X-Expected-Profile':id},data});
+}
+async function setCategory(api:APIRequestContext,isPublic:boolean){const p=await profile(api);const result=await patchProfile(api,p.id,{expectedRevision:p.revision,categories:p.categories.map((c:any)=>({...c,...(c.category==='books'?{isPublic}:{})}))});expect(result.status()).toBe(200);}
 async function setList(api:APIRequestContext,id:string,visible:boolean){const c=await editable(api,'collections',id);const r=await command(api,'patch',`/collections/${id}`,{expectedRevision:c.revision,visibility:visible?'public':'private',publicationState:visible?'published':'draft'});expect(r.status()).toBe(200);}
 function monitor(page:Page){const forbidden:string[]=[];page.on('request',request=>{const url=request.url();if(url.startsWith('https://legacy-rest.invalid')||url.includes('localhost:1337'))forbidden.push(url);const body=request.postData()??'';if(/\/api\/instagram|https:\/\/www\.googleapis\.com\/books\/|[?&]key=/.test(url)||/graphql/.test(url)&&/MyAccountForBooks|BookLists|BooksByList|RecommendedBook|BookList|CategoryNavigationAccount/.test(body))forbidden.push(url);});return forbidden;}
 async function createList(api:APIRequestContext,title:string){const r=await command(api,'post','/collections',{category:'books',title,slug:`fixture-${crypto.randomUUID()}`,visibility:'private',publicationState:'draft'});expect(r.status()).toBe(201);return (await r.json()).collection;}
@@ -275,9 +278,9 @@ test('fresh privacy gates, real bytes, altered owner denial and stale revision r
    await page.getByRole('button',{name:'Save',exact:true}).click();expect((await conflict).status()).toBe(409);await expect(page.locator('.ql-editor')).toContainText('Unsaved stale draft');await expect(page).toHaveURL(new RegExp(`/edit/${r.id}$`));
   for(const gate of ['list','category','profile']){
    expect((await read()).status()).toBe(200);
-   if(gate==='list')await setList(page.request,list.id,false);else if(gate==='category')await setCategory(page.request,false);else{const p=await profile(page.request);expect((await command(page.request,'patch','/account',{expectedRevision:p.revision,publicProfile:false})).status()).toBe(200);}
+   if(gate==='list')await setList(page.request,list.id,false);else if(gate==='category')await setCategory(page.request,false);else{const p=await profile(page.request);expect((await patchProfile(page.request,p.id,{expectedRevision:p.revision,publicProfile:false})).status()).toBe(200);}
    expect((await read()).status()).toBe(404);for(const method of ['get','head'] as const)expect((await anonymous.request[method](media.url,{headers:{Range:'bytes=0-10','If-None-Match':'"warm"'}})).status()).toBe(404);
-   if(gate==='list')await setList(page.request,list.id,true);else if(gate==='category')await setCategory(page.request,true);else{const p=await profile(page.request);expect((await command(page.request,'patch','/account',{expectedRevision:p.revision,publicProfile:true})).status()).toBe(200);}
+   if(gate==='list')await setList(page.request,list.id,true);else if(gate==='category')await setCategory(page.request,true);else{const p=await profile(page.request);expect((await patchProfile(page.request,p.id,{expectedRevision:p.revision,publicProfile:true})).status()).toBe(200);}
    expect((await read()).status()).toBe(200);expect((await anonymous.request.get(media.url)).status()).toBe(200);
   }
  }finally{await anonymous.close();await other.close();}

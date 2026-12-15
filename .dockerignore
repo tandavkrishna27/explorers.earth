@@ -50,6 +50,8 @@ explorers-earth/src/store/*
 explorers-earth/src/types/*
 !explorers-earth/src/utils/
 explorers-earth/src/utils/*
+!tunes/shared/phase1/
+tunes/shared/phase1/*
 !explorers-earth/src/assets/icons/
 explorers-earth/src/assets/icons/*
 !explorers-earth/src/components/auth/
@@ -602,9 +604,12 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/AppsAndTools/index.ts
 !explorers-earth/src/features/AppsAndTools/types/index.ts
 !explorers-earth/src/features/AppsAndTools/utils/appHelpers.ts
+!explorers-earth/src/features/Authentication/PrivateDashboard.tsx
+!explorers-earth/src/features/Authentication/VisitorMenu.tsx
 !explorers-earth/src/features/Authentication/components/AuthForm.tsx
 !explorers-earth/src/features/Authentication/data.ts
 !explorers-earth/src/features/Authentication/hooks/useCurrentUser.ts
+!explorers-earth/src/features/Authentication/returnIntent.ts
 !explorers-earth/src/features/Books/api/booksClient.ts
 !explorers-earth/src/features/Books/api/booksViewModel.ts
 !explorers-earth/src/features/Books/api/publicBooksContinuation.ts
@@ -1243,3 +1248,4 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !tunes/shared/explorersSearchContract.ts
 !tunes/shared/explorersTaxonomyContract.ts
 !tunes/shared/musicPublicationContract.ts
+!tunes/shared/phase1/identity.ts

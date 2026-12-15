@@ -298,7 +298,7 @@ async function assertRelation(parentId:string,childId:string,linked:boolean) {
 }
 async function patchAccount(patch:Dto) {
   const persona=manifest.personas.ownerA,current=await json('/me',persona);
-  const response=await api('/account',persona,'PATCH',{expectedRevision:current.account.revision,...patch});
+  const response=await api('/account',persona,'PATCH',{expectedRevision:current.account.revision,...patch},{'X-Expected-Profile':current.account.id});
   expect(response.status).toBe(200);
 }
 async function categoryVisibility(category:string,visible:boolean) {

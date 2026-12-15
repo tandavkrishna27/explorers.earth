@@ -19,6 +19,7 @@ const deniedSegments = new Set([
 // the Music fixture build (or the transitive-closure gate that caught it).
 const sharedContractEntryPoints = [
   "tunes/shared/musicPublicationContract.ts",
+  "tunes/shared/phase1/identity.ts",
   "tunes/shared/explorersContract.ts",
   "tunes/shared/explorersOwnerContentContract.ts",
   "tunes/shared/explorersSearchContract.ts",

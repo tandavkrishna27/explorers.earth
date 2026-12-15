@@ -819,7 +819,7 @@ export const explorersApiClient = {
     if (viewedRevision !== undefined && input.expectedRevision !== viewedRevision)
       throw announceRevisionConflict(new ExplorersApiError(409, "CONFLICT", "This changed in another tab or device. Reload to see the latest version"));
     const response = await fetch("/api/explorers/v1/account", { method: "PATCH", credentials: "include", signal,
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+      headers: { "Content-Type": "application/json", "X-Expected-Profile": accountId }, body: JSON.stringify(input) });
     try {
       const { account } = await responseBody<{ account: AccountDto }>(response, generation);
       assertCurrentProfile(generation, accountId, account);

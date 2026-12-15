@@ -47,7 +47,9 @@ async function actualAccountRequest() {
  // The writer also checks the revision against what the owner's view showed (none here, so the
  // check passes), announces a lost race, and tracks the revision it saved: stubbed collaborators.
  const writer=new Function('fetch','useAuthStore','responseBody','viewedAccountRevision','announceRevisionConflict','settleViewedAccount','ExplorersApiError',body+';return writer;')(
-  async (url:string,options:{method:string})=>{emitted=request(new URL(url,'https://fixture.invalid').href,options.method);return {};},
+  async (url:string,options:{method:string;headers:Record<string,string>})=>{
+   expect(options.headers["X-Expected-Profile"]).toBe("owner");
+   emitted=request(new URL(url,'https://fixture.invalid').href,options.method);return {};},
   {getState:()=>({generation:1,isAuthenticated:true,accountId:"owner"})},async ()=>({account:{id:"owner",revision:2}}),()=>undefined,(error:unknown)=>error,()=>undefined,Error);
  await writer.updateAccount({expectedRevision:1});
  if(!emitted)throw new Error('Actual updateAccount did not emit a request');

@@ -63,7 +63,7 @@ afterAll(async () => {
 async function persona() {
   const { accountId, cookie, revision } = await createOwnerFixture(pool, composed, config.secret, "cover");
   const handle = `p${randomUUID().replaceAll("-", "").slice(0, 20)}`;
-  const completed = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", cookie).set("origin", config.baseURL)
+  const completed = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", cookie).set("X-Expected-Profile", accountId).set("origin", config.baseURL)
     .send({ expectedRevision: revision, handle, displayName: "Public", accountType: "Creator", onboardingStatus: "complete", publicProfile: true });
   expect(completed.status).toBe(200);
   return { accountId, handle, cookie };

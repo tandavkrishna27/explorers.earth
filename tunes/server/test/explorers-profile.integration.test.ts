@@ -37,7 +37,7 @@ describe("canonical profile", () => {
     const owner = await persona();
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const patch = (input: object) => request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", owner.cookie).set("origin", config.baseURL).send(input);
+      .set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId).set("origin", config.baseURL).send(input);
     for (const missing of [{ handle: null }, { displayName: "   " }, { accountType: null }]) {
       const invalid = await patch({ expectedRevision: 1, publicProfile: true, handle, displayName: "Maya", ...missing });
       expect(invalid.status).toBe(422);
@@ -57,7 +57,7 @@ describe("canonical profile", () => {
     const owner = await persona();
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const patch = (input: object) => request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", owner.cookie).set("origin", config.baseURL).send(input);
+      .set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId).set("origin", config.baseURL).send(input);
     const released = await patch({ expectedRevision: 1, handle, displayName: "Maya", accountType: "Personal", publicProfile: true });
     expect(released.status).toBe(200);
     expect(released.body.account).toMatchObject({ onboardingStatus: "complete", mobileNumber: null, publicProfile: true });
@@ -74,12 +74,12 @@ describe("canonical profile", () => {
     const owner = await persona();
     const initial = await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie);
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: initial.body.account.revision,
         handle, displayName: "Explorer", accountType: "Creator", bioPlain: "Hello", publicProfile: true });
     expect(saved.status).toBe(200);
     expect(saved.body.account).toMatchObject({ handle, bioPlain: "Hello", revision: initial.body.account.revision + 1 });
-    const stale = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const stale = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: initial.body.account.revision, bioPlain: "Lost" });
     expect(stale.status).toBe(409);
     const reload = await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie);
@@ -89,7 +89,7 @@ describe("canonical profile", () => {
   it("rejects server-owned and unknown fields", async () => {
     const owner = await persona();
     for (const field of [{ accountId: randomUUID() }, { status: "deleted" }, { revision: 88 }, { unexpected: true }]) {
-      const result = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+      const result = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
         .set("origin", config.baseURL).send({ expectedRevision: 1, ...field });
       expect(result.status).toBe(422);
     }
@@ -100,27 +100,27 @@ describe("canonical profile", () => {
     const second = await persona();
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const a = await request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", first.cookie).set("origin", config.baseURL)
+      .set("cookie", first.cookie).set("X-Expected-Profile", first.accountId).set("origin", config.baseURL)
       .send({ expectedRevision: 1, handle: handle.toUpperCase() });
     expect(a.status).toBe(200);
     expect(a.body.account.handle).toBe(handle);
     const b = await request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", second.cookie).set("origin", config.baseURL)
+      .set("cookie", second.cookie).set("X-Expected-Profile", second.accountId).set("origin", config.baseURL)
       .send({ expectedRevision: 1, handle });
     expect(b.status).toBe(409);
     const reserved = await request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", second.cookie).set("origin", config.baseURL)
+      .set("cookie", second.cookie).set("X-Expected-Profile", second.accountId).set("origin", config.baseURL)
       .send({ expectedRevision: 1, handle: "API" });
     expect(reserved.status).toBe(422);
   });
 
   it("saves a postal code from onboarding and refuses an implausible one", async () => {
     const owner = await persona();
-    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 1, additionalAddresses: [{ city: "Leeds", postalCode: " LS1 4AP " }] });
     expect(saved.status).toBe(200);
     expect(saved.body.account.additionalAddresses[0]).toMatchObject({ city: "Leeds", postalCode: "LS1 4AP" });
-    const refused = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const refused = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 2, additionalAddresses: [{ postalCode: "<script>" }] });
     expect(refused.status).toBe(422);
     expect((await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie)).body.account.additionalAddresses[0].postalCode).toBe("LS1 4AP");
@@ -130,10 +130,10 @@ describe("canonical profile", () => {
     const owner = await persona();
     // A legacy value that predates the format rule, written straight to the row.
     await pool.query("UPDATE creator_accounts SET additional_addresses='[{\"postalCode\":\"12.34\"}]'::jsonb WHERE id=$1", [owner.accountId]);
-    const unrelated = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const unrelated = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 1, bioPlain: "Hi", additionalAddresses: [{ postalCode: "12.34", city: "X" }] });
     expect(unrelated.status).toBe(200);
-    const changed = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const changed = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 2, additionalAddresses: [{ postalCode: "12.35" }] });
     expect(changed.status).toBe(422);
   });
@@ -142,7 +142,7 @@ describe("canonical profile", () => {
     const owner = await persona();
     const attempts = await Promise.all(["First", "Second"].map((displayName) =>
       request(composed.app).patch("/api/explorers/v1/account")
-        .set("cookie", owner.cookie).set("origin", config.baseURL)
+        .set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId).set("origin", config.baseURL)
         .send({ expectedRevision: 1, displayName, bioPlain: null, mobileNumber: null,
           primaryAddress: null, additionalAddresses: [], publicAddress: null })));
     expect(attempts.map((result) => result.status).sort()).toEqual([200, 409]);
@@ -154,7 +154,7 @@ describe("canonical profile", () => {
   it("keeps private contact data out of the public shell", async () => {
     const owner = await persona();
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 1, handle, displayName: "Public", accountType: "Creator",
         mobileNumber: "+12025550123", mobileNumberVisible: false, onboardingStatus: "complete", publicProfile: true });
     expect(saved.status).toBe(200);
@@ -167,7 +167,7 @@ describe("canonical profile", () => {
     const owner = await persona();
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const saved = await request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", owner.cookie).set("origin", config.baseURL).send({ expectedRevision: 1,
+      .set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId).set("origin", config.baseURL).send({ expectedRevision: 1,
         handle, displayName: "Localized", accountType: "Creator", onboardingStatus: "complete", publicProfile: true,
         locale: "hi", bioPlain: "Hello", bioRich: { blocks: [{ text: "नमस्ते" }] },
         primaryAddress: { address: "Jaipur, India" }, additionalAddresses: [{ city: "Jaipur" }],
@@ -207,7 +207,7 @@ describe("canonical profile", () => {
     expect(before.status).toBe(404);
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const saved = await request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", owner.cookie).set("origin", config.baseURL).send({ expectedRevision: 1,
+      .set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId).set("origin", config.baseURL).send({ expectedRevision: 1,
         handle, displayName: "Feed", accountType: "Creator", onboardingStatus: "complete", publicProfile: true,
         feedItems: [{ mediaId: id, externalUrl: null, source: "manual", type: "image", caption: null, details: { width: 100 } }] });
     expect(saved.status).toBe(200);
@@ -220,7 +220,7 @@ describe("canonical profile", () => {
       .set("cookie", owner.cookie).set("origin", config.baseURL);
     expect(attachedDelete.status).toBe(404);
     const foreign = await request(composed.app).patch("/api/explorers/v1/account")
-      .set("cookie", stranger.cookie).set("origin", config.baseURL).send({ expectedRevision: 1,
+      .set("cookie", stranger.cookie).set("X-Expected-Profile", stranger.accountId).set("origin", config.baseURL).send({ expectedRevision: 1,
         feedItems: [{ mediaId: id, externalUrl: null, source: "manual", type: "image", caption: null, details: {} }] });
     expect(foreign.status).toBe(422);
   });
@@ -228,7 +228,7 @@ describe("canonical profile", () => {
   it("revokes a cached public phone and then the whole shell immediately after privacy changes", async () => {
     const owner = await persona();
     const handle = `p${randomUUID().replaceAll("-", "").slice(0, 12)}`;
-    const first = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const first = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 1, handle, displayName: "Privacy",
         accountType: "Creator", onboardingStatus: "complete",
         mobileNumber: "+12025550123", mobileNumberVisible: true, publicProfile: true });
@@ -236,13 +236,13 @@ describe("canonical profile", () => {
     const visible = await request(composed.app).get(`/api/explorers/v1/profiles/${handle}`);
     expect(visible.body.mobile_number).toBe("+12025550123");
     expect(visible.headers["cache-control"]).toBe("no-store");
-    const hiddenPhone = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const hiddenPhone = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 2, mobileNumberVisible: false });
     expect(hiddenPhone.status).toBe(200);
     const redacted = await request(composed.app).get(`/api/explorers/v1/profiles/${handle}`);
     expect(redacted.status).toBe(200);
     expect(JSON.stringify(redacted.body)).not.toContain("+12025550123");
-    const hidden = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const hidden = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: 3, publicProfile: false });
     expect(hidden.status).toBe(200);
     expect((await request(composed.app).get(`/api/explorers/v1/profiles/${handle}`)).status).toBe(404);
@@ -273,7 +273,7 @@ describe("canonical profile", () => {
       ...initial.categories.map((row: { category: string; isPublic: boolean }) => row.category === "books" ? { ...row, isPublic: true } : row),
       { category: "music", isPublic: true, displayOrder: 8, pinnedOrder: null },
     ];
-    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: initial.revision, categories });
     expect(saved.status).toBe(200);
     expect(saved.body.account.categories.map((row: { category: string }) => row.category)).not.toContain("music");
@@ -287,7 +287,7 @@ describe("canonical profile", () => {
     const initial = (await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie)).body.account;
     const categories = [...initial.categories].reverse()
       .map((row: object, index: number) => ({ ...row, displayOrder: index, pinnedOrder: index === 0 ? 0 : null }));
-    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const saved = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: initial.revision, categories });
     expect(saved.status).toBe(200);
     const rows = await categoryRows(owner.accountId);
@@ -298,7 +298,7 @@ describe("canonical profile", () => {
     const owner = await persona();
     const initial = (await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie)).body.account;
     const categories = initial.categories.filter((row: { category: string }) => row.category !== "books");
-    const refused = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const refused = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: initial.revision, categories });
     expect(refused.status).toBeGreaterThanOrEqual(400);
     expect((await categoryRows(owner.accountId)).find((row) => row.category === "books")).toBeDefined();

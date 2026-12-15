@@ -77,7 +77,7 @@ export async function startPlacesControl(options:{pool:Pool;composed:ReturnType<
     const initial=await fetch(`${apiOrigin}/api/explorers/v1/me`,{headers:{Cookie:persona.cookie},signal:AbortSignal.timeout(10000)});
     if(initial.status!==200)throw new Error('Owned Places session materialization failed');
     const current=await initial.json() as {account:{id:string;revision:number}};
-    const completed=await fetch(`${apiOrigin}/api/explorers/v1/account`,{method:'PATCH',headers:{Cookie:persona.cookie,Origin:config.baseURL,'Content-Type':'application/json','Idempotency-Key':randomUUID()},body:JSON.stringify({expectedRevision:current.account.revision,handle:persona.handle,displayName:`Places ${name}`,accountType:'Creator',onboardingStatus:'complete'}),signal:AbortSignal.timeout(10000)});
+    const completed=await fetch(`${apiOrigin}/api/explorers/v1/account`,{method:'PATCH',headers:{Cookie:persona.cookie,Origin:config.baseURL,'X-Expected-Profile':current.account.id,'Content-Type':'application/json','Idempotency-Key':randomUUID()},body:JSON.stringify({expectedRevision:current.account.revision,handle:persona.handle,displayName:`Places ${name}`,accountType:'Creator',onboardingStatus:'complete'}),signal:AbortSignal.timeout(10000)});
     if(completed.status!==200)throw new Error('Owned Places canonical onboarding failed');
     const dto=await completed.json() as {account:{revision:number}};
     personas[name]={...persona,accountId:current.account.id,revision:dto.account.revision};

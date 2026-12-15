@@ -75,6 +75,7 @@ describe("Music Compose ownership safety", () => {
     const manifest = result.stdout.trim().split(/\r?\n/);
     expect(manifest).toEqual(expect.arrayContaining([
       "explorers-earth/src/lib/musicDevelopmentTransport.ts",
+      "tunes/shared/phase1/identity.ts",
       "tunes/shared/explorersOwnerContentContract.ts",
       "tunes/shared/explorersSearchContract.ts",
       "tunes/shared/explorersPublicContentContract.ts",

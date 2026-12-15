@@ -572,7 +572,7 @@ for (const [width, height, owner] of [[1365, 900, 'ownerA'], [390, 844, 'ownerB'
     expect(feedUpload.status()).toBe(201);
     const feedId = (await feedUpload.json()).media.id;
     const publish = await page.request.patch(`${fixture.origin}/api/explorers/v1/account`, {
-      headers: { Cookie: persona.cookie, Origin: fixture.origin }, data: { expectedRevision: current.revision,
+      headers: { Cookie: persona.cookie, Origin: fixture.origin, 'X-Expected-Profile': current.id }, data: { expectedRevision: current.revision,
         bioPlain: `Public biography ${width}`, themeSettings: { preset: 'cinematic-dark' },
         socialLinks: [{ platform: 'instagram', url: 'https://instagram.com/explorerfixture', visible: true },
           { platform: 'facebook', url: 'https://example.invalid/hidden', visible: false }],
@@ -606,9 +606,9 @@ async function navigationAccount(page: Page): Promise<NavigationAccount> {
   expect(response.status()).toBe(200);
   return (await response.json()).account;
 }
-async function navigationPatch(page: Page, data: Record<string, unknown>) {
+async function navigationPatch(page: Page, profileId: string, data: Record<string, unknown>) {
   return page.request.patch(`${fixture.origin}${navigationBase}/account`, {
-    headers: { Origin: fixture.origin }, data,
+    headers: { Origin: fixture.origin, 'X-Expected-Profile': profileId }, data,
   });
 }
 async function navigationSession(page: Page, persona: Persona) {
@@ -628,7 +628,7 @@ async function navigationSession(page: Page, persona: Persona) {
   expect(account.id === persona.userId).toBe(false);
   expect(account.id).toMatch(/^[0-9a-f-]{36}$/);
   if (account.onboardingStatus !== 'complete') {
-    const response = await navigationPatch(page, { expectedRevision: account.revision,
+    const response = await navigationPatch(page, account.id, { expectedRevision: account.revision,
       onboardingStatus: 'complete', handle: persona.handle, displayName: 'Navigation Fixture', accountType: 'Personal', publicProfile: true });
     expect(response.status()).toBe(200);
     account = await navigationAccount(page);
@@ -637,7 +637,7 @@ async function navigationSession(page: Page, persona: Persona) {
 }
 async function prepareNavigation(page: Page) {
   const account = await navigationSession(page, navigationOwner);
-  const response = await navigationPatch(page, { expectedRevision: account.revision, autoPinning: false,
+  const response = await navigationPatch(page, account.id, { expectedRevision: account.revision, autoPinning: false,
     categories: account.categories.map(row => ({ ...row, isPublic: false, pinnedOrder: null })) });
   expect(response.status()).toBe(200);
   const legacyOperations: string[] = [];
@@ -725,7 +725,7 @@ test('canonical navigation: external account preference refresh preserves all ni
   await openNavigation(page);
   const account = await navigationAccount(page);
   const categories = account.categories.map(row => ({ ...row, isPublic: true, pinnedOrder: null }));
-  const response = await navigationPatch(page, { expectedRevision: account.revision, autoPinning: true, categories });
+  const response = await navigationPatch(page, account.id, { expectedRevision: account.revision, autoPinning: true, categories });
   expect(response.status()).toBe(200);
   await page.reload();
   await expect(page.getByRole('checkbox', { name: 'Auto-pin navigation tabs', exact: true })).toBeChecked();
@@ -758,7 +758,7 @@ test('canonical navigation: external revision contention reports conflict withou
     const request = await admitted;
     await expect(autoPin).not.toBeChecked();
     expect(request.postDataJSON().expectedRevision).toBe(account.revision);
-    const external = await navigationPatch(page, { expectedRevision: account.revision, bioPlain: 'External navigation revision sentinel' });
+    const external = await navigationPatch(page, account.id, { expectedRevision: account.revision, bioPlain: 'External navigation revision sentinel' });
     expect(external.status()).toBe(200);
     const conflict = page.waitForResponse(response => new URL(response.url()).pathname === `${navigationBase}/account`
       && response.request().method() === 'PATCH' && response.status() === 409);
@@ -796,7 +796,7 @@ test('canonical navigation: a foreign signed owner cannot read content or mutate
     });
     expect(deniedMutation.status()).toBe(404);
     const ambiguous = await foreignPage.request.patch(`${fixture.origin}${navigationBase}/account`, {
-      headers: { Origin: fixture.origin, 'X-Account-Id': owner.id },
+      headers: { Origin: fixture.origin, 'X-Account-Id': owner.id, 'X-Expected-Profile': foreign.id },
       data: { expectedRevision: owner.revision, autoPinning: true },
     });
     expect(ambiguous.status()).toBe(401);

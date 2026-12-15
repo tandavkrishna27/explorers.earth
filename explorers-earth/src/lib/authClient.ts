@@ -13,7 +13,7 @@ async function jsonOrNull(response: Response) { return response.json().catch(() 
 
 async function readViewer() {
   const response = await fetch("/api/explorers/v1/viewer", { credentials: "include", cache: "no-store" });
-  if (response.status === 401) return null;
+  if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new Error("Viewer service is unavailable");
   return { ...viewerSchema.parse(await response.json()), intent: response.headers.get("X-Viewer-Intent") };
 }

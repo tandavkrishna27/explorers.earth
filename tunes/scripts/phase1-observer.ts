@@ -42,7 +42,7 @@ async function onboard(db:pg.Pool, composed:App, config:Auth, api:string, origin
   const headers={ Cookie:cookie,Origin:origin,'Content-Type':'application/json' };
   const account=await db.query('SELECT revision FROM creator_accounts WHERE id=$1',[accountId]);
   async function update(data:unknown) {
-    const r=await fetch(api+'/account',{method:'PATCH',headers,body:JSON.stringify(data),redirect:'error'});
+    const r=await fetch(api+'/account',{method:'PATCH',headers:{...headers,'X-Expected-Profile':accountId},body:JSON.stringify(data),redirect:'error'});
     if (r.status!==200) throw Error('Onboarding rejected ('+r.status+')');
     await r.body?.cancel();
   }

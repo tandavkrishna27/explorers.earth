@@ -12,6 +12,11 @@ export function setupExplorersAccountRoutes(app: Express, pool: Pool, auth: Expl
     if (request.get("origin") !== config.baseURL) return response.status(403).json({ error: { code: "FORBIDDEN", message: "Origin is not trusted", requestId: randomUUID() } });
     try {
       const actor = await requireActor(request, auth, pool);
+      // Revisions can coincide across profiles. The cookie alone selects the actor,
+      // and this precondition only rejects stale tabs before they can write.
+      if (request.get("X-Expected-Profile") !== actor.accountId) {
+        return response.status(409).json({ error: { code: "CONFLICT", message: "Account changed. Reload before saving.", requestId: randomUUID() } });
+      }
       const account = await service.updateAccount(actor, request.body, { requestId: randomUUID() });
       return response.status(200).json({ account });
     } catch (error) {

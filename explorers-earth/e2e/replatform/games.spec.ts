@@ -90,7 +90,7 @@ test('Games manual: anonymous category and list continuation reveal later rows a
 
 async function control(api:APIRequestContext,action:string){const response=await api.post('/api/__games-fixture/control',{headers:{Origin:fixture.origin,'X-Games-Fixture-Capability':fixture.controlCapability},data:{action}});expect(response.status()).toBe(200);return response.json();}
 async function account(api:APIRequestContext){const response=await api.get(`${base}/me`);expect(response.status()).toBe(200);return (await response.json()).account;}
-async function profileChange(api:APIRequestContext,patch:Record<string,unknown>){const current=await account(api);expect((await command(api,'patch','/account',{expectedRevision:current.revision,...patch})).status()).toBe(200);}
+async function profileChange(api:APIRequestContext,patch:Record<string,unknown>){const current=await account(api);expect((await api.patch(`${base}/account`,{headers:{Origin:fixture.origin,'Idempotency-Key':randomUUID(),'X-Expected-Profile':current.id},data:{expectedRevision:current.revision,...patch}})).status()).toBe(200);}
 
 test('Games manual: ancestor hide archive and suspension deny fresh and inflight public bytes',async({page,browser})=>{
  await signIn(page);const list=await createList(page.request,'Actual byte privacy');const upload=await page.request.post(`${base}/media`,{headers:{Origin:fixture.origin,'Content-Type':'image/png','X-Media-Purpose':'recommendation','X-File-Name':'privacy.png'},data:png});expect(upload.status()).toBe(201);const media=(await upload.json()).media,row=await manual(page.request,list,'Private bytes',[media.id]);await publish(page.request,list,row);const anon=await browser.newContext({baseURL:fixture.origin});try{

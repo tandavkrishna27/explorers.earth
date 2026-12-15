@@ -113,6 +113,22 @@ describe.sequential("M2.1 viewer and explicit publisher",()=>{
     expect((await db.owner.query("SELECT 1 FROM initial_account_bindings WHERE user_id=$1",[id])).rowCount).toBe(0);
   });
 
+  it("refuses to publish another profile after a cookie switch at the same revision",async()=>{
+    const first=await login(), second=await login();
+    const a=(await first.publish().expect(200)).body.account;
+    const b=(await second.publish().expect(200)).body.account;
+    expect(b.revision).toBe(a.revision);
+    const input={expectedRevision:a.revision,handle:"maya"+randomUUID().slice(0,8),
+      displayName:"Maya",accountType:"Personal",publicProfile:true};
+    const save=()=>request(server.app).patch(base+"account")
+      .set("Cookie",second.cookie).set("Origin",config.baseURL);
+    await save().set("X-Expected-Profile",a.id).send(input).expect(409);
+    await save().send(input).expect(409);
+    expect((await first.get("me")).body.account).toEqual(a);
+    expect((await second.get("me")).body.account).toEqual(b);
+    await save().set("X-Expected-Profile",b.id).send(input).expect(200);
+  });
+
   it("reserves a disconnected login without exposing the former account",async()=>{
     const {id,get,publish}=await login();
     const account=(await db.owner.query("INSERT INTO creator_accounts DEFAULT VALUES RETURNING id")).rows[0].id;

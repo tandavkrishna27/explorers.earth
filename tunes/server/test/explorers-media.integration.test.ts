@@ -275,7 +275,7 @@ describe("private local media", () => {
     expect((await request(composed.app).get(url)).status).toBe(404);
     expect((await request(composed.app).get(url).set("cookie", other.cookie)).status).toBe(404);
     expect((await request(composed.app).get(url).set("cookie", owner.cookie)).status).toBe(200);
-    const attached = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const attached = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: owner.revision, profileImageId: uploaded.body.media.id });
     expect(attached.status).toBe(200);
     expect((await request(composed.app).get(url)).status).toBe(404);
@@ -290,7 +290,7 @@ describe("private local media", () => {
     expect(partial.body).toEqual(png.subarray(0, 4));
     const unsatisfiable = await request(composed.app).get(url).set("cookie", owner.cookie).set("range", "bytes=99999-");
     expect(unsatisfiable.status).toBe(416);
-    const published = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const published = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: owner.revision + 1,
         handle: `p${randomUUID().replaceAll("-", "").slice(0, 12)}`, displayName: "Public",
         accountType: "Creator", onboardingStatus: "complete", publicProfile: true });
@@ -306,7 +306,7 @@ describe("private local media", () => {
     const revalidated = await request(composed.app).get(url).set("if-none-match", servedPublicly.headers.etag!);
     expect(revalidated.status).toBe(304);
     expect(revalidated.body.length ?? 0).toBe(0);
-    const detached = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+    const detached = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: owner.revision + 2, profileImageId: null });
     expect(detached.status).toBe(200);
     expect((await request(composed.app).get(url)).status).toBe(404);
@@ -319,8 +319,8 @@ describe("private local media", () => {
   it("removes the profile photo and the cover image for their owner only, and the public profile shows none", async () => {
     const owner = await persona();
     const other = await persona();
-    const patch = (who: { cookie: string; revision: number }, revision: number, body: Record<string, unknown>) =>
-      request(composed.app).patch("/api/explorers/v1/account").set("cookie", who.cookie).set("origin", config.baseURL).send({ expectedRevision: revision, ...body });
+    const patch = (who: { cookie: string; revision: number; accountId: string }, revision: number, body: Record<string, unknown>) =>
+      request(composed.app).patch("/api/explorers/v1/account").set("cookie", who.cookie).set("X-Expected-Profile", who.accountId).set("origin", config.baseURL).send({ expectedRevision: revision, ...body });
     const handle = () => `m${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     const mine = { photo: await upload(owner.cookie), cover: await upload(owner.cookie, png, "image/png", "background") };
     const theirs = await upload(other.cookie);
@@ -353,7 +353,7 @@ describe("private local media", () => {
     const other = await persona();
     const uploaded = await upload(owner.cookie);
     expect(uploaded.status).toBe(201);
-    const foreign = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", other.cookie)
+    const foreign = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", other.cookie).set("X-Expected-Profile", other.accountId)
       .set("origin", config.baseURL).send({ expectedRevision: other.revision, profileImageId: uploaded.body.media.id });
     expect(foreign.status).toBe(422);
     expect((await request(composed.app).delete(`/api/explorers/v1/media/${uploaded.body.media.id}`).set("cookie", other.cookie).set("origin", config.baseURL)).status).toBe(404);
@@ -453,7 +453,7 @@ describe("private local media", () => {
     const first = await upload(owner.cookie); const second = await upload(owner.cookie);
     expect(first.status).toBe(201); expect(second.status).toBe(201);
     for (const [revision, id] of [[owner.revision, first.body.media.id], [owner.revision + 1, second.body.media.id]] as const) {
-      const attached = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+      const attached = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
         .set("origin", config.baseURL).send({ expectedRevision: revision, profileImageId: id });
       expect(attached.status).toBe(200);
     }
