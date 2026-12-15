@@ -47,6 +47,21 @@ Only the new browser context can access the local test host. Navigation outside 
 
 The noninteractive command `npm --prefix tunes run test:admin-uat` includes the restricted fixture assertions, the two-tab lock rehearsal and the interactive guide smoke test in headless Chromium. A manual run or exported notes do not change any release switches.
 
+## Rehearse a forward migration
+
+For the database and contract checks alone, run these in the isolated checkout.
+
+```sh
+npm --prefix tunes test -- server/test/deployment/rehearsal-forward.test.ts server/test/deployment/rehearsal-evidence.test.ts
+npm --prefix tunes run test:admin-db -- server/test/admin/Q1.forward.integration.test.ts
+```
+
+The images stage in `deploy/rehearsal/rehearse.sh` builds an extra test image from an archived copy. Its probe adds one inert SQL statement. The new marker is local to the archive. Do not copy this SQL file into the application migrations. A changed archive or stale Compose marker requires repeating the images stage.
+
+The forward stage must show exactly one journal addition. The previous host deployment and the previous migration gate must each refuse the older schema contract. A failed connection or unrelated command error is a failed rehearsal. Check the running image, active release, Compose marker, readiness and final journal. The public route remains unreserved and its assembled release must exclude the private bundle.
+
+On 15 December 2026 the local PostgreSQL 15 exercise advanced from 0078 to an isolated 0079 probe. Both prior database entry points refused the future journal and preserved every row. Local assembly checked 381 files and excluded the private entry. Five POSIX permission and symlink cases failed under Windows and passed unchanged in the Linux run of all 50 environment tests. The full stand-in host run, real Google callback and founder acceptance remain open.
+
 ## Qualify the actual release
 
 1. Confirm the exact release SHA, API digest, both static manifests, migration head and permission inventory. Repeat the [handle preflight](../operations/super-admin-route.md) before reservation and at cutover. Keep the existing public holder if there is any conflict.
