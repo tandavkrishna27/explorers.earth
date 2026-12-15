@@ -1,5 +1,5 @@
 import { resolveMaintenanceAdmission } from "../config/maintenance";
-import {readPhase1Flags} from '../config/phase1';
+import {readPhase1Flags,readPoolMax} from '../config/phase1';
 import {startAnalyticsMaintenance} from '../application/analyticsMaintenance';
 import { createServer, type Server } from "node:http";
 import pg, { type Pool } from "pg";
@@ -29,6 +29,7 @@ export async function startCanonicalServer(
   options: CanonicalStartupOptions = {},
 ): Promise<{ httpServer: Server; shutdown: () => Promise<void> }> {
   readPhase1Flags(environment);
+  const max = readPoolMax(environment);
   const maintenanceAdmission = resolveMaintenanceAdmission(environment);
   const config = resolveExplorersAuthConfig(environment);
   const appEnrichmentChoices=resolveAppProviderOwnerChoices(environment);
@@ -41,8 +42,6 @@ export async function startCanonicalServer(
     // PROD-06. A bounded acquire wait turns pool exhaustion into a classified, retryable
     // 429 (explorersPrincipal.ts) instead of an unbounded hang, and an idle client that
     // PostgreSQL drops is logged rather than left as an unhandled 'error' event.
-    const max = Number(environment.EXPLORERS_DB_POOL_MAX ?? "10");
-    if (!Number.isInteger(max) || max < 2 || max > 50) throw new Error("EXPLORERS_DB_POOL_MAX must be an integer from 2 to 50");
     pool = new pg.Pool({ connectionString: connection.connectionString, max, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 30_000 });
     pool.on("error", (error) => console.error(JSON.stringify({ event: "db_pool_idle_error", code: (error as { code?: string }).code ?? null })));
   }

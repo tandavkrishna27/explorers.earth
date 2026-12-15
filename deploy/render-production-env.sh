@@ -22,6 +22,8 @@
 #   variables  GOOGLE_CLIENT_ID EXPLORERS_MEDIA_S3_BUCKET EXPLORERS_MEDIA_S3_REGION
 #              EXPLORERS_BACKUP_AGE_RECIPIENT EXPLORERS_SERVER_NAME
 #              EXPLORERS_TRUSTED_PROXY_IP (optional; see below)
+#   controls   EXPLORERS_DB_POOL_MAX, EXPLORERS_MAINTENANCE_PAUSED and the
+#              six EXPLORERS_PHASE1_ gates defaulted by the workflow.
 #   optional   IGDB_CLIENT_ID (variable) + IGDB_CLIENT_SECRET (secret): Games search.
 #              Both or neither; with neither the lines are blank and Games stays
 #              manual-only, so a deploy never waits on the Twitch app.
@@ -46,6 +48,8 @@ validator="$here/host/validate-production-env.sh"
 # guess as deploy/production.env.example, and stage prints the real address with
 # a warning: set EXPLORERS_TRUSTED_PROXY_IP to it and redeploy.
 readonly DEFAULT_TRUSTED_PROXY_IP=172.18.0.1
+readonly PHASE1_GATES=(EXPLORERS_PHASE1_WRITES EXPLORERS_PHASE1_PUBLIC EXPLORERS_PHASE1_AUTOMATIC_CLAIMS
+  EXPLORERS_PHASE1_INVITATIONS EXPLORERS_PHASE1_DISPATCH EXPLORERS_PHASE1_DISCOVERY)
 
 # production.env name, kind and GitHub name, in the order the file lists them.
 readonly SOURCES=(
@@ -89,6 +93,16 @@ if [[ -z "${EXPLORERS_SERVER_NAME-}" ]]; then
 fi
 single_line EXPLORERS_SERVER_NAME
 single_line EXPLORERS_TRUSTED_PROXY_IP
+single_line EXPLORERS_DB_POOL_MAX
+single_line EXPLORERS_MAINTENANCE_PAUSED
+for name in "${!EXPLORERS_PHASE1_@}"; do
+  if [[ " ${PHASE1_GATES[*]} " != *" $name "* ]]; then
+    echo "::error::Unknown EXPLORERS_PHASE1_ setting" >&2
+    missing=1
+  else
+    single_line "$name"
+  fi
+done
 [[ "$missing" == 0 ]] || exit 1
 
 if [[ -z "${IGDB_CLIENT_ID-}" ]]; then
@@ -118,6 +132,12 @@ rm -f "$out"
     "DB_RUNTIME_PASSWORD_FILE_HOST=/opt/explorers/secrets/db-runtime"
   printf 'EXPLORERS_PUBLIC_ORIGIN=https://%s\n' "$EXPLORERS_SERVER_NAME"
   printf 'EXPLORERS_TRUSTED_PROXY_IP=%s\n' "$trusted_proxy_ip"
+  # Default only missing inputs. Explicit blanks fail host validation.
+  printf 'EXPLORERS_DB_POOL_MAX=%s\n' "${EXPLORERS_DB_POOL_MAX-10}"
+  printf 'EXPLORERS_MAINTENANCE_PAUSED=%s\n' "${EXPLORERS_MAINTENANCE_PAUSED-RUNNING}"
+  for name in "${PHASE1_GATES[@]}"; do
+    printf '%s=%s\n' "$name" "${!name-false}"
+  done
   for source in "${SOURCES[@]}"; do
     read -r name _ github <<<"$source"
     printf '%s=%s\n' "$name" "${!github}"

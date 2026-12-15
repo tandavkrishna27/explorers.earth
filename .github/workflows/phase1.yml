@@ -69,6 +69,9 @@ jobs:
           server/test/phase1/command.test.ts
           server/test/phase1/flags.test.ts
           server/test/phase1/retireCommands.test.ts
+          server/test/contracts/canonical-maintenance-pause.test.ts
+          server/test/deployment/explorers-production-env.test.ts
+          server/test/deployment/production-compose.test.ts
           server/test/contracts/platform-oci-evidence.test.ts
           server/test/contracts/runtime-surface-inventory.test.ts
       - run: >-

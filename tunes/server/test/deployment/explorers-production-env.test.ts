@@ -29,6 +29,13 @@ const bootstrapScript = read("deploy/host/explorers-bootstrap.sh");
 const isRoot = typeof process.getuid === "function" && process.getuid() === 0;
 
 const SERVER_NAME = "explorers.test";
+const PHASE1_GATES = ["WRITES", "PUBLIC", "AUTOMATIC_CLAIMS", "INVITATIONS", "DISPATCH", "DISCOVERY"]
+  .map((gate) => "EXPLORERS_PHASE1_" + gate);
+const OPERATIONAL_DEFAULTS = {
+  EXPLORERS_DB_POOL_MAX: "10",
+  EXPLORERS_MAINTENANCE_PAUSED: "RUNNING",
+  ...Object.fromEntries(PHASE1_GATES.map((gate) => [gate, "false"])),
+};
 // Distinctive values, so a leak into any output is unmistakable.
 const INPUTS: Record<string, string> = {
   EXPLORERS_SERVER_NAME: SERVER_NAME,
@@ -109,6 +116,7 @@ describe("explorers.yml renders production.env from the explorers-production env
     const expected = Object.fromEntries([
       ...secrets.map((name) => [name, `\${{ secrets.${name} }}`]),
       ...variables.map((name) => [name, `\${{ vars.${name} }}`]),
+      ...Object.entries(OPERATIONAL_DEFAULTS).map(([name, value]) => [name, `\${{ vars.${name} || '${value}' }}`]),
     ]);
     expect(renderStep.env).toEqual(expected);
     // The origin is derived from the existing server-name variable.
@@ -167,6 +175,7 @@ describe("deploy/render-production-env.sh", () => {
       DB_RUNTIME_PASSWORD_FILE_HOST: "/opt/explorers/secrets/db-runtime",
       EXPLORERS_PUBLIC_ORIGIN: `https://${SERVER_NAME}`,
       EXPLORERS_TRUSTED_PROXY_IP: "172.18.0.1",
+      ...OPERATIONAL_DEFAULTS,
       MUSIC_GATE_ATTESTATION_KEY: INPUTS.MUSIC_GATE_ATTESTATION_KEY,
       EXPLORERS_AUTH_SECRET: INPUTS.EXPLORERS_AUTH_SECRET,
       GOOGLE_CLIENT_ID: INPUTS.GOOGLE_CLIENT_ID,
@@ -194,7 +203,7 @@ describe("deploy/render-production-env.sh", () => {
     const file = readFileSync(set.out, "utf8");
     expect(file).toMatch(new RegExp(`^IGDB_CLIENT_ID=${IGDB.IGDB_CLIENT_ID}$`, "m"));
     expect(file).toMatch(new RegExp(`^IGDB_CLIENT_SECRET=${IGDB.IGDB_CLIENT_SECRET}$`, "m"));
-    for (const [name, kind] of [["IGDB_CLIENT_ID", "variable"], ["IGDB_CLIENT_SECRET", "secret"]]) {
+    for (const [name, kind] of [["IGDB_CLIENT_ID", "variable"], ["IGDB_CLIENT_SECRET", "secret"]] as const) {
       const { [name]: _omitted, ...half } = { ...INPUTS, ...IGDB };
       const result = render(half);
       expect(result.status, name).toBe(1);
@@ -208,7 +217,8 @@ describe("deploy/render-production-env.sh", () => {
     const example = read("deploy/production.env.example");
     const file = validFile();
     for (const name of ["EXPLORERS_API_IMAGE_NAME", "EXPLORERS_API_DIGEST", "EXPLORERS_API_COMMIT", "DB_NAME", "DB_MIGRATOR_USER",
-      "DB_RUNTIME_USER", "DB_MIGRATOR_PASSWORD_FILE_HOST", "DB_RUNTIME_PASSWORD_FILE_HOST", "EXPLORERS_TRUSTED_PROXY_IP"]) {
+      "DB_RUNTIME_USER", "DB_MIGRATOR_PASSWORD_FILE_HOST", "DB_RUNTIME_PASSWORD_FILE_HOST", "EXPLORERS_TRUSTED_PROXY_IP",
+      ...Object.keys(OPERATIONAL_DEFAULTS)]) {
       const line = new RegExp(`^${name}=.*$`, "m");
       expect(file.match(line)?.[0], name).toBe(example.match(line)?.[0]);
     }
@@ -251,6 +261,75 @@ describe("deploy/render-production-env.sh", () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain("FAIL: production.env: EXPLORERS_AUTH_SECRET must be at least 32 characters");
     expect(result.output).not.toContain("shortauthsentinel");
+    expect(existsSync(result.out)).toBe(false);
+  });
+});
+
+describe("Phase 1 production controls", () => {
+  it("requires the rendered settings in the API and passes the restore pause to the migration CLI", () => {
+    const { services } = parseYaml(read("deploy/production.compose.yml"));
+    const required = (name: string) => new RegExp("^\\$\\{" + name + ":\\?[^}]*\\}$");
+    for (const name of Object.keys(OPERATIONAL_DEFAULTS)) {
+      expect(services.api.environment[name], name).toMatch(required(name));
+    }
+    expect(services.migrate.environment.EXPLORERS_MAINTENANCE_PAUSED).toMatch(required("EXPLORERS_MAINTENANCE_PAUSED"));
+    expect(Object.keys(services).sort()).toEqual(["api", "migrate", "postgres"]);
+  });
+
+  it.each([["2", "RESTORE_IN_PROGRESS"], ["50", "RUNNING"]])("preserves pool %s and maintenance %s", (pool, maintenance) => {
+    const result = render({
+      ...INPUTS, ...OPERATIONAL_DEFAULTS, EXPLORERS_DB_POOL_MAX: pool, EXPLORERS_MAINTENANCE_PAUSED: maintenance,
+    });
+    expect(result.status, result.output).toBe(0);
+    const file = readFileSync(result.out, "utf8").split("\n");
+    expect(file).toContain("EXPLORERS_DB_POOL_MAX=" + pool);
+    expect(file).toContain("EXPLORERS_MAINTENANCE_PAUSED=" + maintenance);
+    for (const gate of PHASE1_GATES) expect(file).toContain(gate + "=false");
+    for (const value of [...SECRET_VALUES, maintenance]) expect(result.output).not.toContain(value);
+  });
+
+  it.each(Object.entries(OPERATIONAL_DEFAULTS))("requires exactly one %s in a deployed file", (name, value) => {
+    const file = validFile();
+    for (const invalid of [file.replace(name + "=" + value + "\n", ""), file + name + "=" + value + "\n"]) {
+      const result = validate(invalid);
+      expect(result.status, name).toBe(1);
+      expect(result.stderr).toContain(name);
+      for (const secret of SECRET_VALUES) expect(result.output).not.toContain(secret);
+    }
+  });
+
+  const invalid: [string, string][] = [
+    ...PHASE1_GATES.map((gate): [string, string] => [gate, "true"]),
+    ["EXPLORERS_PHASE1_DISPATCH", "FALSE"], ["EXPLORERS_PHASE1_WRITES", ""],
+    ["EXPLORERS_MAINTENANCE_PAUSED", ""], ["EXPLORERS_MAINTENANCE_PAUSED", "restore-sentinel"],
+    ...["", "1", "51", "02", "2.0", "1e1", "10sentinel"].map((pool): [string, string] => ["EXPLORERS_DB_POOL_MAX", pool]),
+  ];
+  it.each(invalid)("rejects invalid %s = %j on the runner and host without a usable upload", (name, value) => {
+    const rendered = render({ ...INPUTS, [name]: value });
+    const checked = validate(setValue(validFile(), name, value));
+    for (const result of [rendered, checked]) {
+      expect(result.status, name).toBe(1);
+      expect(result.output).toContain(name);
+      expect(result.output).not.toContain("sentinel");
+    }
+    expect(existsSync(rendered.out)).toBe(false);
+  });
+
+  it("rejects unknown switches before upload and in an otherwise valid host file", () => {
+    const rendered = render({ ...INPUTS, EXPLORERS_PHASE1_TYPO: "unknownsentinel" });
+    const checked = validate(validFile() + "EXPLORERS_PHASE1_TYPO=unknownsentinel\n");
+    for (const result of [rendered, checked]) {
+      expect(result.status).toBe(1);
+      expect(result.output).not.toContain("unknownsentinel");
+    }
+    expect(existsSync(rendered.out)).toBe(false);
+  });
+
+  it("refuses extra lines in operational inputs before writing them", () => {
+    const result = render({ ...INPUTS, EXPLORERS_DB_POOL_MAX: "10\nINJECTED=linesentinel" });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain("EXPLORERS_DB_POOL_MAX");
+    expect(result.output).not.toContain("linesentinel");
     expect(existsSync(result.out)).toBe(false);
   });
 });

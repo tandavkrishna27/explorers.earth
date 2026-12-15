@@ -116,7 +116,20 @@ gh variable set $E IGDB_CLIENT_ID
 gh variable list $E
 ```
 
-The renderer derives or fixes everything else in `production.env`:
+### Phase 1 and recovery controls
+
+The deployment workflow supplies defaults for these optional GitHub environment variables. Each name must appear exactly once in the rendered `production.env`. Existing installations receive the new settings the next time the workflow renders the file. The host rejects missing, blank or malformed controls. The API reads them when Compose creates the container.
+
+| Environment variable | Default | Allowed values in M1 |
+|---|---|---|
+| `EXPLORERS_DB_POOL_MAX` | `10` | 2 through 50 connections per API process, in decimal without leading zeros |
+| `EXPLORERS_MAINTENANCE_PAUSED` | `RUNNING` | `RUNNING` for normal operation or `RESTORE_IN_PROGRESS` during [recovery](../replatform/release-and-recovery.md#data-restore-on-production) |
+| `EXPLORERS_PHASE1_WRITES`, `EXPLORERS_PHASE1_PUBLIC`, `EXPLORERS_PHASE1_DISCOVERY` | `false` | Only `false` |
+| `EXPLORERS_PHASE1_AUTOMATIC_CLAIMS`, `EXPLORERS_PHASE1_INVITATIONS`, `EXPLORERS_PHASE1_DISPATCH` | `false` | Only `false` |
+
+The API and the owner-only receipt maintenance command share the recovery setting. M1 has no delivery worker and requires no delivery credentials. Keep all six gates disabled during recovery and rollback.
+
+The renderer derives or fixes the remaining values in `production.env`.
 
 | `production.env` name | Value |
 |---|---|

@@ -35,6 +35,9 @@ function stubPool() {
 describe("canonical maintenance admission", () => {
   it("runs maintenance by default", () => {
     expect(resolveMaintenanceAdmission({})).toEqual({ paused: false });
+    expect(resolveMaintenanceAdmission({ EXPLORERS_MAINTENANCE_PAUSED: "RUNNING" })).toEqual({ paused: false });
+    expect(() => resolveMaintenanceAdmission({ EXPLORERS_DEPLOYMENT_TIER: "production" }))
+      .toThrow(/EXPLORERS_MAINTENANCE_PAUSED/);
   });
 
   it("pauses only on the exact acknowledgement token", () => {
@@ -62,6 +65,20 @@ describe("canonical startup honours the pause", () => {
     const server = await startCanonicalServer(environment(), { pool: stubPool() as never, host: "127.0.0.1", port: 0 });
     try { expect(calls).toEqual({ lifecycle: 1, analytics: 1 }); }
     finally { await server.shutdown(); }
+  });
+
+  it.each(["RUNNING","RESTORE_IN_PROGRESS"])("applies the complete disabled production controls during %s", async mode => {
+    const env = environment({
+      EXPLORERS_DEPLOYMENT_TIER:"production", EXPLORERS_MAINTENANCE_PAUSED:mode, EXPLORERS_DB_POOL_MAX:"10",
+      EXPLORERS_PHASE1_WRITES:"false", EXPLORERS_PHASE1_PUBLIC:"false", EXPLORERS_PHASE1_AUTOMATIC_CLAIMS:"false",
+      EXPLORERS_PHASE1_INVITATIONS:"false", EXPLORERS_PHASE1_DISPATCH:"false", EXPLORERS_PHASE1_DISCOVERY:"false",
+    });
+    calls.lifecycle = 0; calls.analytics = 0;
+    const server = await startCanonicalServer(env, { pool: stubPool() as never, host: "127.0.0.1", port: 0 });
+    try {
+      const expected = mode === "RUNNING" ? 1 : 0;
+      expect(calls).toEqual({ lifecycle: expected, analytics: expected });
+    } finally { await server.shutdown(); }
   });
 
   it("refuses to start on a malformed pause value before it listens", async () => {

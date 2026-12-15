@@ -57,9 +57,9 @@ Use the newest backup taken **before** the damage. Every step runs on the host a
 4. **Restore into a new database, not over the live one.** In the postgres container, as the migrator: `CREATE DATABASE explorers_restored OWNER <DB_MIGRATOR_USER>`, then `pg_restore --exit-on-error --single-transaction --dbname explorers_restored <dump>`. Roles already exist on the production cluster; on a fresh cluster see host loss.
 5. **Repair the known deparse drift** before anything inspects the schema: re-declare the three constraints listed in `RESTORE_DEPARSE_REPAIRS` (`scripts/platform-restore-drill.ts`) exactly as written there. Without this the application refuses to boot with `schema drift after <id>`.
 6. **Swap databases** while the api is stopped: rename the damaged database aside and the restored one to `DB_NAME` (`ALTER DATABASE … RENAME TO …`, no connections open).
-7. **Start with maintenance paused.** Add `EXPLORERS_MAINTENANCE_PAUSED=RESTORE_IN_PROGRESS` to the api environment and start it. While it is set, **account deletions and media sweeps do not run** - both delete object-storage bytes, and against a database older than the bucket they would destroy media the restore needs. Account deletion is a legal obligation: keep the window short.
+7. **Start with maintenance paused.** For the M1 image, set `EXPLORERS_MAINTENANCE_PAUSED=RESTORE_IN_PROGRESS` in the protected `explorers-production` environment and ensure the same value reaches `production.env` before recreating the API. Keep the six [Phase 1 controls](../operations/explorers-github-configuration.md#phase-1-and-recovery-controls) disabled. Use the verified image for the restored journal. Leave receipt maintenance stopped. Account deletions and media sweeps can destroy storage objects needed by an older restore. Keep this pause as short as recovery permits.
 8. **Verify**: `/health/ready` 200, sign in, open a profile with media. Then if media objects are missing from the live prefix, copy them back from the backup's `media/` prefix to their original `prod/<account>/<id>` keys (the inventory lists them).
-9. **Unpause**: remove `EXPLORERS_MAINTENANCE_PAUSED` and restart the api. Any other value of that variable is a startup failure by design.
+9. **Resume maintenance.** After verification, set `EXPLORERS_MAINTENANCE_PAUSED=RUNNING` through the same configuration path. Recreate the API and verify readiness again. Production requires an explicit setting.
 10. If the restored database is older than the deployed image, the next deploy's migration gate migrates it forward. Then ship the forward fix.
 
 ## Host loss
@@ -69,18 +69,18 @@ Gated on GitHub access only for the deploy credentials (`EXPLORERS_DEPLOY_*` sec
 1. A new host with Docker, Docker Compose v2, nginx, curl and Node 24.
 2. Restore `host/configuration.tar` from the newest backup to `/` on the new host (it holds `/opt/explorers/production.env`, `production.compose.yml` and the secret files with their modes and numeric owners). Check `root:root 0600` on each.
 3. `docker compose … up -d postgres`, wait healthy, then restore the dump as in steps 3-5 above **into `DB_NAME` directly** (the database is new and empty). The four `app_enrichment_*` roles and `music_runtime` must exist first: create them exactly as `planRoleBootstrap` does from `database/globals.sql`.
-4. Run the normal deploy (`explorers.yml`): its pre-deploy backup and gate run against the restored database, and its migration gate re-provisions the runtime login password from the secret file.
+4. Set `EXPLORERS_MAINTENANCE_PAUSED=RESTORE_IN_PROGRESS` in `explorers-production` before running `explorers.yml`. Its backup and gate run against the restored database and its migration gate provisions the runtime login password from the secret file. Verify the restored system and resume maintenance as in steps 8 and 9 above.
 5. Install the cron fragment and verify the next scheduled backup.
 
 ## Retire expired Phase 1 command results
 
-Use the matching API image and the migration service's database owner credentials. This is a manual operation. During a restore, set `EXPLORERS_MAINTENANCE_PAUSED=RESTORE_IN_PROGRESS` in the operator environment as well as the API. The one-off process checks its own environment and refuses a paused or malformed setting.
+Use the matching API image and the migration service's database owner credentials. This manual command reads the same recovery setting as the API. A paused or malformed setting stops the command. Leave shell overrides unset so Compose uses the protected files.
 
 After recovery checks pass and the pause is lifted, run one batch from the approved Compose project with its usual file and environment options.
 
 ```sh
 docker compose -f /opt/explorers/production.compose.yml --env-file /opt/explorers/production.env \
-  run --rm --no-deps -e EXPLORERS_MAINTENANCE_PAUSED migrate node dist/retire-phase1-commands.js --apply
+  --env-file /opt/explorers/image.env run --rm --no-deps migrate node dist/retire-phase1-commands.js --apply
 ```
 
 Record the returned `retired` count. A full batch of 1,000 may leave more work. Repeat as needed and recheck later for locked rows. Stop on a nonzero exit and check the pause, owner and schema readiness. Migration 0072 clears result references and revisions after 720 hours. It keeps the replay marker, so a retry cannot repeat the change.

@@ -28,11 +28,14 @@ server_name="$2"
 
 # The image identity is supplied by explorers-deploy.sh on every deploy (and
 # recorded in /opt/explorers/image.env), so it is not required here.
+readonly PHASE1_GATES=(EXPLORERS_PHASE1_WRITES EXPLORERS_PHASE1_PUBLIC EXPLORERS_PHASE1_AUTOMATIC_CLAIMS
+  EXPLORERS_PHASE1_INVITATIONS EXPLORERS_PHASE1_DISPATCH EXPLORERS_PHASE1_DISCOVERY)
+readonly CONTROLS=(EXPLORERS_DB_POOL_MAX EXPLORERS_MAINTENANCE_PAUSED "${PHASE1_GATES[@]}")
 readonly REQUIRED=(DB_NAME DB_MIGRATOR_USER DB_RUNTIME_USER DB_MIGRATOR_PASSWORD_FILE_HOST
   DB_RUNTIME_PASSWORD_FILE_HOST MUSIC_GATE_ATTESTATION_KEY EXPLORERS_PUBLIC_ORIGIN EXPLORERS_AUTH_SECRET
   GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET EXPLORERS_TRUSTED_PROXY_IP EXPLORERS_MEDIA_S3_BUCKET
   EXPLORERS_MEDIA_S3_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY GOOGLE_BOOKS_API_KEY TMDB_ACCESS_TOKEN
-  EXPLORERS_BACKUP_AGE_RECIPIENT)
+  EXPLORERS_BACKUP_AGE_RECIPIENT "${CONTROLS[@]}")
 
 # A bracket expression; in POSIX ERE a backslash inside one is literal.
 readonly UNSAFE='[[:space:]"'"'"'`$#\]'
@@ -43,10 +46,26 @@ problem() { echo "FAIL: production.env: $*" >&2; problems=$((problems + 1)); }
 env_value() { sed -n "s/^$1=//p" "$env_file" | tail -n 1; }
 env_count() { grep -c "^$1=" "$env_file" || true; }
 
+# Compose also accepts leading whitespace or an export prefix. Reject those
+# aliases so they cannot override a checked value later in the file.
+while IFS= read -r line || [[ -n "$line" ]]; do
+  if [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?(EXPLORERS_PHASE1_|EXPLORERS_DB_POOL_MAX|EXPLORERS_MAINTENANCE_PAUSED) ]]; then
+    if [[ ! "$line" =~ ^[A-Z0-9_]+= || " ${CONTROLS[*]} " != *" ${line%%=*} "* ]]; then
+      problem "unknown EXPLORERS_PHASE1_ setting or malformed operational key"
+    fi
+  fi
+done < "$env_file"
+
 for name in "${REQUIRED[@]}"; do
   value="$(env_value "$name")"
   if [[ -z "$value" ]]; then problem "$name is empty or missing"; continue; fi
   (( $(env_count "$name") == 1 )) || problem "$name is set more than once"
+  case "$name" in
+    EXPLORERS_PHASE1_*) [[ "$value" == false ]] || problem "$name must be false in this release" ;;
+    EXPLORERS_DB_POOL_MAX) [[ "$value" =~ ^([2-9]|[1-4][0-9]|50)$ ]] || problem "$name must be a decimal integer from 2 to 50" ;;
+    EXPLORERS_MAINTENANCE_PAUSED)
+      [[ "$value" == RUNNING || "$value" == RESTORE_IN_PROGRESS ]] || problem "$name must be RUNNING or RESTORE_IN_PROGRESS" ;;
+  esac
   # Every dummy in production.env.example says example/EXAMPLE or is all zeros.
   if [[ "$value" =~ [Ee][Xx][Aa][Mm][Pp][Ll][Ee] || "$value" =~ ^[0.:]+$ ]]; then
     problem "$name still holds the example value"

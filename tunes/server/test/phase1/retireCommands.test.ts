@@ -21,6 +21,8 @@ beforeEach(() => {
 });
 
 it("checks restore admission, explicit invocation and principal before accessing credentials", async () => {
+  await expect(retireCommandBatch(["--apply"], {...env, EXPLORERS_DEPLOYMENT_TIER:"production"}))
+    .rejects.toThrow(/EXPLORERS_MAINTENANCE_PAUSED/);
   for (const pause of ["RESTORE_IN_PROGRESS", "1", ""]) {
     await expect(retireCommandBatch(["--apply"], { ...env, EXPLORERS_MAINTENANCE_PAUSED: pause })).rejects.toThrow();
   }
