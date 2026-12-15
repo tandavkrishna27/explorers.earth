@@ -40,6 +40,8 @@ const Header = memo(() => {
   const { data: accountData } = useCanonicalAccount({ skip: !isAuthenticated });
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const mobileTrigger = useRef<HTMLButtonElement>(null);
+  const categoryTrigger = useRef<HTMLButtonElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
   const { theme, toggleTheme, isSidebarOpen, setIsSidebarOpen } = useDashboardTheme();
   const location = useLocation();
@@ -47,6 +49,9 @@ const Header = memo(() => {
   const [showCategoryMenu, setShowCategoryMenu] = useState(false);
   const categoryMenuRef = useRef<HTMLDivElement>(null);
 
+  const categoryLabel = (category: typeof recommendationCategories[number]) => category.id === "hub"
+    ? t("sidebar.recommendations", category.name)
+    : t("dashboard.wp1.back.categories." + category.id, category.name);
   const currentCategory = recommendationCategories.find(cat => {
     if (cat.id === 'hub') {
       return location.pathname === '/recommendations' || location.pathname === '/recommendations/';
@@ -60,7 +65,7 @@ const Header = memo(() => {
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node) && !mobileTrigger.current?.contains(event.target as Node)) {
         setShowMobileMenu(false);
       }
       if (categoryMenuRef.current && !categoryMenuRef.current.contains(event.target as Node)) {
@@ -85,11 +90,25 @@ const Header = memo(() => {
   );
 
   return (
-    <div className="dashboard-header bg-dashboard-sidebar text-dashboard md:px-6 px-4 h-[64px] md:h-[46px] flex items-center rounded-2xl">
+    <div onKeyDown={event => {
+      if (event.key !== "Escape") return;
+      if (showCategoryMenu && categoryMenuRef.current?.contains(event.target as Node)) {
+        setShowCategoryMenu(false);
+        categoryTrigger.current?.focus();
+      } else if (showMobileMenu) {
+        setShowMobileMenu(false);
+        mobileTrigger.current?.focus();
+      } else return;
+      event.preventDefault();
+      event.stopPropagation();
+    }} className="dashboard-header bg-dashboard-sidebar text-dashboard md:px-6 px-4 h-[64px] md:h-[46px] flex items-center rounded-2xl">
       <div className="flex flex-row rounded-xl items-center justify-between md:justify-center md:p-[4px] w-full relative">
         {/* Toggle Button - On left of header on desktop */}
         <div className="hidden md:flex absolute left-1 md:left-2 top-1/2 -translate-y-1/2 items-center justify-center">
           <Button
+            aria-label={isSidebarOpen ? t("header.nav.closeMenu") : t("header.nav.openMenu")}
+            aria-expanded={isSidebarOpen}
+            aria-controls="dashboard-sidebar"
             startIcon={<MenuIcon stroke="var(--dash-accent)" />}
             onClickHandler={() => setIsSidebarOpen(!isSidebarOpen)}
             variant="icon"
@@ -102,10 +121,13 @@ const Header = memo(() => {
               <div className="relative" ref={categoryMenuRef}>
                 <motion.button
                   whileTap={{ scale: 0.95 }}
-                  onClick={() => setShowCategoryMenu(!showCategoryMenu)}
+                  type="button"
+                  ref={categoryTrigger}
+                  aria-expanded={showCategoryMenu}
+                  onClick={event => { event.currentTarget.focus(); setShowMobileMenu(false); setShowCategoryMenu(!showCategoryMenu); }}
                   className="flex items-center gap-1.5 text-dashboard font-black text-2xl bg-transparent px-0 py-1"
                 >
-                  <span className="truncate max-w-[280px]">{currentCategory.name}</span>
+                  <span className="truncate max-w-[280px]">{categoryLabel(currentCategory)}</span>
                   <motion.div
                     animate={{ rotate: showCategoryMenu ? 180 : 0 }}
                     transition={{ duration: 0.2 }}
@@ -127,8 +149,9 @@ const Header = memo(() => {
                         {recommendationCategories.map((cat) => (
                           <button
                             key={cat.id}
+                            aria-current={cat.id === currentCategory.id ? "page" : undefined}
                             className={`w-full text-left px-4 py-3 text-sm font-medium transition-colors ${
-                              (location.pathname.startsWith(cat.path) || (cat.id === 'places' && location.pathname === '/recommendations'))
+                              cat.id === currentCategory.id
                                 ? "bg-dashboard-accent/20 text-dashboard-accent"
                                 : "text-dashboard hover:bg-dashboard-muted"
                             }`}
@@ -137,7 +160,7 @@ const Header = memo(() => {
                               setShowCategoryMenu(false);
                             }}
                           >
-                            {cat.name}
+                            {categoryLabel(cat)}
                           </button>
                         ))}
                       </div>
@@ -176,18 +199,12 @@ const Header = memo(() => {
           )}
         </div>
 
-        <div
+        <button type="button"
+          ref={mobileTrigger}
+          aria-label={t("sidebar.account", "Account")}
+          aria-expanded={showMobileMenu}
           className="flex items-center md:hidden"
-          {...keyboardActivation((e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            e.nativeEvent.stopImmediatePropagation();
-            setShowMobileMenu((prev) => !prev);
-          })}
-          onMouseDown={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
+          onClick={event => { event.currentTarget.focus(); setShowCategoryMenu(false); setShowMobileMenu(prev => !prev); }}
         >
           {showMobileMenu ? (
             <CrossIcon stroke="white" />
@@ -207,7 +224,7 @@ const Header = memo(() => {
               </div>
             )
           )}
-        </div>
+        </button>
 
         <div className="hidden md:flex flex-row items-center gap-4 absolute right-1 md:right-2 top-1/2 -translate-y-1/2">
           {isAuthenticated ? (

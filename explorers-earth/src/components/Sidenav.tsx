@@ -25,6 +25,7 @@ const Sidebar = () => {
   const { isAuthenticated } = useAuthStore();
   const handleLogout = useLogout();
   const [showAccountMenu, setShowAccountMenu] = useState(false);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const { data: account } = useCanonicalAccount({ skip: !isAuthenticated });
   const avatarUrl =
@@ -57,7 +58,7 @@ const Sidebar = () => {
   }, [isOpen]);
 
   return (
-    <div
+    <nav id="dashboard-sidebar" aria-label={t("sidebar.account", "Account")}
       className={`dashboard-theme ${isOpen ? "w-64 min-w-[256px]" : "w-16 min-w-[64px]"
         } bg-dashboard-sidebar font-poppins text-dashboard transition-all duration-300 flex flex-col flex-shrink-0 fixed left-2 top-2 bottom-2 z-40 rounded-2xl`}
     >
@@ -72,7 +73,7 @@ const Sidebar = () => {
 
       {/* Sidebar Menu */}
 
-      <nav className="flex flex-col gap-2 mt-1.5 flex-1 overflow-y-auto scrollbar-hide w-full px-2">
+      <div className="flex flex-col gap-2 mt-1.5 flex-1 overflow-y-auto scrollbar-hide w-full px-2">
         <SidebarItem
           isOpen={isOpen}
           Icon={Home}
@@ -98,7 +99,7 @@ const Sidebar = () => {
           title={t('sidebar.analytics')}
           to="/analytics"
         />
-      </nav>
+      </div>
 
       {/* Footer: Settings, then the account avatar pinned to the bottom */}
       <div className="flex flex-col gap-2 flex-shrink-0 w-full px-2 pb-2">
@@ -110,10 +111,19 @@ const Sidebar = () => {
         />
 
         {/* Account avatar + popover (View public profile · Logout) */}
-        <div ref={accountMenuRef} className="relative w-full">
+        <div ref={accountMenuRef} className="relative w-full" onKeyDown={event => {
+          if (event.key !== "Escape" || !showAccountMenu) return;
+          event.preventDefault();
+          event.stopPropagation();
+          setShowAccountMenu(false);
+          accountTrigger.current?.focus();
+        }}>
           <button
             type="button"
-            onClick={() => setShowAccountMenu((v) => !v)}
+            ref={accountTrigger}
+            aria-label={t("sidebar.account", "Account")}
+            aria-expanded={showAccountMenu}
+            onClick={event => { event.currentTarget.focus(); setShowAccountMenu(v => !v); }}
             {...(!isOpen ? { "data-tooltip-id": "account" } : {})}
             className={`relative flex items-center rounded-lg transition-all w-full hover:bg-dashboard-muted ${isOpen ? "gap-3 px-3 py-2" : "justify-center py-2"
               }`}
@@ -192,13 +202,13 @@ const Sidebar = () => {
               style={{ fontSize: "12px", zIndex: 1000 }}
               className="!bg-gray-800 !text-white !border !border-gray-600 !rounded-lg !px-2 !py-1"
             >
-              Account
+              {t("sidebar.account", "Account")}
             </Tooltip>,
             document.body
           )}
         </div>
       </div>
-    </div>
+    </nav>
   );
 };
 
@@ -217,11 +227,7 @@ const SidebarItem = ({
   isExternal?: boolean;
 }) => {
   const location = useLocation();
-  const isActive = !isExternal && (
-    to === "/recommendations"
-      ? (location.pathname === "/recommendations" || location.pathname === "/recommendations/" || location.pathname.startsWith("/recommendations/places"))
-      : location.pathname.startsWith(to)
-  );
+  const isActive = !isExternal && (location.pathname === to || location.pathname.startsWith(to + "/"));
 
   const handleClick = (e: React.MouseEvent) => {
     if (isExternal) {
@@ -234,6 +240,7 @@ const SidebarItem = ({
     return (
       <a
         href={to}
+        aria-label={title}
         target="_blank"
         rel="noopener noreferrer"
         onClick={handleClick}
@@ -272,6 +279,8 @@ const SidebarItem = ({
   return (
     <Link
       to={to}
+      aria-label={title}
+      aria-current={isActive ? "page" : undefined}
       className={`relative flex items-center rounded-lg transition-all dt-interactive w-full ${isOpen ? "gap-4 px-4 py-3" : "justify-center py-3"
         } ${isActive
           ? "bg-dashboard-muted text-dashboard-accent"

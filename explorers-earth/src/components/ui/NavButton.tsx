@@ -40,7 +40,7 @@ const NavButton: FC<NavButtonProps> = ({
       </span>
     </>;
   if (type === "public" && href) return <Link to={href} onClick={onClickHandler} aria-current={isActive ? "page" : undefined} className={className}>{content}</Link>;
-  return <button onClick={onClickHandler} className={className}>{content}</button>;
+  return <button type="button" aria-current={isActive ? "page" : undefined} onClick={onClickHandler} className={className}>{content}</button>;
 };
 
 export default NavButton;

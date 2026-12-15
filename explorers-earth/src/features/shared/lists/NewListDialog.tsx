@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useDialogA11y } from "../../../hooks/useDialogA11y";
 import { toast } from "sonner";
 import { ExplorersApiError } from "../../../lib/explorersApiClient";
 import { getCurrentDomain } from "../../../utils/getCurrentDomain";
@@ -49,6 +50,10 @@ export default function NewListDialog({ open, category, username, initialName = 
   const nameTouched = useRef(false);
   const firstField = useRef<HTMLInputElement>(null);
 
+  const form = useRef<HTMLFormElement>(null);
+  const slugField = useRef<HTMLInputElement>(null);
+  useDialogA11y(open, form, onClose);
+
   useEffect(() => {
     if (!open) return;
     setName(initialName); setSlug(slugify(initialName)); setSlugEdited(false); setDescription(""); setPlace(null); setErrors({});
@@ -71,7 +76,12 @@ export default function NewListDialog({ open, category, username, initialName = 
     if (!name.trim()) next.name = t("dashboard.wp3a.dialog.nameRequired");
     if (!slugify(slug)) next.slug = t("dashboard.wp3a.dialog.slugRequired");
     setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (next.location || next.name || next.slug) {
+      const target = next.location ? form.current?.querySelector<HTMLInputElement>("input:not([type=hidden])")
+        : next.name ? firstField.current : slugField.current;
+      target?.focus();
+      return;
+    }
     const location = place?.geometry?.location;
     const input: CreateListInput = {
       category, title: name.trim(), slug: slugify(slug), description: description.trim() || null,
@@ -85,7 +95,10 @@ export default function NewListDialog({ open, category, username, initialName = 
       toast.success(t("dashboard.wp3a.toasts.listCreated"));
       onCreated(created.id);
     } catch (error) {
-      if (error instanceof ExplorersApiError && error.status === 409) setErrors({ slug: t("dashboard.wp3a.dialog.slugTaken") });
+      if (error instanceof ExplorersApiError && error.status === 409) {
+        setErrors({ slug: t("dashboard.wp3a.dialog.slugTaken") });
+        slugField.current?.focus();
+      }
       else toast.error(t("dashboard.wp3a.dialog.failed"));
     } finally { setSaving(false); }
   };
@@ -93,8 +106,7 @@ export default function NewListDialog({ open, category, username, initialName = 
   const field = "w-full rounded-lg border border-dashboard-border bg-dashboard-muted px-4 py-3 text-sm text-dashboard placeholder-dashboard-muted focus:border-dashboard-accent focus:outline-none";
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-dashboard-overlay p-4 backdrop-blur-sm md:p-6" role="presentation" onClick={onClose}>
-      <form role="dialog" aria-modal="true" aria-label={t("dashboard.wp3a.dialog.title")} onSubmit={submit} onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}
+      <form ref={form} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t("dashboard.wp3a.dialog.title")} onSubmit={submit} onClick={(event) => event.stopPropagation()}
         className="w-full max-w-2xl space-y-5 rounded-xl border border-dashboard-border bg-dashboard-sidebar p-6 shadow-2xl md:p-8">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-dashboard">{t("dashboard.wp3a.dialog.title")}</h2>
@@ -109,7 +121,7 @@ export default function NewListDialog({ open, category, username, initialName = 
         )}
         <div className="grid gap-2">
           <label htmlFor="wp3a-name" className="text-sm font-semibold text-dashboard">{t("dashboard.wp3a.dialog.name")}</label>
-          <input id="wp3a-name" ref={firstField} value={name} maxLength={500} onChange={(event) => changeName(event.target.value)} placeholder={t(`dashboard.wp3a.dialog.namePlaceholders.${category}`, { defaultValue: t("dashboard.wp3a.dialog.namePlaceholder") })} className={field} />
+          <input id="wp3a-name" ref={firstField} aria-invalid={!!errors.name} value={name} maxLength={500} onChange={(event) => changeName(event.target.value)} placeholder={t(`dashboard.wp3a.dialog.namePlaceholders.${category}`, { defaultValue: t("dashboard.wp3a.dialog.namePlaceholder") })} className={field} />
           {errors.name && <p role="alert" className="text-xs text-red-400">{errors.name}</p>}
         </div>
         <div className="grid gap-2">
@@ -120,7 +132,7 @@ export default function NewListDialog({ open, category, username, initialName = 
           <label htmlFor="wp3a-slug" className="text-[11px] font-medium text-dashboard-muted">{t("dashboard.wp3a.dialog.address")}</label>
           <div className="flex min-w-0 items-center gap-1 text-[11px] text-dashboard-muted">
             <span className="min-w-0 truncate">{getCurrentDomain()}/{username}/</span>
-            <input id="wp3a-slug" value={slug} onChange={(event) => { setSlugEdited(true); setSlug(slugDraft(event.target.value)); }}
+            <input id="wp3a-slug" ref={slugField} aria-invalid={!!errors.slug} value={slug} onChange={(event) => { setSlugEdited(true); setSlug(slugDraft(event.target.value)); }}
               className="w-24 min-w-0 flex-1 rounded-md border border-dashboard-border bg-dashboard-muted px-2 py-1 text-[12px] text-dashboard" />
           </div>
           {errors.slug && <p role="alert" className="text-xs text-red-400">{errors.slug}</p>}

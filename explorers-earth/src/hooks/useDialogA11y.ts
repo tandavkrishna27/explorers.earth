@@ -109,14 +109,16 @@ export function useDialogA11y(open: boolean, containerRef: RefObject<HTMLElement
       (preferred ?? container).focus({ preventScroll: true });
     }
 
-    const onKeyDown = (event: KeyboardEvent) => {
+    // Nested menus consume Escape before the dialog. Keep the Tab trap in capture.
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
       if (openDialogs[openDialogs.length - 1] !== id || !container) return;
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== "Tab") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+    const trapTab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || openDialogs[openDialogs.length - 1] !== id || !container) return;
       const items = focusableWithin(container);
       if (items.length === 0) {
         event.preventDefault();
@@ -135,9 +137,11 @@ export function useDialogA11y(open: boolean, containerRef: RefObject<HTMLElement
       }
     };
 
-    document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keydown", trapTab, true);
+    document.addEventListener("keydown", onEscape);
     return () => {
-      document.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("keydown", trapTab, true);
+      document.removeEventListener("keydown", onEscape);
       const index = openDialogs.indexOf(id);
       if (index >= 0) openDialogs.splice(index, 1);
       if (opener) restoreFocus(opener);

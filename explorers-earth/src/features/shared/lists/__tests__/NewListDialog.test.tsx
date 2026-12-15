@@ -29,6 +29,18 @@ describe("NewListDialog", () => {
     expect(screen.getByLabelText("Name")).toHaveAttribute("placeholder", "e.g. Goa weekend");
   });
 
+  it("UAT-018 traps focus, focuses invalid fields, and restores the opener", async () => {
+    const opener = document.createElement("button");
+    document.body.appendChild(opener); opener.focus();
+    const {unmount}=render(<I18nextProvider i18n={englishI18n}><NewListDialog open category="movies" username="fixture" onClose={()=>{}} onCreated={()=>{}}/></I18nextProvider>);
+    const first=screen.getByRole("dialog").querySelector("button")!;
+    const last=screen.getByRole("button",{name:"Create list"});
+    last.focus();await userEvent.tab();expect(first).toHaveFocus();
+    await userEvent.tab({shift:true});expect(last).toHaveFocus();
+    await userEvent.click(last);expect(screen.getByLabelText("Name")).toHaveFocus();
+    unmount();expect(opener).toHaveFocus();opener.remove();
+  });
+
   it("creates with name, optional description and auto slug, then lands on the list", async () => {
     const onCreated = vi.fn();
     wrap(<NewListDialog open category="movies" username="fixture" onClose={() => {}} onCreated={onCreated} />);

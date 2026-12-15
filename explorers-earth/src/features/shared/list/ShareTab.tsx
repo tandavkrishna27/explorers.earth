@@ -59,7 +59,7 @@ export default function ShareTab({ adapter }: { adapter: ListPageAdapter }) {
         </button>
       </div>
       <div className="grid justify-items-start gap-2">
-        <div ref={card} data-testid="list-qr-card" className="grid w-[240px] justify-items-center gap-2 rounded-2xl bg-gradient-to-b from-slate-900 to-blue-900 p-5">
+        <div ref={card} data-testid="list-qr-card" className="grid w-[240px] justify-items-center gap-2 rounded-2xl bg-gradient-to-b from-slate-900 to-blue-900 p-5 text-white">
           <QRCodeSVG value={buildQrUrl(list.publicUrl)} size={160} includeMargin bgColor="#ffffff" fgColor="#000000" />
           <b className="text-center text-sm">{list.title}</b>
           <QrCardTagline className="text-xs" category={adapter.category} />
