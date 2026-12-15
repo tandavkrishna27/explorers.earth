@@ -1,3 +1,4 @@
+import {publicAccountGate, publicCollectionGate} from '../publicProfile/publicProfilePolicy';
 import {replaceTaxonomyAssignment} from './taxonomyAssignmentRepository';
 import {isFlatCuratedCategory,type TaxonomyAssignmentInput} from '../../shared/explorersTaxonomyContract';
 import {insertMovieDetails,readMovieEntity,writeMovieContext,readMovieContext,checkMovieContext,writeMovieTerms} from './movieCatalogRepository';
@@ -471,11 +472,13 @@ export class ExplorersRecommendationRepository {
     });
   }
   async getPublicCollection(id:string):Promise<CollectionRecord|null> {
-    const result=await this.pool.query(`SELECT c.* FROM collections c JOIN creator_accounts a ON a.id=c.account_id
+    const result=await this.pool.query(`SELECT c.*,m.id AS cover_media_id FROM collections c JOIN creator_accounts a ON a.id=c.account_id
       JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
-      WHERE c.id=$1 AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`,[id]);
-    return result.rows[0]?this.collectionRecord(this.pool,result.rows[0]):null;
+      LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover'
+      LEFT JOIN media_assets m ON m.id=cm.media_id AND m.account_id=c.account_id AND m.status='ready' AND m.purpose='collection'
+      WHERE c.id=$1 AND ${publicCollectionGate}
+        AND ${publicAccountGate}`,[id]);
+    return result.rows[0]?collectionDto(result.rows[0]):null;
   }
   private async lockRecommendation(db:PoolClient,accountId:string,id:string,revision:number) {
     if(!Number.isSafeInteger(revision)||revision<1) throw new RecommendationFailure(422,'Invalid revision');
@@ -581,6 +584,9 @@ export class ExplorersRecommendationRepository {
       const locked=await this.lockCollection(db,accountId,id,expectedRevision);
       if(locked.is_sample&&((input.visibility??locked.visibility)!=='private'||(input.publicationState??locked.publication_state)!=='draft'||(input.pinOrder!==undefined&&input.pinOrder!==null)))
         throw sampleRefusal();
+      if((input.visibility!==undefined||input.publicationState!==undefined) &&
+         !(await db.query("SELECT public.phase1_legacy_edit('collection',$1) AS allowed",[id])).rows[0].allowed)
+        throw new RecommendationFailure(409,'Review access before changing visibility');
       if(locked.category!=='places'&&input.placeLocation!==undefined)throw new RecommendationFailure(422,'Category context mismatch');
       // LP-09. Renaming keeps the old URL working: the old slug becomes a redirect to this
       // list. Taking a slug that is another live list's redirect is a conflict; taking a
@@ -631,6 +637,9 @@ export class ExplorersRecommendationRepository {
       throw new RecommendationFailure(422,'Invalid rating');
     return this.command(accountId,'updateRecommendation',{id,expectedRevision,input},key,async db=>{
       const locked=await this.lockRecommendation(db,accountId,id,expectedRevision);
+      if(input.publicationState!==undefined &&
+         !(await db.query("SELECT public.phase1_legacy_edit('recommendation',$1) AS allowed",[id])).rows[0].allowed)
+        throw new RecommendationFailure(409,'Review access before changing visibility');
       if(locked.is_sample&&input.publicationState!==undefined&&input.publicationState!=='draft')throw sampleRefusal();
       // DS-02: People are not rated. A stored rating stays readable; a new one is refused.
       if(locked.category==='people'&&input.userRating!==undefined&&input.userRating!==null)throw new RecommendationFailure(422,'People are not rated');

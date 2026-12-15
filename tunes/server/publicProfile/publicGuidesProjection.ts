@@ -1,3 +1,4 @@
+import {publicAccountGate as gate, publicCollectionGate as guideGate} from './publicProfilePolicy';
 import type {Pool, PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {publicProfileCursorStart} from './publicProfileContract';
@@ -24,8 +25,6 @@ import {GUIDE_BUDGET_TIER_LABELS, GUIDE_SECTION_BLOCK_VERSION, GUIDE_TYPE_LABELS
  * page is bounded and continues by cursor, which is what the ticket means by "public
  * pagination beyond initial section previews".
  */
-const gate = `a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
-const guideGate = `c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
 const sectionGate = `gs.archived_at IS NULL`;
 
 async function scope(db: Pick<Pool, 'query'>, username: string) {

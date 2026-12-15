@@ -1,3 +1,4 @@
+import {publicProfileGate, publicAccountGate, publicCollectionGate, publicRecommendationGate} from '../publicProfile/publicProfilePolicy';
 import type { Pool, PoolClient } from "pg";
 import type { StorageEnvironment } from "../services/objectStorage";
 
@@ -95,10 +96,10 @@ export class MediaRepository {
     const result = await this.db.query<{ visible: boolean }>(`SELECT EXISTS (
       SELECT 1 FROM profile_media pm JOIN creator_accounts a ON a.id=pm.account_id
       WHERE pm.media_id=$1 AND pm.slot IN ('profile','background','wallpaper')
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile=true
+        AND ${publicProfileGate}
       UNION ALL
       SELECT 1 FROM profile_feed_items pf JOIN creator_accounts a ON a.id=pf.account_id
-      WHERE pf.media_id=$1 AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile=true
+      WHERE pf.media_id=$1 AND ${publicProfileGate}
       UNION ALL
       SELECT 1 FROM collection_media cm
       JOIN media_assets m ON m.id=cm.media_id AND m.account_id=cm.account_id
@@ -107,8 +108,7 @@ export class MediaRepository {
       JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
       WHERE cm.media_id=$1 AND cm.slot='cover' AND m.purpose='collection'
         AND c.category IN (${list(COVER_CATEGORIES)})
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile
-        AND s.is_public AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
+        AND ${publicAccountGate} AND ${publicCollectionGate}
       UNION ALL
       SELECT 1 FROM guide_section_photos p
       JOIN media_assets m ON m.id=p.media_id AND m.account_id=p.account_id
@@ -118,8 +118,7 @@ export class MediaRepository {
       JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
       WHERE p.media_id=$1 AND c.category='guides' AND m.purpose='guide' AND m.status='ready'
         AND gs.archived_at IS NULL
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile
-        AND s.is_public AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
+        AND ${publicAccountGate} AND ${publicCollectionGate}
       UNION ALL
       SELECT 1 FROM (
         SELECT recommendation_id,account_id,media_id,NULL::uuid AS source_entity_id,NULL::text AS required_category FROM recommendation_media
@@ -135,9 +134,8 @@ export class MediaRepository {
       JOIN account_category_settings s ON s.account_id=r.account_id AND s.category=r.category
       WHERE rm.media_id=$1 AND r.category IN(${list([...GENERIC_MEDIA_CATEGORIES,'apps','places'])})
         AND ((rm.required_category IS NULL AND r.category IN(${list(GENERIC_MEDIA_CATEGORIES)})) OR rm.required_category=r.category)
-        AND (rm.source_entity_id IS NULL OR rm.source_entity_id=r.entity_id) AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile
-        AND s.is_public AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-        AND r.archived_at IS NULL AND r.publication_state='published'
+        AND (rm.source_entity_id IS NULL OR rm.source_entity_id=r.entity_id) AND ${publicAccountGate} AND ${publicCollectionGate}
+        AND ${publicRecommendationGate}
     ) AS visible`, [id]);
     return result.rows[0]?.visible === true;
   }

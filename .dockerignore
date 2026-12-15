@@ -92,6 +92,8 @@ explorers-earth/src/features/Movies/*
 explorers-earth/src/features/navigation/*
 !explorers-earth/src/features/People/
 explorers-earth/src/features/People/*
+!explorers-earth/src/features/Phase1/
+explorers-earth/src/features/Phase1/*
 !explorers-earth/src/features/Products/
 explorers-earth/src/features/Products/*
 !explorers-earth/src/features/Profile/
@@ -853,6 +855,8 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/People/lib/detectPlatform.ts
 !explorers-earth/src/features/People/types/index.ts
 !explorers-earth/src/features/People/utils/personHelpers.ts
+!explorers-earth/src/features/Phase1/CollectionAccess.tsx
+!explorers-earth/src/features/Phase1/useCollectionReview.tsx
 !explorers-earth/src/features/Products/api/explorersAdapter.ts
 !explorers-earth/src/features/Products/api/mutation.ts
 !explorers-earth/src/features/Products/api/productsClient.ts

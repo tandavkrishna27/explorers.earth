@@ -32,6 +32,12 @@ describe('Phase 1 mandatory inventory', () => {
     ].sort());
     expect(stage.every(row=>row.fixture==='guest-other-owner')).toBe(true);
   });
+  it('requires the A03 owner, guest and unrelated login on the enabled policy fixture', () => {
+    expect(expectedInventory(selectCases({id:'A03'}))).toEqual([{
+      id:'A03',stage:'M2',project:'chromium',spec:'journeys-privacy.spec.ts',
+      variant:'list access review and revocation',fixture:'guest-other-owner',
+    }]);
+  });
   it('requires separate unbound logins and complete identity journeys without claiming all of M2', () => {
     const profiles = expectedInventory(selectCases({id:'A01'}));
     const publishing = expectedInventory(selectCases({id:'A02'}));

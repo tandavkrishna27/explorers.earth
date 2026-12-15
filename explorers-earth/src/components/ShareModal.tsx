@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { appendUtmParams, UTMParameters, createUtmParams } from "../utils/urlHelpers";
 import { buildQrUrl, type ListQrCategory } from "../utils/listShareUrls";
 import { exportElementPng, savePng } from "../utils/exportElementPng";
+import { CollectionAccess } from "../features/Phase1/CollectionAccess";
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -26,6 +27,7 @@ interface ShareModalProps {
   backgroundImage?: string; // Optional background image for QR sticker
   hideQRTab?: boolean; // Optional flag to hide QR tab
   qrCategory?: ListQrCategory | "profile"; // Which tagline the QR card shows
+  ownerCollection?: { id: string; title: string };
 }
 
 const ShareModal: React.FC<ShareModalProps> = ({
@@ -37,6 +39,7 @@ const ShareModal: React.FC<ShareModalProps> = ({
   backgroundImage,
   hideQRTab = false,
   qrCategory = "profile",
+  ownerCollection,
 }) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const { t } = useTranslation();
@@ -101,8 +104,7 @@ const ShareModal: React.FC<ShareModalProps> = ({
     return `I just found an awesome spot and had to share it with you! 🌍✨ Visit ${socialMediaUrl} to check it out! 🚀📍 Use explorers to create and share your own recommendations.`;
   };
 
-  return (
-    <Modal isOpen={isOpen} onClose={onClose}>
+  const content = (
       <div
         className={categoryStyles ? "w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-2xl xl:max-w-3xl 2xl:max-w-4xl mx-auto [&_button:focus-visible]:!outline [&_button:focus-visible]:!outline-2 [&_button:focus-visible]:!outline-offset-2 [&_button:focus-visible]:!outline-[var(--category-focus)] [&_button:focus-visible]:!transform-none" : "w-full max-w-md sm:max-w-lg md:max-w-xl lg:max-w-2xl xl:max-w-3xl 2xl:max-w-4xl mx-auto"}
         style={{
@@ -388,6 +390,10 @@ const ShareModal: React.FC<ShareModalProps> = ({
           )}
         </div>
       </div>
+  );
+  return (
+    <Modal isOpen={isOpen} onClose={onClose}>
+      {ownerCollection ? <CollectionAccess list={ownerCollection}>{content}</CollectionAccess> : content}
     </Modal>
   );
 };

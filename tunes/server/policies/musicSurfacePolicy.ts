@@ -143,6 +143,10 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
     if (route.method === "GET" && route.path === "/api/explorers/v1/viewer") return "explorers-viewer";
     if (route.method === "POST" && route.path === "/api/explorers/v1/publisher") return "explorers-publisher";
   }
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/phase1Access.ts" &&
+      ((route.method === "GET" && route.path === "/api/explorers/v1/targets/collection/:collectionId/access") ||
+       (route.method === "PATCH" && route.path === "/api/explorers/v1/targets/:id/access"))) return "explorers-owner";
   if (route.source === "tunes/server/auth/canonicalApp.ts") {
     if (["USE", "ALL"].includes(route.method) && (route.path === "/api/auth" || route.path === "/api/auth/*splat")) return "explorers-auth";
     if (route.method === "POST" && route.path === "/api/explorers/v1/recovery/start") return "explorers-recovery";

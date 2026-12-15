@@ -58,6 +58,18 @@ describe.sequential('M1 command receipts',()=>{
       await verifyMusicRuntimeLogin(owner,runtime,login);
       await expect(runtime.query("SELECT * FROM profile_claims")).rejects.toMatchObject({code:'42501'});
       expect((await runtime.query("SELECT public.phase1_claim_state('actor','no-session') AS state")).rows[0]).toEqual({state:null});
+      const missing=randomUUID();
+      expect((await runtime.query(`SELECT public.phase1_public('profile',$1) AS compatible,
+        public.phase1_policy('profile',$1,NULL,NULL,NULL) AS policy,
+        public.phase1_change_access($1,'actor','no-session',1,'public',false) AS changed`,[missing])).rows)
+        .toEqual([{compatible:true,policy:null,changed:null}]);
+      await expect(runtime.query("SELECT public.phase1_mirror('profile',$1)",[missing])).rejects.toMatchObject({code:'42501'});
+      await expect(runtime.query("UPDATE phase1_policy_state SET mode='enforce'")).rejects.toMatchObject({code:'42501'});
+      for (const table of ['phase1_policy_exceptions','phase1_policy_progress','phase1_policy_state']) {
+        await expect(runtime.query('SELECT * FROM '+table)).rejects.toMatchObject({code:'42501'});
+        await expect(runtime.query('INSERT INTO '+table+' DEFAULT VALUES')).rejects.toMatchObject({code:'42501'});
+      }
+      expect((await owner.query("SELECT mode FROM phase1_policy_state")).rows).toEqual([{mode:'off'}]);
       const action=randomUUID(), result=randomUUID();
       await runtime.query(insert,[randomUUID(),randomUUID(),action]);
       await expect(runtime.query("DELETE FROM command_receipts")).rejects.toMatchObject({code:'42501'});
@@ -95,8 +107,14 @@ describe.sequential('M1 command receipts',()=>{
   it.each([
     'SELECT ON TABLE public.command_receipts',
     'SELECT ON TABLE public.invitations',
+    'SELECT ON TABLE public.phase1_policy_state',
     'EXECUTE ON FUNCTION public.complete_phase1_command(uuid,uuid,bigint)',
     'EXECUTE ON FUNCTION public.phase1_claim_state(text,text)',
+    'EXECUTE ON FUNCTION public.phase1_change_access(uuid,text,text,bigint,text,boolean)',
+    'EXECUTE ON FUNCTION public.phase1_legacy_edit(text,uuid)',
+    'EXECUTE ON FUNCTION public.phase1_policy(text,uuid,text,text,bytea)',
+    'EXECUTE ON FUNCTION public.phase1_public(text,uuid)',
+    'EXECUTE ON FUNCTION public.phase1_mirror(text,uuid)',
     'EXECUTE ON FUNCTION public.retire_phase1_commands(integer)',
     'EXECUTE ON FUNCTION public.phase1_default_policy()',
   ])('rejects a stray grantee after reprovision for %s',async permission=>{
@@ -111,12 +129,39 @@ describe.sequential('M1 command receipts',()=>{
     await verifyMusicRuntimeLogin(owner,runtime,login);
   },30_000);
 
-  it('rejects a disabled reservation guard even without a change in grants',async()=>{
-    await db.owner.query('ALTER TABLE command_receipts DISABLE TRIGGER command_receipts_pending');
+  it('requires the enrichment owner to hold only non-delegable public access',async()=>{
+    const {owner,runtime,login}=db;
+    const permission='EXECUTE ON FUNCTION public.phase1_public(text,uuid)';
+    try {
+      await owner.query(`REVOKE ${permission} FROM app_enrichment_worker_owner`);
+      await expect(verifyMusicRuntimeLogin(owner,runtime,login)).rejects.toThrow(/privilege grant source/);
+      await owner.query(`GRANT ${permission} TO app_enrichment_worker_owner WITH GRANT OPTION`);
+      await expect(verifyMusicRuntimeLogin(owner,runtime,login)).rejects.toThrow(/privilege grant source/);
+    } finally {
+      await owner.query(`REVOKE GRANT OPTION FOR ${permission} FROM app_enrichment_worker_owner`);
+      await owner.query(`GRANT ${permission} TO app_enrichment_worker_owner`);
+    }
+    await verifyMusicRuntimeLogin(owner,runtime,login);
+  });
+
+  it.each([
+    ['command_receipts','command_receipts_pending'],
+    ['creator_accounts','phase1_mirror_parent'],
+    ['collections','phase1_mirror_parent'],
+    ['entities','phase1_mirror_parent'],
+    ['recommendations','phase1_mirror_parent'],
+    ['collection_items','phase1_mirror_membership'],
+    ['collection_list_links','phase1_mirror_membership'],
+    ['collection_media','phase1_mirror_membership'],
+    ['guide_collection_details','phase1_mirror_membership'],
+    ['guide_sections','phase1_mirror_membership'],
+    ['place_collection_details','phase1_mirror_membership'],
+  ])('rejects a disabled guard on %s even without a change in grants',async(table,trigger)=>{
+    await db.owner.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
     try {
       await expect(verifyMusicRuntimeLogin(db.owner,db.runtime,db.login)).rejects.toThrow(/trigger/);
     } finally {
-      await db.owner.query('ALTER TABLE command_receipts ENABLE TRIGGER command_receipts_pending');
+      await db.owner.query(`ALTER TABLE ${table} ENABLE TRIGGER ${trigger}`);
     }
   });
 });

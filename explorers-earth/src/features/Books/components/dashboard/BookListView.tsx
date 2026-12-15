@@ -59,6 +59,7 @@ const BookListView = () => {
           isOpen={prompt.isOpen}
           onClose={() => setPrompt(null)}
           listName={prompt.listName}
+          ownerCollection={{ id: list.id, onSaved: adapter.retry }}
           categoryName="Books"
           onConfirm={async () => {
             setPublishing(true);

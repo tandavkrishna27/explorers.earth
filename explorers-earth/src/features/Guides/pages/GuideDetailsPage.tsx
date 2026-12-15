@@ -639,6 +639,7 @@ const GuideDetailsPage = () => {
           isOpen={listVisibilityPrompt.isOpen}
           onClose={() => setListVisibilityPrompt(null)}
           listName={listVisibilityPrompt.listName}
+          ownerCollection={guideId ? { id: guideId, onSaved: visible => { refetch(); if (visible) notifyPublished(); } } : undefined}
           categoryName="Guides"
           onConfirm={async () => {
             try {

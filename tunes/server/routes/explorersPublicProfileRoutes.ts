@@ -3,7 +3,7 @@ import {PublicPeopleCursorError} from '../publicProfile/publicPeopleProjection';
 import {PublicMovieCursorError} from '../publicProfile/publicMoviesProjection';
 import {PublicGameCursorError,PublicGameReadLimit,prepareGamePublicReply,discardGamePublicResult} from '../publicProfile/publicGamesProjection';
 import { createHash } from "node:crypto";
-import { movedHandle, movedHandleFor, redirectLocation } from "../publicProfile/handleRedirect";
+import { movedHandle, movedHandleFor, redirectLocation, type HandleRedirectScope } from "../publicProfile/handleRedirect";
 import type { Express,Request,Response } from "express";
 import rateLimit from "express-rate-limit";
 import { parsePublicPeopleSectorRequest, parsePublicMovieGenreRequest, parsePublicProfileDetailRequest, parsePublicProfileRequest, parsePublicProfileUsername } from "../publicProfile/publicProfileContract";
@@ -42,7 +42,7 @@ async function sendGames(request:Request,response:Response,value:unknown){
 
 export function setupExplorersPublicProfileRoutes(
   app: Express,
-  dependencies: { peopleSector?(username:string,sectorSlug:string,limit:number,options?:{cursor?:string}):Promise<unknown|undefined>; movieGenre?(username:string,genreSlug:string,limit:number,options?:{bypassCache?:boolean;cursor?:string}):Promise<unknown|undefined>; shell?(username: string, options?: { bypassCache?: boolean }): Promise<unknown | undefined>; category(username: string, category: PublicCategory, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined>; detail?(username: string, category: PublicCategory, slug: string, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined> },
+  dependencies: { peopleSector?(username:string,sectorSlug:string,limit:number,options?:{cursor?:string}):Promise<unknown|undefined>; movieGenre?(username:string,genreSlug:string,limit:number,options?:{bypassCache?:boolean;cursor?:string}):Promise<unknown|undefined>; shell?(username: string, options?: { bypassCache?: boolean; redirectScope?: HandleRedirectScope }): Promise<unknown | undefined>; category(username: string, category: PublicCategory, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined>; detail?(username: string, category: PublicCategory, slug: string, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined> },
   options: { rateLimit?: { windowMs?: number; limit?: number; burstWindowMs?: number; burstLimit?: number } } = {},
 ): void {
   // Per-IP, two windows. A public page costs ~10-25 reads at once, and many real visitors share
@@ -104,7 +104,7 @@ export function setupExplorersPublicProfileRoutes(
     }
     if(lifetime?.signal.aborted){discardGamePublicResult(value);return;}
     if (!value) {
-      const moved = await movedHandleFor(dependencies.shell, parsed.username);
+      const moved = await movedHandleFor(dependencies.shell, parsed.username,{category:parsed.category});
       return moved ? res.redirect(308, redirectLocation(req.originalUrl, moved)) : res.status(404).json(notFound);
     }
     if(parsed.category==='games')return await sendGames(req,res,value);
@@ -119,12 +119,12 @@ export function setupExplorersPublicProfileRoutes(
   app.get('/api/explorers/v1/profiles/:username/recommendations/movies/genres/:genreSlug',async(req,res)=>{
     let parsed;try{if(Object.keys(req.query).some(key=>key!=='limit'&&key!=='cursor'))throw Error();parsed=parsePublicMovieGenreRequest({username:req.params.username,genreSlug:req.params.genreSlug,...req.query});}catch{return res.status(400).json(badRequest);}
     let value;try{value=await dependencies.movieGenre?.(parsed.username,parsed.genreSlug,parsed.limit,{cursor:parsed.cursor});}catch(error){return res.status(error instanceof PublicPlaceRestartConflict?409:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?400:503).json(error instanceof PublicPlaceRestartConflict?restartRequired:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?badRequest:error instanceof PublicGameReadLimit||error instanceof PublicPlaceReadLimit&&('category' in req.params&&req.params.category==='places')?readLimited:unavailable);}
-    if(!value){const moved=await movedHandleFor(dependencies.shell,parsed.username);return moved?res.redirect(308,redirectLocation(req.originalUrl,moved)):res.status(404).json(notFound);}value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
+    if(!value){const moved=await movedHandleFor(dependencies.shell,parsed.username,{category:'movies'});return moved?res.redirect(308,redirectLocation(req.originalUrl,moved)):res.status(404).json(notFound);}value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
   });
   app.get('/api/explorers/v1/profiles/:username/recommendations/people/sectors/:sectorSlug',async(req,res)=>{
     let parsed;try{if(Object.keys(req.query).some(k=>k!=='limit'&&k!=='cursor'))throw Error();parsed=parsePublicPeopleSectorRequest({username:req.params.username,sectorSlug:req.params.sectorSlug,...req.query});}catch{return res.status(400).json(badRequest);}
     let value;try{value=await dependencies.peopleSector?.(parsed.username,parsed.sectorSlug,parsed.limit,{cursor:parsed.cursor});}catch(error){return res.status(error instanceof PublicPeopleCursorError?400:503).json(error instanceof PublicPeopleCursorError?badRequest:unavailable);}
-    if(!value){const moved=await movedHandleFor(dependencies.shell,parsed.username);return moved?res.redirect(308,redirectLocation(req.originalUrl,moved)):res.status(404).json(notFound);}value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
+    if(!value){const moved=await movedHandleFor(dependencies.shell,parsed.username,{category:'people'});return moved?res.redirect(308,redirectLocation(req.originalUrl,moved)):res.status(404).json(notFound);}value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
   });
   app.get("/api/explorers/v1/profiles/:username/recommendations/:category/:slug", async (req, res) => {
     let parsed: { username: string; category: PublicCategory; slug: string; limit: number; cursor?: string };
@@ -137,7 +137,7 @@ export function setupExplorersPublicProfileRoutes(
     catch(error) { if(lifetime&&res.destroyed)return;return res.status(error instanceof PublicPlaceRestartConflict?409:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?400:503).json(error instanceof PublicPlaceRestartConflict?restartRequired:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?badRequest:error instanceof PublicGameReadLimit||error instanceof PublicPlaceReadLimit&&('category' in req.params&&req.params.category==='places')?readLimited:unavailable); }
     if(lifetime?.signal.aborted){discardGamePublicResult(value);return;}
     if (!value) {
-      const moved = await movedHandleFor(dependencies.shell, parsed.username);
+      const moved = await movedHandleFor(dependencies.shell, parsed.username,{category:parsed.category,slug:parsed.slug});
       return moved ? res.redirect(308, redirectLocation(req.originalUrl, moved)) : res.status(404).json(notFound);
     }
     if(parsed.category==='games')return await sendGames(req,res,value);

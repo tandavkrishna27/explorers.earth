@@ -1,3 +1,4 @@
+import { mockDisabledAccess } from '../../../../shared/list/__tests__/adapterFixture';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -139,6 +140,7 @@ describe('native manual Apps', () => {
  // LP-04: per-item publication is gone from the list page. The list's own publish pill changes
  // only the collection; it never writes a recommendation's publication state.
  it('list publication goes through the list pill and never writes a recommendation', async () => {
+  mockDisabledAccess('list-1');
   const app = { documentId: 'app-a', title: 'Manual app', app_url: 'https://example.com/a', user_rating: null, user_recommendation_note: '', logo_url: null, developer: null, platforms: null, price_tier: null, download_url: null, description: null, screenshots: null, is_pinned: false, app_list: { documentId: 'list-1', List_Name: 'Published list' } };
   fixture.content.view.lists = [{ documentId: 'list-1', List_Name: 'Published list', slug: 'published', Visibility: true, recommended_apps: [app], account: { documentId: 'a1', username: 'owner' } }];
   const observed = { detail: { id: 'list-1', revision: 1, category: 'apps' } };

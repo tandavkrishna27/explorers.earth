@@ -1,3 +1,4 @@
+import {publicAccountGate as gate, publicCollectionGate as listGate, publicRecommendationGate as recommendationGate} from './publicProfilePolicy';
 import type {Pool,PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {readBookEntity,readBookContext,effectiveBookDetails} from '../repositories/bookCatalogRepository';
@@ -6,9 +7,6 @@ import {displayOverridesReadSchema} from '../../shared/explorersContract';
 import {normalizeRichNote} from '../application/richNote';
 import {publicProfileCursorStart} from './publicProfileContract';
 
-const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
-const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
-const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
 const membershipJoin=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
  JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
  JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;

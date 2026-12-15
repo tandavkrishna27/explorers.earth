@@ -84,6 +84,7 @@ describePostgres("S3 migrations 0069-0071", () => {
       "0072_phase1_commands",
       "0073_phase1_access",
       "0074_phase1_viewer",
+      "0075_phase1_policy",
     ]);
     expect((await verifyMusicDatabase(pool)).currentId).toBe(EXPECTED_MUSIC_MIGRATION_ID);
   }, 180_000);

@@ -1,3 +1,4 @@
+import {publicAccountGate as gate, publicListGate as listGate} from './publicProfilePolicy';
 import type {PoolClient} from 'pg';
 
 /**
@@ -7,8 +8,6 @@ import type {PoolClient} from 'pg';
  * eligibility gate applies to the other list too. A private list on either end makes the link
  * absent, not redacted. One level: the other list's own links are never read.
  */
-const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
-const listGate=(c:string)=>`${c}.archived_at IS NULL AND ${c}.visibility='public' AND ${c}.publication_state='published' AND NOT ${c}.is_sample`;
 
 export type PublicLinkedListCard={collectionId:string;category:string;title:string;description:string|null;slug:string;heading:string|null;displayOrder:number;coverMediaId:string|null;role:string|null;direction:'outgoing'|'incoming';linkOrder:number};
 

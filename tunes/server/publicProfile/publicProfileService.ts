@@ -1,4 +1,4 @@
-import { handleRedirectMarker } from "./handleRedirect";
+import { handleRedirectMarker, type HandleRedirectScope } from "./handleRedirect";
 import { canReadPublicCategory, type PublicCategory } from "./publicProfilePolicy";
 import {discardGamePublicResult,assertGamePublicOperation,runGamePublicRead,createGamePublicExecutor,type GamePublicOperation,type GamePublicExecutor} from './publicGamesProjection';
 import type {GamesPublicPage} from '../../shared/explorersGameOwnerContract';
@@ -9,7 +9,7 @@ export interface PublicProfileGateway {
   resolveMovieGenre?(username:string,genreSlug:string,limit:number,cursor?:string):Promise<unknown>;
   resolveAccount(username: string): Promise<Record<string, unknown> | undefined>;
   /** The current handle of the public account that released `username` within the hold, if any. */
-  resolveHandleRedirect?(username: string): Promise<string | undefined>;
+  resolveHandleRedirect?(username: string, scope?: HandleRedirectScope): Promise<string | undefined>;
   resolveCategory(username: string, category: PublicCategory, limit: number, cursor?: string,operation?:GamePublicOperation): Promise<unknown>;
   resolveDetail(username: string, category: PublicCategory, slug: string, limit: number, cursor?: string,operation?:GamePublicOperation): Promise<unknown>;
 }
@@ -91,7 +91,7 @@ export class PublicProfileService {
 
   async category(username: string, category: PublicCategory, limit: number, options: PublicProfileReadOptions = {}): Promise<unknown | undefined> {
     if(category==='games')return runGamePublicRead({username,kind:'category',limit,cursor:options.cursor},this.gamesExecutor,options.signal);
-    if (category === 'books' || category === 'movies' || category === 'people' || category === 'places') return this.freshBooksRead(username, category, () => this.gateway.resolveCategory(username, category, limit, options.cursor));
+    if (this.ttlMs === 0 || category === 'books' || category === 'movies' || category === 'people' || category === 'places') return this.freshCategoryRead(username, category, () => this.gateway.resolveCategory(username, category, limit, options.cursor));
     const key = `${username}:${category}:${limit}:${options.cursor ?? "first"}`;
     const cached = this.read(this.categories, key, Boolean(options.bypassCache));
     if (cached !== undefined) return cached;
@@ -102,17 +102,17 @@ export class PublicProfileService {
     return value;
   }
 
-  async shell(username: string, options: PublicProfileReadOptions = {}): Promise<Record<string, unknown> | undefined> {
+  async shell(username: string, options: PublicProfileReadOptions & {redirectScope?: HandleRedirectScope} = {}): Promise<Record<string, unknown> | undefined> {
     const account = await this.account(username, Boolean(options.bypassCache));
     if (account) return account.public_profile === "Yes" ? account : undefined;
     // Not a handle anyone holds now; it may be one an account just left (see handleRedirect).
-    const moved = await this.gateway.resolveHandleRedirect?.(username);
+    const moved = await this.gateway.resolveHandleRedirect?.(username, options.redirectScope);
     return moved ? handleRedirectMarker(moved) : undefined;
   }
 
   async detail(username: string, category: PublicCategory, slug: string, limit: number, options: PublicProfileReadOptions = {}): Promise<unknown | undefined> {
     if(category==='games')return runGamePublicRead({username,kind:'detail',slug,limit,cursor:options.cursor},this.gamesExecutor,options.signal);
-    if (category === 'books' || category === 'movies' || category === 'people' || category === 'places') return this.freshBooksRead(username, category, () => this.gateway.resolveDetail(username, category, slug, limit, options.cursor));
+    if (this.ttlMs === 0 || category === 'books' || category === 'movies' || category === 'people' || category === 'places') return this.freshCategoryRead(username, category, () => this.gateway.resolveDetail(username, category, slug, limit, options.cursor));
     const key = `${username}:${category}:${slug}:${limit}:${options.cursor ?? "first"}`;
     const cached = this.read(this.categories, key, Boolean(options.bypassCache));
     if (cached !== undefined) return cached;
@@ -123,12 +123,12 @@ export class PublicProfileService {
     return value;
   }
 
-  async peopleSector(username:string,sectorSlug:string,limit:number,options:PublicProfileReadOptions={}):Promise<unknown|undefined>{return this.freshBooksRead(username,'people',()=>this.gateway.resolvePeopleSector?.(username,sectorSlug,limit,options.cursor)??Promise.resolve(undefined));}
-  async movieGenre(username:string,genreSlug:string,limit:number,options:PublicProfileReadOptions={}):Promise<unknown|undefined>{return this.freshBooksRead(username,'movies',()=>this.gateway.resolveMovieGenre?.(username,genreSlug,limit,options.cursor)??Promise.resolve(undefined));}
+  async peopleSector(username:string,sectorSlug:string,limit:number,options:PublicProfileReadOptions={}):Promise<unknown|undefined>{return this.freshCategoryRead(username,'people',()=>this.gateway.resolvePeopleSector?.(username,sectorSlug,limit,options.cursor)??Promise.resolve(undefined));}
+  async movieGenre(username:string,genreSlug:string,limit:number,options:PublicProfileReadOptions={}):Promise<unknown|undefined>{return this.freshCategoryRead(username,'movies',()=>this.gateway.resolveMovieGenre?.(username,genreSlug,limit,options.cursor)??Promise.resolve(undefined));}
 
-  // Books and Movies content never consume cached or coalesced authorization. Recheck after
+  // With caching disabled, do not share in-flight reads across a revocation. Recheck after
   // composition too: a pre-hide request cannot repopulate or return an old read.
-  private async freshBooksRead(username: string, category: PublicCategory, resolve: () => Promise<unknown>): Promise<unknown | undefined> {
+  private async freshCategoryRead(username: string, category: PublicCategory, resolve: () => Promise<unknown>): Promise<unknown | undefined> {
     const before = await this.gateway.resolveAccount(username);
     if (!before || !canReadPublicCategory(before, category)) return undefined;
     const value = await resolve();

@@ -21,7 +21,6 @@ import ShareModal from "../components/ShareModal";
 const GlobeDemo = lazy(() => import("../components/ui/GlobeDemo").then((m) => ({ default: m.GlobeDemo })));
 import ThemedIcon from "../components/ui/ThemedIcon";
 import { useNavigate, useLocation } from "react-router-dom";
-import { toUrlSlug } from "../utils/formatAddress";
 import SEO from "../components/SEO";
 import ImageWithFallback from "../components/ui/ImageWithFallback";
 import { createCanonicalUrl } from "../utils/getCurrentDomain";
@@ -396,19 +395,8 @@ const Home = memo(() => {
   const account = canonicalAccount.data ? toProfileViewModel(canonicalAccount.data) : undefined;
   const url = getCurrentDomain();
 
-  const activeTabShareUrl = useMemo(() => {
-    let subPath = "places";
-    if (activeTab === "places") subPath = "places";
-    else if (activeTab === "movies") subPath = "movies";
-    else if (activeTab === "books") subPath = "books";
-    else if (activeTab === "games") subPath = "games";
-    else if (activeTab === "guides") subPath = "guides";
-    else if (activeTab === "apps") subPath = "apps";
-    else if (activeTab === "products") subPath = "products";
-    else if (activeTab === "people") subPath = "people";
-
-    return `${url}/${canonicalHandle}/${subPath}`;
-  }, [activeTab, url, canonicalHandle]);
+  const activeTabShareUrl = `${url}/${canonicalHandle}/${activeTab}`;
+  const canShareCategory = canShareProfile && canonicalAccount.data?.categories.some(row => row.category === activeTab && row.isPublic) === true;
   const listNames = userLists?.recommendationLists;
   const allGuides: Guide[] = guidesData?.guides || [];
   // Show all guides (drafts and published) on Home Dashboard, matching Recommendations behavior
@@ -965,7 +953,7 @@ const Home = memo(() => {
                   >
                     <span>+</span> {t(`dashboard.home.add.${activeTab}`)}
                   </button>
-                  {canShareProfile && <button
+                  {canShareCategory && <button
                     onClick={() => setShowCategoryShareModal(true)}
                     title={t("dashboard.home.shareRecommendationsLink")}
                     className="w-10 h-10 rounded-xl bg-[var(--dash-search-bg)] border border-dashboard flex items-center justify-center cursor-pointer transition-all duration-200 hover:bg-dashboard-muted flex-shrink-0 text-dashboard-muted hover:text-dashboard"
@@ -992,6 +980,7 @@ const Home = memo(() => {
                         <div className="space-y-3 pb-20">
                           {(filteredListNames ?? []).map((item: any, index: number) => {
                             const isPub = item.Visibility;
+                            const canShare = isPub && canShareCategory && Boolean(item.slug);
                             const statusColor = isPub ? "var(--status-pub)" : "var(--status-draft)";
                             const poster = resolveCoverUrl(item.List_Name_Details?.thumbnail, "place");
                             return (
@@ -1025,8 +1014,9 @@ const Home = memo(() => {
                                   </p>
                                 </div>
                                 <div className="flex-shrink-0">
-                                  {isPub && !canShareProfile ? null : isPub ? (
+                                  {isPub && !canShare ? null : isPub ? (
                                     <Button
+                                      aria-label={`${t("dashboard.home.shareRecommendationsLink")} ${item.List_Name}`}
                                       startIcon={<ShareIcon color="white" />}
                                       size="xsmall"
                                       variant="ghost"
@@ -1047,14 +1037,15 @@ const Home = memo(() => {
                                 </div>
                                 <ShareModal
                                   shareButtons={shareButtons}
-                                  isOpen={!!showRecommendationShareModals[item.documentId]}
+                                  isOpen={canShare && !!showRecommendationShareModals[item.documentId]}
+                                  ownerCollection={{ id: item.documentId, title: item.List_Name }}
                                   onClose={() =>
                                     setShowRecommendationShareModals((prev) => ({
                                       ...prev,
                                       [item.documentId]: false,
                                     }))
                                   }
-                                  url={`${url}/${canonicalHandle}/places/${toUrlSlug(item.List_Name)}`}
+                                  url={`${activeTabShareUrl}/${item.slug}`}
                                   qrCategory="places"
                                   utmParams={recommendationUtmParams}
                                   backgroundImage={poster || account?.bg_picture?.url || IMAGE_CONFIG.defaultImages.background}
@@ -1260,6 +1251,7 @@ const Home = memo(() => {
                         <div className="space-y-3 pb-20">
                           {filteredGuides.map((guide: Guide, index: number) => {
                             const isPub = guide.Visibility;
+                            const canShare = !!isPub && canShareCategory && Boolean(guide.slug);
                             const statusColor = isPub ? "var(--status-pub)" : "var(--status-draft)";
                             const poster = resolveCoverUrl(guide?.Guide_Media?.[0]?.url, "guide");
                             return (
@@ -1291,8 +1283,9 @@ const Home = memo(() => {
                                   </p>
                                 </div>
                                 <div className="flex-shrink-0">
-                                  {isPub ? (
+                                  {isPub && !canShare ? null : isPub ? (
                                     <Button
+                                      aria-label={`${t("dashboard.home.shareRecommendationsLink")} ${guide.Title}`}
                                       startIcon={<ShareIcon color="white" />}
                                       size="xsmall"
                                       variant="ghost"
@@ -1313,14 +1306,15 @@ const Home = memo(() => {
                                 </div>
                                 <ShareModal
                                   shareButtons={shareButtons}
-                                  isOpen={!!showGuideShareModals[guide.documentId]}
+                                  isOpen={canShare && !!showGuideShareModals[guide.documentId]}
+                                  ownerCollection={{ id: guide.documentId, title: guide.Title }}
                                   onClose={() =>
                                     setShowGuideShareModals((prev) => ({
                                       ...prev,
                                       [guide.documentId]: false,
                                     }))
                                   }
-                                  url={`${url}/${canonicalHandle}/guides`}
+                                  url={`${activeTabShareUrl}/${guide.slug}`}
                                   utmParams={guidesUtmParams}
                                   backgroundImage={poster || account?.bg_picture?.url || IMAGE_CONFIG.defaultImages.background}
                                   hideQRTab={true}
@@ -1541,7 +1535,7 @@ const Home = memo(() => {
 
               <ShareModal
                 shareButtons={shareButtons}
-                isOpen={showCategoryShareModal}
+                isOpen={canShareCategory && showCategoryShareModal}
                 onClose={() => setShowCategoryShareModal(false)}
                 url={activeTabShareUrl}
                 utmParams={recommendationUtmParams}

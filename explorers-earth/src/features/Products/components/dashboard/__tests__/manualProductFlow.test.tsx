@@ -1,3 +1,4 @@
+import { mockDisabledAccess } from '../../../../shared/list/__tests__/adapterFixture';
 import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
@@ -223,6 +224,7 @@ describe('native manual Products', () => {
  });
 
  it('publishes the list from the publish pill without a per-recommendation publish control', async () => {
+  mockDisabledAccess('list-1');
   const product = {documentId: 'product-a', title: 'Manual product', product_url: 'https://example.com/a', brand: null, price: null, currency: null,
    buy_url: null, logo_url: null, description: null, specifications: null, user_recommendation_note: '', user_rating: null, is_pinned: false,
    pin_order: null, display_order: 0, images: null, product_list: {documentId: 'list-1', List_Name: 'Published list', slug: 'published'}, product_category: null};

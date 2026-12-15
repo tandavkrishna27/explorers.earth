@@ -14,7 +14,7 @@ export function contentBodyParser(authoring: readonly AuthoringRoute[] = []): Re
       && /^\/api\/explorers\/v1\/(recommendations|collections)(?:\/|$)/.test(req.path);
     const large = legacy || authoring.some(route => route.method === req.method && route.path === req.path);
     (large ? content : standard)(req, res, error => {
-      if (large && error?.type === "entity.too.large") {
+      if ((large || (req.method === "PATCH" && /^\/api\/explorers\/v1\/targets\/[^/]+\/access\/?$/i.test(req.path))) && error?.type === "entity.too.large") {
         const requestId = requestIdFor(req);
         res.set("Cache-Control", "no-store").set("X-Request-Id", requestId).status(413)
           .json({ error: { code: "RESOURCE_TOO_LARGE", message: "Content command exceeds the request byte bound", requestId } });

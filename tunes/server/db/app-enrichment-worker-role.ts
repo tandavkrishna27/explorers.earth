@@ -47,7 +47,10 @@ export async function assertAppEnrichmentWorkerCapabilityMatrix(db:Pick<PoolClie
   if(sequences.some(r=>r.forbidden))throw new Error('Worker capability sequence matrix unsafe');
   const functions=(await db.query("SELECT p.oid::regprocedure::text AS signature,p.prosecdef,p.proconfig,owner.rolname AS owner,has_function_privilege($1,p.oid,'EXECUTE') AS execute FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace JOIN pg_roles owner ON owner.oid=p.proowner WHERE n.nspname='public'",[role])).rows;
   const expectedOwned=[...appEnrichmentWorkerEntrypoints,...ownerHelpers].sort();
-  const expectedExecute=trusted?[...expectedOwned,'app_enrichment_canonical_json(jsonb)','app_enrichment_safe_host(text)','app_enrichment_immutable_payload()'].sort():[...appEnrichmentWorkerEntrypoints].sort();
+  // The original 0056 seal runs before Phase 1 exists. From 0075 the
+  // entrypoint owner must be able to check current public eligibility.
+  const policyChecks=relations.some(row=>row.relname==='phase1_policy_state')?['phase1_public(text,uuid)']:[];
+  const expectedExecute=trusted?[...expectedOwned,...policyChecks,'app_enrichment_canonical_json(jsonb)','app_enrichment_safe_host(text)','app_enrichment_immutable_payload()'].sort():[...appEnrichmentWorkerEntrypoints].sort();
   if(JSON.stringify(functions.filter(r=>r.execute).map(r=>r.signature).sort())!==JSON.stringify(expectedExecute)||JSON.stringify(functions.filter(r=>r.owner===role).map(r=>r.signature).sort())!==JSON.stringify(trusted?expectedOwned:[]))throw new Error('Worker capability function matrix unsafe');
   if(functions.filter(r=>expectedOwned.includes(r.signature)).some(r=>r.owner!==appEnrichmentWorkerOwner||JSON.stringify(r.proconfig)!==JSON.stringify(['search_path=pg_catalog'])||r.prosecdef!==appEnrichmentWorkerEntrypoints.includes(r.signature)))throw new Error('Worker definer function custody unsafe');
  }

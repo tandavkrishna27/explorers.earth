@@ -69,12 +69,12 @@ const render = (ui: React.ReactElement) => {
 };
 
 vi.mock("react-router-dom", () => ({ useLocation: () => ({ state: null }), useNavigate: () => navigate }));
-vi.mock("../../features/Favorites/hooks/usePlacesOwner", () => ({ usePlacesOwner: () => ({ data: { recommendationLists: [{ documentId: "location-b", List_Name: "Beta City", Visibility: true, recommended_places: [], List_Name_Details: {} }] }, loading: false, error: undefined, refetch: vi.fn() }) }));
+vi.mock("../../features/Favorites/hooks/usePlacesOwner", () => ({ usePlacesOwner: () => ({ data: { recommendationLists: [{ documentId: "location-b", List_Name: "Beta City", slug: "my-custom-link", Visibility: true, recommended_places: [], List_Name_Details: {} }] }, loading: false, error: undefined, refetch: vi.fn() }) }));
 
 vi.mock("../../components/SEO", () => ({ default: () => null }));
 vi.mock("../../components/ui/GlobeDemo", () => ({ GlobeDemo: () => <div /> }));
 vi.mock("../../components/ProfileSetupAccordion", () => ({ default: () => null }));
-vi.mock("../../components/ShareModal", () => ({ default: () => null }));
+vi.mock("../../components/ShareModal", () => ({ default: ({ isOpen, url }: { isOpen: boolean; url: string }) => isOpen ? <output>{url}</output> : null }));
 vi.mock("../../components/InteractiveMap", () => ({ default: () => null }));
 
 const record = (type: "view" | "click" = "view"): ExplorersAnalyticsRecord => ({
@@ -121,5 +121,21 @@ describe("Home place list click (OWN-18)", () => {
     fireEvent.click(await screen.findByText("Beta City"));
     expect(navigate).toHaveBeenCalledWith("/recommendations/places/location-b");
     expect(navigate).not.toHaveBeenCalledWith("/recommendations");
+  });
+
+  it.each([false, true])("only offers the saved share URL for a public category (public=%s)", async isPublic => {
+    vi.mocked(explorersApiClient.getMyProfile).mockResolvedValue(canonicalAccountFixture({
+      id: accountScope.current, categories: [{ category: "places", isPublic, displayOrder: 0, pinnedOrder: null }],
+    }));
+    render(<Home />);
+    await screen.findByText("Beta City");
+    const share = screen.queryByRole("button", { name: "dashboard.home.shareRecommendationsLink Beta City" });
+    if (!isPublic) {
+      expect(share).toBeNull();
+      expect(screen.queryByTitle("dashboard.home.shareRecommendationsLink")).toBeNull();
+      return;
+    }
+    fireEvent.click(share!);
+    expect(screen.getByText(/\/explorer\/places\/my-custom-link$/)).toBeVisible();
   });
 });

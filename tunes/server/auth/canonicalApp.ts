@@ -14,6 +14,7 @@ import cookieParser from "cookie-parser";
 import { toNodeHandler } from "#auth-runtime";
 import type { Pool } from "pg";
 import { requireViewer } from "../middleware/viewer";
+import { setupPhase1Access } from "../routes/phase1Access";
 import { setupPhase1Identity } from "../routes/phase1Identity";
 import { requestIdFor } from "../http/requestId";
 import { createExplorersAuth, type ExplorersAuthConfig } from "./betterAuth";
@@ -56,7 +57,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -167,6 +168,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   });
 
   setupPhase1Identity(app, pool, auth, config);
+  setupPhase1Access(app, pool, auth, config, options.accessRehearsal === true);
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();
   return {composed:{app:actualApp,auth},custody:instrument?.custody,admission};

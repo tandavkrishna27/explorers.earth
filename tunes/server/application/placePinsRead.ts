@@ -1,3 +1,4 @@
+import {publicAccountGate, publicCollectionGate, publicRecommendationGate} from '../publicProfile/publicProfilePolicy';
 import {publicAccountRefSchema} from '../publicProfile/publicAccountRef';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
 import {z} from 'zod/v3';
@@ -14,7 +15,6 @@ export function placePinsReadInteger(raw:unknown,maximum=Number.MAX_SAFE_INTEGER
 export const placePinJoin=(membership:string,pin='pp')=>`LEFT JOIN collection_place_pins ${pin} ON ${pin}.account_id=${membership}.account_id AND ${pin}.collection_id=${membership}.collection_id AND ${pin}.recommendation_id=${membership}.recommendation_id`;
 export const placePinBucket=(pin='pp')=>`CASE WHEN ${pin}.recommendation_id IS NULL THEN 1 ELSE 0 END`;
 export const placeSortPosition=(membership:string,pin='pp')=>`coalesce(${pin}.position,${membership}.display_order)`;
-export const publicPlaceSuppressionGate=`NOT EXISTS(SELECT 1 FROM person_entity_details pd WHERE pd.entity_id=r.entity_id AND pd.suppressed_at IS NOT NULL)`;
 
 export type PlaceEligibilityObservation={eligibleItemCount:number;eligiblePinCount:number;eligibilityFingerprint:string};
 export type PlaceEligibilityList=PlaceEligibilityObservation&{collectionId:string;collectionRevision:string;categoryContentRevision:string};
@@ -41,9 +41,9 @@ export async function readPublicPlaceEligibility(db:Pick<Pool,'query'>,account:s
   JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
   JOIN creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
   ${placePinJoin('ci')} CROSS JOIN LATERAL(SELECT encode(sha256(convert_to(${canonical},'UTF8')),'hex') AS hash) fingerprint
-  WHERE a.id=$1 AND c.id=$2 AND c.category='places' AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public
-  AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-  AND r.archived_at IS NULL AND r.publication_state='published' AND ${publicPlaceSuppressionGate}`,[account,collection]);
+  WHERE a.id=$1 AND c.id=$2 AND c.category='places' AND ${publicAccountGate}
+  AND ${publicCollectionGate}
+  AND ${publicRecommendationGate}`,[account,collection]);
  if(!result.rows[0])throw Error('Places eligibility aggregate unavailable');
  return placeEligibilityObservation(result.rows[0]);
 }
@@ -62,8 +62,8 @@ export async function publicPlaceRowsStillEligible(pool:Pool,account:string,rows
    const currentList=(await db.query(`/* public_places_current_list */ SELECT c.id,c.revision::text AS collection_revision,coalesce(cs.revision::text,'0') AS category_revision
     FROM collections c JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
     LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category=c.category
-    WHERE c.id=$2 AND c.account_id=$1 AND c.category='places' AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public
-    AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`,[account,observed.collectionId])).rows[0];
+    WHERE c.id=$2 AND c.account_id=$1 AND c.category='places' AND ${publicAccountGate}
+    AND ${publicCollectionGate}`,[account,observed.collectionId])).rows[0];
    if(!currentList){await db.query('COMMIT');return false;}
    if(currentList.collection_revision!==observed.collectionRevision||currentList.category_revision!==observed.categoryContentRevision)throw new PublicPlaceRestartConflict();
    const current=await readPublicPlaceEligibility(db,account,observed.collectionId);
@@ -75,9 +75,9 @@ export async function publicPlaceRowsStillEligible(pool:Pool,account:string,rows
    JOIN collection_items ci ON ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category AND ci.collection_id=observed.collection_id
    JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
    JOIN creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
-   WHERE a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public
-   AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-   AND r.archived_at IS NULL AND r.publication_state='published' AND ${publicPlaceSuppressionGate}`,
+   WHERE ${publicAccountGate}
+   AND ${publicCollectionGate}
+   AND ${publicRecommendationGate}`,
    [account,rows.map(row=>row.id),rows.map(row=>row.entityId),rows.map(row=>row.collectionId)])).rows:[];
   await db.query('COMMIT');
   return current.length===expected.size&&current.every(row=>expected.has(`${row.id}:${row.entity_id}:${row.collection_id}`));

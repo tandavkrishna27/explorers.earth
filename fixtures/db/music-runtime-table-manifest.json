@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0074_phase1_viewer",
+    "expectedId": "0075_phase1_policy",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -77,7 +77,8 @@
       "0071_explorers_samples.sql",
       "0072_phase1_commands.sql",
       "0073_phase1_access.sql",
-      "0074_phase1_viewer.sql"
+      "0074_phase1_viewer.sql",
+      "0075_phase1_policy.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -96,7 +97,10 @@
       "taxonomy_import_receipts",
       "places_collection_mutation_state",
       "places_pin_validation_dirty",
-      "places_chunk_validation_dirty"
+      "places_chunk_validation_dirty",
+      "phase1_policy_exceptions",
+      "phase1_policy_progress",
+      "phase1_policy_state"
     ]
   },
   "generatedFrom": [
@@ -848,6 +852,24 @@
       "managedBy": "unmanaged-raw-sql",
       "family": "security-audit",
       "lifecycle": "transaction-final-validation-delete"
+    },
+    {
+      "name": "phase1_policy_exceptions",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "phase1_policy_progress",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "retain-policy"
+    },
+    {
+      "name": "phase1_policy_state",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "retain-policy"
     }
   ]
 }

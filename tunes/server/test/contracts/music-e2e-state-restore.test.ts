@@ -47,6 +47,19 @@ function c11CopyDumpFixture(): Buffer {
 
 type DerivedTrigger = { table: string; name: string; enabled: string; type: number; function?: string };
 
+const policyMirrors = [
+  ["creator_accounts", "phase1_mirror_parent"],
+  ["collections", "phase1_mirror_parent"],
+  ["entities", "phase1_mirror_parent"],
+  ["recommendations", "phase1_mirror_parent"],
+  ["collection_items", "phase1_mirror_membership"],
+  ["collection_list_links", "phase1_mirror_membership"],
+  ["collection_media", "phase1_mirror_membership"],
+  ["guide_collection_details", "phase1_mirror_membership"],
+  ["guide_sections", "phase1_mirror_membership"],
+  ["place_collection_details", "phase1_mirror_membership"],
+] as const;
+
 function nativeMigrationTriggers(): DerivedTrigger[] {
   return EXPECTED_MUSIC_MIGRATION_CHAIN.filter(id => Number(id.slice(0, 4)) >= 43 && Number(id.slice(0, 4)) <= 50)
     .flatMap(id => {
@@ -140,7 +153,9 @@ describe("Music E2E transactional state restore", () => {
       "explorers_analytics_receipts", "game_entity_details", "guest_interactions", "guide_collection_details", "guide_section_photos", "guide_sections", "initial_account_bindings", "invitations", "media_assets", "media_objects",
       "movie_entity_details", "movie_entity_provider_genres", "movie_provider_genre_terms", "movie_recommendation_context", "music_credential_revocation_operations", "music_identity_lifecycle_operations", "music_identity_tombstones", "music_owner_operations",
       "music_publication_operation_archive", "music_publication_operations", "music_reactivation_tokens", "music_request_quota",
-      "music_schema_migrations", "page_contents", "person_entity_details", "person_suppression_actions", "place_collection_details", "place_entity_details", "place_pin_draft_chunks", "place_pin_draft_items", "place_pin_drafts", "place_recommendation_context", "places_chunk_validation_dirty", "places_collection_mutation_state", "places_pin_validation_dirty", "playback_states", "played_songs", "playlist_songs",
+      "music_schema_migrations", "page_contents", "person_entity_details", "person_suppression_actions",
+      "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state",
+      "place_collection_details", "place_entity_details", "place_pin_draft_chunks", "place_pin_draft_items", "place_pin_drafts", "place_recommendation_context", "places_chunk_validation_dirty", "places_collection_mutation_state", "places_pin_validation_dirty", "playback_states", "played_songs", "playlist_songs",
       "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_taxonomy", "recommendations", "resource_access", "sample_seeding_receipts", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "user_activity",
       "user_profiles", "user_security_state", "user_sessions", "users", "widgets", "youtube_api_calls", "youtube_api_usage",
       "youtube_music", "youtube_music_playlists", "youtube_playlists", "youtube_tokens",
@@ -185,6 +200,7 @@ describe("Music E2E transactional state restore", () => {
       "0072_phase1_commands",
       "0073_phase1_access",
       "0074_phase1_viewer",
+      "0075_phase1_policy",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },
@@ -301,6 +317,9 @@ describe("Music E2E transactional state restore", () => {
     expectedTriggers.push({table: "content_targets", name: "content_targets_immutable", enabled: "O", type: 19});
     expectedTriggers.push({table: "change_events", name: "change_events_immutable", enabled: "O", type: 19});
     expectedTriggers.push({table: "profile_claims", name: "profile_claims_approval", enabled: "O", type: 23});
+    for (const [table, name] of policyMirrors) {
+      expectedTriggers.push({table, name, enabled: "O", type: 29});
+    }
     expect(contract.MUSIC_FIXTURE_TRIGGER_FINGERPRINTS).toEqual(expectedTriggers.sort((a,b)=>a.table.localeCompare(b.table)||a.name.localeCompare(b.name)));
     expect(Object.isFrozen(contract.MUSIC_FIXTURE_TABLES)).toBe(true);
     expect(Object.isFrozen(contract.MUSIC_FIXTURE_MIGRATION_IDS)).toBe(true);
@@ -341,14 +360,16 @@ describe("Music E2E transactional state restore", () => {
     const guards = native.filter(entry => !entry.function);
     expect(guards).toHaveLength(22);
     for (const { name } of guards) expect(sql).not.toContain(`DISABLE TRIGGER ${name};`);
-    const disabled = [...sql.matchAll(/DISABLE TRIGGER ([a-z_]+);/g)].map(match => match[1]).sort();
+    const disabled = [...sql.matchAll(/DISABLE TRIGGER ([a-z_][a-z0-9_]*);/g)].map(match => match[1]).sort();
     expect(disabled).toEqual([...allRevisions.map(entry => entry.name), "users_music_identity_insert",
       "music_identity_tombstone_insert", "canonical_music_numeric_retirement_insert",
+      ...policyMirrors.map(([,name]) => name),
       "music_publication_operation_immutability", "command_receipts_pending", "content_targets_default_policy", "profile_claims_approval"].sort());
     for (const [table, name] of [
       ["command_receipts", "command_receipts_pending"],
       ["content_targets", "content_targets_default_policy"],
       ["profile_claims", "profile_claims_approval"],
+      ...policyMirrors,
     ]) {
       const disable = `ALTER TABLE public."${table}" DISABLE TRIGGER ${name};`;
       const enable = `ALTER TABLE public."${table}" ENABLE TRIGGER ${name};`;

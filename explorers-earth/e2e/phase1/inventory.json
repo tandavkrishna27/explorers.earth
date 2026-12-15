@@ -35,5 +35,6 @@
   {"id":"A01","stage":"M2","spec":"journeys-auth.spec.ts","variant":"owner history and account change after logout","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A02","stage":"M2","spec":"journeys-auth.spec.ts","variant":"Personal publication and type changes","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A02","stage":"M2","spec":"journeys-auth.spec.ts","variant":"Creator publication and type changes","project":"chromium","fixture":"guest-viewer-other-owner"},
-  {"id":"A02","stage":"M2","spec":"journeys-auth.spec.ts","variant":"Business publication and type changes","project":"chromium","fixture":"guest-viewer-other-owner"}
+  {"id":"A02","stage":"M2","spec":"journeys-auth.spec.ts","variant":"Business publication and type changes","project":"chromium","fixture":"guest-viewer-other-owner"},
+  {"id":"A03","stage":"M2","spec":"journeys-privacy.spec.ts","variant":"list access review and revocation","project":"chromium","fixture":"guest-other-owner"}
 ]

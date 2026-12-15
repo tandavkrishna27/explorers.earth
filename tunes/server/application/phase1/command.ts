@@ -132,6 +132,7 @@ export async function runCommand<T>(input: CommandInput<T>, lockPlan: LockPlan,
       await client.query("ROLLBACK").catch(() => { discard = true; });
       const code = (error as { code?: string })?.code;
       if (error instanceof AdditionalLocks) plan = extendPlan(plan, error.plan);
+      else if (code === "P4090") throw new CommandError("CONFLICT");
       else if (code === "55P03") throw new CommandError("UNAVAILABLE");
       else if (code !== "40001" && code !== "40P01") throw error;
     } finally {

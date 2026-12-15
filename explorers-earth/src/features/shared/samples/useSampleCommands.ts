@@ -12,7 +12,7 @@ const newKey = () => crypto.randomUUID();
  */
 // Loaded lazily so a category's import closure (e.g. the Books Strapi boundary) never gains the
 // other categories' modules; by the time a sample command runs they are already loaded.
-export async function refreshSampleCaches(queryClient?: QueryClient | null) {
+export async function refreshOwnerCaches(queryClient?: QueryClient | null) {
   void queryClient?.invalidateQueries();
   const [apps, places, games, guides, movies, people, products] = await Promise.all([
     import("../../AppsAndTools/hooks/useAppsOwner"), import("../../Favorites/hooks/usePlacesOwner"),
@@ -33,7 +33,7 @@ const alreadySettled = (error: unknown) => error instanceof ExplorersApiError &&
  * purge: a deleted sample never comes back. `onChanged` lets the caller refetch its own read.
  */
 export function sampleCommands(listId: string, onChanged?: () => void, queryClient?: QueryClient | null) {
-  const settle = async () => { onChanged?.(); await refreshSampleCaches(queryClient); };
+  const settle = async () => { onChanged?.(); await refreshOwnerCaches(queryClient); };
   return {
     /** Converts in place; when `name` differs from `currentTitle`, renames through the ordinary update. */
     makeMine: async (name?: string, currentTitle?: string) => {

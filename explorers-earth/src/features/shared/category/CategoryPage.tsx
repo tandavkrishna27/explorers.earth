@@ -6,6 +6,7 @@ import ListCard from "./ListCard";
 import { CATEGORY_CONFIG, type CategoryKey } from "./categoryConfig";
 import type { ListCardModel, ListStatus, TopPickModel } from "./models";
 import { orderLists, setListStatus } from "./listWrites";
+import { useCollectionReview } from "../../Phase1/useCollectionReview";
 import { useCardReorder } from "./useCardReorder";
 import TopPicksHero from "../topPicks/TopPicksHero";
 import TopPicksManager from "../topPicks/TopPicksManager";
@@ -61,11 +62,17 @@ export default function CategoryPage(props: CategoryPageProps) {
   }, [category, onChanged, t]);
   const reorder = useCardReorder(lists.map((list) => list.id), commitOrder);
   const byId = new Map(lists.map((list) => [list.id, list]));
+  const access = useCollectionReview(category);
 
   const setStatus = async (id: string, next: ListStatus) => {
+    const list = byId.get(id);
+    if (!list || list.isSample || list.status === next) return;
     setBusyId(id);
     try {
-      await (props.onSetListStatus ?? setListStatus)(id, next);
+      const outcome = await access.review(list, next);
+      if (outcome === "cancelled") return;
+      if (outcome === "limited") { onChanged(); return; }
+      if (outcome === "legacy") await (props.onSetListStatus ?? setListStatus)(id, next);
       toast.success(next === "public" ? t("dashboard.wp3a.toasts.nowPublic") : t("dashboard.wp3a.toasts.nowDraft"));
       onChanged();
     } catch { toast.error(t("dashboard.wp3a.toasts.statusFailed")); }
@@ -81,6 +88,7 @@ export default function CategoryPage(props: CategoryPageProps) {
 
   return (
     <DashboardPageContainer className="grid gap-3.5 pb-28 pt-2 md:pb-6">
+      {access.dialog}
       <div className="flex flex-wrap items-center justify-end gap-2">
         {/* The header already shows the category name; this heading stays for assistive tech only. */}
         <h2 className="sr-only">{title}</h2>

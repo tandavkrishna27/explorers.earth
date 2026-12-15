@@ -1,3 +1,4 @@
+import {publicAccountGate as gate, publicCollectionGate as listGate, publicRecommendationGate as recommendationGate} from './publicProfilePolicy';
 import {publicLinkedLists} from './publicListLinkProjection';
 import {publicAccountRef} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
@@ -26,11 +27,6 @@ import {publicProfileCursorStart} from './publicProfileContract';
  * follower_count is presentation text. No Explorers follower relationship exists, which
  * is why it is never parsed or compared.
  */
-const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
-const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
-const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
-// The suppression gate. Joined, so it bounds the page rather than trimming it.
-const suppressionGate=`NOT EXISTS(SELECT 1 FROM person_entity_details pd WHERE pd.entity_id=r.entity_id AND pd.suppressed_at IS NOT NULL)`;
 const membershipJoin=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
  JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
  JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
@@ -84,7 +80,7 @@ async function children(db:PoolClient,account:string,collectionId:string,limit:n
  CASE WHEN tp.collection_id=c.id THEN tp.position END AS pin_order ${membershipJoin}
  LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
  LEFT JOIN category_recommendation_pins tp ON tp.recommendation_id=r.id AND tp.account_id=r.account_id AND tp.category=r.category
- WHERE a.id=$1 AND c.id=$2 AND c.category='people' AND ${gate} AND ${listGate} AND ${recommendationGate} AND ${suppressionGate}
+ WHERE a.id=$1 AND c.id=$2 AND c.category='people' AND ${gate} AND ${listGate} AND ${recommendationGate}
  ORDER BY ci.display_order,r.id LIMIT $3 OFFSET $4`,[account,collectionId,limit+1,offset])).rows;
  const hasMore=rows.length>limit;return {people:await projectRows(db,rows.slice(0,limit)),nextCursor:hasMore?`o${offset+limit}`:null};
 }
@@ -170,7 +166,7 @@ export async function publicPeopleSectorProjection(pool:Pool,username:string,sec
    row_number() OVER(PARTITION BY r.id ORDER BY c.display_order,c.id,ci.display_order,r.id) AS membership_rank ${membershipJoin}
    JOIN recommendation_taxonomy rt ON rt.recommendation_id=r.id AND rt.account_id=r.account_id AND rt.category=r.category
    LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
-   WHERE a.id=$1 AND c.category='people' AND rt.term_id=$2 AND ${gate} AND ${listGate} AND ${recommendationGate} AND ${suppressionGate}
+   WHERE a.id=$1 AND c.category='people' AND rt.term_id=$2 AND ${gate} AND ${listGate} AND ${recommendationGate}
   ) SELECT * FROM eligible WHERE membership_rank=1 AND ($4::integer IS NULL OR (collection_order,collection_id,display_order,id)>($4::integer,$5::uuid,$6::integer,$7::uuid)) ORDER BY collection_order,collection_id,display_order,id LIMIT $3`,[observed.id,resolved.sector.id,limit+1,after?.[0]??null,after?.[1]??null,after?.[2]??null,after?.[3]??null])).rows;
   const {id,...sector}=resolved.sector;
   result=publicPeopleSectorPageSchema.parse({version:'explorers-public-people-sector/v1',sector,canonicalSlug:sector.slug,redirectSlug:sectorSlug===sector.slug?null:sector.slug,recommended_people:await projectRows(db,rows.slice(0,limit)),nextCursor:rows.length>limit?sectorCursor(secret,binding,[rows[limit-1].collection_order,rows[limit-1].collection_id,rows[limit-1].display_order,rows[limit-1].id]):null});
@@ -186,18 +182,27 @@ export async function publicPeopleSectorProjection(pool:Pool,username:string,sec
 /** Entity suppression has its own writer and is not covered by category revisions.
  * Check the returned owned recommendations again in a fresh bounded transaction. */
 export async function publicPeopleResultEligible(pool:Pool,accountId:string,result:any){
- const ids=new Set<string>();const entities=new Map<string,string>();
- const add=(people:any[])=>{for(const person of people??[]){ids.add(person.documentId);const entity=projectedPersonEntities.get(person);if(!entity)throw Error('Public Person eligibility identity unavailable');entities.set(person.documentId,entity);}};
+ const paths=new Map<string,{id:string;collection:string;entity:string}>();
+ const add=(people:any[])=>{
+  for(const person of people??[]){
+   const id=person.documentId,collection=person.person_list?.documentId,entity=projectedPersonEntities.get(person);
+   if(!entity||!collection)throw Error('Public Person eligibility identity unavailable');
+   paths.set(id+':'+collection,{id,collection,entity});
+  }
+ };
  add(result?.recommended_people);
  for(const list of result?.personLists??[])add(list.recommended_people);
  for(const location of result?.recommendationLists??[])for(const list of location.person_lists??[])add(list.recommended_people);
- if(!ids.size)return true;if(ids.size>24*12*12)throw Error('Public People eligibility read exceeds bound');
+ if(!paths.size)return true;if(paths.size>24*12*12)throw Error('Public People eligibility read exceeds bound');
  const db=await pool.connect();
  try{
   await db.query('BEGIN READ ONLY');await db.query("SET LOCAL statement_timeout='2000ms'");
-  const rows=(await db.query(`/* public_people_current_eligibility */ SELECT DISTINCT r.id,r.entity_id ${membershipJoin}
-   WHERE a.id=$1 AND r.id=ANY($2::uuid[]) AND r.category='people' AND c.category='people'
-   AND ${gate} AND ${listGate} AND ${recommendationGate} AND ${suppressionGate}`,[accountId,[...ids]])).rows;
-  await db.query('COMMIT');return rows.length===ids.size&&rows.every(row=>entities.get(row.id)===row.entity_id);
+  const observed=[...paths.values()];
+  const rows=(await db.query(`/* public_people_current_eligibility */ SELECT r.id ${membershipJoin}
+   JOIN unnest($2::uuid[],$3::uuid[],$4::uuid[]) expected(id,collection_id,entity_id)
+     ON r.id=expected.id AND c.id=expected.collection_id AND r.entity_id=expected.entity_id
+   WHERE a.id=$1 AND r.category='people' AND c.category='people'
+   AND ${gate} AND ${listGate} AND ${recommendationGate}`,[accountId,observed.map(x=>x.id),observed.map(x=>x.collection),observed.map(x=>x.entity)])).rows;
+  await db.query('COMMIT');return rows.length===paths.size;
  }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
 }

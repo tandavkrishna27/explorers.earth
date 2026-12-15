@@ -125,6 +125,9 @@ export class ExplorersAccountRepository {
       await client.query("BEGIN");
       const current = await client.query<{ revision: string; handle: string | null }>("SELECT revision::text,handle FROM creator_accounts WHERE id=$1 FOR UPDATE", [accountId]);
       if (!current.rows[0] || Number(current.rows[0].revision) !== expectedRevision) throw new AccountConflict("revision");
+      if (input.publicProfile!==undefined && !(await client.query(
+        "SELECT public.phase1_legacy_edit('profile',$1) AS allowed",[accountId])).rows[0].allowed)
+        throw new AccountConflict("revision");
       // Taken before the update so a refused handle changes nothing else in this save.
       const handleChange = typeof input.handle === "string" && input.handle.toLowerCase() !== (current.rows[0].handle ?? "").toLowerCase()
         ? { from: current.rows[0].handle?.toLowerCase() ?? null, to: input.handle.toLowerCase() } : undefined;

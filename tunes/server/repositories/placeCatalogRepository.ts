@@ -1,3 +1,4 @@
+import {publicAccountGate, publicCollectionGate, publicRecommendationGate} from '../publicProfile/publicProfilePolicy';
 import type {Pool,PoolClient} from 'pg';
 import {placeEntityDtoSchema,placeEntityDetailsSchema,placeRecommendationContextSchema,placeRecommendationContextWriteSchema,PLACE_PERSON_TYPE_REFUSAL,placeAddressComponentSchema,
  emptyPlaceDetails,emptyPlaceContext,emptyPlaceCollectionDetails,placeCollectionDetailsSchema,type PlaceEntityDetails,type PlaceRecommendationContext,type PlaceCollectionDetails} from '../../shared/explorersPlaceContract';
@@ -117,9 +118,9 @@ export async function publicPlaceLookup(db:Pick<Pool,'query'>,entityId:string){
    JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
    JOIN creator_accounts a ON a.id=r.account_id
    JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
-   WHERE r.entity_id=$1 AND r.category='places' AND r.archived_at IS NULL AND r.publication_state='published'
-     AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-     AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`,[entityId])).rows[0];
+   WHERE r.entity_id=$1 AND r.category='places' AND ${publicRecommendationGate}
+     AND ${publicCollectionGate}
+     AND ${publicAccountGate}`,[entityId])).rows[0];
  const creators=Number(row?.creators??'0');
  return {found:creators>0,creators};
 }

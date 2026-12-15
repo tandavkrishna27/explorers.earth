@@ -112,11 +112,18 @@ describe("handle changes", () => {
     const shell = await request(composed.app).get(`/api/explorers/v1/profiles/${original.toUpperCase()}`).redirects(0);
     expect(shell.status).toBe(308);
     expect(shell.headers.location).toBe(`/api/explorers/v1/profiles/${moved}`);
+    await pool.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='places'", [owner.accountId]);
+    await pool.query(`INSERT INTO collections(account_id,category,title,slug,display_order,visibility,publication_state)
+      VALUES($1,'places','A public list','some-list',500,'public','published')`, [owner.accountId]);
     const category = await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places?limit=5`).redirects(0);
     expect(category.status).toBe(308);
     expect(category.headers.location).toBe(`/api/explorers/v1/profiles/${moved}/recommendations/places?limit=5`);
     const detail = await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places/some-list`).redirects(0);
     expect(detail.headers.location).toBe(`/api/explorers/v1/profiles/${moved}/recommendations/places/some-list`);
+    await pool.query("UPDATE collections SET visibility='private' WHERE account_id=$1 AND slug='some-list'", [owner.accountId]);
+    await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places/some-list`).redirects(0).expect(404);
+    await pool.query("UPDATE account_category_settings SET is_public=false WHERE account_id=$1 AND category='places'", [owner.accountId]);
+    await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places`).redirects(0).expect(404);
     // Following it reaches the new profile.
     expect((await request(composed.app).get(shell.headers.location)).body.username).toBe(moved);
     // The new handle itself is never redirected.

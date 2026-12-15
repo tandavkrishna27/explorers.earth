@@ -27,7 +27,7 @@ export interface ListPublishPillProps extends PublishPillCommonProps {
   value: ListPublishValue;
   /** Shows the disabled "Private (coming soon)" row (PRIV-06). Defaults to true. */
   privateComingSoon?: boolean;
-  onChange: (next: ListPublishValue) => void | Promise<void>;
+  onChange: (next: ListPublishValue) => void | Promise<void | false>;
 }
 
 export type PublishPillProps = CategoryPublishPillProps | ListPublishPillProps;
@@ -131,8 +131,8 @@ export function PublishPill(props: PublishPillProps) {
     if (option.value === value) return;
     setPending(true);
     try {
-      await (props.onChange as (next: PublishPillValue) => void | Promise<void>)(option.value);
-      toast.success(t(`dashboard.wp2.pill.toast.${option.value}`));
+      const result = await (props.onChange as (next: PublishPillValue) => void | Promise<void | false>)(option.value);
+      if (result !== false) toast.success(t(`dashboard.wp2.pill.toast.${option.value}`));
     } catch {
       // The consumer's command shows its own error; the pill stays on the old value.
     } finally {

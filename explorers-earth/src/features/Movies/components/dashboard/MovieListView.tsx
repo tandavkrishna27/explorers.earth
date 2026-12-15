@@ -68,6 +68,7 @@ const MovieListView = () => {
           isOpen={prompt.isOpen}
           onClose={() => setPrompt(null)}
           listName={prompt.listName}
+          ownerCollection={{ id: list.id, onSaved: adapter.retry }}
           categoryName="Movies"
           onConfirm={async () => {
             setPublishing(true);

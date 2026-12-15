@@ -51,6 +51,13 @@ const runtimeInventory = checkedRuntimeInventory();
 export const MUSIC_FIXTURE_TABLES = Object.freeze(runtimeInventory.tables);
 export const MUSIC_FIXTURE_MIGRATION_IDS = Object.freeze(runtimeInventory.migrationIds);
 
+const policyTriggers = Object.freeze([
+  ...["creator_accounts", "collections", "entities", "recommendations"].map(table =>
+    Object.freeze({table, name: "phase1_mirror_parent", enabled: "O", type: 29})),
+  ...["collection_items", "collection_list_links", "collection_media", "guide_collection_details", "guide_sections", "place_collection_details"].map(table =>
+    Object.freeze({table, name: "phase1_mirror_membership", enabled: "O", type: 29})),
+]);
+
 const revisionTriggers = Object.freeze([
   Object.freeze({table:'collection_place_pins',name:'collection_place_pins_revision',enabled:'O',type:29,function:'explorers_place_pins_revision'}),
   ...['collections','recommendations','collection_items','collection_media','recommendation_media','recommendation_display_overrides','book_recommendation_context','recommendation_book_covers','recommendation_movie_media','movie_recommendation_context','recommendation_taxonomy','category_recommendation_pins','account_category_pin_state','recommendation_app_screenshots','product_recommendation_context','place_recommendation_context','recommendation_place_photos','place_collection_details','collection_location_links','guide_collection_details','guide_sections','collection_list_links'].flatMap(table =>
@@ -193,6 +200,7 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({table:"content_targets",name:"content_targets_immutable",enabled:"O",type:19}),
   Object.freeze({table:"change_events",name:"change_events_immutable",enabled:"O",type:19}),
   Object.freeze({table:"profile_claims",name:"profile_claims_approval",enabled:"O",type:23}),
+  ...policyTriggers,
   ...revisionTriggers,
 // Deterministic CODE-POINT ordering, not localeCompare. Every name here is ASCII snake_case, but
 // ICU collation treats `_` as variable-weight punctuation, so pairs like place_pins vs
@@ -206,6 +214,8 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
 ].sort((a,b) => (a.table<b.table?-1:a.table>b.table?1:0)||(a.name<b.name?-1:a.name>b.name?1:0)));
 
 const replayTriggers = Object.freeze([
+  // COPY restores the captured policies and revisions independently of parent row order.
+  ...policyTriggers.map(({table, name}) => Object.freeze({table, name, mode:"ENABLE"})),
   // An existing approval may outlive the authority used when it was approved.
   Object.freeze({table:"profile_claims",name:"profile_claims_approval",mode:"ENABLE"}),
   // COPY supplies each existing policy. An automatic default would duplicate it.

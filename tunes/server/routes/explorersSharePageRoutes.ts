@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import {listSlugPredicate} from '../application/collectionSlug';
 import type { Pool } from "pg";
-import { PUBLIC_RECOMMENDATION_CATEGORIES, type PublicCategory } from "../publicProfile/publicProfilePolicy";
+import { PUBLIC_RECOMMENDATION_CATEGORIES, publicProfileGate, publicAccountGate, publicCollectionGate, type PublicCategory } from "../publicProfile/publicProfilePolicy";
 
 /**
  * Server-side share metadata and real 404s for the SPA's HTML routes (PROD-03, PROD-04).
@@ -151,17 +151,16 @@ export function renderShareDocument(meta: ShareMeta): string {
   return `<!--# include virtual="${SHARE_SHELL_HEAD}" -->${renderShareHead(meta)}<!--# include virtual="${SHARE_SHELL_TAIL}" -->`;
 }
 
-const ACCOUNT_GATE = "a.status='active' AND a.onboarding_status='complete' AND a.public_profile=true";
-
 /** resolveAccount's predicate; the picture only when isPublicAttachment would serve it and it is ready. */
 export const SHARE_PROFILE_SQL = `SELECT a.id,a.handle,a.display_name,a.bio_plain,
     (SELECT pm.media_id FROM profile_media pm JOIN media_assets m ON m.id=pm.media_id AND m.account_id=pm.account_id
       WHERE pm.account_id=a.id AND pm.slot='profile' AND m.status='ready') AS profile_media_id
   FROM creator_accounts a JOIN account_presentation p ON p.account_id=a.id
-  WHERE a.handle_key=lower($1) AND ${ACCOUNT_GATE}`;
+  WHERE a.handle_key=lower($1) AND ${publicProfileGate}`;
 
 export const SHARE_CATEGORY_SQL = `SELECT 1 FROM account_category_settings s
-  WHERE s.account_id=$1 AND s.category=$2 AND s.is_public`;
+  JOIN creator_accounts a ON a.id=s.account_id
+  WHERE s.account_id=$1 AND s.category=$2 AND ${publicAccountGate}`;
 
 /** The projections' listGate, plus isPublicAttachment's collection-cover arm for the image. */
 export const SHARE_LIST_SQL = `SELECT c.title,c.description,
@@ -169,8 +168,9 @@ export const SHARE_LIST_SQL = `SELECT c.title,c.description,
       WHERE cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND m.purpose='collection'
         AND m.status='ready') AS cover_media_id
   FROM collections c JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
-  WHERE c.account_id=$1 AND c.category=$2 AND ${listSlugPredicate('c','$3')} AND s.is_public
-    AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
+  JOIN creator_accounts a ON a.id=c.account_id
+  WHERE c.account_id=$1 AND c.category=$2 AND ${listSlugPredicate('c','$3')}
+    AND ${publicAccountGate} AND ${publicCollectionGate}`;
 
 type ProfileRow = { id: string; handle: string; display_name: string | null; bio_plain: string | null; profile_media_id: string | null };
 type ListRow = { title: string; description: string | null; cover_media_id: string | null };

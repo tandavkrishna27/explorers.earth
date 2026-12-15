@@ -178,3 +178,50 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+
+  m2-access:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: |
+            tunes/package-lock.json
+            explorers-earth/package-lock.json
+      - run: npm ci --prefix tunes --legacy-peer-deps
+      - run: npm ci --prefix explorers-earth
+      - run: npx playwright install --with-deps chromium
+        working-directory: explorers-earth
+      - name: Verify policy storage and restore contracts
+        run: >-
+          npm --prefix tunes test --
+          server/test/contracts/runtime-table-manifest.test.ts
+          server/test/contracts/music-e2e-state-restore.test.ts
+          server/test/deployment/music-deployment-files.test.ts
+          server/test/deployment/music-readiness.test.ts
+      - name: Check audience and connection controls
+        run: npm --prefix explorers-earth run test:unit -- src/features/Phase1/__tests__/access.test.tsx
+      - run: docker pull postgres:15-alpine
+      - name: Verify policy changes, backfill and public reads in isolated PostgreSQL
+        run: >-
+          npm --prefix tunes run test:phase1:sql --
+          server/test/phase1/access.integration.test.ts
+          server/test/phase1/accessPublic.integration.test.ts
+          server/test/explorers-search.integration.test.ts
+          server/test/explorers/guides.integration.test.ts
+      - name: Require review of list access and revocation
+        run: npm --prefix tunes run test:phase1:e2e -- --case A03
+      - name: Retain only redacted case outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase1-m2-access
+          path: .artifacts/phase1/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

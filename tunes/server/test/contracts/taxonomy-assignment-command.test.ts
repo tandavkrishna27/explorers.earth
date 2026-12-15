@@ -33,6 +33,7 @@ function harness(options:{category?:string;inactive?:boolean;wrongParent?:boolea
  const sql:string[]=[],writes:any[]=[];let observed=0;const receipts=new Map<string,any>();let assignments:string[]=[id(1)];let revision=1;let backup:any;
  const row=()=>({id:id(90),account_id:id(99),entity_id:id(80),category:options.category??'people',user_rating:null,publication_state:'draft',revision});
  const db={release(){},async query(s:string,p:any[]=[]){sql.push(s);let rows:any[]=[];
+  if(s.includes("phase1_legacy_edit"))return {rows:[{allowed:true}],rowCount:1};
   if(s==='BEGIN')backup={assignments:[...assignments],revision};
   if(s==='ROLLBACK'){assignments=backup.assignments;revision=backup.revision;}
   if(s.includes('FROM account_memberships'))rows=[{status:'active',role:'owner',session_version:'1',blocked_at:null}];

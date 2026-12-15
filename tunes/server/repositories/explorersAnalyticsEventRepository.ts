@@ -1,3 +1,4 @@
+import {publicProfileGate, publicCollectionGate, publicRecommendationGate} from '../publicProfile/publicProfilePolicy';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod/v3';
 import type { AnalyticsQuery } from '../../shared/explorersContract';
@@ -31,7 +32,7 @@ export class ExplorersAnalyticsEventRepository {
         // A guide is a Guides collection, so guide events target it by locationId like
         // any other list; the shared category and collection checks below apply.
         const category = categoryByPage[input.event.page] ?? null;
-        const account = (await db.query(`SELECT id,handle_key,public_profile,onboarding_status,status FROM creator_accounts WHERE id=$1 FOR SHARE`, [input.accountId])).rows[0];
+        const account = (await db.query(`SELECT id,handle_key,public_profile,onboarding_status,status FROM creator_accounts a WHERE id=$1 AND ${publicProfileGate} FOR SHARE`, [input.accountId])).rows[0];
         if (!account || account.status !== 'active' || account.onboarding_status !== 'complete')
             throw unavailable();
         const segments = input.event.canonicalPath.split('/').filter(Boolean).map(v => decodeURIComponent(v).toLowerCase());
@@ -47,16 +48,16 @@ export class ExplorersAnalyticsEventRepository {
         if (input.locationId) {
             if (!uuid.safeParse(input.locationId).success)
                 throw unavailable();
-            const rows = await db.query(`SELECT id FROM collections WHERE id=$1 AND account_id=$2 AND category=$3 AND visibility='public' AND publication_state='published' AND archived_at IS NULL FOR SHARE`, [input.locationId, input.accountId, category]);
+            const rows = await db.query(`SELECT id FROM collections c WHERE id=$1 AND account_id=$2 AND category=$3 AND ${publicCollectionGate} FOR SHARE`, [input.locationId, input.accountId, category]);
             if (!rows.rows.length)
                 throw unavailable();
         }
         if (input.recommendationId) {
             if (!uuid.safeParse(input.recommendationId).success)
                 throw unavailable();
-            if (!(await db.query(`SELECT id FROM recommendations WHERE id=$1 AND account_id=$2 AND category=$3 AND publication_state='published' AND archived_at IS NULL FOR SHARE`, [input.recommendationId, input.accountId, category])).rows.length)
+            if (!(await db.query(`SELECT id FROM recommendations r WHERE id=$1 AND account_id=$2 AND category=$3 AND ${publicRecommendationGate} FOR SHARE`, [input.recommendationId, input.accountId, category])).rows.length)
                 throw unavailable();
-            const eligible = await db.query(`SELECT ci.collection_id FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category WHERE ci.recommendation_id=$1 AND ci.account_id=$2 AND ci.category=$3 AND ($4::uuid IS NULL OR ci.collection_id=$4) AND c.visibility='public' AND c.publication_state='published' AND c.archived_at IS NULL ORDER BY c.id FOR SHARE OF c,ci`, [input.recommendationId, input.accountId, category, input.locationId ?? null]);
+            const eligible = await db.query(`SELECT ci.collection_id FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category WHERE ci.recommendation_id=$1 AND ci.account_id=$2 AND ci.category=$3 AND ($4::uuid IS NULL OR ci.collection_id=$4) AND ${publicCollectionGate} ORDER BY c.id FOR SHARE OF c,ci`, [input.recommendationId, input.accountId, category, input.locationId ?? null]);
             if (!eligible.rows.length)
                 throw unavailable();
         }

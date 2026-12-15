@@ -1,3 +1,4 @@
+import {publicAccountGate as gate, publicCollectionGate as listGate, publicRecommendationGate as recommendationGate, publicListGate} from './publicProfilePolicy';
 import {publicAccountRef,publicAccountRefSchema} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {createHmac,timingSafeEqual} from 'node:crypto';
@@ -9,9 +10,6 @@ import {effectiveMovieWatchOffers} from '../explorers/categories/movies';
 import {displayOverridesReadSchema} from '../../shared/explorersContract';
 import {normalizeRichNote} from '../application/richNote';
 
-const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
-const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
-const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
 const membershipJoin=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
  JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
  JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
@@ -69,7 +67,7 @@ export async function publicMoviesProjection(pool:Pool,username:string,limit:num
     JOIN recommendation_taxonomy rt ON rt.recommendation_id=r.id AND rt.account_id=r.account_id AND rt.category=r.category
     LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
     WHERE a.id=$1 AND c.category='movies' AND rt.term_id=$2 AND ${gate} AND ${listGate} AND ${recommendationGate}
-     AND c.id=(SELECT c2.id FROM collection_items ci2 JOIN collections c2 ON c2.id=ci2.collection_id AND c2.account_id=ci2.account_id AND c2.category=ci2.category WHERE ci2.recommendation_id=r.id AND c2.archived_at IS NULL AND c2.visibility='public' AND c2.publication_state='published' ORDER BY c2.display_order,c2.id LIMIT 1)
+     AND c.id=(SELECT c2.id FROM collection_items ci2 JOIN collections c2 ON c2.id=ci2.collection_id AND c2.account_id=ci2.account_id AND c2.category=ci2.category WHERE ci2.recommendation_id=r.id AND ${publicListGate('c2')} ORDER BY c2.display_order,c2.id LIMIT 1)
     ORDER BY c.display_order,c.id,ci.display_order,r.id LIMIT $3 OFFSET $4`,[observed.id,term[0].id,limit+1,offset])).rows;
    result={genre:{documentId:term[0].id,slug:genreSlug,genre_name:term[0].label},recommended_movies:await projectRows(db,rows.slice(0,limit)),nextCursor:rows.length>limit?signCursor(secret,{...cursorBinding,offset:offset+limit}):null};
    if(Buffer.byteLength(JSON.stringify(result))>4*1024*1024)throw new Error('Public Movies page exceeds read bound');

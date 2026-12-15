@@ -12,6 +12,9 @@ const phase1StagedTables = [
   "content_targets",
   "deliveries",
   "invitations",
+  "phase1_policy_exceptions",
+  "phase1_policy_progress",
+  "phase1_policy_state",
   "profile_claims",
   "profile_editions",
   "resource_access",
@@ -23,9 +26,19 @@ const phase1OwnerOnlyFunctions = [
   "guard_phase1_event()",
   "guard_phase1_target()",
   "phase1_default_policy()",
+  "phase1_membership_trigger()",
+  "phase1_mirror(text,uuid)",
+  "phase1_mirror_trigger()",
   "retire_phase1_commands(integer)",
 ];
-const phase1RuntimeFunctions = ["complete_phase1_command(uuid,uuid,bigint)", "phase1_claim_state(text,text)"];
+const phase1RuntimeFunctions = [
+  "complete_phase1_command(uuid,uuid,bigint)",
+  "phase1_change_access(uuid,text,text,bigint,text,boolean)",
+  "phase1_claim_state(text,text)",
+  "phase1_legacy_edit(text,uuid)",
+  "phase1_policy(text,uuid,text,text,bytea)",
+  "phase1_public(text,uuid)",
+];
 const expectedRuntimeTables = [
   "access_grants",
   "account_category_content_state",
@@ -111,6 +124,9 @@ const expectedRuntimeTables = [
   "page_contents",
   "person_entity_details",
   "person_suppression_actions",
+  "phase1_policy_exceptions",
+  "phase1_policy_progress",
+  "phase1_policy_state",
   "place_collection_details",
   "place_entity_details",
   "place_pin_draft_chunks",
@@ -284,8 +300,15 @@ const expectedRuntimeFunctions = [
   "lock_taxonomy_tree()",
   "music_compact_publication_operations(integer)",
   "music_lookup_publication_operation_archive(integer,text)",
+  "phase1_change_access(uuid,text,text,bigint,text,boolean)",
   "phase1_claim_state(text,text)",
   "phase1_default_policy()",
+  "phase1_legacy_edit(text,uuid)",
+  "phase1_membership_trigger()",
+  "phase1_mirror(text,uuid)",
+  "phase1_mirror_trigger()",
+  "phase1_policy(text,uuid,text,text,bytea)",
+  "phase1_public(text,uuid)",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",
   "purge_expired_analytics_events(integer)",
@@ -912,6 +935,10 @@ async function assertMusicRuntimeDirectPrivilegeBoundary(
     "UPDATE command_receipts SET operation=operation WHERE false",
     "DELETE FROM command_receipts WHERE false",
     "SELECT retire_phase1_commands(1)",
+    "UPDATE phase1_policy_state SET mode='off' WHERE false",
+    "SELECT * FROM phase1_policy_progress LIMIT 0",
+    "SELECT * FROM phase1_policy_exceptions LIMIT 0",
+    "SELECT phase1_mirror('profile',NULL::uuid)",
     "INSERT INTO account_category_content_state DEFAULT VALUES",
     "UPDATE account_category_content_state SET revision=revision WHERE false",
     "DELETE FROM analytics_events WHERE false",
@@ -1015,12 +1042,19 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     SELECT c.relname || '.' || t.tgname AS guard
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
-      AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy','change_events_immutable','profile_claims_approval')
-    ORDER BY 1`)).rows.map(row => row.guard);
+      AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
+        'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
+    ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
-    "change_events.change_events_immutable","command_receipts.command_receipts_pending",
+    "change_events.change_events_immutable",
+    "collection_items.phase1_mirror_membership","collection_list_links.phase1_mirror_membership",
+    "collection_media.phase1_mirror_membership",
+    "collections.phase1_mirror_parent","command_receipts.command_receipts_pending",
     "content_targets.content_targets_default_policy","content_targets.content_targets_immutable",
-    "profile_claims.profile_claims_approval",
+    "creator_accounts.phase1_mirror_parent","entities.phase1_mirror_parent",
+    "guide_collection_details.phase1_mirror_membership","guide_sections.phase1_mirror_membership",
+    "place_collection_details.phase1_mirror_membership",
+    "profile_claims.profile_claims_approval","recommendations.phase1_mirror_parent",
   ])) {
     throw new Error("Phase 1 trigger checks failed");
   }
@@ -1131,7 +1165,8 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
   }
 
   // Effective runtime privileges above cannot see grants to unrelated roles.
-  // On Phase 1 objects only the verified owner and the three receipt permissions are allowed.
+  // The enrichment definer needs exactly the public predicate. It cannot
+  // delegate it or inspect a private policy, even after reprovisioning.
   const unexpectedSources = Number((await runtimePool.query<{ count: string }>(`WITH principals AS (
       SELECT
         (SELECT oid FROM pg_roles WHERE rolname=$1) AS login_oid,
@@ -1155,14 +1190,18 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         WHERE namespace.nspname='public' AND class.relkind IN ('r','p','v','m','f','S')
       UNION ALL
       SELECT acl.grantee,acl.is_grantable,
-        procedure.oid::regprocedure::text=ANY($4::text[]) AND acl.grantee<>procedure.proowner,
+        procedure.oid::regprocedure::text=ANY($4::text[]) AND acl.grantee<>procedure.proowner
+          AND NOT (procedure.oid::regprocedure::text='phase1_public(text,uuid)'
+            AND acl.grantee='app_enrichment_worker_owner'::regrole AND acl.grantor=procedure.proowner
+            AND acl.privilege_type='EXECUTE' AND NOT acl.is_grantable),
         procedure.oid::regprocedure::text=ANY($5::text[]) AND acl.privilege_type='EXECUTE'
       FROM pg_proc procedure
         JOIN pg_namespace namespace ON namespace.oid=procedure.pronamespace
         CROSS JOIN LATERAL aclexplode(COALESCE(procedure.proacl,acldefault('f',procedure.proowner))) acl
         WHERE namespace.nspname='public'
     ) SELECT count(*)::text AS count FROM grants,principals
-      WHERE grants.grantee=0 OR grants.grantee=principals.login_oid
+      WHERE NOT (SELECT has_function_privilege('app_enrichment_worker_owner','public.phase1_public(text,uuid)','EXECUTE'))
+        OR grants.grantee=0 OR grants.grantee=principals.login_oid
         OR (grants.grantee=principals.capability_oid AND grants.is_grantable)
         OR (grants.phase1_nonowner AND (NOT grants.runtime_allowed
           OR grants.grantee IS DISTINCT FROM principals.capability_oid))`, [

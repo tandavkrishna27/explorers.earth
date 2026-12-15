@@ -33,7 +33,7 @@ import { SampleActions } from "../SampleActions";
 import CategoryPage, { type CategoryPageProps } from "../../category/CategoryPage";
 import type { ListCardModel, TopPickModel } from "../../category/models";
 import ListPage from "../../list/ListPage";
-import { adapterFixture } from "../../list/__tests__/adapterFixture";
+import { adapterFixture, mockDisabledAccess } from "../../list/__tests__/adapterFixture";
 
 const sampleCard: ListCardModel = { id: "s1", title: "Starter films", status: "draft", itemCount: 3, pinnedCount: 1, covers: [], isSample: true };
 const samplePick: TopPickModel = { id: "p1", title: "Lagaan", subtitle: null, imageUrl: null, listId: "s1", listTitle: "Starter films", pinned: true, pinnable: true, isSample: true };
@@ -146,6 +146,7 @@ describe("publish refusal points at the fix (owner req 5)", () => {
     expect(screen.getByText(guidance)).toBeInTheDocument();
   });
   it("a server 422 sample refusal maps to the same text", async () => {
+    mockDisabledAccess("list_1");
     const refusal = new ExplorersApiError(422, "INVALID_INPUT", "Samples can't be published");
     expect(isSamplePublishRefusal(refusal)).toBe(true);
     expect(isSamplePublishRefusal(new ExplorersApiError(422, "INVALID_INPUT", "Add an item first"))).toBe(false);

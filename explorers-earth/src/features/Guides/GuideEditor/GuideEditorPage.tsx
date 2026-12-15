@@ -21,6 +21,7 @@ import PlanChips, {type PlanSection} from './PlanChips';
 import {LinkedListsUnderItems} from '../../shared/list/OwnerListLinks';
 import {dayChipLabel, guideContent} from './dayItems';
 import {guideListAdapter} from './guideListAdapter';
+import {useCollectionReview} from '../../Phase1/useCollectionReview';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
 
@@ -118,16 +119,23 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  // Mounted only when visible (desktop column or open phone sheet), so the lists load on open.
  const panel = <MyListsPanel loadLists={loadMyListNames} loadItems={loadMyListItems} selectedDayName={dayName(index)} onAdd={add(selected)}
   map={<p className="p-3 text-sm text-gray-500">{t('dashboard.wp9.mapSoon', {defaultValue: 'Map view is coming soon.'})}</p>} />;
- const setStatus = async (next: 'draft' | 'public') => {
+ const access = useCollectionReview(collectionId);
+ const setStatus = async (next: 'draft' | 'public'): Promise<void | false> => {
+  if (!adapter.list || sample.publishDisabled) return false;
+  const outcome = await access.review(adapter.list, next);
+  if (outcome === 'cancelled') return false;
+  if (outcome !== 'legacy') { refresh(); reread(); return outcome === 'limited' ? false : undefined; }
   try {
    await adapter.setStatus(next);
    toast.success(next === 'public' ? t('dashboard.wp9.nowPublic', {defaultValue: 'Guide is now Public'}) : t('dashboard.wp9.nowDraft', {defaultValue: 'Guide is now Draft'}));
   } catch (failure) {
    toast.error(failure instanceof Error ? failure.message : t('dashboard.wp9.statusFailed', {defaultValue: "Couldn't change the status."}));
+   return false;
   }
  };
  return (
   <div className="mx-auto max-w-6xl px-4 pb-28 text-dashboard">
+   {access.dialog}
    <BackToOrigin />
    {sample.isSample && <div className="mt-2"><SampleListBanner part="badge" collection={guide} listId={collectionId} /></div>}
    <header className="mt-2 flex items-start gap-3">
@@ -187,7 +195,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    </div>
    <div hidden={tab !== 'share'}>{sample.hideSharing
     ? <p className="pt-3 text-sm text-gray-400">{t('samples.cannotShare', {defaultValue: "Samples can't be shared. Make it yours to publish and share it."})}</p>
-    : <ShareTab adapter={adapter} />}</div>
+    : <ShareTab adapter={adapter} active={tab === 'share'} />}</div>
    <div hidden={tab !== 'manage'}><ManageTab adapter={adapter} /></div>
   </div>
  );

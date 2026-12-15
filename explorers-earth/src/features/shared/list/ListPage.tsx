@@ -8,6 +8,7 @@ import RecommendationsTab from "./RecommendationsTab";
 import ShareTab from "./ShareTab";
 import ManageTab from "./ManageTab";
 import PublishPill from "../../../components/controls/PublishPill";
+import { useCollectionReview } from "../../Phase1/useCollectionReview";
 import type { ListPageAdapter } from "./listPageAdapter";
 import DashboardPageContainer from "../../../components/layout/DashboardPageContainer";
 import { SampleBadge } from "../samples/SampleBadge";
@@ -22,10 +23,21 @@ export default function ListPage({ adapter, onMount }: Props) {
   const [tab, setTab] = useState<TabKey>("recs");
   const cannotPublish = t("samples.cannotPublish", "Samples can't be published. Make it mine to edit and publish it.");
   const { list } = adapter;
-  // The pill fires and forgets; a refused change (e.g. publishing an empty list) is shown here.
-  const setStatus = async (status: "draft" | "public") => {
+  const access = useCollectionReview(list?.id);
+  const setStatus = async (status: "draft" | "public"): Promise<void | false> => {
+    if (!list || list.isSample) return false;
+    if (status === "public" && !list.itemCount) {
+      toast.error(t("dashboard.wp3a.card.emptyCantPublish"));
+      return false;
+    }
+    const outcome = await access.review(list, status);
+    if (outcome === "cancelled") return false;
+    if (outcome !== "legacy") {
+      adapter.retry();
+      return outcome === "limited" ? false : undefined;
+    }
     try { await adapter.setStatus(status); }
-    catch (error) { toast.error(isSamplePublishRefusal(error) ? cannotPublish : (error as Error).message); }
+    catch (error) { toast.error(isSamplePublishRefusal(error) ? cannotPublish : (error as Error).message); return false; }
   };
   const origin = useOriginBack({ to: "/recommendations/" + adapter.category, label: adapter.categoryLabel });
   const back = () => origin.goBack();
@@ -57,6 +69,7 @@ export default function ListPage({ adapter, onMount }: Props) {
   }
   return (
     <DashboardPageContainer className="grid gap-3 pb-24 text-dashboard">
+      {access.dialog}
       {backButton}
       {list && sample && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
@@ -90,7 +103,7 @@ export default function ListPage({ adapter, onMount }: Props) {
         trailing={tab === "recs" && adapter.items.length > 0 && !sample ? <button type="button" onClick={() => navigate(adapter.addPath)} className="hidden rounded-xl bg-blue-400 px-3 py-1.5 text-sm text-white sm:inline-flex">＋ {t("dashboard.wp3b.addItem", "Add item")}</button> : null}
         panels={{
           recs: <Mounted tab="recs" onMount={onMount}><RecommendationsTab adapter={adapter} active={tab === "recs"} selectedId={item} /></Mounted>,
-          share: <Mounted tab="share" onMount={onMount}>{sample ? <p className="pt-3 text-sm text-gray-400">{t("samples.cannotShare", "Samples can't be shared. Make it yours to publish and share it.")}</p> : <ShareTab adapter={adapter} />}</Mounted>,
+          share: <Mounted tab="share" onMount={onMount}>{sample ? <p className="pt-3 text-sm text-gray-400">{t("samples.cannotShare", "Samples can't be shared. Make it yours to publish and share it.")}</p> : <ShareTab adapter={adapter} active={tab === "share"} />}</Mounted>,
           manage: <Mounted tab="manage" onMount={onMount}><ManageTab adapter={adapter} /></Mounted>,
         }} />
     </DashboardPageContainer>

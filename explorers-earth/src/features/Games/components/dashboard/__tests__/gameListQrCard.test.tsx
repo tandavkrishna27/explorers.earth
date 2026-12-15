@@ -12,9 +12,11 @@ vi.mock("../../../hooks/useGamesOwner", () => ({
   useGamesOwner: () => ({ content: { view: { lists: [list] } }, data: { gameLists: [list] }, loading: false, error: undefined, refetch: vi.fn() }),
 }));
 import GameListView from "../GameListView";
+import { mockDisabledAccess } from "../../../../shared/list/__tests__/adapterFixture";
 
 afterEach(cleanup);
 function mount() {
+  mockDisabledAccess(list.documentId);
   render(<MemoryRouter initialEntries={["/recommendations/games/l1"]}><Routes><Route path="/recommendations/games/:listId" element={<GameListView />} /></Routes></MemoryRouter>);
   fireEvent.click(screen.getByRole("tab", { name: "Share" }));
 }
@@ -22,15 +24,15 @@ function mount() {
 describe("Games list QR card", () => {
   it("offers Share and Download like the other categories, and downloads this list's QR", async () => {
     mount();
-    expect(screen.getByRole("button", { name: /Share/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /Share/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Download QR" }));
     await waitFor(() => expect(png.savePng).toHaveBeenCalledWith(expect.anything(), "my-games-qr.png"));
     expect(png.exportElementPng).toHaveBeenCalledWith(screen.getByTestId("list-qr-card"), expect.anything());
   });
 
-  it("the QR card carries the list name, a black-on-white QR and the category tagline", () => {
+  it("the QR card carries the list name, a black-on-white QR and the category tagline", async () => {
     mount();
-    const card = screen.getByTestId("list-qr-card");
+    const card = await screen.findByTestId("list-qr-card");
     expect(within(card).getByText("My Games")).toBeInTheDocument();
     expect(card.querySelector("svg")).not.toBeNull();
     expect(card.textContent?.length).toBeGreaterThan("My Games".length);

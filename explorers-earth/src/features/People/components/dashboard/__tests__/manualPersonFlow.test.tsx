@@ -1,3 +1,4 @@
+import { mockDisabledAccess } from '../../../../shared/list/__tests__/adapterFixture';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -156,6 +157,7 @@ describe('native manual People', () => {
  });
 
  it('publishes the list from the publish pill without a per-recommendation publish control', async () => {
+  mockDisabledAccess('list-1');
   const person = {documentId: 'person-a', name: 'Manual Person', full_name: 'Manual Person', username_handle: null, headline: null,
    location: null, avatar_path: null, media_details: null, primary_platform: null, social_urls: {}, skills_tags: null,
    user_recommendation_note: '', user_rating: null, is_pinned: false, pin_order: null, display_order: 0,

@@ -1,3 +1,4 @@
+import {publicAccountGate, publicCollectionGate, publicRecommendationGate} from '../publicProfile/publicProfilePolicy';
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {z} from 'zod/v3';
@@ -8,9 +9,6 @@ export class SearchFailure extends Error {
 }
 const cursorSchema=z.object({v:z.literal(1),binding:z.string(),account:z.string().uuid().nullable(),revision:z.string().nullable(),snapshotToken:z.string().max(4096).optional(),issued:z.number().int(),expires:z.number().int(),created:z.string().regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/),id:z.string().uuid()}).strict();
 export type SearchCursor=z.infer<typeof cursorSchema>;
-export const publicAccountGate="a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public";
-// WP11: NOT c.is_sample is belt-and-braces; S3's CHECK already keeps samples private drafts.
-export const publicCollectionGate="c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published' AND NOT c.is_sample";
 const bytes='octet_length(to_json(e.title)::text)+coalesce(octet_length(o.display_values::text),0)';
 // CASE, rather than predicate evaluation order, prevents invalid or oversized
 // presentation from entering the text search function. Present null stays null.
@@ -31,7 +29,7 @@ export class SearchQuery {
  async rows(db:PoolClient,input:SearchRequest,account:string|null,cursor?:SearchCursor){
   const values:unknown[]=[input.category,account,input.entityIds??null,input.collectionId??null,input.query,cursor?.created??null,cursor?.id??null,input.limit+1];
   const authority=input.scope==='owner'?`r.account_id=$2::uuid AND ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM collection_items ci WHERE ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category AND ci.collection_id=$4))`:
-   `${publicAccountGate} AND ($2::uuid IS NULL OR r.account_id=$2) AND r.publication_state='published' AND EXISTS(SELECT 1 FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category WHERE ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category AND ${publicCollectionGate} AND ($4::uuid IS NULL OR c.id=$4))`;
+   `${publicAccountGate} AND ($2::uuid IS NULL OR r.account_id=$2) AND ${publicRecommendationGate} AND EXISTS(SELECT 1 FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category WHERE ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category AND ${publicCollectionGate} AND ($4::uuid IS NULL OR c.id=$4))`;
   return (await db.query(`SELECT r.id,r.account_id,r.category,r.entity_id,r.user_rating,r.publication_state,r.revision,e.kind,
    to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_key,${bytes} AS title_bytes,
    CASE WHEN ${bytes}<=8192 THEN e.title END AS canonical_title,CASE WHEN ${bytes}<=8192 THEN o.display_values END AS display_values

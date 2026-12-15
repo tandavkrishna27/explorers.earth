@@ -147,7 +147,11 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     actions.unshift(['media',()=>rmSync(media,{recursive:true})]);
     const config=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:origin,EXPLORERS_AUTH_SECRET:randomBytes(32).toString('hex'),
       GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media)});
+    // Enable policy enforcement only in the disposable A03 clone, before the
+    // first publisher exists. The runtime login cannot change this switch.
+    const accessRehearsal=entry.id==='A03';
+    if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal});
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
     if (entry.id==='A01' || entry.id==='A02') {

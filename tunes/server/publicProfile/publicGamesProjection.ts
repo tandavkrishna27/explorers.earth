@@ -1,3 +1,4 @@
+import {publicAccountGate as accountGate, publicCollectionGate as listGate, publicRecommendationGate as recommendationGate} from './publicProfilePolicy';
 import {publicAccountRef,publicAccountRefSchema} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
 import type {Pool,PoolClient} from 'pg';
@@ -7,7 +8,6 @@ import {gamesPublicPageSchema,publicGameRowSchema,type GamesPublicPage} from '..
 import {readManualGamePresentation} from '../repositories/gameManualRepository';
 import {displayOverridesReadSchema,catalogTitleSchema} from '../../shared/explorersContract';
 import {normalizeRichNote} from '../application/richNote';
-const accountGate="a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public";
 async function scope(db:Pick<Pool,'query'>,username:string){return(await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='games' LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='games' WHERE a.handle_key=lower($1) AND ${accountGate}`,[username])).rows[0];}
 const sameScope=(first:any,second:any)=>!!first&&!!second&&first.id===second.id&&first.account_revision===second.account_revision&&first.content_revision===second.content_revision;
 const RESULT_RESERVATION=24*1024*1024;
@@ -98,8 +98,6 @@ export async function prepareGamePublicReply(value:unknown):Promise<string|undef
   return json;
  });
 }
-const listGate="c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'";
-const recommendationGate="r.archived_at IS NULL AND r.publication_state='published'";
 export class PublicGameCursorError extends Error {constructor(){super('Invalid Games continuation');}}
 const payloadSchema=z.object({v:z.literal(1),purpose:z.enum(['games-category','games-list']),category:z.literal('games'),username:z.string().max(64),accountId:publicAccountRefSchema,accountRevision:z.string().regex(/^\d+$/),categoryRevision:z.string().regex(/^\d+$/),listId:z.string().uuid().nullable(),listRevision:z.string().regex(/^\d+$/).nullable(),limit:z.number().int().min(1).max(24),expiresAt:z.number().int().positive().safe(),after:z.object({displayOrder:z.number().int().nonnegative().safe(),id:z.string().uuid()}).strict()}).strict();
 type Cursor=z.infer<typeof payloadSchema>;

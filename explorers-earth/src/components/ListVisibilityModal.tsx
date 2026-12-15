@@ -2,6 +2,7 @@ import { FC } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, Loader2 } from "lucide-react";
 import DialogPanel from "../components/ui/DialogPanel";
+import { useCollectionReview } from "../features/Phase1/useCollectionReview";
 
 interface ListVisibilityModalProps {
   isOpen: boolean;
@@ -9,6 +10,7 @@ interface ListVisibilityModalProps {
   listName: string;
   categoryName: string; // e.g. "Places", "Games", "Books", "Movies", "Music", "Guides"
   onConfirm: () => Promise<void>;
+  ownerCollection?: { id: string; onSaved: (publiclyVisible: boolean) => void };
   loading?: boolean;
 }
 
@@ -27,6 +29,7 @@ export const ListVisibilityModal: FC<ListVisibilityModalProps> = ({
   listName,
   categoryName,
   onConfirm,
+  ownerCollection,
   loading = false,
 }) => {
   const getListTypeLabel = () => {
@@ -35,7 +38,9 @@ export const ListVisibilityModal: FC<ListVisibilityModalProps> = ({
     return "list";
   };
 
+  const access = useCollectionReview(isOpen ? ownerCollection?.id : undefined);
   if (!isOpen) return null;
+  if (access.dialog) return access.dialog;
 
   const emoji = CATEGORY_EMOJIS[categoryName] || "✨";
   const listType = getListTypeLabel();
@@ -85,12 +90,11 @@ export const ListVisibilityModal: FC<ListVisibilityModalProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  // NOTE: the modal closes after onConfirm resolves regardless of
-                  // whether the publish mutation actually succeeded. onConfirm is
-                  // expected to surface its own error toast; if publish reliability
-                  // becomes an issue, have onConfirm return a boolean and gate the
-                  // close on it (kept out of scope here to avoid touching every caller).
-                  await onConfirm();
+                  const outcome = ownerCollection
+                    ? await access.review({ id: ownerCollection.id, title: listName }, "public")
+                    : "legacy";
+                  if (outcome === "saved" || outcome === "limited") ownerCollection?.onSaved(outcome === "saved");
+                  if (outcome === "legacy") await onConfirm();
                   onClose();
                 }}
                 disabled={loading}

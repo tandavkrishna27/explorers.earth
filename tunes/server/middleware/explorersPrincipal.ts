@@ -37,6 +37,10 @@ export async function requireActor(request: Request, auth: ExplorersAuth, db: Pi
 export function sendActorError(request: Request, response: Response, error: unknown): void {
   const requestId = requestIdFor(request);
   response.setHeader("X-Request-Id", requestId);
+  if ((error as {code?:string})?.code === "P4090") {
+    response.set("Cache-Control","no-store").status(409).json({error:{code:"CONFLICT",message:"Review access before changing visibility.",requestId}});
+    return;
+  }
   if (error instanceof AuthorizationError) {
     response.status(error.status).json({ error: { code: error.code, message: error.message, requestId },
       ...(error.lifecycle ? { lifecycle: error.lifecycle } : {}) });

@@ -103,7 +103,8 @@
     "0071_explorers_samples",
     "0072_phase1_commands",
     "0073_phase1_access",
-    "0074_phase1_viewer"
+    "0074_phase1_viewer",
+    "0075_phase1_policy"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

@@ -1,7 +1,8 @@
+import {publicAccountGate as gate, publicCollectionGate as listGate, publicListGate, publicRecommendationGate as recommendationGate} from './publicProfilePolicy';
 import {publicAccountRef} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {readPersonEntity} from '../repositories/personCatalogRepository';
-import {publicPlaceReadFailure,readPublicPlaceEligibility,placePinsReadInteger,publicPlaceSuppressionGate,publicPlaceRowsStillEligible,placePinJoin,placePinBucket,placeSortPosition,encodePlacePinsCursor,decodePlacePinsCursor,type PlacePinsCursorBinding} from '../application/placePinsRead';
+import {publicPlaceReadFailure,readPublicPlaceEligibility,placePinsReadInteger,publicPlaceRowsStillEligible,placePinJoin,placePinBucket,placeSortPosition,encodePlacePinsCursor,decodePlacePinsCursor,type PlacePinsCursorBinding} from '../application/placePinsRead';
 import {publicPlacePinsReadSchema} from '../../shared/explorersPublicContentContract';
 import {publicAssignedTaxonomy,publicCatalogFence,samePublicCatalog} from './publicTaxonomyProjection';
 import type {Pool,PoolClient} from 'pg';
@@ -42,14 +43,12 @@ import {publicLinkedProductsLists} from './publicProductsProjection';
  * when the creator chose to disclose them. A creator's private number is never emitted,
  * and the entity's public_phone - an approved provider fact - is separate from it.
  */
-const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
-const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
-const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
 const membershipJoin=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
  JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
  JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
 
-async function scope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision
+async function scope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision,
+ coalesce((SELECT revision::text FROM account_category_content_state WHERE account_id=a.id AND category='products'),'0') AS product_revision
  FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='places'
  LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='places'
  WHERE a.handle_key=lower($1) AND ${gate}`,[username])).rows[0];}
@@ -117,13 +116,48 @@ async function children(db:PoolClient,account:string,collectionId:string,limit:n
  ${placePinJoin('ci')} JOIN entities e ON e.id=r.entity_id
  LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
  LEFT JOIN entity_identifiers ei ON ei.entity_id=r.entity_id AND ei.provider='google_places'
- WHERE a.id=$1 AND c.id=$2 AND c.category='places' AND ${gate} AND ${listGate} AND ${recommendationGate} AND ${publicPlaceSuppressionGate}
+ WHERE a.id=$1 AND c.id=$2 AND c.category='places' AND ${gate} AND ${listGate} AND ${recommendationGate}
  AND ($3::integer IS NULL OR (${bucket},${position},r.id)>($3,$4::bigint,$5::uuid))
  ORDER BY ${bucket},${position},r.id LIMIT $6`,[account,collectionId,tuple?.pinBucket??null,tuple?.sortPosition??null,tuple?.id??null,limit+1])).rows;
  const metadata=publicPlacePinsReadSchema.parse({collectionId,collectionRevision:binding.collectionRevision,categoryContentRevision:binding.categoryRevision,...observation});
  const hasMore=rows.length>limit,last=rows[Math.min(limit,rows.length)-1];
  return {places:await projectRows(db,rows.slice(0,limit)),nextCursor:hasMore?encodePlacePinsCursor(secret,fencedBinding,{pinBucket:last.pin_bucket,sortPosition:placePinsReadInteger(last.sort_position),id:last.id}):null,eligibleItemCount:metadata.eligibleItemCount,eligiblePinCount:metadata.eligiblePinCount,eligibilityFingerprint:metadata.eligibilityFingerprint};
 }
+
+// Linked products can change without changing the Places revision. Check each
+// returned list (including empty lists), link and exact membership after COMMIT.
+type LinkedProductList = Awaited<ReturnType<typeof publicLinkedProductsLists>>[number];
+async function linkedProductsStillEligible(pool:Pool,accountId:string,revision:string,
+ locations:{documentId:string;product_lists:LinkedProductList[]}[]) {
+ const paths:{location:string;list:string;item:string|null}[]=[];
+ for(const location of locations)for(const list of location.product_lists){
+  const path={location:location.documentId,list:list.documentId};
+  if(!list.recommended_products.length)paths.push({...path,item:null});
+  for(const product of list.recommended_products)paths.push({...path,item:product.documentId});
+ }
+ if(!paths.length)return true;
+ const {rows}=await pool.query<{eligible:number}>(`/* public_linked_products_current_eligibility */
+  SELECT count(*)::int AS eligible
+  FROM unnest($2::uuid[],$3::uuid[],$4::uuid[]) expected(location_id,list_id,item_id)
+  JOIN collections self ON self.id=expected.location_id AND self.category='places' AND self.account_id=$1
+  JOIN collections c ON c.id=expected.list_id AND c.category='products' AND c.account_id=self.account_id
+  JOIN creator_accounts a ON a.id=c.account_id
+  JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
+  JOIN account_category_settings places ON places.account_id=a.id AND places.category=self.category AND places.is_public
+  LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category=c.category
+  WHERE ${gate} AND ${publicListGate('self')} AND ${listGate} AND coalesce(cs.revision,0)=$5::bigint
+   AND EXISTS (SELECT FROM collection_list_links l WHERE l.account_id=a.id
+    AND ((l.host_collection_id=self.id AND l.linked_collection_id=c.id)
+      OR (l.linked_collection_id=self.id AND l.host_collection_id=c.id)))
+   AND (expected.item_id IS NULL OR EXISTS (
+    SELECT FROM collection_items ci JOIN recommendations r ON r.id=ci.recommendation_id
+     AND r.account_id=ci.account_id AND r.category=ci.category
+    WHERE ci.collection_id=c.id AND ci.account_id=c.account_id AND ci.category=c.category
+     AND ci.recommendation_id=expected.item_id AND ${recommendationGate}))`,
+  [accountId,paths.map(p=>p.location),paths.map(p=>p.list),paths.map(p=>p.item),revision]);
+ return rows[0]?.eligible===paths.length;
+}
+
 
 /** Outer list ordering: pinned lists first in pin order, then display order (the owner's list order). child pages use authenticated pinned tuple seek. */
 export async function publicPlacesProjection(pool:Pool,username:string,limit:number,cursor?:string,slug?:string,secret=""){
@@ -168,5 +202,7 @@ export async function publicPlacesProjection(pool:Pool,username:string,limit:num
   if(Buffer.byteLength(JSON.stringify(result),'utf8')>4*1024*1024)throw new Error('Public Places page exceeds read bound');
   await db.query('COMMIT');
  }catch(e){await db.query('ROLLBACK');throw publicPlaceReadFailure(e);}finally{db.release();}
- return sameScope(observed,await scope(pool,username))&&samePublicCatalog(catalog,await publicCatalogFence(pool,'places'))&&samePublicCatalog(peopleCatalog,await publicCatalogFence(pool,'people'))&&((!peopleScope&&!await publicPeopleScope(pool,username))||samePeopleScope(peopleScope,await publicPeopleScope(pool,username)))&&await publicPeopleResultEligible(pool,observed.id,result)&&await publicPlaceRowsStillEligible(pool,observed.id,result.recommendationLists.flatMap((list:any)=>list.recommended_places.map((place:any)=>{const entityId=projectedPlaceEntities.get(place);if(!entityId)throw Error('Public Places eligibility identity unavailable');return {id:place.documentId,entityId,collectionId:list.documentId};})),result.recommendationLists.map((list:any)=>({collectionId:list.documentId,collectionRevision:list.collection_revision,categoryContentRevision:list.category_content_revision,eligibleItemCount:list.eligible_item_count,eligiblePinCount:list.eligible_pin_count,eligibilityFingerprint:list.eligibility_fingerprint})))?result:undefined;
+ return sameScope(observed,await scope(pool,username))&&samePublicCatalog(catalog,await publicCatalogFence(pool,'places'))&&samePublicCatalog(peopleCatalog,await publicCatalogFence(pool,'people'))&&((!peopleScope&&!await publicPeopleScope(pool,username))||samePeopleScope(peopleScope,await publicPeopleScope(pool,username)))&&await publicPeopleResultEligible(pool,observed.id,result)
+  &&await linkedProductsStillEligible(pool,observed.id,observed.product_revision,result.recommendationLists)
+  &&await publicPlaceRowsStillEligible(pool,observed.id,result.recommendationLists.flatMap((list:any)=>list.recommended_places.map((place:any)=>{const entityId=projectedPlaceEntities.get(place);if(!entityId)throw Error('Public Places eligibility identity unavailable');return {id:place.documentId,entityId,collectionId:list.documentId};})),result.recommendationLists.map((list:any)=>({collectionId:list.documentId,collectionRevision:list.collection_revision,categoryContentRevision:list.category_content_revision,eligibleItemCount:list.eligible_item_count,eligiblePinCount:list.eligible_pin_count,eligibilityFingerprint:list.eligibility_fingerprint})))?result:undefined;
 }

@@ -46,8 +46,11 @@ describe("runtime route/event/job inventory", () => {
     // 234 = 232 + WP10 list links (POST/PATCH/DELETE links and their 2 ALL guards replace
     // the 2 Places location commands and their ALL guard).
     // 236 includes session state and explicit publisher creation.
-    expect(inventory.routes).toHaveLength(236);
+    // The access review and change command both require owner authority.
+    expect(inventory.routes).toHaveLength(238);
     expect(inventory.routes).toEqual(expect.arrayContaining([
+      expect.objectContaining({method:"GET",path:"/api/explorers/v1/targets/collection/:collectionId/access",classification:"canonical-explorers-owner"}),
+      expect.objectContaining({method:"PATCH",path:"/api/explorers/v1/targets/:id/access",classification:"canonical-explorers-owner"}),
       expect.objectContaining({method:"GET",path:"/api/explorers/v1/viewer",classification:"canonical-explorers-viewer"}),
       expect.objectContaining({method:"POST",path:"/api/explorers/v1/publisher",classification:"canonical-explorers-publisher"}),
     ]));

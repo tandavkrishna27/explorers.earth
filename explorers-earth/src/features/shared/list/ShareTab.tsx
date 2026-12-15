@@ -6,12 +6,13 @@ import QrCardTagline from "../../../components/QrCardTagline";
 import { exportElementPng, savePng } from "../../../utils/exportElementPng";
 import { buildQrUrl } from "../../../utils/listShareUrls";
 import type { ListPageAdapter } from "./listPageAdapter";
+import { CollectionAccess } from "../../Phase1/CollectionAccess";
 
-export default function ShareTab({ adapter }: { adapter: ListPageAdapter }) {
+export default function ShareTab({ adapter, active = true }: { adapter: ListPageAdapter; active?: boolean }) {
   const { t } = useTranslation();
   const card = useRef<HTMLDivElement>(null);
   const list = adapter.list;
-  if (!list) return null;
+  if (!list || !active) return null;
   const isPublic = list.status === "public";
 
   const copy = async () => {
@@ -34,7 +35,7 @@ export default function ShareTab({ adapter }: { adapter: ListPageAdapter }) {
     else await copy();
   };
 
-  return (
+  const content = (
     <div className="grid gap-4 pt-3">
       {!isPublic && (
         <p className="rounded-xl border border-white/10 p-3 text-sm text-gray-300">
@@ -73,4 +74,5 @@ export default function ShareTab({ adapter }: { adapter: ListPageAdapter }) {
       </p>
     </div>
   );
+  return <CollectionAccess list={list} key={list.status}>{content}</CollectionAccess>;
 }

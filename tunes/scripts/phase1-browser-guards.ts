@@ -65,7 +65,7 @@ export function expectedInventory(selected: Case[]): Entry[] {
   const ledger = coverage();
   for (const row of entries) {
     const item = ledger.find(item=>item.id===row.id);
-    const fixture = ['A01','A02'].includes(row.id) ? 'guest-viewer-other-owner' : row.id==='G01' ? 'guest-other-owner' : 'owner';
+    const fixture = ['A01','A02'].includes(row.id) ? 'guest-viewer-other-owner' : ['G01','A03'].includes(row.id) ? 'guest-other-owner' : 'owner';
     if (!item || item.stage!==row.stage || item.suite!=='explorers-earth/e2e/phase1/'+row.spec || !row.variant.trim()
         || row.fixture!==fixture
         || !['chromium','webkit-touch','firefox','webkit','chromium-touch'].includes(row.project))

@@ -1,3 +1,4 @@
+import { mockDisabledAccess } from '../../../../shared/list/__tests__/adapterFixture';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { useGamesListAdapter } from '../../../../shared/list/adapters/games';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -114,6 +115,7 @@ describe('native manual Games', () => {
  // LP-04: per-item publication is gone from the list page. The list's own publish pill changes
  // only the collection; it never writes a recommendation's publication state.
  it('list publication goes through the list pill and never writes a recommendation', async () => {
+  mockDisabledAccess('list-1');
   const game = { documentId: 'game-a', title: 'Manual game', user_rating: null, user_recommendation_note: '', cover_url: null, genres: null, platforms: null, is_pinned: false, game_list: { documentId: 'list-1', List_Name: 'Published list' } };
   fixture.content.view.lists = [{ documentId: 'list-1', List_Name: 'Published list', slug: 'published', Visibility: true, recommended_games: [game], account: { documentId: 'a1', username: 'owner' } }] as never;
   const observed = { detail: { id: 'list-1', revision: 1 } }; vi.mocked(GamesClient.observeCollection).mockResolvedValue(observed as never); vi.mocked(GamesClient.updateCollection).mockResolvedValue({} as never);

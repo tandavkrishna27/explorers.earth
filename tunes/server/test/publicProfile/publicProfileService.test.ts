@@ -36,6 +36,23 @@ describe("PublicProfileService", () => {
     expect(gateway.resolveCategory).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a request after revocation separate from a pending read when caching is disabled", async () => {
+    const pending = Promise.withResolvers<unknown>();
+    const gateway = {
+      resolveAccount: vi.fn().mockResolvedValue({ documentId: "a", public_profile: "Yes", public_apps: "Yes" }),
+      resolveCategory: vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue({ appLists: [] }),
+      resolveDetail: vi.fn(),
+    };
+    const service = new PublicProfileService(gateway, { ttlMs: 0 });
+    const before = service.category("reader", "apps", 12);
+    await vi.waitFor(() => expect(gateway.resolveCategory).toHaveBeenCalledOnce());
+    const after = service.category("reader", "apps", 12);
+    await vi.waitFor(() => expect(gateway.resolveCategory).toHaveBeenCalledTimes(2));
+    pending.resolve({ appLists: [{ title: "Removed" }] });
+    await before;
+    await expect(after).resolves.toEqual({ appLists: [] });
+  });
+
   it("coalesces concurrent identical reads so a popular profile does not stampede Strapi", async () => {
     let releaseAccount: ((value: Record<string, unknown>) => void) | undefined;
     let releaseCategory: ((value: { appLists: never[] }) => void) | undefined;

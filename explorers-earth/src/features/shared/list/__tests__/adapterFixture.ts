@@ -1,7 +1,23 @@
-import { vi, type Mock } from "vitest";
+import { expect, onTestFinished, vi, type Mock } from "vitest";
+import useAuthStore from "../../../../store/store";
 import type { ListItemView, ListPageAdapter, ListView } from "../listPageAdapter";
 
 type Command<T extends (...args: never[]) => unknown> = Mock<T>;
+
+/** Only the explicit disabled GET may resume the legacy command or sharing UI. */
+export function mockDisabledAccess(id: string) {
+  const prior = useAuthStore.getState();
+  if (!prior.accountId) useAuthStore.setState({ accountId: "fixture-owner", isAuthenticated: true });
+  const read = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (path, options) => {
+    expect(path).toBe(`/api/explorers/v1/targets/collection/${id}/access`);
+    expect(options?.method ?? "GET").toBe("GET");
+    return Response.json({ error: { code: "ACCESS_DISABLED" } }, { status: 404 });
+  });
+  onTestFinished(() => {
+    read.mockRestore();
+    if (!prior.accountId) useAuthStore.setState(prior);
+  });
+}
 
 export type AdapterFixture = Omit<ListPageAdapter, "retry" | "setStatus" | "reorder" | "togglePin" | "removeItem" | "rename" | "archive" | "purge"> & {
   retry: Command<ListPageAdapter["retry"]>;
