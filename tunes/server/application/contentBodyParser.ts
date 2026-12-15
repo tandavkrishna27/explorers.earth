@@ -1,13 +1,26 @@
-import { json, type RequestHandler } from 'express';
-import { randomUUID } from 'node:crypto';
-/** Larger authoring budget only for the existing owned content command paths. */
-export function contentBodyParser():RequestHandler {
- const standard=json({limit:'64kb'}),content=json({limit:1024*1024});
- return (req,res,next)=>{
-  const command=['POST','PATCH','DELETE','PUT'].includes(req.method)&&/^\/api\/explorers\/v1\/(recommendations|collections)(?:\/|$)/.test(req.path);
-  (command?content:standard)(req,res,error=>{
-   if(command&&error?.type==='entity.too.large') {res.set('Cache-Control','no-store').status(413).json({error:{code:'RESOURCE_TOO_LARGE',message:'Content command exceeds the request byte bound',requestId:randomUUID()}});return;}
-   next(error);
-  });
- };
+import { json, type RequestHandler } from "express";
+import { requestIdFor } from "../http/requestId";
+
+export type AuthoringRoute = { method: "POST" | "PATCH" | "PUT" | "DELETE"; path: string };
+
+// No Phase 1 authoring routes are admitted yet. Add method/path pairs with their 413 tests.
+export const phase1Authoring: readonly AuthoringRoute[] = [];
+
+/** Keep legacy content budgets. Each additional authoring route must opt in explicitly. */
+export function contentBodyParser(authoring: readonly AuthoringRoute[] = []): RequestHandler {
+  const standard = json({ limit: "64kb" }), content = json({ limit: 1024 * 1024 });
+  return (req, res, next) => {
+    const legacy = ["POST", "PATCH", "DELETE", "PUT"].includes(req.method)
+      && /^\/api\/explorers\/v1\/(recommendations|collections)(?:\/|$)/.test(req.path);
+    const large = legacy || authoring.some(route => route.method === req.method && route.path === req.path);
+    (large ? content : standard)(req, res, error => {
+      if (large && error?.type === "entity.too.large") {
+        const requestId = requestIdFor(req);
+        res.set("Cache-Control", "no-store").set("X-Request-Id", requestId).status(413)
+          .json({ error: { code: "RESOURCE_TOO_LARGE", message: "Content command exceeds the request byte bound", requestId } });
+        return;
+      }
+      next(error);
+    });
+  };
 }

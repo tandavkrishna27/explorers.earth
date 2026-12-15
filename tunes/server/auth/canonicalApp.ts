@@ -7,7 +7,7 @@ import {MovieImageFetcher} from '../services/movieImageFetch';
 import {MovieCatalog} from '../services/movieCatalog';
 import {authorizeOperation} from '../application/authorization';
 import {setupCanonicalAnalyticsRoutes} from '../routes/explorersCanonicalAnalyticsRoutes';
-import { contentBodyParser } from '../application/contentBodyParser';
+import { contentBodyParser, phase1Authoring } from '../application/contentBodyParser';
 import { randomUUID } from "node:crypto";
 import express, { type Express, type Request, type Response } from "express";
 import cookieParser from "cookie-parser";
@@ -86,7 +86,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   app.all("/api/auth", authHandler);
   app.all("/api/auth/*splat", authHandler);
   app.use(cookieParser());
-  app.use(contentBodyParser());
+  app.use(contentBodyParser(phase1Authoring));
   if(admission)app.use(admission.afterJsonParser);
   app.get("/health/live", (_request, response) => response.status(200).json({ status: "live" }));
   setupExplorersSeoRoutes(app, pool);
