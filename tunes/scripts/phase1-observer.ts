@@ -161,15 +161,16 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const hosting=['E03','E04','E05','E06','E07'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
     const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
-    const saved=["R06","R07","R08","G03","G07","X01"].includes(entry.id);
-    const subjects=saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
+    const explore=["X01","X02","X03","X05","X09","X18","X25","X26"].includes(entry.id);
+    const saved=["R06","R07","R08","G03","G07","X01","X18"].includes(entry.id);
+    const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const accessRehearsal=subjects||['T01','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
     if(subjects){
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T08"].includes(entry.id),guidePlanWriter:["T01","T02","T08"].includes(entry.id),trips:entry.id==="T08",explore:entry.id==="X01",logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T08"].includes(entry.id),guidePlanWriter:["T01","T02","T08"].includes(entry.id),trips:entry.id==="T08",explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){
@@ -182,12 +183,17 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     }
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
-    if(entry.id==="X01"){
+    if(explore){
       const {rows:[entity]}=await db.query(
         "INSERT INTO entities(kind,title,origin) VALUES('book','Explore reading fixture','manual') RETURNING id");
-      for(const [index,author] of [owner,other].entries()){
+      const authors=[owner,other];
+      if(entry.id==="X18")for(const name of ["Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"]){
+        authors.push(await onboard(db,composed,config,api,origin,name));
+      }
+      const names=["Maya Explorer","Alex Explorer","Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"];
+      for(const [index,author] of authors.entries()){
         await db.query("UPDATE creator_accounts SET display_name=$2,onboarding_status='complete',public_profile=true WHERE id=$1",
-          [author.accountId,index===0?"Maya Explorer":"Alex Explorer"]);
+          [author.accountId,names[index]]);
         await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='books'",[author.accountId]);
         const {rows:[collection]}=await db.query(
           "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
@@ -195,7 +201,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
           [author.accountId]);
         const {rows:[recommendation]}=await db.query(
           "INSERT INTO recommendations(account_id,category,entity_id,publication_state,note) VALUES($1,'books',$2,'published',$3) RETURNING id",
-          [author.accountId,entity.id,{version:1,format:'quill-html',html:index===0?'<p>Maya’s reading note</p>':'<p>Alex’s reading note</p>'}]);
+          [author.accountId,entity.id,{version:1,format:'quill-html',html:'<p>'+names[index].split(' ')[0]+'’s reading note</p>'}]);
         await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
           "VALUES($1,$2,$3,'books',0)",[collection.id,recommendation.id,author.accountId]);
         const {rows:[target]}=await db.query("SELECT id FROM content_targets WHERE entity_id=$1",[entity.id]);
@@ -206,7 +212,32 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
           "WHERE target_id IN (SELECT id FROM content_targets WHERE profile_id=$1 OR collection_id=$2 OR recommendation_id=$3)",
           [author.accountId,collection.id,recommendation.id]);
+        if(entry.id==="X18"&&index===1){
+          const {rows:[secondList]}=await db.query(
+            "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
+            "VALUES($1,'books','Alex’s second list','alex-second-list','public','published',1) RETURNING id",[author.accountId]);
+          await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
+            "VALUES($1,$2,$3,'books',0)",[secondList.id,recommendation.id,author.accountId]);
+          await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
+            "WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[secondList.id]);
+        }
       }
+    }
+    if(["X03","X05","X09","X25"].includes(entry.id)){
+      await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='places'",[owner.accountId]);
+      const {rows:[entity]}=await db.query(
+        "INSERT INTO entities(kind,title,origin) VALUES('place','Explorer Café','manual') RETURNING id");
+      await db.query("INSERT INTO place_entity_details(entity_id,latitude,longitude,formatted_address) VALUES($1,0,115,'Bali')",[entity.id]);
+      const {rows:[collection]}=await db.query(
+        "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
+        "VALUES($1,'places','Explorer Places','explorer-places','public','published',0) RETURNING id",[owner.accountId]);
+      const {rows:[rec]}=await db.query(
+        "INSERT INTO recommendations(account_id,category,entity_id,publication_state) VALUES($1,'places',$2,'published') RETURNING id",
+        [owner.accountId,entity.id]);
+      await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
+        "VALUES($1,$2,$3,'places',0)",[collection.id,rec.id,owner.accountId]);
+      await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
+        "WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=$1 OR recommendation_id=$2)",[collection.id,rec.id]);
     }
     if(entry.id==="T08"){
       const {rows:[list]}=await db.query(

@@ -24,17 +24,19 @@ type SheetHeight="collapsed"|"half"|"expanded";
 const sheetHeights={collapsed:"max-h-16",half:"max-h-[45dvh]",expanded:"max-h-[75dvh]"};
 
 function ExplorePlaceMap({groups,camera,onCamera,onSelect}:{groups:MapGroup[];camera:Camera;
-  onCamera:(event:MapCameraChangedEvent)=>void;onSelect:(group:MapGroup)=>void}){
+  onCamera:(event:MapCameraChangedEvent)=>void;onSelect:(group:MapGroup,button:HTMLButtonElement)=>void}){
   const usable=useMapsUsable();
   return <div className="relative h-[55dvh] min-h-72 w-full overflow-hidden rounded-2xl border lg:h-[calc(100dvh-2rem)]">
     {!usable&&<p className="p-4" role="status">Map unavailable. You can continue exploring the list.</p>}
     {usable&&<GoogleMap defaultCenter={camera.center} defaultZoom={camera.zoom} mapId="DEMO_MAP_ID"
       gestureHandling="cooperative" onCameraChanged={onCamera}>
       {groups.map(group=><AdvancedMarker key={group.id} position={{lat:group.latitude,lng:group.longitude}}
-        onClick={()=>onSelect(group)} title={group.targetIds.length+" mapped recommendations"}>
-        <span className="flex size-10 items-center justify-center rounded-full border border-white bg-blue-700 font-semibold text-white">
+        title={group.targetIds.length===1?group.items[0]?.title:group.targetIds.length+" mapped recommendations"}>
+        <button type="button" aria-label={group.targetIds.length===1?group.items[0]?.title:group.targetIds.length+" mapped recommendations"}
+          onClick={event=>onSelect(group,event.currentTarget)}
+          className="flex size-11 items-center justify-center rounded-full border border-white bg-blue-700 font-semibold text-white">
           {group.targetIds.length}
-        </span>
+        </button>
       </AdvancedMarker>)}
     </GoogleMap>}
   </div>;
@@ -108,6 +110,7 @@ export default function ExplorePage(){
   const [items,setItems]=useState<Result[]>([]);
   const [groups,setGroups]=useState<MapGroup[]>([]);
   const [selectedGroup,setSelectedGroup]=useState<MapGroup>();
+  const markerOrigin=useRef<HTMLButtonElement|null>(null);
   const camera=useRef(initialCamera);
   const [sheet,setSheet]=useState<SheetHeight>("half");
   const [detailTarget,setDetailTarget]=useState<string>();
@@ -121,6 +124,7 @@ export default function ExplorePage(){
   }
   const [mapQuery,setMapQuery]=useState({viewport:"-180,-85,180,85",zoom:2});
   const [listViewport,setListViewport]=useState<string>();
+  const [mapRetry,setMapRetry]=useState(0);
   const [mapError,setMapError]=useState(false);
   const [mapTruncated,setMapTruncated]=useState(false);
   const [profileQuery,setProfileQuery]=useState("");
@@ -171,6 +175,7 @@ export default function ExplorePage(){
       if(latestSearch.current!==searchKey)return;
       if((error as {status?:number}).status===409){
         setNextCursor(null);
+        setItems([]);
         setMoreError("Recommendations changed. Reload the results to continue.");
       }else setMoreError("Couldn’t load more results. Try again.");
     }finally{setLoadingMore(false);}
@@ -188,14 +193,26 @@ export default function ExplorePage(){
     return ()=>{current=false;window.clearTimeout(timer);};
   },[profileQuery]);
 
+  const markerQuery=new URLSearchParams(searchKey);
+  markerQuery.delete("listViewport");
+  const markerKey=markerQuery.toString();
+  const previousSearch=useRef(markerKey);
+  useEffect(()=>{
+    if(previousSearch.current===markerKey)return;
+    previousSearch.current=markerKey;
+    setGroups([]);
+    setSelectedGroup(undefined);
+    setDetailTarget(undefined);
+    setConfirmSave(false);
+  },[markerKey]);
+
   useEffect(()=>{
     if(state.layout!=="map")return;
-    setSelectedGroup(undefined);
     setMapError(false);
     setMapTruncated(false);
     let active=true;
     const timer=window.setTimeout(()=>{
-      const query=new URLSearchParams(searchKey);
+      const query=new URLSearchParams(markerKey);
       query.set("viewport",mapQuery.viewport);
       query.set("zoom",String(mapQuery.zoom));
       request("public/explore?"+query).then(response=>{
@@ -206,19 +223,13 @@ export default function ExplorePage(){
       },()=>{if(active){setGroups([]);setMapError(true);}});
     },250);
     return ()=>{active=false;window.clearTimeout(timer);};
-  },[searchKey,state.layout,mapQuery,retry]);
-  const previousSearch=useRef(searchKey);
-  useEffect(()=>{
-    if(previousSearch.current===searchKey)return;
-    previousSearch.current=searchKey;setGroups([]);setDetailTarget(undefined);setConfirmSave(false);
-  },[searchKey]);
+  },[markerKey,state.layout,mapQuery,mapRetry]);
   function mapSettled(event:MapCameraChangedEvent){
     const {west,south,east,north}=event.detail.bounds;
     const viewport=[west,south,east,north].map(value=>value.toFixed(4)).join(",");
     const {zoom,center}=event.detail;
     camera.current={center,zoom};
     setMapQuery(current=>current.viewport===viewport&&current.zoom===zoom?current:{viewport,zoom});
-    setSelectedGroup(undefined);
   }
 
   const filter=(category:ExploreCategory)=>{
@@ -272,19 +283,23 @@ export default function ExplorePage(){
     </div>
     </section>
     {state.layout==="map"&&<section aria-label="Recommendation map" className="relative min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-      <GoogleMapsProvider><ExplorePlaceMap groups={groups} camera={camera.current} onCamera={mapSettled} onSelect={setSelectedGroup}/></GoogleMapsProvider>
+      <GoogleMapsProvider><ExplorePlaceMap groups={groups} camera={camera.current} onCamera={mapSettled} onSelect={(group,button)=>{
+        markerOrigin.current=button;
+        setSelectedGroup(group);
+        setSheet("collapsed");
+      }}/></GoogleMapsProvider>
       {areaSupported&&!mapError&&<button type="button"
         className="absolute left-3 top-3 rounded-full border bg-dashboard px-4 py-2 shadow-sm"
         disabled={listViewport===mapQuery.viewport} onClick={()=>setListViewport(mapQuery.viewport)}>
         {listViewport===mapQuery.viewport?"Searching this area":"Search this area"}
       </button>}
       {mapError&&<p role="alert">Couldn’t load map markers. <button className="underline" type="button"
-        onClick={()=>setRetry(value=>value+1)}>Try again</button></p>}
+        onClick={()=>setMapRetry(value=>value+1)}>Try again</button></p>}
       {mapTruncated&&<p role="status">Zoom in to see more mapped recommendations.</p>}
-      {selectedGroup&&<section className="my-3 rounded-xl border p-3" aria-label="Mapped recommendations">
+      {selectedGroup&&<section className="absolute inset-x-3 bottom-3 max-h-[40%] overflow-y-auto rounded-xl border bg-dashboard p-3 shadow-lg" aria-label="Mapped recommendations">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">{selectedGroup.targetIds.length} mapped recommendations</h2>
-          <button type="button" onClick={()=>setSelectedGroup(undefined)}>Close</button>
+          <h2 className="font-semibold">{selectedGroup.targetIds.length===1?"Mapped recommendation":selectedGroup.targetIds.length+" mapped recommendations"}</h2>
+          <button type="button" onClick={()=>{setSelectedGroup(undefined);markerOrigin.current?.focus();}}>Close</button>
         </div>
         <ul>{selectedGroup.items.map(item=><li key={item.targetId}>
           <button type="button" className="min-h-11 underline" onClick={event=>openDetail(item.targetId,event.currentTarget)}>
@@ -346,7 +361,13 @@ export default function ExplorePage(){
       Showing places in the selected area.{" "}
       <button type="button" className="underline" onClick={()=>setListViewport(undefined)}>Search worldwide</button>
     </p>}
-    {status==="ready"&&!total&&<p className="mt-4">{t("explore.noResults","No recommendations match these filters.")}</p>}
+    {status==="ready"&&!total&&<div className="mt-4 space-y-2">
+      <p>{t("explore.noResults","No recommendations match these filters.")}</p>
+      {selectedProfile&&<button type="button" className="underline" onClick={()=>{
+        setSelectedProfile(null);
+        dispatch({type:"clearAuthor"});
+      }}>{listViewport?"Explore everyone here":"Explore everyone’s recommendations"}</button>}
+    </div>}
     <ul className="mt-5 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
       {items.map(item=>{
         const Icon=categoryIcon[item.category];

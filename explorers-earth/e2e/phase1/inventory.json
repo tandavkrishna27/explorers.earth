@@ -67,5 +67,12 @@
   {"id":"T01","stage":"M5","spec":"journeys-guides.spec.ts","variant":"atomic Guide creation and day boundaries on a phone","project":"chromium","fixture":"owner"},
   {"id":"T08","stage":"M5","spec":"journeys-trips.spec.ts","variant":"create and time a private Trip departure","project":"chromium","fixture":"owner"},
   {"id":"X01","stage":"M6","spec":"explore-map.spec.ts","variant":"open the gated worldwide Explore list","project":"chromium","fixture":"owner"},
+  {"id":"X02","stage":"M6","spec":"explore-map.spec.ts","variant":"preserve headerless Explore controls and filters across layouts","project":"chromium","fixture":"owner"},
+  {"id":"X03","stage":"M6","spec":"explore-map.spec.ts","variant":"resize the mobile Explore sheet and restore the selected Place","project":"chromium","fixture":"owner"},
+  {"id":"X05","stage":"M6","spec":"explore-map.spec.ts","variant":"open the same public Place from a marker and a result","project":"chromium","fixture":"owner"},
+  {"id":"X09","stage":"M6","spec":"explore-search.spec.ts","variant":"combine Books, a title and a public profile in either order","project":"chromium","fixture":"owner"},
+  {"id":"X18","stage":"M6","spec":"explore-actions.spec.ts","variant":"expand public opinions without duplicating authors or changing Saved","project":"chromium","fixture":"owner"},
+  {"id":"X25","stage":"M6","spec":"explore-actions.spec.ts","variant":"widen an empty profile search only after the visitor asks","project":"chromium","fixture":"owner"},
+  {"id":"X26","stage":"M6","spec":"explore-actions.spec.ts","variant":"retry map and detail independently without clearing results","project":"chromium","fixture":"owner"},
   {"id":"T02","stage":"M5","spec":"journeys-guides.spec.ts","variant":"copy a Guide and revoke its scanned restricted link","project":"chromium","fixture":"owner"}
 ]

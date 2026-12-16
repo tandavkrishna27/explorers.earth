@@ -87,9 +87,9 @@ async function run(args:string[]) {
 
       const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--config','e2e/phase1/vite.config.ts'],{
         cwd:frontend,windowsHide:true,stdio:'inherit',env:{...child,NODE_ENV:'development',
-          VITE_PHASE1_SAVED:ids.some(id=>["R06","R07","R08","G03","G07","X01"].includes(id))?"true":"false",
+          VITE_PHASE1_SAVED:ids.some(id=>["R06","R07","R08","G03","G07","X01","X18"].includes(id))?"true":"false",
           VITE_PHASE1_CONNECTIONS:ids.some(id=>["R04","R05","R07"].includes(id))?"true":"false",
-          VITE_PHASE1_EXPLORE:ids.includes("X01")?"true":"false",
+          VITE_PHASE1_EXPLORE:ids.some(id=>["X01","X02","X03","X05","X09","X18","X25","X26"].includes(id))?"true":"false",
           VITE_PHASE1_TRIPS:ids.includes("T08")?"true":"false",
           VITE_PHASE1_GUIDE_WRITER:["T01","T02","T08"].some(id=>ids.includes(id))?"true":"false",
           VITE_PHASE1_TIMELINE:["E07","T08"].some(id=>ids.includes(id))?"true":"false",
