@@ -95,6 +95,10 @@ describe("runtime table manifest", () => {
   it("validates the committed manifest against generated repository references", () => {
     const inventory = inventoryRuntimeTables(repositoryRoot);
     const manifest = JSON.parse(readFileSync(resolve(repositoryRoot, "fixtures/db/music-runtime-table-manifest.json"), "utf8"));
+    for(const view of ["guest_collections","guest_creator_accounts","guest_recommendations"]){
+      expect(inventory.rawSqlTables).toContain(view);
+      expect(inventory.applicationTables).not.toContain(view);
+    }
     expect(() => validateRuntimeTableManifest({
       manifestTables: manifest.tables.map((entry: { name: string }) => entry.name),
       controlTables: manifest.migrationChain.controlTables,

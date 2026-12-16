@@ -1,0 +1,118 @@
+import { fireEvent, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { at, openApp, river, session, status } from './__tests__/fixtures';
+
+const enabled = { ...session, capabilities: [...session.capabilities, 'seeding'] };
+const draft = {
+  draftId: river.id, revision: 2, status: 'submitted', username: 'alpine', digest: 'a'.repeat(64),
+  profile: { name: 'Alpine Club', accountType: 'business', sources: [{ field: 'name', url: 'https://example.org/club' }] },
+  content: { lists: [], guides: [] }, updatedAt: at, claimed: false, published: false,
+};
+const workspace = { drafts: [draft], opportunities: [], runs: [], clients: [], thresholds: { places: 3 }, paused: false, version: 4 };
+const api = { '/session': enabled, '/seeding': workspace };
+const review = '/seeding?draftId=' + river.id;
+const button = (name: string) => screen.getByRole('button', { name });
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([session, { ...enabled, environment: 'production' }])('hides seeding and sends no requests without a test grant', async auth => {
+  const { requests } = openApp(review, { '/session': auth });
+  await screen.findByText('Unavailable');
+  expect(screen.queryByRole('link', { name: 'Seeding' })).toBeNull();
+  expect(requests.some(r => r.route.startsWith('/seeding'))).toBe(false);
+});
+
+it('opens a read-only preview, requires evidence and the exact username and rejects stale approvals', async () => {
+  const { requests } = openApp(review + '&action=approve', { ...api, '/seeding/review': status(409) });
+  await screen.findByText('Alpine Club');
+  expect(screen.getByText('https://example.org/club')).toBeVisible();
+  fireEvent.click(button('Approve'));
+  const field = screen.getByLabelText('Confirmation');
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(button('Approve'));
+  expect(requests.filter(r => r.route.startsWith('/seeding')).map(r => r.init.method)).toEqual(['GET']);
+  fireEvent.change(screen.getByLabelText('Confirmation'), { target: { value: 'alpine' } });
+  expect(button('Confirm approval')).toBeDisabled();
+  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(button('Confirm approval'));
+  await screen.findByText(/preview has changed/i);
+  expect(requests.filter(r => r.route === '/seeding/review').map(r => r.json)).toEqual([{
+    action: 'approve', draftId: draft.draftId, digest: draft.digest, revision: 2, requestKey: expect.any(String), confirmation: 'alpine',
+  }]);
+});
+
+it('pauses the test workspace against the displayed version', async () => {
+  const { requests } = openApp('/settings/seeding', { ...api, '/seeding/settings': { ok: true } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Pause seeding' }));
+  await screen.findByText('Settings updated.');
+  expect(requests.find(r => r.route === '/seeding/settings')?.json).toEqual({ version: 4, paused: true });
+});
+
+it('shows branch evidence and run failures through the workspace links', async () => {
+  openApp('/accounts', { ...api, '/seeding': { ...workspace,
+    opportunities: [{ subject: 'North branch', category: 'places', status: 'research', count: 3, updatedAt: at, evidence: ['Community list'] }],
+    runs: [{ id: 'Daily run', clientId: 'test-client', startedAt: at, saved: 1, failed: 2 }],
+  } });
+  fireEvent.click(await screen.findByRole('link', { name: 'Seeded accounts' }));
+  await screen.findByText('Alpine Club');
+  fireEvent.click(screen.getByRole('link', { name: 'Opportunities' }));
+  await screen.findByText('North branch');
+  expect(screen.getByText('Community list')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: 'Run history' }));
+  await screen.findByText('2 failed');
+});
+
+it('shows a separate synthetic publication confirmation only for an approved edition', async () => {
+  openApp(review, { ...api, '/seeding': { ...workspace, drafts: [{ ...draft, status: 'approved' }] } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Publish in test' }));
+  expect(button('Confirm publication')).toBeDisabled();
+});
+
+it('blocks preview of unpublished records by username', async () => {
+  openApp('/seeding/preview/alpine', api);
+  await screen.findByText('Preview unavailable');
+  expect(screen.queryByText('Alpine Club')).toBeNull();
+});
+
+it('previews the published list and keeps the newer draft private', async () => {
+  const previous = { profile: { ...draft.profile, name: 'Original Club' }, content: {
+    guides: [], lists: [{ key: 'books', title: 'Library', category: 'books', items: [{
+      key: 'book', entity: { kind: 'manual', details: { title: 'Fire and Ice' } },
+      evidence: { attribution: 'Original Club', url: 'https://example.org/story' },
+    }] }],
+  } };
+  openApp('/seeding/preview/alpine', { ...api, '/seeding': { ...workspace, drafts: [{ ...draft, published: true, previous }] } });
+  await screen.findByText('Original Club');
+  fireEvent.click(screen.getByText(/Library/));
+  expect(screen.getByText('Fire and Ice')).toBeVisible();
+  expect(screen.queryByText('Alpine Club')).toBeNull();
+});
+
+it('identifies paused client access separately from revocation', async () => {
+  openApp('/settings/seeding', { ...api, '/seeding': { ...workspace, clients: [
+    { id: 'client-1', enabled: false, revoked: false, scopes: ['read'], lastActivity: at },
+  ] } });
+  await screen.findByText('client-1');
+  expect(screen.getByText('Paused')).toBeVisible();
+});
+
+it('prevents review through a superseded edition link', async () => {
+  openApp(review + '&revision=1', api);
+  await screen.findByText(/This edition has changed/);
+  expect(screen.queryByRole('button',{name:'Approve'})).toBeNull();
+});
+
+it('can withdraw the published version while the next edition is being reviewed', async () => {
+  openApp(review, {...api,'/seeding':{...workspace,drafts:[{...draft,published:true}]}});
+  await screen.findByRole('button',{name:'Withdraw from test'});
+  expect(button('Approve')).toBeVisible();
+});
+
+it('requires a confirmed branch removal and sends the business and place together',async()=>{
+  const { requests } = openApp('/settings/seeding', { ...api, '/seeding/settings': { ok:true },
+    '/seeding':{...workspace,locations:[{placeId:'market',username:'alpine',label:'Market',address:'Broadway'}]} });
+  fireEvent.click(await screen.findByRole('button',{name:'Unlink'}));
+  fireEvent.click(button('Confirm unlink'));
+  await screen.findByText('Settings updated.');
+  expect(requests.find(r=>r.route==='/seeding/settings')?.json).toEqual({version:4,unlink:{placeId:'market',username:'alpine'}});
+});

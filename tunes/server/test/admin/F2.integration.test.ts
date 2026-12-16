@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0083_super_admin_seed_content";
+const head = "0084_super_admin_seed_review";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -30,11 +30,11 @@ async function isolated(work: (pool: pg.Pool) => Promise<void>) {
 describe.sequential("F2 private migrations on PostgreSQL 15", () => {
   it("installs from empty, serializes two starters and verifies repeat readiness", () => isolated(async pool => {
     const starts = await Promise.all([migrateMusicDatabase(pool), migrateMusicDatabase(pool)]);
-    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,83]);
+    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,84]);
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
     expect(tables).toEqual(adminTables(head));
-    expect(tables).toHaveLength(28);
+    expect(tables).toHaveLength(34);
     expect(tables.filter(name => /outreach|invites|recommendation_mentions|delivery_attempts/.test(name))).toEqual([]);
     expect((await pool.query("SELECT count(*)::int AS n FROM ops.admin_grants")).rows[0].n).toBe(0);
     const publicTables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(row=>row.tablename);
@@ -64,7 +64,10 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool,options(seeding))).appliedIds).toEqual(["0081_super_admin_seeding"]);
     const identities = migrations.filter(m => m.id < "0083");
     expect((await migrateMusicDatabase(pool,options(identities))).appliedIds).toEqual(["0082_super_admin_seed_identity"]);
+    const content = migrations.filter(m => m.id < "0084");
+    expect((await migrateMusicDatabase(pool,options(content))).appliedIds).toEqual(["0083_super_admin_seed_content"]);
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(content))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(identities))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(seeding))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(moderation))).rejects.toThrow(/future migration/);
@@ -87,6 +90,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "ALTER FUNCTION ops.save_seed_draft(uuid,jsonb) SECURITY DEFINER",
         "DROP INDEX ops.seed_identity_handle",
         "ALTER TABLE ops.seed_content DISABLE TRIGGER ALL",
+        "DROP INDEX ops.seed_audit_client",
         "ALTER VIEW public.guest_creator_accounts RESET (security_barrier)",
         "DROP VIEW public.guest_recommendations",
         "ALTER TABLE ops.account_lifecycle_reviews DISABLE TRIGGER ALL",

@@ -394,7 +394,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
         MUSIC_DEPLOY_TEST_READINESS_FAILURE: options.candidateReadinessFailure ? "1" : "0",
         MUSIC_DEPLOY_TEST_GATE_COMMITTED_CRASH: options.gateCommittedCrash ? "1" : "0",
         MUSIC_DEPLOY_TEST_GATE_FAILURE: options.gateFailure ? "1" : "0",
-        MUSIC_DEPLOY_TEST_CURRENT_MARKER: options.expectedMarkerOverride ?? "0083_super_admin_seed_content",
+        MUSIC_DEPLOY_TEST_CURRENT_MARKER: options.expectedMarkerOverride ?? "0084_super_admin_seed_review",
         MUSIC_DEPLOY_TEST_CURRENT_MARKER_OVERRIDE: options.expectedMarkerOverride ?? "",
         MUSIC_DEPLOY_TEST_READINESS_ATTEMPTS: options.candidateReadinessFailure ? "1" : "30",
         MUSIC_DEPLOY_TEST_ROUTE_DELAY_SECONDS: "0",
@@ -433,7 +433,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
           `postgres=${callerPostgresImage}`,
           `traefik=${callerTraefikImage}`,
           `commit=${commit("a")}`,
-          "migration=0083_super_admin_seed_content",
+          "migration=0084_super_admin_seed_review",
           "proxy_ip=172.18.0.2",
         ].join("\n");
         writeFileSync(fixtureImageAuthority, `${callerPayload}\nmac=${
@@ -651,9 +651,9 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     const result = run("deploy", digest("b"), commit("b"));
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8"))
-      .toContain(`\t${digest("b")}\t${commit("b")}\t0083_super_admin_seed_content\t`);
+      .toContain(`\t${digest("b")}\t${commit("b")}\t0084_super_admin_seed_review\t`);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0083_super_admin_seed_content\tcurrent\t");
+      .toContain("\t0084_super_admin_seed_review\tcurrent\t");
   }, deploymentProcessRecoveryTimeoutMs);
 
   it.each(["0035_explorers_book_cover_import", "0074_super_admin_metrics", "0078_super_admin_reviews"])(
@@ -665,9 +665,9 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
       expect(deployed.status, deployed.stderr).toBe(0);
       const ledger = readFileSync(ledgerPath, "utf8");
       expect(ledger.startsWith(history)).toBe(true);
-      expect(ledger).toContain(`\t${digest("b")}\t${commit("b")}\t0083_super_admin_seed_content\t`);
+      expect(ledger).toContain(`\t${digest("b")}\t${commit("b")}\t0084_super_admin_seed_review\t`);
       for (const path of ["deployment-state/music-schema-floor.tsv", "deployment-transactions/schema-epoch.tsv"]) {
-        expect(readFileSync(join(root, path), "utf8")).toContain("\t0083_super_admin_seed_content\tcurrent\t");
+        expect(readFileSync(join(root, path), "utf8")).toContain("\t0084_super_admin_seed_review\tcurrent\t");
       }
 
       writeFileSync(eventLog, "");
@@ -715,7 +715,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     const interrupted = run("deploy", digest("b"), commit("b"), { failpoint: "after_epoch_before_gate" });
     expect(interrupted.status, interrupted.stderr).toBe(99);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0083_super_admin_seed_content\tpending\t");
+      .toContain("\t0084_super_admin_seed_review\tpending\t");
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8")).toBe(historicalLedger);
 
     writeFileSync(eventLog, "");
@@ -728,7 +728,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     expect(recovered.status, recovered.stderr).toBe(0);
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8").startsWith(historicalLedger)).toBe(true);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0083_super_admin_seed_content\tcurrent\t");
+      .toContain("\t0084_super_admin_seed_review\tcurrent\t");
   }, 40_000);
 
   it.each([
@@ -788,8 +788,8 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
       ["deployment-state/music-schema-floor.tsv", "music-schema-floor-v2"],
       ["deployment-transactions/schema-epoch.tsv", "music-schema-epoch-v1"],
     ] as const) {
-      const payload = [schema, repository, digest("b"), commit("b"), "0083_super_admin_seed_content", "pending"].join("\t");
-      writeFileSync(join(root, relativePath), [schema, digest("b"), commit("b"), "0083_super_admin_seed_content", "pending",
+      const payload = [schema, repository, digest("b"), commit("b"), "0084_super_admin_seed_review", "pending"].join("\t");
+      writeFileSync(join(root, relativePath), [schema, digest("b"), commit("b"), "0084_super_admin_seed_review", "pending",
         createHmac("sha256", hmacSentinel).update(payload).digest("hex")].join("\t") + "\n");
     }
     writeFileSync(eventLog, "");
@@ -797,9 +797,9 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     const result = run("deploy", digest("b"), commit("b"));
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0083_super_admin_seed_content\tcurrent\t");
+      .toContain("\t0084_super_admin_seed_review\tcurrent\t");
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8"))
-      .toContain(`\t${digest("b")}\t${commit("b")}\t0083_super_admin_seed_content\t`);
+      .toContain(`\t${digest("b")}\t${commit("b")}\t0084_super_admin_seed_review\t`);
   }, deploymentProcessRecoveryTimeoutMs);
 
   it.each([
@@ -1194,7 +1194,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     // child process command line where another same-host process can read it.
     bootstrap();
     const row = readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8").trim().split("\t");
-    const expectedPayload = ["music-ledger-v2", repository, "1", digest("a"), commit("a"), "0083_super_admin_seed_content", "GENESIS"].join("\t");
+    const expectedPayload = ["music-ledger-v2", repository, "1", digest("a"), commit("a"), "0084_super_admin_seed_review", "GENESIS"].join("\t");
     expect(row[6]).toBe(createHmac("sha256", hmacSentinel).update(expectedPayload).digest("hex"));
 
     const deployed = run("deploy", digest("b"), commit("b"));

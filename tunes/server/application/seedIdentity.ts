@@ -7,7 +7,7 @@ import { parseContent } from "./seedContent";
 import { usernameCandidates } from "./seedUsername";
 
 // The caller receives a decision only. Account, People and prior draft IDs stay private.
-async function matchSubject(db: PoolClient, identity: SeedIdentity, current?: string) {
+export async function matchSubject(db: PoolClient, identity: SeedIdentity, current?: string) {
   const {platform, handle, providerId, url} = identity;
   const path = url.replace("https://www.","").replace(/\/$/,"");
   const {rows} = await db.query<Observation>(`
@@ -41,7 +41,7 @@ async function matchSubject(db: PoolClient, identity: SeedIdentity, current?: st
   return matchIdentity(identity,rows);
 }
 
-async function chooseUsername(db: PoolClient, preferred: string, name: string, current?: string) {
+export async function chooseUsername(db: PoolClient, preferred: string, name: string, current?: string) {
   const choices = usernameCandidates(preferred,name);
   // Bounded fallback if all ordinary numbered options have gone.
   choices.push(...usernameCandidates("explorer-"+randomUUID().slice(0,12),name).slice(0,3));
@@ -51,13 +51,13 @@ async function chooseUsername(db: PoolClient, preferred: string, name: string, c
       AND NOT EXISTS (SELECT FROM public.account_handle_holds h WHERE h.handle_key=c.handle AND h.held_until>clock_timestamp())
       AND NOT EXISTS (SELECT FROM ops.seed_drafts d JOIN ops.seed_editions e
         ON e.draft_id=d.id AND e.revision=d.revision
-        WHERE d.id IS DISTINCT FROM $2::uuid AND d.status<>'withdrawn' AND lower(e.payload->>'username')=c.handle)
+        WHERE d.id IS DISTINCT FROM $2::uuid AND lower(e.payload->>'username')=c.handle)
     ORDER BY c.n LIMIT 1`,[choices,current]);
   if (!rows.length) throw new SeedDraftError("conflict");
   return rows[0].handle;
 }
 
-export function createSeedIdentity(pool: Pool) {
+export function createSeedIdentity(pool: Pool, transaction?:PoolClient) {
   // Test-only entry point. Run duplicate checks and allocation together, never reserve a real user's URL.
   async function prepareDraft(ctx:ClientContext, source:SeedIdentity, request:SeedSubmission) {
     const {content,...profile}=request ?? {};
@@ -69,10 +69,10 @@ export function createSeedIdentity(pool: Pool) {
     try { identity=normalizeIdentity(source); }
     catch { throw new SeedDraftError("invalid_input"); }
     const digest=createHash("sha256").update(JSON.stringify(document ? [identity,input,document] : [identity,input])).digest();
-    const db=await pool.connect().catch(()=>{throw new SeedDraftError("unavailable");});
+    const db=transaction ?? await pool.connect().catch(()=>{throw new SeedDraftError("unavailable");});
     let completed=false;
     try {
-      await db.query("BEGIN");
+      if(!transaction) await db.query("BEGIN");
       const allowed=await db.query(`SELECT FROM ops.seed_clients WHERE id=$1 AND environment='test'
         AND write_enabled AND revoked_at IS NULL FOR UPDATE`,[clientId]);
       if (!allowed.rowCount) throw new SeedDraftError("forbidden");
@@ -90,7 +90,7 @@ export function createSeedIdentity(pool: Pool) {
       if (prior.rowCount) {
         const row=prior.rows[0];
         if (!digest.equals(row.input_digest ?? Buffer.alloc(0))) throw new SeedDraftError("conflict");
-        await db.query("COMMIT");
+        if(!transaction) await db.query("COMMIT");
         return {draftId:row.draft_id as string,revision:row.revision as number,username:row.username as string};
       }
       const result=await db.query(`SELECT d.id,i.platform,i.handle,i.provider_id,e.payload->>'username' AS username
@@ -104,11 +104,15 @@ export function createSeedIdentity(pool: Pool) {
       if (decision!=="new") {
         await db.query(`INSERT INTO ops.seed_match_conflicts(client_id,request_key,run_id,input_digest,outcome)
           VALUES($1,$2,$3,$4,$5)`,[clientId,input.requestKey,input.runId,digest,decision]);
-        await db.query("COMMIT");
+        if(!transaction) await db.query("COMMIT");
         completed=true;
         throw new SeedDraftError(decision);
       }
       const username=await chooseUsername(db,current?.username ?? input.payload.username ?? identity.handle,input.payload.name,current?.id);
+      if(current?.username && current.username!==username &&
+          (await db.query("SELECT FROM ops.seed_publications WHERE draft_id=$1",[current.id])).rowCount){
+        throw new SeedDraftError("conflict");
+      }
       const saved=await createSeedDrafts(db).saveDraft(ctx,{...input,payload:{...input.payload,username}});
       await db.query(`INSERT INTO ops.seed_identities(client_id,draft_id,revision,platform,handle,profile_url,provider_id,input_digest)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,[clientId,saved.draftId,saved.revision,identity.platform,identity.handle,
@@ -123,12 +127,12 @@ export function createSeedIdentity(pool: Pool) {
           SELECT client_id,draft_id,$3::integer,document FROM ops.seed_content
           WHERE client_id=$1 AND draft_id=$2 AND revision=$3::integer-1`,[clientId,saved.draftId,saved.revision]);
       }
-      await db.query("COMMIT");
+      if(!transaction) await db.query("COMMIT");
       return {...saved,username};
     } catch(error) {
-      if (!completed) await db.query("ROLLBACK").catch(()=>{});
+      if (!completed && !transaction) await db.query("ROLLBACK").catch(()=>{});
       throw error instanceof SeedDraftError ? error : new SeedDraftError("unavailable");
-    } finally { db.release(); }
+    } finally { if(!transaction) db.release(); }
   }
   return {prepareDraft};
 }

@@ -383,6 +383,8 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/admin/ProfileEditor.tsx
 !explorers-earth/src/admin/RenewReview.tsx
 !explorers-earth/src/admin/Search.tsx
+!explorers-earth/src/admin/SeedReview.tsx
+!explorers-earth/src/admin/Seeding.tsx
 !explorers-earth/src/admin/Settings.tsx
 !explorers-earth/src/admin/Shell.tsx
 !explorers-earth/src/admin/VisibilityPanel.tsx

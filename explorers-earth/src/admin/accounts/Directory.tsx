@@ -1,3 +1,4 @@
+import { canSeed, useAdmin } from '../session';
 import { Search } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import type { AccountRow, LookupInput, UserRow } from '../../../../tunes/shared/admin/records';
@@ -45,6 +46,7 @@ function initialFilters(search: string): LookupInput {
 
 export function Directory() {
   const { pathname, search } = useLocation();
+  const { session } = useAdmin();
   const users = pathname === '/users';
   const [filter, setFilter] = useMemory<LookupInput>('directory:' + search, initialFilters(search));
   const { query, from, to, linked, blocked, type, managerState, onboarding, status, held } = filter;
@@ -70,6 +72,7 @@ export function Directory() {
     <nav className="tabs" aria-label="Directories">
       <NavLink to={'/accounts' + search}>Accounts{count('accounts')}</NavLink>
       <NavLink to={'/users' + search}>Users{count('users')}</NavLink>
+      {canSeed(session) && <NavLink to="/seeding/accounts">Seeded accounts</NavLink>}
     </nav>
     <section className="panel stack">
       <div className="search-field"><Search size={18} />

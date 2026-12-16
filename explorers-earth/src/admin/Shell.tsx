@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import {
   ChartNoAxesCombined, ChevronDown, CircleUserRound, Files, Globe2, History, Inbox, LayoutDashboard,
-  LockKeyhole, LogOut, Menu, Search as SearchIcon, Settings2, ShieldCheck, UsersRound,
+  LockKeyhole, LogOut, Menu, Search as SearchIcon, Settings2, ShieldCheck, Sprout, UsersRound,
 } from 'lucide-react';
 import { Modal, Waiting } from './Common';
 import { useInboxBadge } from './support/queue';
 import { Search } from './Search';
-import { useAdmin } from './session';
+import { canSeed, useAdmin } from './session';
 import type { AccessDetails } from './Settings';
 import { label, MemoryContext, useRead } from './ui';
 
@@ -18,14 +18,16 @@ const destinations = [
   ['/content', 'Content', Files],
   ['/analytics', 'Analytics', ChartNoAxesCombined],
   ['/audit', 'Audit', History],
+  ['/seeding', 'Seeding', Sprout],
   ['/settings', 'Settings', Settings2],
 ] as const;
 
 function Navigation({ close, count }: { close?: () => void; count: number | null }) {
   const { pathname } = useLocation();
+  const { session } = useAdmin();
   const current = pathname.startsWith('/users') ? '/accounts' : pathname.startsWith('/operations') ? '/' : '/' + pathname.split('/')[1];
   return <nav className="rail-nav" aria-label="Workspace">
-    {destinations.map(([to, name, Icon]) => <NavLink key={to} to={to === '/inbox' ? '/inbox?status=needs_review' : to} title={name}
+    {destinations.filter(([path]) => path !== '/seeding' || canSeed(session)).map(([to, name, Icon]) => <NavLink key={to} to={to === '/inbox' ? '/inbox?status=needs_review' : to} title={name}
       className={current === to ? 'selected' : ''} aria-label={name} end={to === '/'} onClick={close}>
       <Icon size={20} /><span>{name}</span>
       {to === '/inbox' && count !== null && count > 0 && <b className="nav-count">{count}</b>}

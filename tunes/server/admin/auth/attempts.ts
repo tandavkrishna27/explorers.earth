@@ -1,3 +1,4 @@
+import {reviewDestination} from "../../../shared/admin/seedWorkspace";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Pool } from "pg";
 import { createGoogleProvider, type GoogleIdentity, type GoogleProvider, UnmanagedGoogleIdentityError } from "./google";
@@ -50,6 +51,7 @@ export function adminRedirect(environment: AuthKeys["environment"], origin: stri
 export function safeReturnPath(path: string): string {
   if (path === "/super-admin") return path;
   if (typeof path !== "string" || path.length > 100) throw new EntryDenied();
+  if (reviewDestination(path)) return path;
   const parts = path.split("/");
   const section = parts[2];
   if (parts[0] === "" && parts[1] === "super-admin" &&

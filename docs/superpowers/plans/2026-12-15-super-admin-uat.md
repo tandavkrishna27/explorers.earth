@@ -165,9 +165,23 @@ These results cover the local fixture. Live ownership changes, production writes
 
 ## Planned seeding acceptance
 
-Follow [SEED7](2026-12-15-super-admin-seeding.md). These cases have not run.
+Follow [SEED7](2026-12-15-super-admin-seeding.md). Automated rehearsal on 16 December 2026 used fake founder sign-in, an in-process SDK client and disposable PostgreSQL. It did not exercise real Google, Instagram, a remote agent or public traffic.
 
-- [ ] Prepare all eight categories from synthetic sources. Replay the daily job and verify one draft. Hold same-name and recycled-handle conflicts for review.
-- [ ] Check two branches with two plus one distinct accounts and then three plus one. Confirm one suggestion, no automatic business creation and no extra count for a repeat in a guide.
-- [ ] Open review from MCP. Reject agent approval. Confirm founder preview, changed edition rejection, attribution, guest links, QR, search eligibility and unpublish.
-- [ ] Race a claim against an update using fake Identity. Confirm the owner inherits approved content, can remove it and every later agent write fails. Verify no login is created during seeding.
+- [x] Save all eight content categories. Repeat commands with the same key, preserve earlier editions, reject duplicate identities and assign an available username for unrelated subjects.
+- [x] Count distinct accounts per branch. Verify two plus one gives no suggestion, three plus one gives one, a private list drops eligibility and a dismissal survives refresh. Link and unlink a reviewed operator.
+- [x] Use the browser to sign in through the returned review URL. Confirm that opening the dialog leaves the edition submitted. Approve it, separately publish in test, inspect the guide, pause the client and observe denial. No external browser requests.
+- [x] Request changes, reject unchanged resubmission, review the revision, revoke permission, withdraw with a pending edit and reject the stale claim. Race two simulated claims against a replacement. Exactly one succeeds, the original path remains stable and edits stop after claim.
+- [ ] Founder walkthrough with the final enabled test configuration. Confirm wording, mobile layout, navigation, long queues and review of attribution and rights.
+- [ ] Once Identity and lifecycle gates clear, verify normal public URLs, search and discovery, QR, sitemap, dispute handling, owner editing and removal of inherited content, disconnect and unrelated accounts. Never run against real users as part of this rehearsal.
+
+Run from the checkout root with Node 24.22.1 and Docker. Run the database groups sequentially.
+
+```sh
+npm --prefix tunes run build:admin-uat
+npm --prefix tunes run test:admin-db -- server/test/admin/F2.integration.test.ts server/test/admin/seedDrafts.integration.test.ts server/test/admin/seedIdentity.integration.test.ts server/test/admin/seedContent.integration.test.ts server/test/admin/seedOpportunities.integration.test.ts server/test/admin/seedPublication.integration.test.ts server/test/uat/seeding.integration.test.ts
+npm --prefix tunes run test:admin-db -- server/test/explorers/platform-recovery.integration.test.ts
+npm --prefix tunes test -- server/test/admin/seedMcp.test.ts server/test/admin/seedOpportunities.test.ts
+npm --prefix explorers-earth run test:unit -- src/admin/Seeding.test.tsx
+```
+
+The seven-file database group passed 22 checks. After adding the concurrency case, the publication, identity and browser subset passed all ten checks including the new race. Six recovery checks passed. The production environment suite required Linux for permission and symlink behavior. All 50 passed in a disposable Linux container. These results do not represent a full rerun of every deployment fixture.

@@ -1,3 +1,4 @@
+import { reviewDestination } from "../../../tunes/shared/admin/seedWorkspace";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Globe2, LockKeyhole } from 'lucide-react';
 import { acceptSession, AdminError, apiRoot, authority, deadline, forgetSession, lockKey, post, request, type Session } from './api';
@@ -24,7 +25,7 @@ function Entry({ screen, retry }: { screen: Screen; retry: () => void }) {
       </div>
       {unavailable ? <button className="primary" onClick={retry}>Retry</button> :
         <form method="post" action={apiRoot + '/auth/start'}>
-          <input type="hidden" name="returnPath" value={safePath.test(path) ? path : '/super-admin'} />
+          <input type="hidden" name="returnPath" value={reviewDestination(path + location.search) ? path + location.search : safePath.test(path) ? path : '/super-admin'} />
           <button className="primary" type="submit">{denied ? 'Try another account' : 'Continue with Google'}</button>
         </form>}
       <a className="row" href="/"><ArrowLeft size={16} />Return to Explorers</a>

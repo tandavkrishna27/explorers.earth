@@ -10,7 +10,7 @@ export function isPublicSeedUrl(raw: string): boolean {
       /(?:^|\.)(localhost|internal|local|lan|home|corp|onion|invalid|test|arpa)$/i.test(host) ||
       !/^[a-z0-9.-]+\.[a-z][a-z0-9-]+$/i.test(host) ||
       host.split(".").some(label => !label || label.startsWith("-") || label.endsWith("-"))) return false;
-  for (const params of [url.searchParams, new URLSearchParams(url.hash.slice(1).replaceAll('?', '&'))]) {
+  for (const params of [url.searchParams, new URLSearchParams(url.hash.slice(1).split('?').join('&'))]) {
     for (const key of params.keys()) {
       const compact=key.toLowerCase().replace(/[^a-z0-9]/g,"");
       if (/(token|secret|password|credential|signature|apikey|accesskey|sessionid)$/.test(compact) ||

@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0083_super_admin_seed_content",
+    "expectedId": "0084_super_admin_seed_review",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -86,7 +86,8 @@
       "0080_super_admin_moderation.sql",
       "0081_super_admin_seeding.sql",
       "0082_super_admin_seed_identity.sql",
-      "0083_super_admin_seed_content.sql"
+      "0083_super_admin_seed_content.sql",
+      "0084_super_admin_seed_review.sql"
     ],
     "controlTables": [
       "music_schema_migrations",

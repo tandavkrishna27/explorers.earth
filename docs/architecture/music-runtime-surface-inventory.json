@@ -3019,6 +3019,27 @@
       "line": 57
     },
     {
+      "method": "GET",
+      "path": "/seeding",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/seeding/review",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/seeding/settings",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
       "method": "POST",
       "path": "/holds/query",
       "classification": "private-admin-records",
@@ -3245,6 +3266,27 @@
     {
       "method": "ALL",
       "path": "/holds/:id/review",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/review",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/settings",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57

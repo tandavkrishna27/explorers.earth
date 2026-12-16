@@ -1,3 +1,4 @@
+import {seedAdmin} from "../../admin/seeding";
 import { execFileSync } from "node:child_process";
 import { createHash, createPublicKey, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -81,7 +82,8 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false){
+export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seeding=false){
+  if(seeding && (manual || !decisions || supportKeys || moderation))throw Error("Automated seeding rehearsal only");
   if(moderation && (manual || !decisions || supportKeys))throw Error("Automated moderation rehearsal only");
   const combined=decisions && !!supportKeys;
   if(manual && (decisions !== !!supportKeys || process.env.EE_ADMIN_WALKTHROUGH !== (combined ? "combined" : "interactive"))) {
@@ -133,7 +135,7 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
       reader:"postgresql://ops_reader_login:demo@postgres:5432/fixture",
       command:"postgresql://ops_command_login:distinct@postgres:5432/fixture",
       supportKeys, capabilities:["records","analytics","operations","audit","privateInspection",
-        ...(decisions ? ["decisions"] : []),...(supportKeys ? ["support"] : []),...(moderation ? ["moderation"] : [])]});
+        ...(decisions ? ["decisions"] : []),...(supportKeys ? ["support"] : []),...(moderation ? ["moderation"] : []),...(seeding ? ["seeding"] : [])]});
     const html=readFileSync(resolve(bundle,"index.html"));
     const revision=process.env.MUSIC_C10_STANDALONE_POSTGRES_COMMIT;
     if(!revision||!/^[a-f0-9]{40}$/.test(revision))throw Error("Expected a test commit");
@@ -157,7 +159,7 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
     app.use("/super-admin",(req,res)=>req.method==="GET"?res.type("html").send(html):res.status(404).end());
     const testProvider=simulatedProvider(app,origin,subject,email);
     const service=createAdminApp({config,command,reader,aggregate:reader,ready:async()=>true,
-      endpoints:workspaceEndpoints(config,command),testProvider});
+      endpoints:[...workspaceEndpoints(config,command),...(seeding?seedAdmin(db).endpoints:[])],testProvider});
     app.use((req,res,next)=>req.path.startsWith(adminApi+"/")?service(req,res,next):res.status(404).end());
     app.use((_err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(400).end());
 

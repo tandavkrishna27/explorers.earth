@@ -2,6 +2,10 @@ import { createContext, useContext } from 'react';
 import type { Session } from './api';
 
 export const SessionContext = createContext<{ session: Session; lock: () => void } | null>(null);
+export function canSeed(session: Session) {
+  return session.environment === 'test' && session.capabilities.includes('seeding');
+}
+
 export function useAdmin() {
   const auth = useContext(SessionContext);
   if (!auth) throw new Error('Admin session required');

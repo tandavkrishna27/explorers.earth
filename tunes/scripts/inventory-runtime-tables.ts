@@ -109,9 +109,13 @@ export function inventoryRuntimeTables(repositoryRoot: string): RuntimeTableInve
   // Database-owned relations and private trigger queues are runtime authority
   // even when application code has no direct grant or query for them.
   const migrations = join(repositoryRoot, "tunes", "migrations");
+  const views = new Set<string>();
   const relations = existsSync(migrations) ? sorted(readdirSync(migrations)
     .filter(file => /^\d{4}_[a-z0-9_]+\.sql$/.test(file)).flatMap(file => {
       const sql = readFileSync(join(migrations, file), "utf8").replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
+      for(const match of sql.matchAll(/\bCREATE\s+(?:OR\s+REPLACE\s+)?VIEW\s+public\.([a-z_][a-z0-9_]*)\b/gi)) {
+        views.add(match[1].toLowerCase());
+      }
       return [...sql.matchAll(/\bCREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?\s+(?:("[^"]+"|[a-z_][a-z0-9_]*)\s*\.\s*)?("[^"]+"|[a-z_][a-z0-9_]*)/gi)]
         .map(match => relationName(match[1], match[2]));
     })) : [];
@@ -148,7 +152,8 @@ export function inventoryRuntimeTables(repositoryRoot: string): RuntimeTableInve
     privateMigrationTables,
     privateSqlTables,
     rawSqlTables: applicationRawSqlTables,
-    applicationTables: sorted([...drizzleTables, ...migrationTables, ...applicationRawSqlTables]),
+    // Keep view references in the SQL inventory. Only persisted relations need a backup policy.
+    applicationTables: sorted([...drizzleTables, ...migrationTables, ...applicationRawSqlTables.filter(t => !views.has(t))]),
     systemTables,
   };
 }

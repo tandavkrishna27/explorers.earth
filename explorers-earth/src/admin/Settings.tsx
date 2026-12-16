@@ -3,7 +3,8 @@ import { Laptop, ShieldCheck, Smartphone } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { post } from './api';
 import { Facts, Header, Modal, Waiting } from './Common';
-import { useAdmin } from './session';
+import { SeedSettings } from './Seeding';
+import { canSeed, useAdmin } from './session';
 import { label, useRead, utc } from './ui';
 
 export type AccessDetails = {
@@ -15,7 +16,8 @@ export type AccessDetails = {
 export function Settings() {
   const { session, lock } = useAdmin();
   const { pathname } = useLocation();
-  const access = useRead<AccessDetails>('/access');
+  const seeding = canSeed(session) && pathname === '/settings/seeding';
+  const access = useRead<AccessDetails>(seeding ? null : '/access');
   const [targets, setTargets] = useState<AccessDetails['sessions']>([]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState(false);
@@ -37,10 +39,12 @@ export function Settings() {
     }
   }
 
+  if (seeding) return <SeedSettings />;
   return <div className="stack">
     <Header title="Settings" resource={access} />
     <nav className="tabs" aria-label="Settings sections">
       <NavLink end to="/settings">Access</NavLink><NavLink to="/settings/sessions">Sessions</NavLink>
+      {canSeed(session) && <NavLink to="/settings/seeding">Seeding</NavLink>}
     </nav>
     {failure && <div role="alert" className="callout">Could not confirm every sign-out. Review the active sessions before retrying.</div>}
     {!data ? <Waiting resource={access} /> : pathname.endsWith('/sessions') ? <>

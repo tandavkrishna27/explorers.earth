@@ -7,6 +7,8 @@ const operations = [...foundation, "tickets", "ticket_contacts", "ticket_message
   "account_history", "account_verifications"];
 const metrics = [...operations, "creator_milestones", "daily_snapshots"];
 
+const seedReview = [...metrics,"seed_clients","seed_runs","seed_drafts","seed_editions","seed_sources","seed_receipts","seed_review_events","seed_identities","seed_match_conflicts","seed_content","seed_settings","seed_commands","seed_audit","seed_publications","seed_opportunities","seed_location_links"];
+
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
   ["0072_super_admin_foundation", [foundation, "b4cccd5740769420a319e5ec5d22101a9524df0c0c608f19276c81198bd764f9"]],
@@ -21,6 +23,7 @@ const versions = new Map([
   ["0081_super_admin_seeding", [[...metrics,"seed_clients","seed_runs","seed_drafts","seed_editions","seed_sources","seed_receipts","seed_review_events"], "a86a8dc7b490a5266533341fe7abdc47f1a34d893cb47788b4a09da5c21353df"]],
   ["0082_super_admin_seed_identity", [[...metrics,"seed_clients","seed_runs","seed_drafts","seed_editions","seed_sources","seed_receipts","seed_review_events","seed_identities","seed_match_conflicts"], "1b87e4f457f984f6b446fcc3cb80acac6869841f05e5e18c6312e7cd970200a1"]],
   ["0083_super_admin_seed_content", [[...metrics,"seed_clients","seed_runs","seed_drafts","seed_editions","seed_sources","seed_receipts","seed_review_events","seed_identities","seed_match_conflicts","seed_content"], "6721b870689c910bb2b1ce39c8f06b4ee30ed72546753ea2117a53a2dd576aae"]],
+  ["0084_super_admin_seed_review", [seedReview, "e383f5d49d7c6ee2492c12cb39b6d2deb38fa881cb3e153429f1b0183214c656"]],
 ]);
 
 export function adminTables(marker) {
