@@ -19,8 +19,8 @@
     "memberships": [
       8,
       11,
-      13,
-      14
+      28,
+      29
     ],
     "bindings": []
   },
@@ -335,6 +335,12 @@
     "bindings": [
       43
     ]
+  },
+  "tunes/server/test/admin/lifecycleInventory.integration.test.ts": {
+    "memberships": [
+      49
+    ],
+    "bindings": []
   },
   "tunes/server/test/admin/moderation.integration.test.ts": {
     "memberships": [

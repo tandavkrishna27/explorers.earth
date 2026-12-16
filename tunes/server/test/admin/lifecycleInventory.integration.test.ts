@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {describe,expect,it} from "vitest";
 import {workspaceDatabase} from "./workspaceDatabase";
@@ -41,4 +42,30 @@ describe("H5/H6 legacy lifecycle inventory",()=>{
     await db.query("INSERT INTO user_security_state(user_id,blocked_at) VALUES($1,now()) ON CONFLICT(user_id) DO UPDATE SET blocked_at=now()",[creator]);
     expect(await inspect()).toMatchObject({orphaned_pending:1,pending:0,blocked_logins:1,owner_login_exposed:0});
   });
+  it("separates shared logins with a live sibling from historical assignments",async()=>{
+    const {db,fixture:{linked,creator}}=state();
+    const sibling=randomUUID();
+    await db.query("INSERT INTO public.creator_accounts(id) VALUES ($1)",[sibling]);
+    await db.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES ($1,$2)",[sibling,creator]);
+    await db.query("UPDATE public.creator_accounts SET status='pending_deletion',deletion_requested_at=now() WHERE id=$1",[linked]);
+    const {rows:[receipt]}=await db.query<{id:string}>(`INSERT INTO public.application_command_receipts
+      (account_id,operation,idempotency_key_hash,request_hash,response)
+      VALUES($1,'delete',$2,$2,'{}') RETURNING id`,[linked,Buffer.alloc(32,6)]);
+    const {rows:[feedback]}=await db.query<{id:string}>(
+      "INSERT INTO public.deletion_feedback(account_id,user_id,reason) VALUES($1,$2,'fixture') RETURNING id",[linked,creator]);
+    await db.query(`INSERT INTO public.account_lifecycle_operations(account_id,requested_by_user_id,kind,expected_revision,feedback_id,receipt_id)
+      VALUES($1,$2,'delete',1,$3,$4)`,[linked,creator,feedback.id,receipt.id]);
+    expect(await inspect()).toMatchObject({shared_login:1,shared_active_login:1,blocked_shared_active_login:0});
+    const {rows:[{blocked_at}]}=await db.query(`INSERT INTO public.user_security_state(user_id,blocked_at)
+      VALUES($1,now()) ON CONFLICT(user_id) DO UPDATE SET blocked_at=now() RETURNING blocked_at`,[creator]);
+    const report=await inspect();
+    expect(report).toMatchObject({shared_login:1,shared_active_login:1,blocked_shared_active_login:1});
+    expect(JSON.stringify(report)).not.toContain(sibling);
+    expect(JSON.stringify(report)).not.toContain(creator);
+    await db.query("UPDATE public.creator_accounts SET status='suspended',suspended_at=now() WHERE id=$1",[sibling]);
+    expect(await inspect()).toMatchObject({shared_login:1,shared_active_login:0,blocked_shared_active_login:0});
+    expect((await db.query("SELECT blocked_at FROM public.user_security_state WHERE user_id=$1",[creator])).rows)
+      .toEqual([{blocked_at}]);
+  });
+
 });

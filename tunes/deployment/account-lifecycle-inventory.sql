@@ -10,9 +10,7 @@ WITH open_deletes AS (
       )) AS owner_proof,
     EXISTS (SELECT 1 FROM public.account_memberships m
       WHERE m.account_id=o.account_id AND m.role='owner') AS has_login,
-    EXISTS (SELECT 1 FROM public.account_memberships m
-      JOIN public.account_memberships other ON other.user_id=m.user_id AND other.account_id<>m.account_id
-      WHERE m.account_id=o.account_id AND m.role='owner') AS shared_login,
+    sibling_risk.shared_login,sibling_risk.shared_active_login,sibling_risk.blocked_shared_active_login,
     EXISTS (SELECT 1 FROM public.account_music_identity i WHERE i.account_id=o.account_id) AS music_linked,
     EXISTS (SELECT 1 FROM public.canonical_music_numeric_retirements t
       WHERE t.lifecycle_operation_id=o.id AND t.account_id=o.account_id) AS released,
@@ -23,6 +21,16 @@ WITH open_deletes AS (
   FROM public.account_lifecycle_operations o
   JOIN public.creator_accounts a ON a.id=o.account_id
   LEFT JOIN public.application_command_receipts r ON r.id=o.receipt_id
+  CROSS JOIN LATERAL (
+    SELECT count(*)>0 AS shared_login,
+      coalesce(bool_or(sibling.status='active'),false) AS shared_active_login,
+      coalesce(bool_or(sibling.status='active' AND security.blocked_at IS NOT NULL),false) AS blocked_shared_active_login
+    FROM public.account_memberships m
+    JOIN public.account_memberships other ON other.user_id=m.user_id AND other.account_id<>m.account_id
+    JOIN public.creator_accounts sibling ON sibling.id=other.account_id
+    LEFT JOIN public.user_security_state security ON security.user_id=m.user_id
+    WHERE m.account_id=o.account_id AND m.role='owner'
+  ) sibling_risk
   WHERE o.kind='delete' AND o.state IN ('pending','running','failed')
 )
 SELECT
@@ -35,6 +43,8 @@ SELECT
   count(*) FILTER (WHERE owner_proof IS NOT TRUE)::int AS missing_owner_proof,
   count(*) FILTER (WHERE has_login)::int AS owner_login_exposed,
   count(*) FILTER (WHERE shared_login)::int AS shared_login,
+  count(*) FILTER (WHERE shared_active_login)::int AS shared_active_login,
+  count(*) FILTER (WHERE blocked_shared_active_login)::int AS blocked_shared_active_login,
   count(*) FILTER (WHERE music_linked)::int AS music_linked,
   count(*) FILTER (WHERE released)::int AS prior_music_release,
   count(*) FILTER (WHERE media_loss_signal)::int AS deleted_media,
