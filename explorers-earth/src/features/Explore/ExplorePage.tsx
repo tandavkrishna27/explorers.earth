@@ -140,6 +140,12 @@ export default function ExplorePage(){
   const [profiles,setProfiles]=useState<Profile[]>([]);
   const [profileResultTerm,setProfileResultTerm]=useState("");
   const [profileSearchError,setProfileSearchError]=useState(false);
+  const [profileOffset,setProfileOffset]=useState<number|null>(null);
+  const [profileRefine,setProfileRefine]=useState(false);
+  const [loadingProfiles,setLoadingProfiles]=useState(false);
+  const [profilePageError,setProfilePageError]=useState(false);
+  const profileRequest=useRef(0);
+  const profileCheck=useRef(0);
   const [selectedProfile,setSelectedProfile]=useState<Profile|null>(history.current?.profile??null);
   const [previewProfile,setPreviewProfile]=useState<Profile>();
   const profilePreviewButton=useRef<HTMLButtonElement|null>(null);
@@ -198,15 +204,37 @@ export default function ExplorePage(){
     setProfiles([]);
     setProfileResultTerm("");
     setProfileSearchError(false);
+    setProfilePageError(false);
+    setProfileOffset(null);
+    setProfileRefine(false);
+    setLoadingProfiles(false);
+    profileRequest.current++;
     const term=profileQuery.trim();
     if(term.length<2)return;
     const timer=window.setTimeout(()=>{
       request("public/explore/profiles?"+new URLSearchParams({query:term})).then(result=>{
-        if(current){setProfiles(result.profiles);setProfileResultTerm(term);}
+        if(current){setProfiles(result.profiles);setProfileResultTerm(term);setProfileOffset(result.nextOffset);}
       },()=>{if(current){setProfileResultTerm(term);setProfileSearchError(true);}});
     },200);
     return ()=>{current=false;window.clearTimeout(timer);};
   },[profileQuery]);
+
+  async function loadMoreProfiles(){
+    if(profileOffset===null||loadingProfiles)return;
+    const generation=profileRequest.current;
+    setLoadingProfiles(true);
+    setProfilePageError(false);
+    try{
+      const response=await request("public/explore/profiles?"+new URLSearchParams({
+        query:profileResultTerm,offset:String(profileOffset),
+      }));
+      if(generation!==profileRequest.current)return;
+      setProfiles(response.profiles);
+      setProfileRefine(response.refine===true);
+      setProfileOffset(response.nextOffset);
+    }catch{if(generation===profileRequest.current)setProfilePageError(true);}
+    finally{if(generation===profileRequest.current)setLoadingProfiles(false);}
+  }
 
   const markerQuery=new URLSearchParams(searchKey);
   markerQuery.delete("listViewport");
@@ -245,6 +273,24 @@ export default function ExplorePage(){
     const {zoom,center}=event.detail;
     camera.current={center,zoom};
     setMapQuery(current=>current.viewport===viewport&&current.zoom===zoom?current:{viewport,zoom});
+  }
+
+  async function openPublicProfile(profile:Profile,action:"preview"|"filter"){
+    const generation=profileRequest.current;
+    const check=++profileCheck.current;
+    setPreviewProfile(undefined);
+    setProfileSearchError(false);
+    try{
+      const data=await request("public/explore/profiles?"+new URLSearchParams({id:profile.id}));
+      if(generation!==profileRequest.current||check!==profileCheck.current)return;
+      const fresh:Profile|undefined=data.profiles[0];
+      if(fresh){
+        if(action==="preview")setPreviewProfile(fresh);
+        else showRecommendations(fresh);
+        return;
+      }
+      setProfiles(current=>current.filter(item=>item.id!==profile.id));
+    }catch{if(generation===profileRequest.current)setProfileSearchError(true);}
   }
 
   function showRecommendations(profile:Profile){
@@ -289,12 +335,17 @@ export default function ExplorePage(){
         <p role="status">{profileSearchError?"Profile search is unavailable.":"No public profiles match."}</p>}
       {!!profiles.length&&profileResultTerm===profileQuery.trim()&&<ul className="flex flex-wrap gap-2">{profiles.map(profile=><li key={profile.id}>
         <button className="rounded-lg border px-3 py-1" type="button" onClick={()=>{
-          showRecommendations(profile);
+          void openPublicProfile(profile,"filter");
         }}>{profile.name} · @{profile.handle}</button>
         <button type="button" className="min-h-11 px-2 underline" aria-label={"Preview "+profile.name}
           aria-expanded={previewProfile?.id===profile.id}
-          onClick={event=>{profilePreviewButton.current=event.currentTarget;setPreviewProfile(profile);}}>Preview</button>
+          onClick={event=>{profilePreviewButton.current=event.currentTarget;void openPublicProfile(profile,"preview");}}>Preview</button>
       </li>)}</ul>}
+      {profileOffset!==null&&profileResultTerm===profileQuery.trim()&&<button type="button" className="min-h-11 underline"
+        disabled={loadingProfiles} onClick={()=>void loadMoreProfiles()}>
+        {loadingProfiles?"Loading profiles…":profilePageError?"Retry more profiles":"More profiles"}
+      </button>}
+      {profileRefine&&<p role="status">Narrow your search to find more profiles.</p>}
       {previewProfile&&<section className="rounded-xl border p-3" aria-label="Public profile preview" onKeyDown={event=>{
         if(event.key==="Escape"){setPreviewProfile(undefined);profilePreviewButton.current?.focus();}
       }}>
@@ -302,7 +353,7 @@ export default function ExplorePage(){
         <p>@{previewProfile.handle}</p>
         <div className="flex flex-wrap items-center gap-3">
           <Link className="underline" to={"/"+encodeURIComponent(previewProfile.handle)}>Open public profile</Link>
-          <button type="button" className="min-h-11 underline" onClick={()=>showRecommendations(previewProfile)}>Show their recommendations</button>
+          <button type="button" className="min-h-11 underline" onClick={()=>void openPublicProfile(previewProfile,"filter")}>Show their recommendations</button>
           <button type="button" className="min-h-11" onClick={()=>{setPreviewProfile(undefined);profilePreviewButton.current?.focus();}}>Close preview</button>
         </div>
       </section>}
@@ -389,7 +440,7 @@ export default function ExplorePage(){
       </div>
     </div>}
     <div id="explore-result-body" className={state.layout==="map"&&sheet==="collapsed"?"hidden lg:block":undefined}>
-    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} confirmSave={confirmSave} onProfile={showRecommendations} onBack={()=>{
+    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} confirmSave={confirmSave} onProfile={profile=>void openPublicProfile(profile,"filter")} onBack={()=>{
       setDetailTarget(undefined);
       setConfirmSave(false);
       if(restored)navigate(location.pathname,{replace:true});

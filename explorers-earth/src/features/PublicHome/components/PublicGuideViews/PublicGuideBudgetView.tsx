@@ -3,7 +3,10 @@ import { parseBudget } from "../../../Guides/utils/guideDataParser";
 import { getBudgetDisplayText } from "../../../Guides/utils/priceLevelUtils";
 import BudgetIcon from "../../../../assets/icons/BudgetIcon";
 import { useFormatMoney } from "../../../../lib/money";
-import { isKnownCurrency } from "../../../../../../tunes/shared/currency";
+import { amountPrecisionProblem, isKnownCurrency } from "../../../../../../tunes/shared/currency";
+import type { GuideBudgetPlace, GuideStandaloneExpense } from "../../../../../../tunes/shared/explorersGuideContract";
+import { sumCosts } from "../../../../../../tunes/shared/phase1/planBudget";
+import { useTranslation } from "react-i18next";
 
 // Free text a guide author typed ("500 INR", "EUR 20-30"). Only an ISO code names a
 // currency; a bare symbol does not ("$" and "¥" each stand for several), so a symbol-only
@@ -24,6 +27,8 @@ interface PublicGuideBudgetViewProps {
 
 const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSelectedDay }: PublicGuideBudgetViewProps) => {
   const formatMoney = useFormatMoney();
+  const {t} = useTranslation();
+  const unknownAmount = t("dashboard.guides.unknownBudgetAmount",{defaultValue:"Amount unknown"});
   const [internalSelectedDay] = useState<string>("overview");
   const selectedDay = externalSelectedDay !== undefined ? externalSelectedDay : internalSelectedDay;
 
@@ -37,6 +42,8 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
       period: string;
       numericAmount: number | null;
       currency: string | null;
+      exactAmount: string | null;
+      typed?: boolean;
     }> = [];
 
     // Helper function to extract numeric amount from budget place
@@ -75,6 +82,32 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
     };
 
     sections.forEach((section) => {
+      const planBudget: {entries: GuideBudgetPlace[]; standalone?: GuideStandaloneExpense[]} | undefined = section.Plan_Budget;
+      if (planBudget) {
+        const rows = [
+          ...planBudget.entries.map(entry=>({entry,legacyPrice:getBudgetDisplayText({
+            priceLevel:entry.priceLevel??undefined,
+            priceRange:entry.priceRange??undefined,
+            customBudget:entry.customBudget??undefined,
+          })})),
+          ...(planBudget.standalone??[]).map(entry=>({entry,legacyPrice:null})),
+        ];
+        for (const {entry,legacyPrice} of rows) {
+          const {budgetAmount, budgetCurrency} = entry;
+          items.push({
+            sectionTitle: section.Title || `Day ${section.Sequence || 1}`,
+            sectionSequence: section.Sequence || 0,
+            placeName: entry.name,
+            priceDisplay: budgetAmount!==null&&budgetCurrency?`${budgetCurrency} ${budgetAmount}`:legacyPrice??unknownAmount,
+            period: "",
+            numericAmount: null,
+            currency: budgetCurrency,
+            exactAmount: budgetAmount,
+            typed: true,
+          });
+        }
+        return;
+      }
       const budget = parseBudget(section.Budget);
 
       const processPeriod = (
@@ -94,6 +127,7 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
                 period: period.charAt(0).toUpperCase() + period.slice(1),
                 numericAmount: amount,
                 currency: currency || place.budgetCurrency || null,
+                exactAmount: place.budgetAmount===undefined?null:String(place.budgetAmount),
               });
             }
           }
@@ -106,7 +140,7 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
     });
 
     return items.sort((a, b) => a.sectionSequence - b.sectionSequence);
-  }, [sections]);
+  }, [sections,unknownAmount]);
 
   // Filter items based on selected day
   const displayedItems = useMemo(() => {
@@ -148,8 +182,15 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
     });
   }, [displayedItems]);
 
-  // Calculate total budget for displayed items - only if all items have numeric amounts
+  const hasTypedCosts = displayedItems.some(item=>item.typed);
+  // Typed rows only count exact known amounts. Legacy guides keep their original estimate display.
   const totalBudget = useMemo(() => {
+    if (hasTypedCosts) {
+      return Object.entries(sumCosts(displayedItems.flatMap(({exactAmount,currency})=>
+        isKnownCurrency(currency)&&exactAmount!==null&&/^(?:0|[1-9][0-9]{0,11})(?:[.][0-9]{1,3})?$/.test(exactAmount)
+        &&!amountPrecisionProblem(exactAmount,currency)?[{amount:exactAmount,currency}]:[]
+      ))).map(([currency,amount])=>({currency,amount}));
+    }
     // Only calculate if all items have valid numeric amounts
     if (!allItemsHaveNumericAmounts) {
       return [];
@@ -173,10 +214,10 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
     }));
 
     return totals;
-  }, [displayedItems, allItemsHaveNumericAmounts]);
+  }, [displayedItems, allItemsHaveNumericAmounts, hasTypedCosts]);
 
 
-  if (allBudgetItems.length === 0) {
+  if (allBudgetItems.length === 0 && guide.Estimated_Budget == null) {
     return (
       <div className="bg-[var(--category-card,#111827)] rounded-lg p-3 sm:p-4 md:p-6 border border-[var(--category-control-border,#374151)]">
         <div className="flex items-center gap-2 sm:gap-3 mb-1 sm:mb-2">
@@ -286,7 +327,7 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
                         </svg>
                       </div>
                       <span className="text-sm sm:text-base md:text-lg font-poppins font-bold text-[var(--category-text,#FFFFFF)]">
-                        Total Budget
+                        {hasTypedCosts?t("dashboard.guides.itemizedSubtotal",{defaultValue:"Itemized subtotal"}):"Total Budget"}
                       </span>
                     </div>
 
@@ -296,7 +337,8 @@ const PublicGuideBudgetView = memo(({ guide, sections, selectedDay: externalSele
                         {totalBudget.map((total, idx) => {
                           // Locale, symbol and the currency's own digits come from the shared
                           // formatter; an unknown currency shows the bare amount.
-                          const formattedAmount = formatMoney(total.amount, total.currency === "UNKNOWN" ? null : total.currency);
+                          const formattedAmount = hasTypedCosts ? `${total.currency} ${total.amount}` :
+                            formatMoney(total.amount, total.currency === "UNKNOWN" ? null : total.currency);
 
                           return (
                             <span

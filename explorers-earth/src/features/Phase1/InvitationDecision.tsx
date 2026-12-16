@@ -13,7 +13,7 @@ const invitePreview = z.union([
   invitation.extend({role:z.enum(["viewer","editor"])}),
   invitation.extend({role:z.literal("participant"),scheduleRevision:z.int().positive(),accessRevision:z.int().positive()}),
 ]);
-const view = z.object({title:z.string(),category:z.string(),
+const view = z.object({title:z.string(),category:z.string(),tripEditorId:z.uuid().optional(),
   grants:z.array(z.object({id:z.uuid(),role:z.enum(["viewer","editor"])})).optional(),
   items:z.array(z.object({id:z.string(),title:z.string()}))});
 const button = "rounded-xl border px-4 py-3 disabled:opacity-50";
@@ -174,6 +174,7 @@ function Access({id,path,resume}:{id?:string;path:string;resume:boolean}){
   if(content) return <>
     <small>{content.category}</small>
     <h1 className="text-xl font-semibold">{content.title}</h1>
+    {signedIn&&content.tripEditorId&&<Link className={button} to={"/recommendations/guides/trips/"+content.tripEditorId}>Edit Trip itinerary</Link>}
     <ul className="divide-y">{content.items.map(item=><li key={item.id} className="py-3">{item.title}</li>)}</ul>
     {signedIn && content.grants?.map(grant=><button className={button} key={grant.id} disabled={busy}
       onClick={()=>surrender(grant.id)}>Give up {grant.role} access</button>)}

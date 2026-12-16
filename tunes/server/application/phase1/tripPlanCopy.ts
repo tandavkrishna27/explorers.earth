@@ -101,6 +101,8 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
       if(sourceEntries.has(entry.localId))return [];
       const localId=localIds.get(entry.localId);
       return localId?[{...entry,localId}]:[];
+    }),...(blocks.budget.standalone&&{
+      standalone:blocks.budget.standalone.map(expense=>({...expense,localId:newId()})),
     })};
     const copy=guideReadableBlocksSchema.safeParse({
       ...blocks,version:references.length?"guide-section-blocks/v3":blocks.version,

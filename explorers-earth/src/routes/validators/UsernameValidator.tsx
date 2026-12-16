@@ -19,10 +19,20 @@ function decodedLowerSegments(pathname: string): string[] {
   });
 }
 
+const TARGET_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+
 function isValidPublicPath(pathname: string): boolean {
   const [, ...restSegments] = decodedLowerSegments(pathname);
   if (restSegments.length === 0) return true;
-  const currentRoute = restSegments[0];
+  const [currentRoute, section, targetId] = restSegments;
+  if (restSegments.length === 3 && TARGET_ID.test(targetId)) {
+    if (currentRoute === "experiences" && section === "hosted") {
+      return import.meta.env.VITE_PHASE1_TIMELINE === "true";
+    }
+    if (currentRoute === "guides" && section === "trips") {
+      return import.meta.env.VITE_PHASE1_TRIPS === "true";
+    }
+  }
   if (!VALID_ROUTES.has(currentRoute)) return false;
   if (currentRoute === "places") {
     if (restSegments.length > 3) return false;

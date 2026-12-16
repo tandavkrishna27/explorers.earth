@@ -53,3 +53,68 @@ it("preserves a failed draft and disables saving once the plan is read-only",asy
  expect(tip).toHaveValue("Draft tip");
  expect(screen.getAllByRole("button",{name:"Save visit tip"})[0]).toBeDisabled();
 });
+
+it("adds and edits a standalone expense without a place and keeps exact currency subtotals",async()=>{
+ const base={placeId:"same-google-place",name:"Bali Beach",priceLevel:null,priceRange:null,customBudget:null};
+ const entries=[
+  {...base,localId:"one",budgetAmount:"0.005",budgetCurrency:"KWD"},
+  {...base,localId:"two",budgetAmount:"0",budgetCurrency:"JPY"},
+ ];
+ const initial={...day,blocks:{...day.blocks,budget:{entries}}};
+ const saveDay=vi.fn(async (_id:string,_blocks:GuideSectionDto["blocks"])=>true);
+ const {rerender}=render(<PlanDetails section="budget" day={initial} saveDay={saveDay}/>);
+ fireEvent.change(screen.getByRole("textbox",{name:"Expense name"}),{target:{value:"City fee"}});
+ fireEvent.change(screen.getByRole("textbox",{name:"Expense amount"}),{target:{value:"0.006"}});
+ fireEvent.change(screen.getByRole("textbox",{name:"Expense currency"}),{target:{value:"JPY"}});
+ fireEvent.click(screen.getByRole("button",{name:"Add expense"}));
+ expect(screen.getByRole("alert")).toHaveTextContent("JPY has no decimal places");
+ expect(saveDay).not.toHaveBeenCalled();
+ fireEvent.change(screen.getByRole("textbox",{name:"Expense currency"}),{target:{value:"kwd"}});
+ fireEvent.click(screen.getByRole("button",{name:"Add expense"}));
+ await waitFor(()=>expect(saveDay).toHaveBeenCalledTimes(1));
+ const saved=saveDay.mock.calls[0][1];
+ expect(saved.budget.standalone).toEqual([{
+  localId:expect.any(String),name:"City fee",budgetAmount:"0.006",budgetCurrency:"KWD",
+ }]);
+ expect(saved.budget.entries).toEqual(entries);
+ rerender(<PlanDetails section="budget" day={{...day,blocks:saved}} saveDay={saveDay}/>);
+ expect(screen.getByText(/Day subtotal.*KWD 0.011.*JPY 0/)).toBeVisible();
+ fireEvent.change(screen.getByRole("textbox",{name:"City fee amount"}),{target:{value:""}});
+ fireEvent.click(screen.getByRole("button",{name:"Save expense"}));
+ await waitFor(()=>expect(saveDay).toHaveBeenCalledTimes(2));
+ expect(saveDay.mock.calls[1][1].budget.standalone).toEqual([{
+  ...saved.budget.standalone![0],budgetAmount:null,budgetCurrency:null,
+ }]);
+});
+
+it("keeps the estimate basis and tier independent from a retried zero base charge",async()=>{
+ const base={...place("one",""),name:"Bali Beach"};
+ const saveDay=vi.fn(async (_id:string,_blocks:GuideSectionDto["blocks"])=>true).mockResolvedValueOnce(false);
+ const saveDetails=vi.fn(async()=>true);
+ const {rerender}=render(<PlanDetails section="budget" day={day} details={details} saveDay={saveDay} saveDetails={saveDetails}/>);
+ fireEvent.change(screen.getByRole("textbox",{name:"Guide estimate"}),{target:{value:"0"}});
+ fireEvent.change(screen.getByRole("combobox",{name:"Estimate basis"}),{target:{value:"total"}});
+ fireEvent.change(screen.getByRole("combobox",{name:"Budget tier"}),{target:{value:"luxury"}});
+ fireEvent.click(screen.getByRole("button",{name:"Save estimate"}));
+ await waitFor(()=>expect(saveDetails).toHaveBeenCalledWith({...details,estimatedBudget:"0",budgetType:"total",budgetTier:"luxury"}));
+ const amount=screen.getAllByRole("textbox",{name:"Bali Beach amount"})[0];
+ const currency=screen.getAllByRole("textbox",{name:"Bali Beach currency"})[0];
+ const save=screen.getAllByRole("button",{name:"Save cost"})[0];
+ await waitFor(()=>expect(save).toBeEnabled());
+ fireEvent.change(amount,{target:{value:"0"}});
+ fireEvent.change(currency,{target:{value:"JPY"}});
+ fireEvent.click(save);
+ expect(await screen.findByRole("alert")).toHaveTextContent(/edits are still here/);
+ fireEvent.click(save);
+ await waitFor(()=>expect(saveDay).toHaveBeenCalledTimes(2));
+ const saved=saveDay.mock.calls[1][1];
+ expect(saved).toEqual(saveDay.mock.calls[0][1]);
+ expect(saved.budget.entries).toEqual([{
+  localId:base.localId,placeId:base.placeId,name:base.name,budgetAmount:"0",budgetCurrency:"JPY",
+  priceLevel:null,priceRange:null,customBudget:null,
+ }]);
+ rerender(<PlanDetails section="budget" day={{...day,blocks:saved}} details={details} saveDay={saveDay} saveDetails={saveDetails}/>);
+ fireEvent.click(save);
+ await waitFor(()=>expect(saveDay).toHaveBeenCalledTimes(3));
+ expect(saveDay.mock.calls[2][1].budget.entries).toEqual(saved.budget.entries);
+});

@@ -72,7 +72,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { logisticsKeys?:import('../application/phase1/runs').LogisticsKeys; hosting?:boolean; participation?:boolean; guidePlanWriter?:boolean; trips?:boolean; explore?:boolean; saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { logisticsKeys?:import('../application/phase1/runs').LogisticsKeys; hosting?:boolean; participation?:boolean; guidePlanWriter?:boolean; guideStandaloneExpenses?:boolean; trips?:boolean; explore?:boolean; saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -130,7 +130,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   const books=options.bookCatalog??new BookCatalog({apiKey:process.env.GOOGLE_BOOKS_API_KEY,secret:config.secret});
   const movies=options.movieCatalog??new MovieCatalog({accessToken:process.env.TMDB_ACCESS_TOKEN,apiKey:process.env.TMDB_API_KEY,authorize:a=>authorizeOperation(pool,a,'entities:resolve',a.accountId)});
   const connectionsEnabled=options.accessRehearsal===true && options.connections===true;
-  setupExplorersRecommendationRoutes(app, pool, auth, config,books,new BookCoverImportService(pool,new MediaService(pool,options.mediaStorage),options.bookCoverFetcher),movies,new MovieMediaImportService(pool,new MediaService(pool,options.mediaStorage),options.movieImageFetcher),instrument?.routerFactory,connectionsEnabled);
+  setupExplorersRecommendationRoutes(app, pool, auth, config,books,new BookCoverImportService(pool,new MediaService(pool,options.mediaStorage),options.bookCoverFetcher),movies,new MovieMediaImportService(pool,new MediaService(pool,options.mediaStorage),options.movieImageFetcher),instrument?.routerFactory,connectionsEnabled,options.guideStandaloneExpenses===true);
   const appSourceChoices=appSourceChoiceSchema.array().parse(options.appEnrichmentChoices??[]);
   setupExplorersAppEnrichmentRoutes(app, pool, auth, config, appSourceChoices.map(choice=>choice.identity), instrument?.routerFactory,appSourceChoices);
   setupExplorersCatalogRoutes(app,pool,auth,config,books,movies,options.linkPreviewService??createLinkPreviewService(pool,options.mediaStorage),options.accessRehearsal===true && options.experienceCatalog===true);
@@ -187,8 +187,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
 
   const participationEnabled=(hostingEnabled||options.trips===true&&options.accessRehearsal===true)&&options.participation===true;
   setupExplore(app,pool,options.accessRehearsal===true&&options.explore===true);
-  setupTrips(app,pool,auth,config,options.accessRehearsal===true&&options.trips===true);
-  setupPlanWriter(app,pool,auth,config,options.accessRehearsal===true&&options.guidePlanWriter===true);
+  setupTrips(app,pool,auth,config,options.accessRehearsal===true&&options.trips===true,options.guideStandaloneExpenses===true);
+  setupPlanWriter(app,pool,auth,config,options.accessRehearsal===true&&options.guidePlanWriter===true,options.guideStandaloneExpenses===true);
   setupTimeline(app,pool,auth,participationEnabled,options.sharing);
   setupCommitments(app,pool,auth,config,participationEnabled,options.logisticsKeys);
   setupParticipation(app,pool,auth,config,participationEnabled,options.logisticsKeys);

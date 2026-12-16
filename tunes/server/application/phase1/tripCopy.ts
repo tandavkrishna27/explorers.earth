@@ -233,7 +233,7 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
       stays:blocks.stay.accommodations.map(stay=>({name:stay.name})),
       activities:blocks.activities.activities.map(activity=>({name:activity.name})),
       transport:blocks.transport.segments.filter(leg=>available.has(leg.fromLocalId)&&available.has(leg.toLocalId)),
-      budget:blocks.budget.entries.filter(entry=>available.has(entry.localId)),
+      budget:[...blocks.budget.entries.filter(entry=>available.has(entry.localId)),...(blocks.budget.standalone??[])],
       packingList:blocks.packingList.items.map(item=>item.label),preTasks:blocks.preTasks.items.map(item=>item.label)});
   }
   const {rows:[current]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
@@ -287,7 +287,7 @@ export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:str
         budgetTier:details?.budget_tier??null,
         budgetType:details?.budget_type??null,
         budgetCurrency:details?.budget_currency??null,
-        estimatedBudget:trip.estimatedBudgetText==null?null:amountText(trip.estimatedBudgetText),
+        estimatedBudget:trip.estimatedBudgetText==null?null:amountText(trip.estimatedBudgetText,details?.budget_currency),
         bestTimeToVisit:details?.best_time_to_visit??null,
         categories:details?.categories??[],
         tags:details?.tags??[],

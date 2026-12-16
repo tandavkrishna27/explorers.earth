@@ -67,6 +67,8 @@ test("[X11] keep the latest public profile suggestions after a delayed response"
     await stale;
     await expect(page.getByRole("button",{name:/Alex Explorer · @/})).toHaveCount(0);
     await search.fill("Explorer");
+    await expect(page.getByRole("button",{name:/Explorer · @/})).toHaveCount(4);
+    await page.getByRole("button",{name:"More profiles",exact:true}).click();
     await expect(page.getByRole("button",{name:/Explorer · @/})).toHaveCount(6);
     const otherHandle=accounts.other.handle;
     const linked=await other.request.get(base+"/me");
@@ -74,6 +76,9 @@ test("[X11] keep the latest public profile suggestions after a delayed response"
     const changed=await other.request.patch(base+"/account",{headers:{Origin:origin,"X-Expected-Profile":account.id},
       data:{expectedRevision:account.revision,publicProfile:false}});
     expect(changed.ok()).toBe(true);
+    await page.getByRole("button",{name:"Preview Alex Explorer",exact:true}).click();
+    await expect(page.getByRole("button",{name:/Alex Explorer · @/})).toHaveCount(0);
+    await expect(page.getByRole("region",{name:"Public profile preview"})).toHaveCount(0);
     await search.fill("Alex Explorer");
     await expect(page.getByText("No public profiles match.")).toBeVisible();
     await expect(page.getByRole("button",{name:"Alex Explorer · @"+otherHandle})).toHaveCount(0);

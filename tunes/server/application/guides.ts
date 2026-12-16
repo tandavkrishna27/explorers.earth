@@ -42,7 +42,7 @@ export const emptyGuideDetails={
     };
 
 export class GuideService {
- constructor(private readonly db:Pool) {}
+ constructor(private readonly db:Pool,private readonly guideStandaloneExpenses=false) {}
 
  private async authorized<T>(actor:Actor,operation:string,work:()=>Promise<T>):Promise<T> {
   await authorizeOperation(this.db,actor,operation,actor?.accountId);
@@ -138,7 +138,7 @@ export class GuideService {
    parseContent(contentIdSchema,collectionId);
    const command=parseContent(createGuideSectionSchema,input);
    await this.transaction((client)=>createGuideSection(client,collectionId,actor.accountId,command.revision,
-    {title:command.title,description:command.description,blocks:command.blocks,position:command.position}));
+    {title:command.title,description:command.description,blocks:command.blocks,position:command.position},this.guideStandaloneExpenses));
    // The new section is the one the caller did not already have. Returning the aggregate
    // alone keeps every guide command's envelope identical, and the caller identifies the
    // addition by difference rather than trusting a second field to agree with it.
@@ -158,7 +158,7 @@ export class GuideService {
    parseContent(contentIdSchema,collectionId);parseContent(contentIdSchema,sectionId);
    const command=parseContent(writeGuideSectionSchema,input);
    await this.transaction((client)=>updateGuideSection(client,collectionId,actor.accountId,command.revision,sectionId,
-    {title:command.title,description:command.description,blocks:command.blocks}));
+    {title:command.title,description:command.description,blocks:command.blocks},this.guideStandaloneExpenses));
    return this.getAggregate(actor,collectionId);
   });
  }

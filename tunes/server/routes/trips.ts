@@ -14,7 +14,7 @@ import {requestIdFor} from "../http/requestId";
 import {sendActorError} from "../middleware/explorersPrincipal";
 import {requireViewer} from "../middleware/viewer";
 
-export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean){
+export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean,allowStandaloneExpenses=false){
   const limit=rateLimit({windowMs:60000,limit:30,standardHeaders:"draft-7",legacyHeaders:false});
   const readLimit=rateLimit({windowMs:60000,limit:90,standardHeaders:"draft-7",legacyHeaders:false});
   const params=z.strictObject({id:z.uuid().toLowerCase()});
@@ -107,7 +107,7 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
   }));
   app.put("/api/explorers/v1/trips/:id/days/:dayId/blocks",limit,phase1Command({
     pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:tripBlocksInput,
-    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId,allowStandaloneExpenses)
   }));
   app.patch("/api/explorers/v1/trips/targets/:id/participation",limit,phase1Command({
     pool,auth,config,enabled,params,body:tripParticipationInput,

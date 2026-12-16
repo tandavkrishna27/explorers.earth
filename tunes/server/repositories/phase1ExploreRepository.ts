@@ -155,14 +155,21 @@ export async function readExploreDetail(pool:Pick<Pool,"query">,targetId:string,
   };
 }
 
-export async function readExploreProfiles(pool:Pick<Pool,"query">,query:string){
+export async function readExploreProfileById(pool:Pick<Pool,"query">,id:string){
+  const {rows:[row]}=await pool.query("SELECT a.id,a.handle,coalesce(a.display_name,a.handle) AS name FROM creator_accounts a "+
+    "WHERE a.id=$1 AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND a.handle IS NOT NULL "+
+    "AND (public.phase1_policy('profile',a.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",[id]);
+  return {profiles:row?[row]:[],nextOffset:null};
+}
+
+export async function readExploreProfiles(pool:Pick<Pool,"query">,query:string,offset=0){
   const {rows}=await pool.query(
     "SELECT a.id AS id,a.handle,coalesce(a.display_name,a.handle) AS name "+
     "FROM creator_accounts a WHERE a.status='active' AND a.onboarding_status='complete' AND a.public_profile "+
     "AND a.handle IS NOT NULL AND (public.phase1_policy('profile',a.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean "+
     "AND (strpos(a.handle_key,lower($1))>0 OR strpos(lower(coalesce(a.display_name,'')),lower($1))>0) "+
-    "ORDER BY (a.handle_key=lower($1)) DESC,(lower(a.display_name)=lower($1)) DESC NULLS LAST,a.handle_key LIMIT 10",[query]);
-  return {profiles:rows};
+    "ORDER BY (a.handle_key=lower($1)) DESC,(lower(a.display_name)=lower($1)) DESC NULLS LAST,a.handle_key LIMIT $2",[query,offset+5]);
+  return {profiles:rows.slice(0,offset+4),nextOffset:rows.length>offset+4&&offset<100?offset+4:null,refine:rows.length>offset+4&&offset>=100};
 }
 
 export async function searchTripRecommendations(pool:Pick<Pool,"query">,query:string,savedBy?:string){

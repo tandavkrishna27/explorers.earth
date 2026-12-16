@@ -82,10 +82,7 @@ export function GuideEditingProvider({observation, list, reload, children}: {
     // Blocks the caller did not mention keep their current value rather than becoming
     // empty, so an editor that only knows about Stay cannot clear the Timeline.
     const mapped = toGuideSection(existing);
-    await GuidesClient.writeSection(intent, sectionId, {
-     title: save.title,
-     description: save.description,
-     blocks: toCanonicalSectionBlocks({
+    const blocks = toCanonicalSectionBlocks({
       Timeline: (save.Timeline ?? mapped.Timeline) as never,
       Transport: (save.Transport ?? mapped.Transport) as never,
       Stay: (save.Stay ?? mapped.Stay) as never,
@@ -96,8 +93,9 @@ export function GuideEditingProvider({observation, list, reload, children}: {
       Pre_Tasks: (save.Pre_Tasks ?? mapped.Pre_Tasks) as never,
       Section_tags: (save.Section_tags ?? mapped.Section_tags) as never,
       Items: mapped.Items,
-     }),
     });
+    if (existing.blocks.budget.standalone) blocks.budget.standalone = existing.blocks.budget.standalone;
+    await GuidesClient.writeSection(intent, sectionId, {title: save.title, description: save.description, blocks});
     reload();
    },
    addSection: async (save, position) => {

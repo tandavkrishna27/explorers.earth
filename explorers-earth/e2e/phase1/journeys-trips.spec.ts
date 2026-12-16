@@ -111,3 +111,125 @@ test("[T08] create and time a private Trip departure",async({session})=>{
   const exported=await (await owner.request.get(base+"/collections/"+exportedId+"/guide/plan")).json();
   expect(exported.plan.sectionCount).toBe(60);
 });
+
+
+test("[T09] scope invited Trip editing and preserve separate lesson attendance", async ({ accounts, mail, session }) => {
+  const lessonTargetId = accounts.lessonTargetId;
+  expect(lessonTargetId, "Published hosted lesson fixture").toBeTruthy();
+
+  const owner = await session("owner");
+  const friend = await session("other");
+  const ownerPage = await owner.newPage();
+  const friendPage = await friend.newPage();
+  const tripsPath = "/recommendations/guides/trips";
+
+  async function createTrip(title: string, date: string) {
+    await ownerPage.goto(tripsPath);
+    await ownerPage.getByLabel("Trip title").fill(title);
+    await ownerPage.getByLabel("Start date").fill(date);
+    await ownerPage.getByLabel("End date").fill(date);
+    await ownerPage.getByLabel("Time zone").fill("Asia/Makassar");
+    await ownerPage.getByRole("button", { name: "Create trip", exact: true }).click();
+    await expect(ownerPage.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    return ownerPage.url();
+  }
+
+  const february = await createTrip("February Bali departure", "2035-02-10");
+  const january = await createTrip("January Bali departure", "2035-01-10");
+  await ownerPage.getByRole("button", { name: "Edit schedule" }).click();
+  await ownerPage.getByLabel("Departure time (optional)").fill("06:00");
+  await ownerPage.getByRole("button", { name: "Save schedule" }).click();
+  await expect(ownerPage.locator("time").first()).toHaveAttribute("datetime", /^2035-01-09T22:00:00/);
+
+  await ownerPage.getByRole("button", { name: "Share", exact: true }).click();
+  await ownerPage.getByLabel("Audience", { exact: true }).selectOption("invited");
+  await ownerPage.getByRole("button", { name: "Save audience" }).click();
+  await expect(ownerPage.getByRole("button", { name: "Manage invitations" })).toBeVisible();
+  await ownerPage.getByLabel("Email address").fill(accounts.other.userId + "@example.invalid");
+  await ownerPage.getByLabel("Invitation role").selectOption("editor");
+  await ownerPage.getByRole("button", { name: "Invite by email" }).click();
+  await expect(ownerPage.getByText(/editor · pending/)).toBeVisible();
+  const editorInvite = (await mail()).pending.find(invite => invite.role === "editor");
+  expect(editorInvite).toBeDefined();
+
+  await friendPage.goto("/recommendations/invite#" + editorInvite!.token);
+  await expect(friendPage.getByRole("heading", { name: "January Bali departure" })).toBeVisible();
+  await expect(friendPage.getByText(/invited as an editor/)).toBeVisible();
+  await friendPage.getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(friendPage.getByRole("button", { name: "Give up editor access" })).toBeVisible();
+
+  await friendPage.getByRole("link", { name: "Edit Trip itinerary" }).click();
+  await expect(friendPage).toHaveURL(january);
+  await expect(friendPage.getByRole("heading", { name: "January Bali departure", exact: true })).toBeVisible();
+  await expect(friendPage.getByRole("region", { name: "Trip management" })).toHaveCount(0);
+  const day = friendPage.getByRole("listitem").filter({ has: friendPage.getByRole("heading", { name: "Day 1", exact: true }) });
+  await day.getByRole("button", { name: "Edit day", exact: true }).click();
+  await day.getByLabel("Day title").fill("January reef walk");
+  await day.getByLabel("Day notes").fill("Meet at the jetty");
+  await day.getByRole("button", { name: "Save day", exact: true }).click();
+  await expect(friendPage).toHaveURL(january);
+  await expect(friendPage.getByRole("heading", { name: "January reef walk" })).toBeVisible();
+
+  await friendPage.goto(february);
+  await expect(friendPage.getByRole("alert")).toHaveText("Couldn’t load or save this trip. Check access and try again.");
+  await expect(friendPage.getByRole("button", { name: "Edit day", exact: true })).toHaveCount(0);
+  const februaryPage = await owner.newPage();
+  await februaryPage.goto(february);
+  await expect(februaryPage.getByRole("heading", { name: "Day 1", exact: true })).toBeVisible();
+  await expect(februaryPage.getByRole("region", { name: "Trip management" })).toBeVisible();
+
+  await ownerPage.reload();
+  await expect(ownerPage.getByRole("heading", { name: "January reef walk" })).toBeVisible();
+  await expect(ownerPage.getByText("Meet at the jetty", { exact: true })).toBeVisible();
+  await expect(ownerPage.getByRole("button", { name: "Overview" })).toHaveAttribute("aria-pressed", "true");
+  await ownerPage.getByRole("button", { name: "Share", exact: true }).click();
+  await ownerPage.getByRole("button", { name: "Manage invitations" }).click();
+  await expect(ownerPage.getByText(/editor · accepted/)).toBeVisible();
+  await ownerPage.getByRole("button", { name: "Manage", exact: true }).click();
+  await expect(ownerPage.getByRole("button", { name: "Cancel trip" })).toBeVisible();
+  await ownerPage.getByRole("button", { name: "Manage people" }).click();
+  const roster = ownerPage.getByRole("region", { name: "Participant roster" });
+  await expect(roster.getByText("No participants yet.")).toBeVisible();
+
+  await ownerPage.getByRole("button", { name: "Share", exact: true }).click();
+  await ownerPage.getByLabel("Audience", { exact: true }).selectOption("public");
+  await ownerPage.getByRole("button", { name: "Save audience" }).click();
+  const tripLink = ownerPage.getByRole("link", { name: "Open public Trip" });
+  await expect(tripLink).toBeVisible();
+  const publicTripPath = await tripLink.getAttribute("href");
+  await ownerPage.getByRole("button", { name: "Manage people" }).click();
+  await ownerPage.getByRole("combobox", { name: "Participation", exact: true }).selectOption("instant");
+  await ownerPage.getByLabel("Capacity", { exact: true }).fill("4");
+  const participationSaved = ownerPage.waitForResponse(response =>
+    response.url().endsWith("/participation") && response.request().method() === "PATCH");
+  await ownerPage.getByRole("button", { name: "Save participation" }).click();
+  expect((await participationSaved).ok()).toBe(true);
+
+  const lesson = await friend.request.get(base + "/public/hosted/" + lessonTargetId);
+  expect(lesson.ok(), "Published hosted lesson response").toBe(true);
+  expect(await lesson.json()).toMatchObject({ title: "Sunrise surf lesson", host: { handle: accounts.owner.handle } });
+  const lessonPage = await friend.newPage();
+  await lessonPage.goto("/" + accounts.owner.handle + "/experiences/hosted/" + lessonTargetId);
+  await expect(lessonPage.getByRole("heading", { name: "Sunrise surf lesson" })).toBeVisible();
+  await friendPage.goto(publicTripPath!);
+  await expect(friendPage.getByRole("heading", { name: "January Bali departure" })).toBeVisible();
+  for (const page of [friendPage, lessonPage]) {
+    const participation = page.getByRole("region", { name: "Participation" });
+    await participation.getByRole("button", { name: "Join", exact: true }).click();
+    await participation.getByRole("button", { name: "Confirm join" }).click();
+    await expect(participation.getByRole("status")).toHaveText("You’re going.");
+  }
+
+  await ownerPage.reload();
+  await ownerPage.getByRole("button", { name: "Manage people" }).click();
+  await expect(roster.getByText("confirmed", { exact: true })).toBeVisible();
+  const tripParticipation = friendPage.getByRole("region", { name: "Participation" });
+  await tripParticipation.getByRole("button", { name: "Withdraw", exact: true }).click();
+  await tripParticipation.getByRole("button", { name: "Confirm withdraw" }).click();
+  await expect(tripParticipation.getByRole("status")).toHaveText("You withdrew.");
+  await lessonPage.reload();
+  await expect(lessonPage.getByRole("region", { name: "Participation" }).getByRole("status")).toHaveText("You’re going.");
+  await ownerPage.reload();
+  await ownerPage.getByRole("button", { name: "Manage people" }).click();
+  await expect(roster.getByText("withdrawn", { exact: true })).toBeVisible();
+});

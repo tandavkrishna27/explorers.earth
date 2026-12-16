@@ -109,11 +109,12 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const add = (sectionId: string) => (item: GuideDayItemInput) => void plan.addItem(sectionId, item);
  const filled = {
   stay: g.sections.some((s) => s.blocks.stay.accommodations.length > 0), transport: g.sections.some((s) => s.blocks.transport.segments.length > 0),
-  budget: g.sections.some((s) => s.blocks.budget.entries.length > 0), tips: g.details.tipsNotes != null,
+  budget: g.sections.some((s) => s.blocks.budget.entries.length > 0 || !!s.blocks.budget.standalone?.length), tips: g.details.tipsNotes != null,
  };
  // WP11 (mocks v3): a sample guide keeps reorder but shows no Add, day/item menus, My lists or sharing.
  const sample = useSampleState(guide);
- const readOnly = sample.isSample || plan.incomplete;
+ const isVersionedPlan = g.sections.some(day=>String(day.blocks.version)==='guide-section-blocks/v3');
+ const readOnly = sample.isSample || plan.incomplete || isVersionedPlan;
  const {replace} = plan;
  const collectionId = initial.collectionId;
  const reread = useCallback(() => void GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
@@ -203,9 +204,10 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     ))}
    </div>
    <div hidden={tab !== 'plan'}>
+    {isVersionedPlan && <p role="status">{t("dashboard.guides.versionedPlanReadOnly",{defaultValue:"This Guide plan is read-only."})}</p>}
     <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} /></div>
     <DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected} onAddDay={readOnly ? undefined : () => void plan.addDay()}
-     onDropItem={(from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />
+     onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />
     <div className="mt-4 flex flex-col gap-6 md:flex-row">
      <div className="min-w-0 flex-1">
       {section === 'itinerary' ? (
@@ -218,7 +220,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         onDeleteDay={(id) => void plan.deleteDay(id)} onMoveDay={(id, to, from) => void plan.moveDay(id, to, from)} />
       ) : (
        <PlanDetails key={section+selected} section={section} day={g.sections.find(day=>day.id===selected)}
-        details={g.details} readOnly={readOnly} saveDay={(id,blocks)=>blocks.version==="guide-section-blocks/v2"?plan.saveSectionBlocks(id,blocks):Promise.resolve(false)} saveDetails={plan.saveDetails}/>
+        details={g.details} readOnly={readOnly} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={(id,blocks)=>blocks.version==="guide-section-blocks/v2"?plan.saveSectionBlocks(id,blocks):Promise.resolve(false)} saveDetails={plan.saveDetails}/>
       )}
       {!readOnly && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
        {t('dashboard.wp9.addDay', {defaultValue: '+ Add day'})}</button>}

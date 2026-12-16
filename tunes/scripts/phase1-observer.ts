@@ -154,23 +154,23 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
     // Enable policy enforcement only in the disposable privacy clones, before the
     // first publisher exists. The runtime login cannot change this switch.
-    const sharing=['G02','A04','A05','A06','T02','T08'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
+    const sharing=['G02','A04','A05','A06','T02','T08','T09'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
-    const hosting=['E03','E04','E05','E06','E07'].includes(entry.id);
+    const hosting=['E03','E04','E05','E06','E07','T09'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
     const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
-    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X18","X20","X22","X25","X26","X27"].includes(entry.id);
+    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X18","X19","X20","X22","X25","X26","X27"].includes(entry.id);
     const saved=["R06","R07","R08","G03","G07","X01","X18","X22"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
-    const accessRehearsal=subjects||['T01','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
+    const accessRehearsal=subjects||['T01','T04','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
     if(subjects){
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T08"].includes(entry.id),guidePlanWriter:["T01","T02","T08"].includes(entry.id),trips:entry.id==="T08",explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T08","T09"].includes(entry.id),guideStandaloneExpenses:entry.id==="T04",guidePlanWriter:["T01","T02","T04","T08","T09"].includes(entry.id),trips:["T08","T09"].includes(entry.id),explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){
@@ -187,7 +187,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       const {rows:[entity]}=await db.query(
         "INSERT INTO entities(kind,title,origin) VALUES('book','Explore reading fixture','manual') RETURNING id");
       const authors=[owner,other];
-      if(["X11","X18"].includes(entry.id))for(const name of ["Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"]){
+      if(["X11","X18","X19"].includes(entry.id))for(const name of ["Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"]){
         authors.push(await onboard(db,composed,config,api,origin,name));
       }
       const names=["Maya Explorer","Alex Explorer","Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"];
@@ -249,6 +249,28 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
           "WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=$1 OR recommendation_id=$2)",[collection.id,rec.id]);
       }
+    }
+    let lessonTargetId:string|undefined;
+    if(entry.id==="T09"){
+      await db.query("ALTER TABLE account_category_settings DROP CONSTRAINT experience_setting_hidden");
+      await db.query("UPDATE creator_accounts SET public_profile=true WHERE id=$1",[owner.accountId]);
+      await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category IN ('experiences','guides')",[owner.accountId]);
+      const create=async(path:string,body:unknown)=>{
+        const response=await fetch(api+"/"+path,{method:"POST",headers:{Origin:origin,Cookie:owner.cookie,
+          "Idempotency-Key":randomUUID(),"Content-Type":"application/json"},body:JSON.stringify(body)});
+        if(!response.ok)throw Error("Trip fixture command failed with "+response.status);
+        return response.json();
+      };
+      const {offeringId}=await create("offerings",{title:"Sunrise surf lesson",family:"outdoor"});
+      await db.query("UPDATE resource_access SET audience='public',published_at=now(),revision=revision+1 "+
+        "WHERE target_id IN (SELECT id FROM content_targets WHERE profile_id=$1 OR offering_id=$2)",[owner.accountId,offeringId]);
+      const at=(time:string)=>({date:"2035-01-10",time,zone:"Asia/Makassar"});
+      const {targetId}=await create("offerings/"+offeringId+"/runs",{
+        mode:"cohort",start:at("06:00"),end:at("10:00"),logistics:{meeting:"Fixture meeting"},sessions:[],
+      });
+      lessonTargetId=targetId;
+      await db.query("UPDATE resource_access SET audience='public',published_at=now(),revision=revision+1 WHERE target_id=$1",[targetId]);
+      await db.query("UPDATE participation_targets SET capacity=4,mode='instant' WHERE target_id=$1",[targetId]);
     }
     if(entry.id==="T08"){
       const {rows:[list]}=await db.query(
@@ -316,7 +338,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       return {owner,other,callbackCode:visitor.code};
     }
     if (!sharing) read=()=>snapshot(db,owner.accountId,entry.id);
-    return {owner,other};
+    return {owner,other,lessonTargetId};
   }
 
   // This private socket is never proxied or reachable through the product API.

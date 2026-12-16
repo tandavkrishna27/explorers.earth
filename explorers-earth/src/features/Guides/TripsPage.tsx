@@ -460,7 +460,7 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
   function withItems(items:GuidePlanSection["blocks"]["items"]){
     const ids=new Set([...items,...day.blocks.stay.accommodations,...day.blocks.activities.activities,
       ...day.blocks.packingList.items,...day.blocks.preTasks.items].map(item=>item.localId));
-    void saveDay(day.id,{...day.blocks,items,budget:{entries:day.blocks.budget.entries.filter(row=>ids.has(row.localId))},
+    void saveDay(day.id,{...day.blocks,items,budget:{...day.blocks.budget,entries:day.blocks.budget.entries.filter(row=>ids.has(row.localId))},
       transport:{segments:day.blocks.transport.segments.filter(leg=>ids.has(leg.fromLocalId)&&ids.has(leg.toLocalId))}});
   }
   return <details className="mt-3">
@@ -567,7 +567,7 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
           <button disabled={saving}>Add</button>
         </form>
       </section>)}
-      {panel!=="itinerary"&&panel!=="checklists"&&<PlanDetails section={panel} day={day} saveDay={saveDay}/>}
+      {panel!=="itinerary"&&panel!=="checklists"&&<PlanDetails section={panel} day={day} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==="true"} saveDay={saveDay}/>}
     </div>
   </details>;
 }

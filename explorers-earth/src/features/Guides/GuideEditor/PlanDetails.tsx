@@ -1,6 +1,7 @@
+import {isKnownCurrency} from "../../../../../tunes/shared/currency";
 import {sumCosts} from "../../../../../tunes/shared/phase1/planBudget";
-import {useState,type FormEvent} from "react";
-import {guideReadableBlocksSchema,travelModeSchema,type GuideCollectionDetails,type GuideDayPlace,type GuidePlanSection} from "../../../../../tunes/shared/explorersGuideContract";
+import {useRef,useState,type FormEvent} from "react";
+import {guideBudgetTierSchema,guideCollectionDetailsSchema,guideReadableBlocksSchema,guideStandaloneExpenseSchema,travelModeSchema,type GuideStandaloneExpense,type GuideCollectionDetails,type GuideDayPlace,type GuidePlanSection} from "../../../../../tunes/shared/explorersGuideContract";
 import type {PlanSection} from "./PlanChips";
 
 type Props={
@@ -8,11 +9,13 @@ type Props={
  day?:Pick<GuidePlanSection,"id"|"blocks"|"title">;
  details?:GuideCollectionDetails;
  readOnly?:boolean;
+ allowStandaloneExpenses?:boolean;
  saveDay:(id:string,blocks:GuidePlanSection["blocks"])=>Promise<boolean>;
  saveDetails?:(details:GuideCollectionDetails)=>Promise<boolean>;
 };
 const control="min-h-[40px] rounded-md border border-dashboard bg-transparent px-2 py-1";
 const button="min-h-[40px] rounded-md border border-dashboard px-3 text-sm";
+const budgetTierNames={backpacker:"Backpacker",budget:"Budget","mid-range":"Mid-range",luxury:"Luxury","ultra-luxury":"Ultra-luxury"};
 const emptyBudget={priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null};
 
 function nameOf(item:GuidePlanSection["blocks"]["items"][number]){
@@ -28,15 +31,17 @@ function plainAdvice(value:unknown):string {
  return "";
 }
 
-export default function PlanDetails({section,day,details,readOnly,saveDay,saveDetails}:Props){
+export default function PlanDetails({section,day,details,readOnly,allowStandaloneExpenses=true,saveDay,saveDetails}:Props){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
+ const pendingExpenseId=useRef<string|null>(null);
  const blocks=day?.blocks;
  const items=blocks?.items.filter(item=>item.kind!=="note")??[];
  const stays=blocks?.stay.accommodations??[];
  const charges=[...items.map(item=>({localId:item.localId,name:nameOf(item),placeId:item.kind==="place"?item.place.placeId:null})),
   ...stays.map(place=>({localId:place.localId,name:place.name,placeId:place.placeId}))].filter(item=>item.placeId);
- const entries=(blocks?.budget.entries??[]).map(entry=>({amount:entry.budgetAmount,currency:entry.budgetCurrency}));
+ const standalone=blocks?.budget.standalone??[];
+ const entries=[...(blocks?.budget.entries??[]),...standalone].map(entry=>({amount:entry.budgetAmount,currency:entry.budgetCurrency}));
  const supported=entries.filter(entry=>{
   try {sumCosts([entry]);return true;} catch {return false;}
  });
@@ -44,22 +49,24 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
  const stopIds=items.map(item=>item.localId);
  const lookup=new Map([...items.map(item=>[item.localId,nameOf(item)] as const),...stays.map(place=>[place.localId,place.name] as const)]);
  const run=async(work:()=>Promise<boolean>)=>{
-  if(readOnly||busy) return;
+  if(readOnly||busy) return false;
   setBusy(true);
   setMessage("");
   try {
-   if(!await work()) setMessage("Unable to save. Your edits are still here.");
+   if(await work()) return true;
+   setMessage("Unable to save. Your edits are still here.");
   } catch {
    setMessage("Unable to save. Your edits are still here.");
   } finally {setBusy(false);}
+  return false;
  };
  const update=(next:unknown)=>{
   const checked=guideReadableBlocksSchema.safeParse(next);
   if(!day||!checked.success){
    setMessage(checked.success?"Choose a day first.":checked.error.issues[0]?.message??"Check your entries.");
-   return;
+   return Promise.resolve(false);
   }
-  void run(()=>saveDay(day.id,checked.data));
+  return run(()=>saveDay(day.id,checked.data));
  };
  const submit=(event:FormEvent<HTMLFormElement>,apply:(data:FormData)=>void)=>{
   event.preventDefault();
@@ -67,6 +74,38 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
  };
  const read=(data:FormData,key:string)=>String(data.get(key)??"").trim();
  const number=(data:FormData,key:string)=>read(data,key)===""?null:Number(read(data,key));
+ const saveExpense=async(event:FormEvent<HTMLFormElement>,expense?:GuideStandaloneExpense)=>{
+  event.preventDefault();
+  if(!blocks||busy||readOnly||!allowStandaloneExpenses) return;
+  const form=event.currentTarget;
+  const data=new FormData(form);
+  const amount=read(data,"amount");
+  const localId=expense?.localId??(pendingExpenseId.current??=crypto.randomUUID());
+  const result=guideStandaloneExpenseSchema.safeParse({
+   localId,name:read(data,"name"),budgetAmount:amount||null,
+   budgetCurrency:amount?read(data,"currency").toUpperCase()||null:null,
+  });
+  if(!result.success){
+   setMessage(result.error.issues[0]?.message??"Check your entries.");
+   return;
+  }
+  const next=standalone.some(prior=>prior.localId===localId)
+   ?standalone.map(prior=>prior.localId===localId?result.data:prior)
+   :[...standalone,result.data];
+  if(await update({...blocks,budget:{...blocks.budget,standalone:next}})&&!expense){
+   pendingExpenseId.current=null;
+   form.reset();
+  }
+ };
+ const expenseForm=(expense?:GuideStandaloneExpense)=><form key={expense?"expense-"+expense.localId:"new-expense"}
+  className="flex flex-wrap items-end gap-2" onSubmit={event=>void saveExpense(event,expense)}>
+  <label className="grid">{expense?expense.name+" name":"Expense name"} <input required name="name" maxLength={500} defaultValue={expense?.name??""} className={control}/></label>
+  <label className="grid">{expense?expense.name+" amount":"Expense amount"} <input name="amount" inputMode="decimal" defaultValue={expense?.budgetAmount??""} className={control}/></label>
+  <label className="grid">{expense?expense.name+" currency":"Expense currency"} <input name="currency" maxLength={3} defaultValue={expense?.budgetCurrency??""} className={control}/></label>
+  <button className={button}>{expense?"Save expense":"Add expense"}</button>
+  {expense&&blocks&&<button type="button" className={button} aria-label={"Remove expense "+expense.name}
+   onClick={()=>void update({...blocks,budget:{...blocks.budget,standalone:standalone.filter(prior=>prior.localId!==expense.localId)}})}>Remove expense</button>}
+ </form>;
  const title={stay:"Stay",transport:"Transport",budget:"Budget",tips:"Tips"}[section];
 
  return <section aria-label={title} className="space-y-4 rounded-xl border border-dashboard p-4">
@@ -127,13 +166,29 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
    {section==="budget"&&<>
     {supported.length<entries.length&&<p role="status">Check legacy currency amounts before including them in a subtotal.</p>}
     {Object.keys(totals).length>0&&<p>Day subtotal · {Object.entries(totals).map(([code,amount])=>code+" "+amount).join(" · ")}</p>}
-    {details&&saveDetails&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>void run(()=>saveDetails({...details,
-     estimatedBudget:read(data,"estimate")||null,budgetCurrency:read(data,"currency").toUpperCase()||null,
-     budgetType:(read(data,"basis")||null) as GuideCollectionDetails["budgetType"]})))}>
+    {details&&saveDetails&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>{
+     const estimatedBudget=read(data,"estimate")||null;
+     const budgetCurrency=estimatedBudget?read(data,"currency").toUpperCase()||null:null;
+     const next=guideCollectionDetailsSchema.safeParse({...details,estimatedBudget,budgetCurrency,
+      budgetType:estimatedBudget?read(data,"basis")||null:null,budgetTier:read(data,"tier")||null});
+     if(!next.success){
+      setMessage(next.error.issues[0]?.message??"Check your estimate.");
+      return;
+     }
+     if(budgetCurrency&&!isKnownCurrency(budgetCurrency)){
+      setMessage("Enter a supported currency.");
+      return;
+     }
+     void run(()=>saveDetails(next.data));
+    })}>
      <label className="grid">Guide estimate <input name="estimate" inputMode="decimal" defaultValue={details.estimatedBudget??""} className={control}/></label>
      <label className="grid">Estimate currency <input name="currency" maxLength={3} defaultValue={details.budgetCurrency??""} className={control}/></label>
      <label className="grid">Estimate basis <select name="basis" defaultValue={details.budgetType??""} className={control}>
       <option value="">Unspecified</option><option value="total">Whole plan</option><option value="per-person">Per person</option>
+     </select></label>
+     <label className="grid">Budget tier <select name="tier" defaultValue={details.budgetTier??""} className={control}>
+      <option value="">Unspecified</option>{guideBudgetTierSchema.options.map(tier=>
+       <option key={tier} value={tier}>{budgetTierNames[tier]}</option>)}
      </select></label>
      <button className={button}>Save estimate</button>
     </form>}
@@ -142,8 +197,12 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
      return <form key={charge.localId} className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>{
       const amount=read(data,"amount");
       const cost={...emptyBudget,...existing,localId:charge.localId,placeId:charge.placeId!,name:charge.name,
-       budgetAmount:amount||null,budgetCurrency:amount?read(data,"currency").toUpperCase():null};
-      update({...blocks,budget:{entries:[...blocks.budget.entries.filter(entry=>entry.localId!==cost.localId),cost]}});
+       budgetAmount:amount||null,budgetCurrency:amount?read(data,"currency").toUpperCase()||null:null};
+      if(cost.budgetCurrency&&!isKnownCurrency(cost.budgetCurrency)){
+       setMessage("Enter a supported currency.");
+       return;
+      }
+      void update({...blocks,budget:{...blocks.budget,entries:[...blocks.budget.entries.filter(entry=>entry.localId!==cost.localId),cost]}});
      })}>
       <label className="grid">{charge.name} amount <input name="amount" inputMode="decimal" defaultValue={existing?.budgetAmount??""} className={control}/></label>
       <label className="grid">{charge.name} currency <input name="currency" maxLength={3} defaultValue={existing?.budgetCurrency??""} className={control}/></label>
@@ -151,6 +210,8 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
      </form>;
     })}
    </>}
+   {section==="budget"&&blocks&&<>{allowStandaloneExpenses? <>{standalone.map(expenseForm)}{expenseForm()}</> :
+      standalone.map(expense=><p key={expense.localId}>{expense.name} · {expense.budgetAmount===null?"Amount unknown":expense.budgetCurrency+" "+expense.budgetAmount}</p>)}</>}
    {section==="tips"&&<>
     {details&&saveDetails&&<form onSubmit={e=>submit(e,data=>{
      const advice=read(data,"advice");

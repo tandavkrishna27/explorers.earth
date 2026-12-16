@@ -4,7 +4,7 @@ import type {Pool} from "pg";
 import {z} from "zod";
 import {exploreBounds,exploreCategory,exploreQuery} from "../../shared/phase1/explore";
 import {requestIdFor} from "../http/requestId";
-import {ExploreCursorChanged,readExploreDetail,readExploreItems,readExplorePlaceGroups,readExploreProfiles} from "../repositories/phase1ExploreRepository";
+import {ExploreCursorChanged,readExploreDetail,readExploreItems,readExplorePlaceGroups,readExploreProfileById,readExploreProfiles} from "../repositories/phase1ExploreRepository";
 
 const listQuery=z.strictObject({
   mode:z.enum(["items","lists"]).optional(),
@@ -34,11 +34,13 @@ export function setupExplore(app:Express,pool:Pool,enabled:boolean){
   app.get("/api/explorers/v1/public/explore/profiles",limit,async(req,res)=>{
     res.set("Cache-Control","no-store");
     if(!enabled)return void res.sendStatus(404);
-    const search=z.strictObject({query:z.string().trim().min(2).max(80)}).safeParse(req.query);
+    const search=z.union([z.strictObject({id:z.uuid()}),z.strictObject({query:z.string().trim().min(2).max(80),
+      offset:z.string().regex(/^(0|[1-9]\d{0,2})$/).transform(Number).pipe(z.int().max(100)).optional()})]).safeParse(req.query);
     if(!search.success)return void res.sendStatus(422);
     try{
       if(!await isAvailable(pool))return void res.sendStatus(404);
-      res.json(await readExploreProfiles(pool,search.data.query));
+      res.json("id" in search.data?await readExploreProfileById(pool,search.data.id):
+        await readExploreProfiles(pool,search.data.query,search.data.offset));
     }
     catch{res.sendStatus(503);}
   });

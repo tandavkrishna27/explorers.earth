@@ -5,6 +5,7 @@ import {
  guideCollectionDetailsSchema,guideEmptySectionBlocks,guideSectionBlocksSchema,guideSectionDtoSchema,guidePlanSectionSchema,guideReadableBlocksSchema,
  type GuideCollectionDetails,type GuideDayItem,type GuideDayPlace,type GuideSectionBlocks,type GuideSectionDto,type GuideTimeLabel,
 } from '../../shared/explorersGuideContract';
+import {minorUnitsOf} from '../../shared/currency';
 import {RecommendationFailure} from './explorersRecommendationRepository';
 
 /**
@@ -47,10 +48,11 @@ function mapWriteFailure(error:unknown):never{
 
 /**
  * numeric(14,3) hands back three decimals ("42000.500"). The amount keeps its currency's
- * natural precision: trailing zeros beyond the second decimal are dropped, so a two-decimal
- * amount reads back exactly as it was written and a three-decimal one ("12.345") is kept.
+ * natural precision. Whole-unit currencies drop an all-zero fraction. For other codes
+ * a padded third zero is removed, and a nonzero third decimal stays exact.
  */
-export const amountText=(value:string):string=>value.includes('.')?value.replace(/(\.[0-9]{2})0$/,'$1'):value;
+export const amountText=(value:string,currency?:string|null):string=>
+ currency&&minorUnitsOf(currency)===0 ? value.replace(/\.0+$/,'') : value.replace(/(\.[0-9]{2})0$/,'$1');
 
 const DETAIL_COLUMNS=`guide_type,multi_city,number_of_days,estimated_budget::text AS estimated_budget,budget_currency,budget_type,budget_tier,
  best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,to_char(start_date,'YYYY-MM-DD') AS start_date`;
@@ -66,7 +68,7 @@ export async function readGuideDetails(db:Pick<Pool,'query'>,collectionId:string
  if(!row)return null;
  const parsed=guideCollectionDetailsSchema.safeParse({
   guideType:row.guide_type,multiCity:row.multi_city,numberOfDays:row.number_of_days,
-  estimatedBudget:row.estimated_budget===null?null:amountText(row.estimated_budget),budgetCurrency:row.budget_currency,budgetType:row.budget_type,budgetTier:row.budget_tier,startDate:row.start_date,
+  estimatedBudget:row.estimated_budget===null?null:amountText(row.estimated_budget,row.budget_currency),budgetCurrency:row.budget_currency,budgetType:row.budget_type,budgetTier:row.budget_tier,startDate:row.start_date,
   bestTimeToVisit:row.best_time_to_visit,categories:row.categories,tags:row.tags,tipsNotes:row.tips_notes,
   place:row.place_snapshot,locationEntityId:row.location_entity_id,
  });
@@ -199,8 +201,22 @@ export async function writeGuideDetails(db:PoolClient,collectionId:string,accoun
  * deferrable unique on (collection_id,display_order) permits the moment in between where
  * two rows share a position.
  */
+type SectionBudget=GuideSectionBlocks["budget"];
+
+export function prepareGuideSectionBudget<T extends {budget:SectionBudget}>(blocks:T,
+ prior:SectionBudget["standalone"],allowStandaloneExpenses:boolean):T {
+ const {standalone:requested,...budget}=blocks.budget;
+ const standalone=requested??prior;
+ const expenseValues=(entries:SectionBudget["standalone"])=>JSON.stringify(
+  (entries??[]).map(({localId,name,budgetAmount,budgetCurrency})=>[localId,name,budgetAmount,budgetCurrency]));
+ if(requested!==undefined&&!allowStandaloneExpenses&&expenseValues(standalone)!==expenseValues(prior))
+  throw new RecommendationFailure(422,'Standalone Guide expenses are unavailable');
+ return {...blocks,budget:standalone?.length?{...budget,standalone}:budget};
+}
+
 export async function createGuideSection(db:PoolClient,collectionId:string,accountId:string,revision:number,
- input:{title:string;description:string|null;blocks:GuideSectionBlocks;position?:number}):Promise<string>{
+ input:{title:string;description:string|null;blocks:GuideSectionBlocks;position?:number},allowStandaloneExpenses=true):Promise<string>{
+ const blocks=prepareGuideSectionBudget(input.blocks,undefined,allowStandaloneExpenses);
  await lockGuideAtRevision(db,collectionId,accountId,revision);
  const count=await countGuideSections(db,collectionId,accountId);
  if(count>=GUIDE_SECTION_LIMIT)throw new RecommendationFailure(422,'Guide already holds the maximum number of sections');
@@ -210,8 +226,8 @@ export async function createGuideSection(db:PoolClient,collectionId:string,accou
    [collectionId,accountId,position]);
   const id=(await db.query(`INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,description,blocks)
     VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id`,
-   [collectionId,accountId,position,GUIDE_SECTION_BLOCK_VERSION,input.title,input.description,JSON.stringify(input.blocks)])).rows[0].id as string;
-  await syncSectionPhotos(db,id,accountId,input.blocks);
+   [collectionId,accountId,position,GUIDE_SECTION_BLOCK_VERSION,input.title,input.description,JSON.stringify(blocks)])).rows[0].id as string;
+  await syncSectionPhotos(db,id,accountId,blocks);
   return id;
  }catch(error){mapWriteFailure(error);}
 }
@@ -224,16 +240,26 @@ export async function createGuideSection(db:PoolClient,collectionId:string,accou
  * null that erases what another modal wrote.
  */
 export async function updateGuideSection(db:PoolClient,collectionId:string,accountId:string,revision:number,
- sectionId:string,input:{title:string;description:string|null;blocks:GuideSectionBlocks}):Promise<void>{
+ sectionId:string,input:{title:string;description:string|null;blocks:GuideSectionBlocks},allowStandaloneExpenses=true):Promise<void>{
  await lockGuideAtRevision(db,collectionId,accountId,revision);
  try{
+  let prior:SectionBudget["standalone"];
+  if(input.blocks.budget.standalone===undefined||!allowStandaloneExpenses){
+   const {rows:[row]}=await db.query(`SELECT blocks#>'{budget,standalone}' AS standalone
+    FROM guide_sections WHERE id=$3 AND collection_id=$1 AND account_id=$2`,[collectionId,accountId,sectionId]);
+   if(!row) throw new RecommendationFailure(404,'Resource unavailable');
+   prior=row.standalone??undefined;
+  }
+  const blocks=prepareGuideSectionBudget(input.blocks,prior,allowStandaloneExpenses);
+  const checked=guideSectionBlocksSchema.safeParse(blocks);
+  if(!checked.success) throw new RecommendationFailure(422,checked.error.issues[0]?.message??'Invalid Guide section');
   // The collection_id in the predicate is what makes a section id from another guide a
   // 404 rather than a cross-guide write.
   const result=await db.query(`UPDATE guide_sections SET title=$4,description=$5,blocks=$6::jsonb,block_version=$7,updated_at=now()
     WHERE id=$3 AND collection_id=$1 AND account_id=$2`,
-   [collectionId,accountId,sectionId,input.title,input.description,JSON.stringify(input.blocks),GUIDE_SECTION_BLOCK_VERSION]);
+   [collectionId,accountId,sectionId,input.title,input.description,JSON.stringify(blocks),GUIDE_SECTION_BLOCK_VERSION]);
   if(!result.rowCount)throw new RecommendationFailure(404,'Resource unavailable');
-  await syncSectionPhotos(db,sectionId,accountId,input.blocks);
+  await syncSectionPhotos(db,sectionId,accountId,blocks);
  }catch(error){
   if(error instanceof RecommendationFailure)throw error;
   mapWriteFailure(error);
@@ -299,7 +325,7 @@ async function renumber(db:PoolClient,collectionId:string,accountId:string,ids:s
 function withoutItem(blocks:GuideSectionBlocks,localId:string):GuideSectionBlocks{
  return {...blocks,items:blocks.items.filter(i=>i.localId!==localId),
   transport:{segments:blocks.transport.segments.filter(s=>s.fromLocalId!==localId&&s.toLocalId!==localId)},
-  budget:{entries:blocks.budget.entries.filter(e=>e.localId!==localId)}};
+  budget:{...blocks.budget,entries:blocks.budget.entries.filter(e=>e.localId!==localId)}};
 }
 const insertAt=<T,>(list:readonly T[],index:number,value:T)=>[...list.slice(0,index),value,...list.slice(index)];
 const freshId=()=>randomUUID();
@@ -329,7 +355,8 @@ export async function duplicateGuideDay(db:PoolClient,collectionId:string,accoun
   stay:{accommodations:b.stay.accommodations.map(p=>({...p,localId:remap(p.localId)}))},
   activities:{activities:b.activities.activities.map(p=>({...p,localId:remap(p.localId)}))},
   transport:{segments:b.transport.segments.map(s=>({...s,fromLocalId:remap(s.fromLocalId),toLocalId:remap(s.toLocalId)}))},
-  budget:{entries:b.budget.entries.map(e=>({...e,localId:remap(e.localId)}))},
+  budget:{entries:b.budget.entries.map(e=>({...e,localId:remap(e.localId)})),
+   ...(b.budget.standalone&&{standalone:b.budget.standalone.map(expense=>({...expense,localId:freshId()}))})},
   packingList:{items:b.packingList.items.map(i=>({...i,localId:freshId()}))},
   preTasks:{items:b.preTasks.items.map(i=>({...i,localId:freshId()}))},
  };
@@ -344,7 +371,7 @@ export async function clearGuideDay(db:PoolClient,collectionId:string,accountId:
  const itemIds=new Set(day.blocks.items.map(i=>i.localId));
  await writeBlocks(db,accountId,day,{...day.blocks,items:[],
   transport:{segments:day.blocks.transport.segments.filter(s=>!itemIds.has(s.fromLocalId)&&!itemIds.has(s.toLocalId))},
-  budget:{entries:day.blocks.budget.entries.filter(e=>!itemIds.has(e.localId))}});
+  budget:{...day.blocks.budget,entries:day.blocks.budget.entries.filter(e=>!itemIds.has(e.localId))}});
 }
 export async function deleteGuideDay(db:PoolClient,collectionId:string,accountId:string,revision:number,sectionId:string):Promise<void>{
  await lockGuideAtRevision(db,collectionId,accountId,revision);
@@ -377,7 +404,7 @@ export async function moveGuideDayItem(db:PoolClient,collectionId:string,account
  const price=from.blocks.budget.entries.filter(e=>e.localId===input.localId);
  await writeBlocks(db,accountId,from,withoutItem(from.blocks,input.localId));
  await writeBlocks(db,accountId,to,{...to.blocks,items:insertAt(to.blocks.items,Math.min(input.toIndex,to.blocks.items.length),item),
-  budget:{entries:[...to.blocks.budget.entries,...price]}});
+  budget:{...to.blocks.budget,entries:[...to.blocks.budget.entries,...price]}});
 }
 export async function setGuideDayItemTimeLabel(db:PoolClient,collectionId:string,accountId:string,revision:number,sectionId:string,localId:string,timeLabel:GuideTimeLabel|null):Promise<void>{
  await lockGuideAtRevision(db,collectionId,accountId,revision);

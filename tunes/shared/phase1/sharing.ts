@@ -8,4 +8,4 @@ export type InvitationStatus = {
   generation:number;
   email:string|null;
 };
-export type SharedView = {grants?:{id:string;role:InvitationRole}[];title:string;category:string;items:{id:string;title:string}[]};
+export type SharedView = {tripEditorId?:string;grants?:{id:string;role:InvitationRole}[];title:string;category:string;items:{id:string;title:string}[]};

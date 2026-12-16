@@ -3,7 +3,7 @@ import {dayChipLabel} from './dayItems';
 
 export type StripDay = {id: string; items: readonly unknown[]};
 type Props = {days: StripDay[]; startDate: string | null; selectedId: string; onSelect: (id: string) => void; /** Omitted for a sample guide (WP11): no "+ Day" chip. */ onAddDay?: () => void;
- onDropItem: (fromSectionId: string, localId: string, toSectionId: string, fromIndex: number) => void};
+ onDropItem?: (fromSectionId: string, localId: string, toSectionId: string, fromIndex: number) => void};
 export const DRAG_TYPE = 'application/x-guide-item';
 
 /** GD-20: sticky chips; tap selects and jumps; "+ Day" appends; drop an item on a chip to append it there (GD-27). */
@@ -19,7 +19,7 @@ export default function DayStrip({days, startDate, selectedId, onSelect, onAddDa
      onDrop={(e) => {
       e.preventDefault();
       const raw = e.dataTransfer.getData(DRAG_TYPE) || e.dataTransfer.getData('text/plain');
-      try {const {sectionId, localId, index: fromIndex} = JSON.parse(raw); if (sectionId && localId) onDropItem(sectionId, localId, day.id, fromIndex);} catch {/* not a guide item */}
+      try {const {sectionId, localId, index: fromIndex} = JSON.parse(raw); if (sectionId && localId) onDropItem?.(sectionId, localId, day.id, fromIndex);} catch {/* not a guide item */}
      }}
      className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-full px-4 text-sm ${day.id === selectedId ? 'bg-blue-400 text-gray-900' : 'bg-white/5 text-gray-300 hover:bg-white/10'}`}>
      {dayChipLabel(index, startDate, i18n.language)}

@@ -19,7 +19,7 @@ const touchesItemData = (section: Section | undefined, localId: string) => !!sec
 const onlyTitleAndItems = (section: Section) => {
  const b = section.blocks;
  return !section.description && b.transport.segments.length === 0 && b.stay.accommodations.length === 0 && b.activities.activities.length === 0
-  && b.budget.entries.length === 0 && b.mapDetails === null && b.packingList.items.length === 0 && b.preTasks.items.length === 0 && b.tags.length === 0;
+  && b.budget.entries.length === 0 && !b.budget.standalone?.length && b.mapDetails === null && b.packingList.items.length === 0 && b.preTasks.items.length === 0 && b.tags.length === 0;
 };
 
 /**

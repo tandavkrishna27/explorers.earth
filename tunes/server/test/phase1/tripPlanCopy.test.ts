@@ -87,3 +87,15 @@ it("compares public hosted dates in the Trip zone, including midnight and a diff
   expect(tripDateConflict({...trip,startDate:"2035-01-11"},hosted)).toBe("outside-trip");
   expect(tripDateConflict({...trip,timeZone:"America/Los_Angeles"},hosted)).toBe("outside-trip");
 });
+
+it("keeps a standalone expense once with a fresh ID in each copy",()=>{
+ const expense={localId:"city-fee",name:"City fee",budgetAmount:"0.006",budgetCurrency:"KWD"};
+ const source=sourceDay("Arrival");
+ source.blocks.budget.standalone=[expense];
+ const first=copyTripPlan([source],{selectReference:()=>null})[0].blocks.budget.standalone;
+ const second=copyTripPlan([source],{selectReference:()=>null})[0].blocks.budget.standalone;
+ expect(first).toEqual([{...expense,localId:expect.any(String)}]);
+ expect(second).toEqual([{...expense,localId:expect.any(String)}]);
+ expect(new Set([first?.[0].localId,second?.[0].localId,expense.localId]).size).toBe(3);
+ expect(source.blocks.budget.standalone).toEqual([expense]);
+});

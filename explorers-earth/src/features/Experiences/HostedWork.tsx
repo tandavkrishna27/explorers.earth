@@ -1,7 +1,8 @@
 import {useEffect,useState} from "react";
-import {useParams} from "react-router-dom";
+import {useOutletContext,useParams} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {request} from "../Phase1/shareEntry";
+import {useSessionBootstrap} from "../../lib/sessionBootstrap";
 import {ParticipationPanel} from "../Participation/ParticipationPanel";
 import {ScheduledStart} from "../shared/ScheduledStart";
 
@@ -15,9 +16,15 @@ type HostedDate={
 };
 
 export default function HostedWork(){
+  useSessionBootstrap();
   const {username,targetId}=useParams();
   const {t}=useTranslation();
   const [result,setResult]=useState<{targetId:string;data:HostedDate|null}>();
+  const outlet=useOutletContext<{setIsPageLoaded?:(loaded:boolean)=>void}|null>();
+  const settled=!!result&&result.targetId===targetId;
+  useEffect(()=>{
+    if(settled) outlet?.setIsPageLoaded?.(true);
+  },[settled,outlet?.setIsPageLoaded]);
   useEffect(()=>{
     if(!targetId) return;
     let active=true;

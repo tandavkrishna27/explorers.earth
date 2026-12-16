@@ -289,6 +289,7 @@ const PublicGuideDetailPage = memo(() => {
         case "budget":
           // Budget: sections with budget data
           filteredSections = sections.filter((section: any) => {
+            if (section.Plan_Budget?.standalone?.length || section.Plan_Budget?.entries?.length) return true;
             if (!section.Budget) return false;
             const budget = parseBudget(section.Budget);
             const allBudgetPlaces = [

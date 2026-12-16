@@ -151,7 +151,7 @@ describePg("C6 guide aggregate", () => {
   });
 
   // 0061 widened estimated_budget to numeric(14,3) so three-decimal currencies fit exactly.
-  it.each([["42000.50", "INR"], ["12.345", "KWD"], ["0.001", "BHD"], ["99999999999.999", "OMR"], ["7.00", "USD"]])("stores an estimated budget of %s %s exactly", async (amount, code) => {
+  it.each([["42000.50", "INR"], ["12.345", "KWD"], ["0.001", "BHD"], ["99999999999.999", "OMR"], ["7.00", "USD"], ["800", "JPY"], ["0", "JPY"]])("stores an estimated budget of %s %s exactly", async (amount, code) => {
     const accountId = await account();
     const collection = await guide(accountId);
     const written = details({estimatedBudget: amount, budgetCurrency: code});

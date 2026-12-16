@@ -30,13 +30,19 @@ beforeAll(async()=>{
   const body={...guideEmptySectionBlocks,version:GUIDE_SECTION_BLOCK_V3,items:[
     {kind:"catalogItem",localId:"book",timeLabel:"06:15",targetId:target,snapshot:{title:"Selected title"},tip:"Source-only tip"},
     {kind:"note",localId:"note",timeLabel:"07:00",text:"Leave early"}
-  ],budget:{entries:[{localId:"book",name:"Source-only cost",placeId:"legacy-place",priceLevel:null,priceRange:null,customBudget:null,budgetAmount:"10.00",budgetCurrency:"USD"}]},
+  ],budget:{entries:[{localId:"book",name:"Source-only cost",placeId:"legacy-place",priceLevel:null,priceRange:null,customBudget:null,budgetAmount:"10.00",budgetCurrency:"USD"}],standalone:[
+    {localId:"fee",name:"City fee",budgetAmount:"0.005",budgetCurrency:"KWD"}
+  ]},
   transport:{segments:[{fromLocalId:"book",toLocalId:"note",mode:"walk",distanceKm:1,estimatedMinutes:15}]}};
   const client=await p.connect();
   try{
     await client.query("BEGIN");
     await client.query("INSERT INTO guide_sections(id,collection_id,account_id,display_order,block_version,title,blocks) VALUES($1,$2,$3,0,$4,'Day 1',$5)",[section,guide,account,GUIDE_SECTION_BLOCK_V3,body]);
     await client.query("INSERT INTO guide_entry_refs(section_id,local_id,target_id,source_list_id,source_recommendation_id,source_required) VALUES($1,'book',$2,$3,$4,true)",[section,target,source,rec]);
+    await client.query("INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,blocks) VALUES($1,$2,1,$3,'Day 2',$4)",
+      [guide,account,guideEmptySectionBlocks.version,{...guideEmptySectionBlocks,budget:{entries:[],standalone:[
+        {localId:"locker",name:"Locker",budgetAmount:"0",budgetCurrency:"JPY"},
+      ]}}]);
     await client.query("COMMIT");
   }catch(error){await client.query("ROLLBACK");throw error;}
   finally{client.release();}
@@ -48,7 +54,7 @@ it("revoked_source_hides_tip_photo_fare while another path remains public",async
   const initial=await read();
   expect(initial.Plan_Items.map((item:{localId:string})=>item.localId)).toEqual(["book","note"]);
   expect(initial.Plan_Budget.entries).toHaveLength(1);
-  expect(initial.Plan_Budget.subtotals).toEqual({USD:"10.00"});
+  expect(initial.Plan_Budget.subtotals).toEqual({USD:"10.00",KWD:"0.005"});
   expect(initial.Transport.segments).toHaveLength(1);
 
   await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[source]);
@@ -56,8 +62,17 @@ it("revoked_source_hides_tip_photo_fare while another path remains public",async
   expect(hidden.Plan_Items.map((item:{localId:string})=>item.localId)).toEqual(["note"]);
   expect(JSON.stringify(hidden)).not.toMatch(/Source-only|Selected title/);
   expect(hidden.Plan_Budget.entries).toEqual([]);
-  expect(hidden.Plan_Budget.subtotals).toEqual({});
+  expect(hidden.Plan_Budget.subtotals).toEqual({KWD:"0.005"});
+  expect(hidden.Plan_Budget.standalone).toEqual([{localId:"fee",name:"City fee",budgetAmount:"0.005",budgetCurrency:"KWD"}]);
   expect(hidden.Transport.segments).toEqual([]);
+});
+
+it("exposes public standalone expenses in legacy Guide days",async()=>{
+ const [,legacy]=(await publicGuidesProjection(db.runtime,"parity",1,undefined,"guide")).guides[0].guide_sections;
+ expect(legacy.Plan_Budget).toEqual({
+  entries:[],standalone:[{localId:"locker",name:"Locker",budgetAmount:"0",budgetCurrency:"JPY"}],subtotals:{JPY:"0"},
+ });
+ expect(legacy.Plan_Items).toBeUndefined();
 });
 
 it("pages a stable worldwide list and invalidates it when a source is hidden",async()=>{

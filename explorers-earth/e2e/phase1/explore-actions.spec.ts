@@ -25,7 +25,7 @@ test("[X18] expand public opinions without duplicating authors or changing Saved
   await expect(results.getByText("Alex’s reading note")).toBeVisible();
   const alex=results.getByRole("link",{name:"Alex Explorer",exact:true});
   await expect(alex).toHaveCount(1);
-  const opinion=alex.locator("..");
+  const opinion=results.getByRole("listitem").filter({has:page.getByRole("link",{name:"Alex Explorer",exact:true})});
   await expect(opinion.getByRole("link",{name:/Explore reading list|second list/})).toHaveAttribute("href",/\/books\/(?:explore-reading-list|alex-second-list)$/);
   await results.getByRole("button",{name:"Show fewer recommendations"}).click();
   await expect(results.getByRole("button",{name:"Also recommended by 5 others"})).toBeFocused();
@@ -36,6 +36,33 @@ test("[X18] expand public opinions without duplicating authors or changing Saved
   await expect(results.getByText("6 recommenders",{exact:true})).toBeVisible();
   await expect(results.getByText("Alex’s reading note")).toBeVisible();
   expect(await readSaved()).toEqual(before);
+});
+
+test("[X19] preview up to four other recommenders and preserve keyboard focus",async({session})=>{
+  const guest=await session("guest");
+  const page=await guest.newPage();
+  await page.goto("/explore");
+  await page.getByRole("searchbox",{name:"Recommended by"}).fill("Maya Explorer");
+  await page.getByRole("button",{name:/Maya Explorer · @/}).click();
+  await page.getByRole("button",{name:"Explore reading fixture",exact:true}).click();
+
+  const results=page.getByRole("region",{name:"Explore results"});
+  const toggle=results.getByRole("button",{name:"Also recommended by 5 others",exact:true});
+  await expect(toggle).toHaveAttribute("aria-expanded","false");
+  const avatars=toggle.locator('[aria-hidden="true"] > span');
+  await expect(avatars).toHaveCount(4);
+  await expect(avatars.first()).toHaveText(/^[A-Z]$/);
+  await expect(results.getByRole("listitem")).toHaveCount(1);
+
+  await toggle.press("Enter");
+  const expanded=results.getByRole("button",{name:"Show fewer recommendations"});
+  await expect(expanded).toHaveAttribute("aria-expanded","true");
+  await expect(expanded).toBeFocused();
+  await expect(results.getByRole("listitem")).toHaveCount(6);
+
+  await expanded.press("Enter");
+  await expect(toggle).toBeFocused();
+  await expect(results.getByRole("listitem")).toHaveCount(1);
 });
 
 test("[X26] retry map and detail independently without clearing results",async({session})=>{

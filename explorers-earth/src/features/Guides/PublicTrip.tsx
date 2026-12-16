@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
-import {Link,useParams} from "react-router-dom";
+import {Link,useOutletContext,useParams} from "react-router-dom";
 import {request} from "../Phase1/shareEntry";
+import {useSessionBootstrap} from "../../lib/sessionBootstrap";
 import {ParticipationPanel} from "../Participation/ParticipationPanel";
 import {ScheduledStart} from "../shared/ScheduledStart";
 
@@ -81,9 +82,15 @@ function PublicItinerary({targetId}:{targetId:string}){
 }
 
 export default function PublicTrip(){
+  useSessionBootstrap();
   const {username,targetId}=useParams();
   const [state,setState]=useState<{key:string;trip?:TripSummary}>();
   const key=username+":"+targetId;
+  const outlet=useOutletContext<{setIsPageLoaded?:(loaded:boolean)=>void}|null>();
+  const settled=state?.key===key;
+  useEffect(()=>{
+    if(settled) outlet?.setIsPageLoaded?.(true);
+  },[settled,outlet?.setIsPageLoaded]);
   useEffect(()=>{
     if(!targetId)return;
     let live=true;

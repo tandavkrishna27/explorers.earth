@@ -57,6 +57,12 @@ export async function sharedView(pool:Pool,id:string,actor:CommandActor|null,pro
     "SELECT public.phase1_trip_summary($1,$2,$3,$4,false) result",
     [id,actor?.userId??null,actor?.sessionId??null,proof?Buffer.from(proof,"hex"):null]);
   if(!trip?.result)throw new CommandError("NOT_FOUND");
+  if(actor&&!proof&&trip.result.grants?.some(grant=>grant.role==="editor")){
+    const {rows:[editor]}=await pool.query(
+      "SELECT (p->>'parentId')::uuid AS id FROM (SELECT public.phase1_policy('target',$1,$2,$3,NULL) p OFFSET 0) access "+
+      "WHERE p->>'kind'='trip' AND (p->>'editor')::boolean",[id,actor.userId,actor.sessionId]);
+    if(editor?.id)trip.result.tripEditorId=editor.id;
+  }
   return trip.result;
 }
 

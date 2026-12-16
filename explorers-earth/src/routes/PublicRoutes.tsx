@@ -91,7 +91,8 @@ const PublicRoutes = [
           <PublicGuides />
         </TabVisibilityGuard>
       } />
-      <Route path="trips/:targetId" element={<PublicTrip />} />
+      {import.meta.env.VITE_PHASE1_TRIPS === "true" &&
+        <Route path="trips/:targetId" element={<PublicTrip />} />}
       <Route path=":guideSlug" element={
         <TabVisibilityGuard tabField="public_guides" defaultVisible={false}>
           <PublicGuideDetailPage />

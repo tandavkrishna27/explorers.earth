@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { getPublicAccountBasicQuery } from "../../features/PublicHome/api/query";
 import UsernameValidator from "../validators/UsernameValidator";
 
@@ -98,6 +98,38 @@ describe("UsernameValidator", () => {
 
     expect(screen.getByText("Public profile route")).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  const publicTargetId = "50d7e7df-e652-488e-8360-b882c3c313df";
+  const dateRoutes = [
+    ["experiences/hosted", "VITE_PHASE1_TIMELINE"],
+    ["guides/trips", "VITE_PHASE1_TRIPS"],
+  ];
+
+  it.each(dateRoutes)("allows an enabled public date route %s with a target UUID", (subpath, flag) => {
+    vi.stubEnv(flag, "true");
+    renderWithPath(`/tk2727/${subpath}/${publicTargetId}`);
+
+    expect(screen.getByText("Public profile route")).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it.each(dateRoutes)("redirects a disabled public date route %s", (subpath, flag) => {
+    vi.stubEnv(flag, "false");
+    renderWithPath(`/tk2727/${subpath}/${publicTargetId}`);
+
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/tk2727", search: "", hash: "" }, { replace: true });
+  });
+
+  it.each(dateRoutes)("redirects an enabled public date route %s with an invalid target", (subpath, flag) => {
+    vi.stubEnv(flag, "true");
+    renderWithPath(`/tk2727/${subpath}/missing`);
+
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: "/tk2727", search: "", hash: "" }, { replace: true });
   });
 
   it("canonicalizes a trailing-space username segment", () => {

@@ -236,3 +236,42 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
+
+  guide-trip-explore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.22.1'
+          cache: npm
+          cache-dependency-path: |
+            tunes/package-lock.json
+            explorers-earth/package-lock.json
+      - run: npm ci --prefix tunes --legacy-peer-deps
+      - run: npm ci --prefix explorers-earth
+      - run: npx playwright install --with-deps chromium
+        working-directory: explorers-earth
+      - run: docker pull postgres:15-alpine
+      - name: Verify Guide estimate and expenses
+        run: npm --prefix tunes run test:phase1:e2e -- --case T04
+      - name: Verify collaborator scope and independent Experience attendance
+        run: npm --prefix tunes run test:phase1:e2e -- --case T09
+      - name: Verify Explore profile search and navigation
+        run: |
+          npm --prefix tunes run test:phase1:e2e -- --case X11
+          npm --prefix tunes run test:phase1:e2e -- --case X18
+          npm --prefix tunes run test:phase1:e2e -- --case X19
+          npm --prefix tunes run test:phase1:e2e -- --case X20
+      - name: Retain redacted case outcomes
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: phase1-guide-trip-explore
+          path: .artifacts/phase1/*.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7

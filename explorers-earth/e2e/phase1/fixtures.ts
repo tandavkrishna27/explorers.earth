@@ -13,7 +13,7 @@ export function command(request:APIRequestContext, method:'post'|'put'|'patch'|'
 
 type Account = { userId:string; accountId:string; handle:string };
 type Role = 'owner'|'other'|'guest';
-type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string; visitorId?:string;secondCode?:string;
+type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string; visitorId?:string;secondCode?:string;lessonTargetId?:string;
   school?:{accountId:string;publicationId:string;revision:number;handle:string};privateHandle?:string;venueHandle?:string;};
 type IdentitySnapshot = {
   loginId:string|null; sessions:number; publishers:number; memberships:number; samples:number;
@@ -45,7 +45,7 @@ export const test=playwright.extend<{
     await use(()=>observe('snapshot',info.title,info.project.name));
   },
   mail:async ({accounts},use,info)=>{
-    if (!accounts.other || !/^\[(?:A0[56]|G02)\]/.test(info.title)) throw Error('Wrong invitation fixture');
+    if (!accounts.other || !/^\[(?:A0[56]|G02|T09)\]/.test(info.title)) throw Error('Wrong invitation fixture');
     await use(()=>observe('snapshot',info.title,info.project.name));
   },
   expireInvitations:async ({accounts},use,info)=>{

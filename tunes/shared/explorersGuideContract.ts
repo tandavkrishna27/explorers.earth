@@ -178,7 +178,27 @@ export const guideDayItemSchema=z.discriminatedUnion('kind',[
  if(v.kind==='place'&&v.place.localId!==v.localId)ctx.addIssue({code:'custom',message:'A place item and its place share one localId',path:['place','localId']});
 });
 export type GuideDayItem=z.infer<typeof guideDayItemSchema>;
-export const guideBudgetEntriesSchema=z.object({entries:z.array(guideBudgetPlaceSchema).max(GUIDE_DAY_ITEM_LIMIT)}).strict();
+export const guideStandaloneExpenseSchema=z.object({
+ localId:filled(100),name:filled(500),budgetAmount:money.nullable(),budgetCurrency:currency.nullable(),
+}).strict().superRefine((expense,ctx)=>{
+ const {budgetAmount,budgetCurrency}=expense;
+ if((budgetAmount===null)!==(budgetCurrency===null))
+  ctx.addIssue({code:'custom',message:'An amount needs its currency',path:['budgetCurrency']});
+ if(budgetAmount!==null&&budgetCurrency!==null){
+  const problem=moneyProblem(budgetAmount,budgetCurrency);
+  if(problem) ctx.addIssue({code:'custom',message:problem,path:['budgetAmount']});
+  if(!isKnownCurrency(budgetCurrency))
+   ctx.addIssue({code:'custom',message:'Invalid currency',path:['budgetCurrency']});
+ }
+});
+export type GuideStandaloneExpense=z.infer<typeof guideStandaloneExpenseSchema>;
+export const guideBudgetEntriesSchema=z.object({
+ entries:z.array(guideBudgetPlaceSchema).max(GUIDE_DAY_ITEM_LIMIT),
+ standalone:z.array(guideStandaloneExpenseSchema).max(GUIDE_DAY_ITEM_LIMIT).optional(),
+}).strict().superRefine(({standalone},ctx)=>{
+ if(standalone&&new Set(standalone.map(expense=>expense.localId)).size!==standalone.length)
+  ctx.addIssue({code:'custom',message:'Duplicate expense',path:['standalone']});
+});
 
 export type GuideLegacySlot='morning'|'afternoon'|'evening';
 const LEGACY_SLOTS:readonly GuideLegacySlot[]=['morning','afternoon','evening'];

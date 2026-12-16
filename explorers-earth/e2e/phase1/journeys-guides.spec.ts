@@ -93,3 +93,50 @@ test("[T02] copy a Guide and revoke its scanned restricted link",async({session}
   await expect(afterRevocation.getByText(/unavailable/i).first()).toBeVisible();
   await expect(afterRevocation.getByRole("heading",{name:"Bali ideas",exact:true})).toHaveCount(0);
 });
+
+test("[T04] save a Guide estimate and standalone charges by currency",async({session})=>{
+  const owner=await session("owner");
+  const page=await owner.newPage();
+  await page.goto("/recommendations/guides?new=1");
+  const create=page.getByRole("dialog",{name:"New guide"});
+  await create.getByLabel("Title").fill("Bali expense plan");
+  await create.getByLabel("Days").fill("1");
+  await create.getByRole("button",{name:"Create guide"}).click();
+  await expect(page.getByRole("heading",{name:"Bali expense plan",exact:true})).toBeVisible();
+  async function openBudget(){
+    await page.getByRole("tab",{name:/^(\+ )?Budget$/}).click();
+    const budget=page.getByRole("region",{name:"Budget",exact:true});
+    await expect(budget).toBeVisible();
+    return budget;
+  }
+  const budget=await openBudget();
+  await budget.getByLabel("Guide estimate", {exact:true}).fill("800");
+  await budget.getByLabel("Estimate currency",{exact:true}).fill("JPY");
+  await budget.getByRole("combobox",{name:/Estimate basis/}).selectOption("per-person");
+  const estimate=page.waitForResponse(response=>response.request().method()==="PUT"&&
+    new URL(response.url()).pathname.includes("/guide"));
+  await budget.getByRole("button",{name:"Save estimate",exact:true}).click();
+  const savedEstimate=await estimate;
+  expect(savedEstimate.ok(),await savedEstimate.text()).toBe(true);
+  await page.reload();
+  await openBudget();
+  await expect(budget.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
+  for(const [name,amount,currency] of [["Locker","0.005","KWD"],["Towel","0.006","KWD"],["Rail pass","800","JPY"]]){
+    await budget.getByLabel("Expense name",{exact:true}).fill(name);
+    await budget.getByLabel("Expense amount",{exact:true}).fill(amount);
+    await budget.getByLabel("Expense currency",{exact:true}).fill(currency);
+    const expense=page.waitForResponse(response=>response.request().method()==="PATCH"&&
+      new URL(response.url()).pathname.includes("/guide/sections/"));
+    await budget.getByRole("button",{name:"Add expense",exact:true}).click();
+    const saved=await expense;
+    expect(saved.ok(),await saved.text()).toBe(true);
+    await expect(budget.getByLabel(name+" name",{exact:true})).toHaveValue(name);
+  }
+  await expect(budget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
+  await page.reload();
+  const restored=await openBudget();
+  await expect(restored.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
+  await expect(restored.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
+  await restored.getByRole("button",{name:"Remove expense Locker",exact:true}).click();
+  await expect(restored.getByText(/Day subtotal.*KWD 0\.006.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.006/)).toBeVisible();
+});

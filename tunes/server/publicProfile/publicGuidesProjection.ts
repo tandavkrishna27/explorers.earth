@@ -1,3 +1,4 @@
+import {isKnownCurrency} from '../../shared/currency';
 import {sumCosts} from "../../shared/phase1/planBudget";
 import {publicAccountGate as gate, publicCollectionGate as guideGate} from './publicProfilePolicy';
 import type {Pool, PoolClient} from 'pg';
@@ -107,6 +108,16 @@ function projectSection(row: any, refs:EntryVisibility[]) {
  const items=data.items.filter(item=>!("targetId" in item)||permitted.get(item.localId)===item.targetId);
  const visibleIds=new Set([...items,...data.stay.accommodations,...data.activities.activities,...data.packingList.items,...data.preTasks.items].map(item=>item.localId));
  const expenses=data.budget.entries.filter(expense=>visibleIds.has(expense.localId));
+ const standalone=data.budget.standalone??[];
+ const planBudget=isV3||standalone.length?{
+  entries:expenses,
+  ...(standalone.length&&{standalone}),
+  subtotals:sumCosts([...expenses,...standalone].flatMap(entry=>{
+   const amount=entry.budgetAmount,currency=entry.budgetCurrency;
+   if(isKnownCurrency(currency)&&amount!==null) return [{amount,currency}];
+   return [];
+  })),
+ }:null;
  const transport={segments:data.transport.segments.filter(segment=>visibleIds.has(segment.fromLocalId)&&visibleIds.has(segment.toLocalId))};
  const legacyItems:GuideDayItem[]=Array.from(items).flatMap(item=>
   item.kind==='place'||item.kind==='note'||item.kind==='listItem'?[item]:[]);
@@ -121,7 +132,8 @@ function projectSection(row: any, refs:EntryVisibility[]) {
   Stay: data.stay,
   Recommendation_Activity: data.activities,
   Budget: legacyBudgetFromEntries(expenses, legacyItems),
-  ...(isV3?{Plan_Items:items,Plan_Budget:{entries:expenses,subtotals:sumCosts(expenses.map(entry=>({amount:entry.budgetAmount,currency:entry.budgetCurrency})))}}:{}),
+  ...(isV3&&{Plan_Items:items}),
+  ...(planBudget&&{Plan_Budget:planBudget}),
   Map_Details: isV3 && items.length!==data.items.length ? null : data.mapDetails,
   Packing_List: data.packingList.items,
   Pre_Tasks: data.preTasks.items,

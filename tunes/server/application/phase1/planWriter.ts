@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from "pg";
 import type {z} from "zod";
 import type {createPlan,updatePlan} from "../../../shared/phase1/planWriter";
 import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,guideCollectionDetailsSchema,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
-import {attachGuideCover,countGuideSections,createGuideSection,syncSectionPhotos,updateGuideSection,writeGuideDetails} from "../../repositories/guideRepository";
+import {attachGuideCover,countGuideSections,createGuideSection,prepareGuideSectionBudget,syncSectionPhotos,updateGuideSection,writeGuideDetails} from "../../repositories/guideRepository";
 import {RecommendationFailure} from "../../repositories/explorersRecommendationRepository";
 import {authorize} from "./access";
 import {tripExportPlan,tripPlan} from "./tripCopy";
@@ -60,17 +60,27 @@ type Section=Create["sections"][number];
 type CopiedRef={localId:string;sourceListId:string|null;sourceRecommendationId:string|null;sourceRequired:boolean};
 
 
-async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,section:Section,existingId?:string,copiedRefs:readonly CopiedRef[]=[]){
+async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,section:Section,existingId?:string,copiedRefs:readonly CopiedRef[]=[],allowStandaloneExpenses=true){
   const {client}=tx;
   if(section.blocks.version===GUIDE_SECTION_BLOCK_VERSION){
     const revision=await legacyRevision(client,accountId);
     if(existingId){
-      await updateGuideSection(client,collectionId,accountId,revision,existingId,{...section,blocks:section.blocks});
+      await updateGuideSection(client,collectionId,accountId,revision,existingId,{...section,blocks:section.blocks},allowStandaloneExpenses);
       return existingId;
     }
-    return createGuideSection(client,collectionId,accountId,revision,{...section,blocks:section.blocks});
+    return createGuideSection(client,collectionId,accountId,revision,{...section,blocks:section.blocks},allowStandaloneExpenses);
   }
-  const blocks=structuredClone(section.blocks);
+  let priorExpenses:Section["blocks"]["budget"]["standalone"];
+  if(existingId&&(section.blocks.budget.standalone===undefined||!allowStandaloneExpenses)){
+    const {rows:[row]}=await client.query(
+      "SELECT blocks#>'{budget,standalone}' AS standalone FROM guide_sections WHERE id=$1 AND collection_id=$2 AND account_id=$3",
+      [existingId,collectionId,accountId]);
+    priorExpenses=row?.standalone??undefined;
+  }
+  const prepared=prepareGuideSectionBudget(section.blocks,priorExpenses,allowStandaloneExpenses);
+  const validated=guideReadableBlocksSchema.safeParse(prepared);
+  if(!validated.success||validated.data.version===GUIDE_SECTION_BLOCK_VERSION) throw new CommandError("INVALID_INPUT");
+  const blocks=validated.data;
   if(await countGuideSections(client,collectionId,accountId)>=GUIDE_SECTION_LIMIT&&!existingId)
     throw new CommandError("INVALID_INPUT");
   const current=existingId?await client.query(
@@ -139,7 +149,7 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
 
 type CopySource={id:string;revision:number}&({kind:"guide";legacyRevision:number}|{kind:"trip";planRevision:number});
 
-export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,requestId:string,copiedFrom?:CopySource){
+export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,requestId:string,copiedFrom?:CopySource,allowStandaloneExpenses=false){
   const accountId=await guideAccount(pool,actor);
   try {
     return await runCommand({
@@ -173,7 +183,7 @@ export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,
       if(details.guideType==="itinerary"&&(input.sections.length<1||input.sections.length>60)) throw new CommandError("INVALID_INPUT");
       await writeGuideDetails(tx.client,collectionId,accountId,await legacyRevision(tx.client,accountId),details);
       for(const [index,section] of input.sections.entries()){
-        await storeSection(tx,actor,accountId,collectionId,section,undefined,copiedRefs[index]);
+        await storeSection(tx,actor,accountId,collectionId,section,undefined,copiedRefs[index],copiedFrom!==undefined||allowStandaloneExpenses);
       }
       if(input.coverMediaId) await attachGuideCover(tx.client,collectionId,accountId,await legacyRevision(tx.client,accountId),input.coverMediaId);
       return {resultRef:collectionId,revision:await collectionRevision(tx.client,accountId,collectionId)};
@@ -181,7 +191,7 @@ export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,
   }catch(error){return translate(error);}
 }
 
-export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,expected:number,legacyExpected:number,changes:Change[]){
+export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,expected:number,legacyExpected:number,changes:Change[],allowStandaloneExpenses=false){
   const {client}=tx;
   if(await collectionRevision(client,accountId,collectionId)!==expected||await legacyRevision(client,accountId)!==legacyExpected)
     throw new CommandError("CONFLICT");
@@ -190,14 +200,14 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
       await client.query("UPDATE collections SET title=$2,description=$3 WHERE id=$1",[collectionId,change.title,change.description]);
     }else{
       const {section,sectionId}=change;
-      await storeSection(tx,actor,accountId,collectionId,section,sectionId);
+      await storeSection(tx,actor,accountId,collectionId,section,sectionId,[],allowStandaloneExpenses);
     }
   }
   const {rows:[result]}=await client.query("UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1 RETURNING revision::float8",[collectionId]);
   return result.revision as number;
 }
 
-export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:string,input:Update,requestId:string){
+export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:string,input:Update,requestId:string,allowStandaloneExpenses=false){
   const accountId=await guideAccount(pool,actor,collectionId);
   const affectedSectionIds=[...new Set(input.changes.flatMap(change=>change.type==="section"?[change.sectionId]:[]))];
   try {
@@ -212,7 +222,7 @@ export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:
         return {collectionId,collectionRevision:receipt.revision,affectedSectionIds};
       }
     },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
-      const revision=await writePlan(tx,actor,accountId,collectionId,input.expectedRevision,input.expectedLegacyRevision,input.changes);
+      const revision=await writePlan(tx,actor,accountId,collectionId,input.expectedRevision,input.expectedLegacyRevision,input.changes,allowStandaloneExpenses);
       return {resultRef:collectionId,revision};
     });
   }catch(error){return translate(error);}
