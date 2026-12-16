@@ -527,3 +527,43 @@ it('refuses a Growth CSV response beyond the 90-day row bound', async () => {
   expect(await screen.findByText('Growth CSV is unavailable for this range.')).toBeVisible();
   expect(download.blobs).not.toHaveBeenCalled();
 });
+
+it('charts account origins and handovers from independent captures and exports their coverage', async () => {
+  const download = captureGrowthDownload();
+  const complete = (value:number) => ({value,coverage:'complete',capturedAt});
+  const partial = (value:number) => ({value,coverage:'partial',capturedAt});
+  const missing = {value:null,coverage:'missing',capturedAt:null};
+  const unavailable = {value:null,coverage:'unavailable',capturedAt};
+  const report = {...dailyGrowth,toExclusive:'2026-12-13',rows:[
+    {...dailyGrowth.rows[0],breakdowns:{organicCreated:partial(2),seededCreated:partial(1),unknownOrigin:partial(0),handovers:complete(0)}},
+    {...dailyGrowth.rows[1],breakdowns:{organicCreated:unavailable,seededCreated:missing,unknownOrigin:partial(1),handovers:complete(4)}},
+  ]};
+  vi.mocked(adminFetch).mockImplementation(async path => path === '/analytics/growth-series' ? report : liveGrowth);
+  openGrowth('?range=custom&from=2026-12-11&through=2026-12-12');
+  const daily = within(await screen.findByRole('region',{name:'Daily growth'}));
+  const metric = await daily.findByRole('combobox',{name:'Growth metric'});
+  fireEvent.change(metric,{target:{value:'organicCreated'}});
+  expect(daily.getByRole('button',{name:'2026-12-11 · 2 organic accounts · Partial capture'})).toBeVisible();
+  expect(daily.getByRole('button',{name:'2026-12-12 · Unavailable'})).toBeVisible();
+  fireEvent.change(metric,{target:{value:'seededCreated'}});
+  expect(daily.getByRole('button',{name:'2026-12-12 · No capture'})).toBeVisible();
+  fireEvent.change(metric,{target:{value:'handovers'}});
+  expect(daily.getByRole('button',{name:'2026-12-12 · 4 handovers'})).toBeVisible();
+  fireEvent.change(daily.getByRole('combobox',{name:'Growth grouping'}),{target:{value:'week'}});
+  const weekly = within(screen.getByRole('region',{name:'Weekly growth'}));
+  expect(weekly.getByRole('button',{name:'2026-12-11 – 2026-12-12 UTC · 4 handovers · Selected dates only'})).toBeVisible();
+  fireEvent.click(weekly.getByText('Weekly counts',{exact:true}));
+  const table = within(weekly.getByRole('table',{name:'Weekly growth by UTC week'}));
+  const cells = within(table.getByRole('row',{name:/2026-12-11 – 2026-12-12 UTC/})).getAllByRole('cell');
+  expect(cells[2]).toHaveTextContent(/2.*1 partial day.*1 unavailable day/);
+  expect(cells[3]).toHaveTextContent(/1.*1 partial day.*1 missing day/);
+  expect(cells[4]).toHaveTextContent(/1.*2 partial days/);
+  expect(cells[5]).toHaveTextContent(/4.*2 complete days/);
+  fireEvent.click(weekly.getByRole('button',{name:'Download growth CSV'}));
+  const {rows} = await download.readCsv();
+  expect(rows[0].slice(18).filter((_,i)=>i%6===0)).toEqual(['organic_accounts','founder_seeded_accounts','unknown_origin_accounts','handovers']);
+  expect(rows[1].slice(18)).toEqual([
+    '2','partial','0','1','0','1', '1','partial','0','1','1','0',
+    '1','partial','0','2','0','0', '4','complete','2','0','0','0',
+  ]);
+});

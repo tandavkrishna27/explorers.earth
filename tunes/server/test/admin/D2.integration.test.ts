@@ -9,7 +9,7 @@ const dayMs=86_400_000;
 const isoDay=(stamp:number)=>new Date(stamp).toISOString().slice(0,10);
 
 describe("D2 · Daily growth series",()=>{
-  it("reads only version 2 totals and preserves covered, partial and missing values",async()=>{
+  it("reads only approved version 2 totals with independent breakdown coverage",async()=>{
     const {db,ctx,reader,guest}=workspace();
     const context=ctx();
     const today=Math.floor(context.now.valueOf()/dayMs)*dayMs;
@@ -17,7 +17,16 @@ describe("D2 · Daily growth series",()=>{
     await db.query(`INSERT INTO ops.daily_snapshots(snapshot_day,definition_version,metric,dimension,bucket,value,coverage,captured_at)
       VALUES ($1,2,'users','total','all',0,'partial',now()),
         ($1,2,'accounts','total','all',3,'complete',now()),
+        ($1,2,'organicCreated','total','all',2,'partial',now()),
+        ($1,2,'seededCreated','total','all',1,'partial',now()),
+        ($1,2,'unknownOrigin','total','all',0,'partial',now()),
+        ($1,2,'handovers','total','all',0,'complete',now()),
         ($2,2,'accounts','total','all',NULL,'unavailable',now()),
+        ($2,2,'organicCreated','total','all',NULL,'unavailable',now()),
+        ($2,2,'handovers','total','all',4,'complete',now()),
+        ($2,2,'seededCreated','source','other',99,'complete',now()),
+        ($3,1,'organicCreated','total','all',99,'complete',now()),
+        ($3,2,'firstPublications','total','all',99,'complete',now()),
         ($3,2,'users','source','unused',42,'complete',now()),
         ($3,1,'accounts','total','all',99,'complete',now())`,[from,middle,through]);
     const missing={value:null,coverage:"missing",capturedAt:null};
@@ -29,6 +38,20 @@ describe("D2 · Daily growth series",()=>{
         {day:through,users:missing,accounts:missing}
       ]
     });
+    expect(report.rows.map(row => row.breakdowns)).toEqual([
+      {
+        organicCreated:{value:2,coverage:"partial",capturedAt:expect.any(String)},
+        seededCreated:{value:1,coverage:"partial",capturedAt:expect.any(String)},
+        unknownOrigin:{value:0,coverage:"partial",capturedAt:expect.any(String)},
+        handovers:{value:0,coverage:"complete",capturedAt:expect.any(String)},
+      },
+      {
+        organicCreated:{value:null,coverage:"unavailable",capturedAt:expect.any(String)},
+        seededCreated:missing,unknownOrigin:missing,
+        handovers:{value:4,coverage:"complete",capturedAt:expect.any(String)},
+      },
+      {organicCreated:missing,seededCreated:missing,unknownOrigin:missing,handovers:missing},
+    ]);
     const audit=await db.query(`SELECT target_ref,outcome_code FROM ops.audit_events
       WHERE event_type='report_read' AND target_ref='growth_series'`);
     expect(audit.rows).toEqual([{target_ref:"growth_series",outcome_code:"allowed"}]);

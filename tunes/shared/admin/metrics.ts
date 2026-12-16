@@ -28,7 +28,12 @@ export type GrowthCapture = {
   coverage: "complete" | "partial" | "unavailable" | "missing";
   capturedAt: string | null;
 };
-export type GrowthDay = { day:string; users:GrowthCapture; accounts:GrowthCapture };
+export const growthBreakdownKeys = ["organicCreated", "seededCreated", "unknownOrigin", "handovers"] as const;
+export type GrowthBreakdownKey = typeof growthBreakdownKeys[number];
+export type GrowthDay = {
+  day:string; users:GrowthCapture; accounts:GrowthCapture;
+  breakdowns?: Record<GrowthBreakdownKey, GrowthCapture>;
+};
 export type GrowthActivation = {
   definitionVersion: 1;
   cohort: "retained_organic";

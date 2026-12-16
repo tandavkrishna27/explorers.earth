@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import type { GrowthCapture as Capture, GrowthSeriesReport, ReportFilter } from '../../../../tunes/shared/admin/metrics';
+import { growthBreakdownKeys, type GrowthBreakdownKey, type GrowthCapture as Capture,
+  type GrowthSeriesReport, type ReportFilter } from '../../../../tunes/shared/admin/metrics';
 import { Select } from '../Common';
 import { utc } from '../ui';
 import { amount, rangeText } from './format';
@@ -7,20 +8,34 @@ import { GrowthActivationCard } from './GrowthActivation';
 import { Pending } from './parts';
 import { useReport } from './useReport';
 
-const measures = { users: 'New users', accounts: 'New accounts' };
+const baseKeys = ['users', 'accounts'] as const;
+type Metric = typeof baseKeys[number] | GrowthBreakdownKey;
+const measures: Record<Metric, { label: string; valueColumn: string; coveragePrefix: string }> = {
+  users: { label: 'New users', valueColumn: 'new_users', coveragePrefix: 'users' },
+  accounts: { label: 'New accounts', valueColumn: 'new_accounts', coveragePrefix: 'accounts' },
+  organicCreated: { label: 'Organic accounts', valueColumn: 'organic_accounts', coveragePrefix: 'organic_accounts' },
+  seededCreated: { label: 'Founder-seeded accounts', valueColumn: 'founder_seeded_accounts', coveragePrefix: 'founder_seeded_accounts' },
+  unknownOrigin: { label: 'Accounts of unknown origin', valueColumn: 'unknown_origin_accounts', coveragePrefix: 'unknown_origin_accounts' },
+  handovers: { label: 'Handovers', valueColumn: 'handovers', coveragePrefix: 'handovers' },
+};
 const groupNames = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
 type Grain = keyof typeof groupNames;
 type DayCounts = Record<Capture['coverage'], number>;
 type ChartCapture = Capture & { days?: DayCounts };
-type Point = { day: string; through?: string; boundary?: boolean; users: ChartCapture; accounts: ChartCapture };
+type Point = { day: string; through?: string; boundary?: boolean; captures: Partial<Record<Metric, ChartCapture>> };
+const missingCapture: Capture = { value: null, coverage: 'missing', capturedAt: null };
 const dayMs = 86_400_000;
 const maxGrowthDays = 90;
 const csvCoverage = ['complete', 'partial', 'missing', 'unavailable'] as const;
-const csvHeader = [
-  'grain', 'range_from_utc', 'range_through_utc', 'from_utc', 'through_utc', 'selected_dates_only',
-  'new_users', 'users_coverage', ...csvCoverage.map(state => 'users_' + state + '_days'),
-  'new_accounts', 'accounts_coverage', ...csvCoverage.map(state => 'accounts_' + state + '_days'),
-];
+function csvHeader(metrics: readonly Metric[]) {
+  return [
+    'grain', 'range_from_utc', 'range_through_utc', 'from_utc', 'through_utc', 'selected_dates_only',
+    ...metrics.flatMap(metric => {
+      const { valueColumn, coveragePrefix } = measures[metric];
+      return [valueColumn, coveragePrefix + '_coverage', ...csvCoverage.map(state => coveragePrefix + '_' + state + '_days')];
+    }),
+  ];
+}
 const captureStatus = {
   complete: 'Unavailable',
   partial: 'Partial capture',
@@ -71,13 +86,15 @@ function combineCaptures(captures: (Capture | undefined)[]): ChartCapture {
   return { value: total, coverage: days.complete === captures.length ? 'complete' : 'partial', capturedAt: null, days };
 }
 
-function growthPoints({ from, toExclusive, rows }: GrowthSeriesReport, grain: Grain): Point[] {
-  if (grain === 'day') return rows;
+function growthPoints({ from, toExclusive, rows }: GrowthSeriesReport, grain: Grain, metrics: readonly Metric[]): Point[] {
+  if (grain === 'day') return rows.map(({ day, users, accounts, breakdowns }) => ({
+    day, captures: { users, accounts, ...breakdowns },
+  }));
   const start = dayValue(from);
   const end = dayValue(toExclusive);
   const length = (end - start) / dayMs;
   if (!(length >= 1 && length <= maxGrowthDays)) return [];
-  const byDay = new Map(rows.map(row => [row.day, row]));
+  const byDay = new Map(rows.map(({day, users, accounts, breakdowns}) => [day, {users, accounts, ...breakdowns}]));
   if (byDay.size !== rows.length) return [];
 
   const points: Point[] = [];
@@ -87,12 +104,11 @@ function growthPoints({ from, toExclusive, rows }: GrowthSeriesReport, grain: Gr
     const startsPeriod = grain === 'week' ? weekday === 0 : utcStart.getUTCDate() === 1;
     const boundary = grain === 'week' ? day + (7 - weekday) * dayMs : utcStart.setUTCMonth(utcStart.getUTCMonth() + 1, 1);
     const next = Math.min(boundary, end);
-    const selectedDays = [];
+    const selectedDays: (Partial<Record<Metric, Capture>> | undefined)[] = [];
     for (let cursor = day; cursor < next; cursor += dayMs) selectedDays.push(byDay.get(dayKey(cursor)));
     points.push({
       day: dayKey(day), through: dayKey(next - dayMs), boundary: !startsPeriod || next < boundary,
-      users: combineCaptures(selectedDays.map(row => row?.users)),
-      accounts: combineCaptures(selectedDays.map(row => row?.accounts)),
+      captures: Object.fromEntries(metrics.map(metric => [metric, combineCaptures(selectedDays.map(row => row?.[metric]))])),
     });
     day = next;
   }
@@ -113,7 +129,7 @@ function captureCsv(capture: ChartCapture, grain: Grain, length: number) {
   return [value ?? '', coverage, ...counts];
 }
 
-function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows: Point[]) {
+function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows: Point[], metrics: readonly Metric[]) {
   const start = dayValue(from);
   const end = dayValue(toExclusive);
   const length = (end - start) / dayMs;
@@ -121,7 +137,7 @@ function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows
       !(length >= 1 && length <= maxGrowthDays)) return undefined;
 
   const through = dayKey(end - dayMs);
-  const lines = [csvHeader.join(',')];
+  const lines = [csvHeader(metrics).join(',')];
   let nextDay = start;
   for (const row of rows) {
     const last = row.through ?? row.day;
@@ -129,11 +145,10 @@ function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows
     const lastDay = dayValue(last);
     if (!(firstDay >= nextDay && lastDay >= firstDay && lastDay < end)) return undefined;
     const days = (lastDay - firstDay) / dayMs + 1;
-    const users = captureCsv(row.users, grain, days);
-    const accounts = captureCsv(row.accounts, grain, days);
-    if (!users || !accounts) return undefined;
+    const captures = metrics.map(metric => captureCsv(row.captures[metric] ?? missingCapture, grain, days));
+    if (captures.some(capture => !capture)) return undefined;
     // All cells are fixed tokens, canonical ISO dates, or checked integers.
-    lines.push([grain, from, through, row.day, last, row.boundary ? 'yes' : 'no', ...users, ...accounts].join(','));
+    lines.push([grain, from, through, row.day, last, row.boundary ? 'yes' : 'no', ...captures.flat()].join(','));
     nextDay = lastDay + dayMs;
   }
   return { name: 'growth-' + grain + '-' + from + '-through-' + through + '.csv', text: lines.join('\r\n') + '\r\n' };
@@ -169,24 +184,29 @@ function CaptureCell({ capture }: { capture: ChartCapture }) {
 function GrowthTrend({ report, grain, setGrain }: {
   report: GrowthSeriesReport; grain: Grain; setGrain: (grain: Grain) => void;
 }) {
-  const [measure, setMeasure] = useState<keyof typeof measures>('users');
+  const [selectedMeasure, setMeasure] = useState<Metric>('users');
   const [selected, select] = useState('');
   const [exportError, setExportError] = useState('');
-  const rows = growthPoints(report, grain);
+  const hasBreakdowns = report.rows.some(row => row.breakdowns);
+  const metrics: readonly Metric[] = hasBreakdowns ? [...baseKeys, ...growthBreakdownKeys] : baseKeys;
+  const measure = metrics.includes(selectedMeasure) ? selectedMeasure : 'users';
+  const choices = Object.fromEntries(metrics.map(metric => [metric, measures[metric].label]));
+  const rows = growthPoints(report, grain, metrics);
   const chosen = rows.find(row => row.day === selected) ?? rows[rows.length - 1];
 
-  const max = Math.max(...rows.map(row => plottedValue(row[measure]) ?? 0), 1);
-  const hasPartial = rows.some(row => row[measure].coverage === 'partial' && plottedValue(row[measure]) !== null);
+  const measureCapture = (row: Point) => row.captures[measure] ?? missingCapture;
+  const max = Math.max(...rows.map(row => plottedValue(measureCapture(row)) ?? 0), 1);
+  const hasPartial = rows.map(measureCapture).some(capture => capture.coverage === 'partial' && plottedValue(capture) !== null);
   const pointLabel = (row: Point) => {
-    const capture = row[measure];
+    const capture = measureCapture(row);
     const value = plottedValue(capture);
     return dateLabel(row) + ' · ' + (value === null ? captureStatus[displayedCoverage(capture, value)]
-      : amount(value) + ' ' + measures[measure].toLowerCase() + (capture.coverage === 'partial' ? ' · Partial capture' : '')) +
+      : amount(value) + ' ' + measures[measure].label.toLowerCase() + (capture.coverage === 'partial' ? ' · Partial capture' : '')) +
       (row.boundary ? ' · Selected dates only' : '');
   };
 
   function download() {
-    const csv = growthCsv(report, grain, rows);
+    const csv = growthCsv(report, grain, rows, metrics);
     if (!csv) {
       setExportError('Growth CSV is unavailable for this range.');
       return;
@@ -207,16 +227,16 @@ function GrowthTrend({ report, grain, setGrain }: {
           setGrain(value as Grain);
           setExportError('');
         }}/>
-        <Select name="Growth metric" choices={measures} value={measure} set={value => setMeasure(value as keyof typeof measures)}/>
+        <Select name="Growth metric" choices={choices} value={measure} set={value => setMeasure(value as Metric)}/>
         <button type="button" disabled={!rows.length} onClick={download}>Download growth CSV</button>
       </div>
     </div>
     {exportError && <p role="status">{exportError}</p>}
     {!chosen ? <p className="muted">{grain === 'day'
       ? 'No daily growth rows in this range.' : 'No growth rows are available for this grouping.'}</p> : <>
-      <div className="m-chart m-growth-chart" role="group" aria-label={measures[measure] + ' by UTC ' + grain}>
+      <div className="m-chart m-growth-chart" role="group" aria-label={measures[measure].label + ' by UTC ' + grain}>
         {rows.map(row => {
-          const capture = row[measure];
+          const capture = measureCapture(row);
           const value = plottedValue(capture);
           return <button key={row.day} aria-label={pointLabel(row)} aria-pressed={row === chosen}
             onClick={() => select(row.day)} onFocus={() => select(row.day)} onPointerEnter={() => select(row.day)}>
@@ -228,14 +248,16 @@ function GrowthTrend({ report, grain, setGrain }: {
       </div>
       {hasPartial && <small>Striped bars and dashed zero markers indicate partial captures.</small>}
       {grain !== 'day' && <small>Grouped counts sum the reported days within the selected dates.</small>}
+      {hasBreakdowns && <small>Organic counts use initial signup bindings. Founder-seeded counts use draft creation receipts.
+        Unknown origin means there is no proven origin on a covered date. Handovers count verified first claims on their claim date.</small>}
       <details><summary>{groupNames[grain]} counts</summary>
         <div className="m-table" tabIndex={0} role="region" aria-label={groupNames[grain] + ' growth table'}>
           <table aria-label={groupNames[grain] + ' growth by UTC ' + grain}>
             <thead><tr><th scope="col">{grain === 'day' ? 'Day (UTC)' : 'Selected dates (UTC)'}</th>
-              <th scope="col">New users</th><th scope="col">New accounts</th></tr></thead>
+              {metrics.map(metric => <th key={metric} scope="col">{measures[metric].label}</th>)}</tr></thead>
             <tbody>{rows.map(row => <tr key={row.day}>
               <th scope="row">{dateLabel(row)}{row.boundary && <small className="stack tight">Selected dates only</small>}</th>
-              <CaptureCell capture={row.users}/><CaptureCell capture={row.accounts}/>
+              {metrics.map(metric => <CaptureCell key={metric} capture={row.captures[metric] ?? missingCapture}/>)}
             </tr>)}</tbody>
           </table>
         </div>

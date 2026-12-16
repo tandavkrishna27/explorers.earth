@@ -68,7 +68,7 @@ function Growth({data,full}:{data:AnalyticsReport;full:boolean}) {
           <Stat name="After handover" value={share(c.handoverComplete,c.handovers)} note={amount(c.handoverComplete) + ' of ' + amount(c.handovers)}/>
           <Stat name="Incomplete" value={c.firstOwned - c.complete}/>
         </div>
-        <p className="muted">Historical ownership evidence is partial. Claims, disputes and grant rates are unavailable.</p>
+        <p className="muted">Historical ownership evidence is partial. Dispute and grant rates are unavailable.</p>
       </section>
     </>}
   </>;
