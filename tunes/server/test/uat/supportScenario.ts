@@ -57,6 +57,8 @@ export async function supportScenario({db,fixture}:Fixture) {
     return {
       keys,close,forOrigin,primary:{...complaint,id:primary.rows[0].id as string},guest:{...report,id:guest.rows[0].id as string},
       reader:()=>support.readThread(creator.caller,creator.intent,reference),
+      requesterPreview:()=>support.previewConversation(creator.caller,creator.intent),
+      otherPreview:()=>support.previewConversation(unrelated.caller,unrelated.intent),
       other:()=>support.readThread(unrelated.caller,unrelated.intent,reference),
     };
   } catch (error) { await close(); throw error; }

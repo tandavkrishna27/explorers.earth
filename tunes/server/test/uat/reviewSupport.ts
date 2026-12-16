@@ -7,7 +7,7 @@ import type { workspaceDatabase } from "../admin/workspaceDatabase";
 export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<typeof workspaceDatabase>>,
   scenario: Awaited<ReturnType<typeof supportScenario>>,userName="River Club") {
   const {db,fixture:{linked,creator}} = fixture;
-  const {primary,guest,reader,other} = scenario;
+  const {primary,guest,reader,other,requesterPreview,otherPreview} = scenario;
 
   const link = (name:string) => page.getByRole("link",{name,exact:true});
   const button = (name:string) => page.getByRole("button",{name,exact:true});
@@ -70,10 +70,12 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await title(primary.subject).waitFor();
   expect(await page.getByText(guest.body).count()).toBe(0);
   await update(primary.id,"Start review","in_review");
+  const requesterBeforeNote=await requesterPreview();
   const note = "Founder only: compare with guest report";
   await field("Private note").fill(note);
   await update(primary.id,"Save note","in_review");
   await text(note).waitFor();
+  expect(await requesterPreview()).toEqual(requesterBeforeNote);
   await button("Reply").click();
   const reply = "Thanks for reporting the listing.";
   await field("Reply to requester").fill(reply);
@@ -88,6 +90,8 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await text(reply).waitFor();
   expect((await reader()).messages.map(m => m.body)).toEqual([primary.body,reply]);
   await expect(other()).rejects.toMatchObject({status:404});
+  expect((await requesterPreview()).items.map(item=>item.body)).toEqual([primary.body,reply]);
+  expect(await otherPreview()).toMatchObject({items:[],tickets:[],unread:false});
   await button("Open conversation preview").click();
   const preview=page.getByRole("region",{name:"Requester conversation preview",exact:true});
   await preview.getByText(note,{exact:true}).waitFor();

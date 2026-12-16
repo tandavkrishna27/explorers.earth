@@ -2,7 +2,7 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { z } from "zod";
 import { RESERVED_HANDLES } from "../../shared/explorersReservedHandles";
 import type {
-  RequesterNotices, RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
+  RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
 } from "../../shared/admin/support";
 import { openSupport, sealSupport, type SupportKeys } from "./supportCrypto";
 
@@ -67,8 +67,22 @@ const noticePage=z.strictObject({
   more:z.boolean(),
 });
 
+const encodedSupportText = z.string().regex(/^(?:[a-f0-9]{2})+$/).nullable();
+const previewTimestamp = z.iso.datetime({offset:true});
+const conversationPreview = z.strictObject({
+  items:z.array(z.strictObject({
+    id:z.uuid(),ticketReference:z.uuid(),sender:z.enum(["requester","founder","system"]),
+    sequence:z.number().int().positive(),at:previewTimestamp,body:encodedSupportText,
+  })).max(25),
+  tickets:z.array(z.strictObject({
+    id:z.uuid(),reference:z.uuid(),subject:encodedSupportText,status:z.enum(["new","in_review","waiting","resolved"]),
+    updatedAt:previewTimestamp,unread:z.boolean(),version:z.number().int().positive(),
+  })).max(20),
+  next:z.null(),unread:z.boolean(),more:z.boolean(),coverage:z.enum(["complete","partial"]),
+});
+
 export function createSupport(options:SupportOptions) {
-  const noticesEnabled=options.inbox&&options.keys.environment==="test"&&process.env.NODE_ENV==="test";
+  const testRequesterReads=options.inbox&&options.keys.environment==="test"&&process.env.NODE_ENV==="test";
   const {keys,origin,pool}=options;
   if(!/^[a-f0-9]{64}$/.test(options.bindingKey)||Object.values(keys.encryption).includes(options.bindingKey)||
     !/^[a-f0-9]{64}$/.test(keys.encryption[keys.encryptionVersion]??"")||new URL(origin).origin!==origin) {
@@ -131,7 +145,8 @@ export function createSupport(options:SupportOptions) {
       acknowledgement:last?last+"."+mac("ack",binding(caller),row.reference,last):""};
   }
   return {
-    noticesEnabled,
+    noticesEnabled:testRequesterReads,
+    conversationPreviewEnabled:testRequesterReads,
     async context(caller:SupportCaller,source:Source):Promise<SupportContext>{
       if(!options.inbox)fail(503);
       const signedIn="userId" in caller;
@@ -140,7 +155,7 @@ export function createSupport(options:SupportOptions) {
       const expiry=String(Date.now()+15*60_000), nonce=randomBytes(24).toString("hex");
       const intent=[source,expiry,nonce,mac("intent",binding(caller),source,expiry,nonce)].join(".");
       return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake,
-        ...(signedIn&&noticesEnabled?{notices:true as const}:{})};
+        ...(signedIn&&testRequesterReads?{notices:true as const}:{})};
     },
     async submitTicket(caller:SupportCaller,intent:string,input:unknown):Promise<TicketReceipt>{
       if(!options.intake)fail(503);
@@ -160,11 +175,23 @@ export function createSupport(options:SupportOptions) {
       });
     },
     async listNotices(caller:SupportCaller,intent:string):Promise<RequesterNotices>{
-      if(!noticesEnabled)fail(404);
+      if(!testRequesterReads)fail(404);
       authorized(caller,intent);
       const result=noticePage.safeParse(await command(caller,"notices",{}));
       if(!result.success)fail(503);
       return result.data;
+    },
+    async previewConversation(caller:SupportCaller,intent:string):Promise<RequesterConversationPreview>{
+      if(!testRequesterReads)fail(404);
+      authorized(caller,intent);
+      const result=conversationPreview.safeParse(await command(caller,"conversation",{}));
+      if(!result.success)fail(503);
+      const {items,tickets,...page}=result.data;
+      const references=new Set(tickets.map(ticket=>ticket.reference));
+      if(items.some(message=>!references.has(message.ticketReference)))fail(503);
+      return {...page,tickets:tickets.map(summary),items:items.map(message=>({
+        ...message,body:open("ticket_messages.body_ciphertext",message.id,message.body),
+      }))};
     },
     async listTickets(caller:SupportCaller,intent:string,cursor?:string):Promise<RequesterTickets>{
       authorized(caller,intent,undefined,cursor);

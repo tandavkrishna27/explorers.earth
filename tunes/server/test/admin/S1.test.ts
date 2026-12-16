@@ -146,3 +146,47 @@ it("keeps owner notices absent in production, disabled support and guest context
     expect(await createSupport(options).context(caller,"dashboard")).not.toHaveProperty("notices");
   }finally{vi.unstubAllEnvs();}
 });
+
+it("reads only a verified requester conversation preview without accepting a cursor or owner selector",async()=>{
+  const app=express();
+  app.use(express.json());
+  const path="/api/explorers/v1/support";
+  const ticketId=randomUUID(),reference=randomUUID(),messageId=randomUUID();
+  const at="2026-12-15T09:31:00Z";
+  const ticket={id:ticketId,reference,status:"new",updatedAt:at,unread:false,version:1,
+    subject:sealSupport(keys,"tickets.subject_ciphertext",ticketId,"My support ticket").toString("hex")};
+  const message={id:messageId,ticketReference:reference,sequence:1,sender:"requester",at,
+    body:sealSupport(keys,"ticket_messages.body_ciphertext",messageId,"My original message").toString("hex")};
+  const result={items:[message],tickets:[ticket],next:null,unread:false,more:false,coverage:"complete"};
+  const queries:unknown[][]=[];
+  let data:unknown=result;
+  const options={...settings,pool:{async query(_sql:string,args:unknown[]){
+    if(args[3]==="context")return {rows:[{result:{ok:true}}]};
+    queries.push(args);
+    return {rows:[{result:data}]};
+  }}};
+  setupSupportRoutes(app,options,async req=>{
+    const user=req.get("Cookie");
+    return user==="alice"||user==="bob" ? {userId:user,sessionToken:"test-session:"+user}:null;
+  });
+  const context=await request(app).post(path+"/context").set("Cookie","alice").set("Origin",origin).send({source:"dashboard"}).expect(200);
+  const get=()=>request(app).get(path+"/conversation").set("X-Support-Intent",context.body.intent);
+  await get().expect(404);
+  await get().set("Cookie","bob").expect(401);
+  await get().set("Cookie","alice").query({cursor:"1"}).expect(422);
+  await get().set("Cookie","alice").query({ticket:reference}).expect(422);
+  await get().set("Cookie","alice").set("Origin","https://outsider.invalid").expect(403);
+  await request(app).post(path+"/conversation").expect(405);
+  expect(queries).toHaveLength(0);
+  const read=await get().set("Cookie","alice").expect(200).expect("Cache-Control",/no-store/);
+  expect(read.body).toEqual({...result,items:[{...message,body:"My original message"}],
+    tickets:[{reference,subject:"My support ticket",status:"new",updatedAt:at,unread:false,version:1}]});
+  expect(queries).toEqual([["test","alice",expect.stringMatching(/^[a-f0-9]{64}$/),"conversation",expect.any(String),"{}"]]);
+  data={...result,items:[{...message,sender:"private_note"}]};
+  const rejected=await get().set("Cookie","alice").expect(503);
+  expect(rejected.text).not.toContain("private_note");
+
+  const production=express();
+  setupSupportRoutes(production,{...options,keys:{...keys,environment:"production"}},async()=>({userId:"alice",sessionToken:"test"}));
+  await request(production).get(path+"/conversation").expect(404);
+});

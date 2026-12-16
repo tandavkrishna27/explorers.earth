@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
@@ -134,5 +134,58 @@ describe.sequential("S1-S2 scoped requester support on an isolated support login
     await db.query("DELETE FROM public.auth_session WHERE user_id=$1",[alice.userId]);
     await expect(support.submitTicket(alice,intent,input)).rejects.toMatchObject({status:401});
     await expect(support.readThread(alice,intent,reference)).rejects.toMatchObject({status:401});
+  });
+
+  it("previews only the original verified requester's retained messages without private note metadata",async()=>{
+    const firstContext=await support.context(bob,"dashboard");
+    const nextContext=await support.context(bob,"dashboard");
+    const guestContext=await support.context(guest,"contact");
+    const first=await support.submitTicket(bob,firstContext.intent,{...input,requestKey:randomUUID(),body:"First message"});
+    const second=await support.submitTicket(bob,nextContext.intent,{...input,requestKey:randomUUID(),body:"Second message"});
+    const unrelated=await support.submitTicket(guest,guestContext.intent,{
+      ...input,requestKey:randomUUID(),email:bob.userId+"@example.invalid",body:"Separate guest message",
+    });
+    const preview=()=>support.previewConversation(bob,firstContext.intent);
+    const before=await preview();
+    expect(before).toMatchObject({next:null,unread:false,more:false,coverage:"complete"});
+    expect(before.tickets.map(ticket=>ticket.reference).sort()).toEqual([first.reference,second.reference].sort());
+    expect(before.items.map(item=>item.body).sort()).toEqual(["First message","Second message"]);
+    const {rows:[ticket]}=await db.query<{id:string}>("SELECT id FROM ops.tickets WHERE reference=$1",[first.reference]);
+    const messageId=randomUUID();
+    await db.query(`INSERT INTO ops.ticket_messages(id,ticket_id,source,sender,audience,body_ciphertext,
+      requester_sequence,dedupe_digest,payload_digest,received_at)
+      VALUES ($1,$2,'dashboard','system','internal',$3,NULL,$4,$5,clock_timestamp())`,
+      [messageId,ticket.id,sealSupport(keys,"ticket_messages.body_ciphertext",messageId,"Private staff note"),randomBytes(32),randomBytes(32)]);
+    await db.query("UPDATE ops.tickets SET version=version+1,updated_at=clock_timestamp() WHERE id=$1",[ticket.id]);
+    expect(await preview()).toEqual(before);
+    const firstMessage=before.items.find(item=>item.ticketReference===first.reference);
+    expect(firstMessage).toBeDefined();
+    await db.query("UPDATE ops.ticket_messages SET body_ciphertext=NULL,redacted_at=clock_timestamp() WHERE id=$1",[firstMessage?.id]);
+    expect((await preview()).items.find(item=>item.id===firstMessage?.id)).toMatchObject({body:null});
+    let visible=await support.readThread(bob,firstContext.intent,second.reference);
+    for(let index=0;index<24;index++){
+      visible=await support.appendReply(bob,firstContext.intent,second.reference,{
+        version:visible.version,requestKey:randomUUID(),body:"Public follow-up "+index,
+      });
+    }
+    const bounded=await preview();
+    expect(bounded).toMatchObject({next:null,more:true,coverage:"complete"});
+    expect(bounded.items).toHaveLength(25);
+    const {rows:[oldest]}=await db.query<{id:string}>(`SELECT m.id FROM ops.ticket_messages m
+      JOIN ops.ticket_contacts c ON c.ticket_id=m.ticket_id
+      WHERE c.auth_user_id=$1 AND m.audience='requester' ORDER BY m.received_at,m.id LIMIT 1`,[bob.userId]);
+    await db.query("DELETE FROM ops.support_conversation_message_refs WHERE message_id=$1 AND lane='requester'",[oldest.id]);
+    expect(await preview()).toEqual({...bounded,coverage:"partial"});
+    await db.query("DELETE FROM ops.ticket_contacts WHERE auth_user_id=$1",[bob.userId]);
+    expect(await preview()).toEqual({items:[],tickets:[],next:null,unread:false,more:false,coverage:"complete"});
+    expect((await db.query("SELECT 1 FROM ops.tickets t JOIN ops.ticket_contacts c ON c.ticket_id=t.id WHERE t.reference=$1",[unrelated.reference])).rowCount).toBe(1);
+    const query="SELECT ops.requester_support($1,$2,$3,'conversation',$4,'{}'::jsonb) AS result";
+    const digest=createHash("sha256").update(bob.sessionToken).digest("hex");
+    const forged=await requester.query(query,["test",alice.userId,digest,randomUUID()]);
+    expect(forged.rows[0].result).toEqual({error:"signed_out"});
+    const disabled=await requester.query(query,["production",bob.userId,digest,randomUUID()]);
+    expect(disabled.rows[0].result).toEqual({error:"missing"});
+    await db.query("DELETE FROM public.auth_session WHERE user_id=$1",[bob.userId]);
+    await expect(preview()).rejects.toMatchObject({status:401});
   });
 });

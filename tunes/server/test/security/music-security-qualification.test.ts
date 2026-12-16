@@ -19,12 +19,13 @@ describe("complete C10 REST, GraphQL, and socket security qualification", () => 
     // Notices additionally require current ownership.
     const requesterPaths = new Set([
       "GET /api/explorers/v1/support/notices",
+      "GET /api/explorers/v1/support/conversation",
       "POST /api/explorers/v1/support/context", "POST /api/explorers/v1/support/tickets",
       "GET /api/explorers/v1/support/tickets", "GET /api/explorers/v1/support/tickets/:ref",
       "POST /api/explorers/v1/support/tickets/:ref/messages", "POST /api/explorers/v1/support/tickets/:ref/ack",
     ]);
     const supportRoutes = matrix.routes.filter(route => route.decision === "explorers-support");
-    expect(supportRoutes).toHaveLength(7);
+    expect(supportRoutes).toHaveLength(requesterPaths.size);
     for (const route of supportRoutes) {
       expect(requesterPaths.has(route.method + " " + route.path)).toBe(true);
       expect(route.source).toBe("tunes/server/routes/support.ts");

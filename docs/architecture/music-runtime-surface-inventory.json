@@ -2654,7 +2654,7 @@
       "policy": "trusted-origin+scoped-intent+bounded-intake",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 103
+      "line": 105
     },
     {
       "method": "ALL",
@@ -2664,7 +2664,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 104
+      "line": 106
     },
     {
       "method": "GET",
@@ -2674,7 +2674,7 @@
       "policy": "verified-session+original-requester+visible-thread",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 106
+      "line": 108
     },
     {
       "method": "ALL",
@@ -2682,43 +2682,13 @@
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/support.ts",
-      "line": 107
-    },
-    {
-      "method": "GET",
-      "path": "/api/explorers/v1/support/tickets",
-      "classification": "canonical-explorers-support",
-      "ownerSource": "bound-guest-submission-or-original-verified-requester",
-      "policy": "verified-session+original-requester+visible-thread",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 109
     },
     {
-      "method": "POST",
-      "path": "/api/explorers/v1/support/tickets",
-      "classification": "canonical-explorers-support",
-      "ownerSource": "bound-guest-submission-or-original-verified-requester",
-      "policy": "trusted-origin+scoped-intent+bounded-intake",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/support.ts",
-      "line": 110
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/support/tickets",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/support.ts",
-      "line": 111
-    },
-    {
       "method": "GET",
-      "path": "/api/explorers/v1/support/tickets/:ref",
+      "path": "/api/explorers/v1/support/conversation",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
       "policy": "verified-session+original-requester+visible-thread",
@@ -2728,7 +2698,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/support/tickets/:ref",
+      "path": "/api/explorers/v1/support/conversation",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2737,34 +2707,84 @@
       "line": 113
     },
     {
-      "method": "POST",
-      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "method": "GET",
+      "path": "/api/explorers/v1/support/tickets",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
       "policy": "verified-session+original-requester+visible-thread",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/support.ts",
-      "line": 114
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/support/tickets/:ref/messages",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 115
     },
     {
       "method": "POST",
+      "path": "/api/explorers/v1/support/tickets",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "trusted-origin+scoped-intent+bounded-intake",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 116
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 117
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/support/tickets/:ref",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 118
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets/:ref",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 119
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 120
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 121
+    },
+    {
+      "method": "POST",
       "path": "/api/explorers/v1/support/tickets/:ref/ack",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
       "policy": "verified-session+original-requester+visible-thread",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 116
+      "line": 122
     },
     {
       "method": "ALL",
@@ -2774,7 +2794,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 117
+      "line": 123
     },
     {
       "method": "GET",
