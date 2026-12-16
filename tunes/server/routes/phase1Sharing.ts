@@ -19,7 +19,7 @@ const evidence={token:token.optional(),reference:z.string().regex(/^[\w-]{32}$/)
 const path="/api/explorers/v1/invitations/";
 const cookie="ee_invite";
 
-export function setupPhase1Sharing(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,keys?:SharingKeys){
+export function setupPhase1Sharing(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,keys?:SharingKeys,participation=false){
   const common={pool,auth,config,params,enabled:!!keys};
   const guard:RequestHandler=(req,res,next)=>{
     res.set("Cache-Control","private, no-store").set("Referrer-Policy","no-referrer");
@@ -58,11 +58,11 @@ export function setupPhase1Sharing(app:Express,pool:Pool,auth:ExplorersAuth,conf
   }));
   app.post("/api/explorers/v1/targets/:id/invitations",guard,limit,phase1Command({...common,
     body:z.object({expectedRevision,email:z.string().trim().toLowerCase().pipe(z.email().max(254)),
-      role:invitationRoleSchema,invitationId:z.uuid().optional(),generation:z.int().positive().optional()}),
-    execute:input=>manage(pool,keys!,config.baseURL,input,input.params.id,input.body)}));
+      role:participation?invitationRoleSchema:invitationRoleSchema.exclude(['participant']),invitationId:z.uuid().optional(),generation:z.int().positive().optional()}),
+    execute:input=>manage(pool,keys!,config.baseURL,input,input.params.id,input.body,participation)}));
   app.get("/api/explorers/v1/targets/:id/invitations",guard,limit,handle(async req=>{
     const {after}=z.strictObject({after:z.uuid().optional()}).parse(req.query);
-    return roster(pool,keys!,await requireViewer(req,auth,pool,{after}),params.parse(req.params).id,after);
+    return roster(pool,keys!,await requireViewer(req,auth,pool,{after}),params.parse(req.params).id,after,participation);
   }));
   app.post("/api/explorers/v1/invitations/:id/exchange",guard,limit,handle(async(req,res)=>{
     const {id}=params.parse(req.params);
@@ -80,12 +80,16 @@ export function setupPhase1Sharing(app:Express,pool:Pool,auth:ExplorersAuth,conf
     throw new CommandError("NOT_FOUND");
   };
   app.post("/api/explorers/v1/invitations/:id/preview",guard,limit,(req,res,next)=>phase1Command({...common,
-    body:proofSchema(),execute:({actor,params,body})=>preview(pool,keys!,actor,params.id,proof(req,params.id,body))
+    body:proofSchema(),execute:({actor,params,body})=>preview(pool,keys!,actor,params.id,proof(req,params.id,body),participation)
   })(req,res,next));
   app.post("/api/explorers/v1/invitations/:id/decision",guard,limit,(req,res,next)=>phase1Command({...common,
-    body:z.object({...evidence,action:z.enum(["accept","decline","revoke"])}),
+    body:z.object({...evidence,action:z.enum(["accept","decline","revoke"]),
+      expectedScheduleRevision:expectedRevision.optional(),expectedAccessRevision:expectedRevision.optional()}),
     execute:input=>decide(pool,keys!,input,input.params.id,input.body.action,
-      input.body.action==="revoke"?undefined:proof(req,input.params.id,input.body))
+      input.body.action==="revoke"?undefined:proof(req,input.params.id,input.body),participation,{
+        ...(input.body.expectedScheduleRevision && {expectedScheduleRevision:input.body.expectedScheduleRevision}),
+        ...(input.body.expectedAccessRevision && {expectedAccessRevision:input.body.expectedAccessRevision}),
+      })
   })(req,res,next));
   app.post("/api/explorers/v1/grants/:id/revoke",guard,limit,phase1Command({...common,body:z.object({}),
     execute:input=>decide(pool,keys!,input,input.params.id,"surrender")}));

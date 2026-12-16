@@ -4,17 +4,18 @@ import type {InvitationStatus,SharedView} from "../../../shared/phase1/sharing";
 import {type CommandActor,CommandError,runCommand} from "./command";
 import {digest,type SharingKeys} from "./invitations";
 import {enqueue} from "./delivery";
+import {decideSeat} from "./participation";
 import {ownerPolicy} from "./access";
 
 type Db=Pick<Pool,"query">;
 type Input={actor:CommandActor;requestId:string};
-type Status=Omit<InvitationStatus,"email">&{targetId:string;title?:string};
+type Status=Omit<InvitationStatus,"email">&{targetId:string;title?:string;scheduleRevision?:number;accessRevision?:number};
 type Link={id:string;version:number};
 type OwnerAction={expectedRevision:number;action:"issue"|"rotate"|"revoke"}|
- {expectedRevision:number;email:string;role:"viewer"|"editor";invitationId?:string;generation?:number};
+ {expectedRevision:number;email:string;role:InvitationStatus["role"];invitationId?:string;generation?:number};
 
-async function call<T>(db:Db,actor:CommandActor|null,op:string,id:string,data:object={}){
-  const {rows:[row]}=await db.query<{result:T|null}>("SELECT public.phase1_share($1,$2,$3,$4,$5::jsonb) AS result",
+async function call<T>(db:Db,actor:CommandActor|null,op:string,id:string,data:object={},participation=false){
+  const {rows:[row]}=await db.query<{result:T|null}>(`SELECT public.${participation?"phase1_participant_share":"phase1_share"}($1,$2,$3,$4,$5::jsonb) AS result`,
     [op,actor?.userId??null,actor?.sessionId??null,id,JSON.stringify(data)]);
   if(!row.result) throw new CommandError("NOT_FOUND");
   return row.result;
@@ -48,25 +49,28 @@ export async function sharedView(pool:Pool,id:string,actor:CommandActor|null,pro
   return row;
 }
 
-export async function roster(pool:Pool,keys:SharingKeys,actor:CommandActor,id:string,after?:string){
-  const rows=await call<(InvitationStatus&{version:number;ciphertext:string|null})[]>(pool,actor,"list",id,{after});
+export async function roster(pool:Pool,keys:SharingKeys,actor:CommandActor,id:string,after?:string,participation=false){
+  const rows=await call<(InvitationStatus&{version:number;ciphertext:string|null})[]>(pool,actor,"list",id,{after},participation);
   return {invitations:rows.map(({version,ciphertext,...row})=>({...row,email:ciphertext?
     keys.open(Buffer.from(ciphertext,"hex"),version,row.id,row.generation).address:null}))};
 }
 
-export async function manage(pool:Pool,keys:SharingKeys,origin:string,{actor,requestId}:Input,targetId:string,body:OwnerAction){
-  const policy=await ownerPolicy(pool,actor,targetId);
+export async function manage(pool:Pool,keys:SharingKeys,origin:string,{actor,requestId}:Input,targetId:string,body:OwnerAction,participation=false){
+  const participant="email" in body && body.role==="participant";
+  if(participant && !participation) throw new CommandError("NOT_FOUND");
+  const owner=(db:Db)=>participant?call<{ownerId:string}>(db,actor,"owner",targetId,{},true):ownerPolicy(db,actor,targetId);
+  const policy=await owner(pool);
   if(!policy) throw new CommandError("NOT_FOUND");
   const action="action" in body?body.action:body.invitationId?"resend":"invite";
   const {expectedRevision}=body;
   return runCommand({pool,actor,operation:"sharing."+action,scopeId:targetId,requestId,
     payload:"email" in body?{...body,email:keys.addressDigest(body.email)}:body,expectedVersions:{target:expectedRevision},
     authorize:async client=>{
-      if((await ownerPolicy(client,actor,targetId))?.ownerId!==policy.ownerId) throw new CommandError("NOT_FOUND");
+      if((await owner(client))?.ownerId!==policy.ownerId) throw new CommandError("NOT_FOUND");
     },
     readResult:async({client},receipt)=>{
       if("email" in body){
-        const status=await call<Status>(client,actor,"status",receipt.resultRef);
+        const status=await call<Status>(client,actor,"status",receipt.resultRef,{},participant);
         if(status.generation!==receipt.revision) throw new CommandError("CONFLICT");
         return status;
       }
@@ -87,7 +91,7 @@ export async function manage(pool:Pool,keys:SharingKeys,origin:string,{actor,req
     const owner=await tx.client.query("SELECT 1 FROM public.auth_user WHERE id=$1 AND lower(btrim(email))=$2",[actor.userId,body.email]);
     if(owner.rowCount) throw new CommandError("INVALID_INPUT");
     const issued=keys.issue(id,(body.generation??0)+1,body.role,body.email);
-    const status=await call<Status>(tx.client,actor,action,body.invitationId??targetId,{...data,...issued});
+    const status=await call<Status>(tx.client,actor,action,body.invitationId??targetId,{...data,...issued},participant);
     await enqueue(tx,{eventId:randomUUID(),targetId,revision:expectedRevision,type:"invitation",
       recipients:[{channel:"email",invitationId:id,generation:status.generation}]});
     return {resultRef:id,revision:status.generation};
@@ -100,28 +104,48 @@ async function evidence(db:Db,keys:SharingKeys,actor:CommandActor,token:string){
   return {email:user.email,addressDigest:keys.addressDigest(user.email),tokenDigest:digest(token)};
 }
 
-export async function preview(pool:Pool,keys:SharingKeys,actor:CommandActor,id:string,token:string){
-  return call<Status>(pool,actor,"preview",id,await evidence(pool,keys,actor,token));
+export async function preview(pool:Pool,keys:SharingKeys,actor:CommandActor,id:string,token:string,participation=false){
+  return call<Status>(pool,actor,"preview",id,await evidence(pool,keys,actor,token),participation);
 }
 
 export async function decide(pool:Pool,keys:SharingKeys,{actor,requestId}:Input,id:string,
-  action:"accept"|"decline"|"revoke"|"surrender",token?:string){
-  const {targetId}=await call<{targetId:string}>(pool,actor,"lookup",id);
+  action:"accept"|"decline"|"revoke"|"surrender",token?:string,participation=false,
+  versions:{expectedScheduleRevision?:number;expectedAccessRevision?:number}={}){
+  const {targetId,ownerLogin,ownerId}=await call<{targetId:string;ownerLogin?:string;ownerId?:string}>(pool,actor,"lookup",id,{},participation);
+  const participant=!!ownerId;
+  if(participant && action==="surrender") throw new CommandError("NOT_FOUND");
+  if(!participant && Object.keys(versions).length) throw new CommandError("INVALID_INPUT");
   const op=action==="revoke"?"cancel":action==="surrender" && await ownerPolicy(pool,actor,targetId)?"revoke-grant":action;
   const current=async(client:PoolClient)=>{
+    if(participant){
+      await client.query("SELECT public.phase1_lock_seat_context($1)",[targetId]);
+      const fresh=await call<{targetId:string;ownerLogin:string;ownerId:string}>(client,actor,"lookup",id,{},true);
+      if(fresh.targetId!==targetId || fresh.ownerLogin!==ownerLogin || fresh.ownerId!==ownerId ||
+        (op==="cancel" && actor.userId!==ownerLogin)) throw new CommandError("NOT_FOUND");
+      return;
+    }
     if((op==="revoke-grant" || op==="cancel") && !await ownerPolicy(client,actor,targetId)) throw new CommandError("NOT_FOUND");
   };
   return runCommand({pool,actor,requestId,operation:"sharing."+op+".invitation",scopeId:id,
-    payload:{action,token:token?digest(token):null},expectedVersions:{},authorize:current,
+    payload:{action,token:token?digest(token):null},expectedVersions:{...versions},authorize:current,
     readResult:async({client})=>{
       if(action==="decline") return {state:"declined"};
-      const result=await call<Status>(client,actor,"status",id);
+      const result=await call<Status>(client,actor,"status",id,{},participant);
       if(action==="accept" && result.state!=="accepted") throw new CommandError("NOT_FOUND");
       return {state:result.state,targetId:result.targetId};
     },
-  },{logins:[actor.userId]},async tx=>{
+  },{logins:ownerLogin?[actor.userId,ownerLogin]:[actor.userId],accounts:ownerId?[ownerId]:[]},async tx=>{
     const proof=token?await evidence(tx.client,keys,actor,token):{};
-    const result=await call<Status>(tx.client,actor,op,id,{...proof,actionId:tx.actionId});
+    const data={...proof,actionId:tx.actionId};
+    if(participant && action==="accept"){
+      const {expectedScheduleRevision,expectedAccessRevision}=versions;
+      if(!expectedScheduleRevision || !expectedAccessRevision) throw new CommandError("INVALID_INPUT");
+      const {generation}=await call<Status>(tx.client,actor,"verify",id,data,true);
+      await decideSeat(tx,actor,targetId,{action:"accept",expectedScheduleRevision,expectedAccessRevision},{id,generation});
+      await call(tx.client,actor,"accept",id,{...data,generation},true);
+      return {resultRef:id,revision:generation};
+    }
+    const result=await call<Status>(tx.client,actor,op,id,data,participant);
     return {resultRef:id,revision:result.generation};
   });
 }

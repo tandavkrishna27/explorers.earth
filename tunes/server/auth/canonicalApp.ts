@@ -1,3 +1,4 @@
+import {setupParticipation} from "../routes/participation";
 import {setupHosting} from "../routes/hosting";
 import {setupPhase1Saved} from "../routes/phase1Saved";
 import {setupPhase1Connections} from "../routes/phase1Connections";
@@ -66,7 +67,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { logisticsKeys?:import('../application/phase1/runs').LogisticsKeys; hosting?:boolean; saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { logisticsKeys?:import('../application/phase1/runs').LogisticsKeys; hosting?:boolean; participation?:boolean; saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -179,6 +180,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
     }
   });
 
+  const participationEnabled=hostingEnabled&&options.participation===true;
+  setupParticipation(app,pool,auth,config,participationEnabled,options.logisticsKeys);
   setupHosting(app,pool,auth,config,hostingEnabled,options.logisticsKeys);
   setupPhase1Saved(app,pool,auth,config,options.accessRehearsal===true && options.saved===true);
   setupPhase1Connections(app,pool,auth,config,connectionsEnabled,options.experienceCatalog===true,hostingEnabled);
@@ -186,7 +189,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   setupPhase1Claims(app,pool,auth,config,options.accessRehearsal ? options.claims : undefined);
   setupPhase1Identity(app, pool, auth, config);
   setupPhase1Access(app, pool, auth, config, options.accessRehearsal === true, !!options.sharing);
-  setupPhase1Sharing(app,pool,auth,config,options.accessRehearsal ? options.sharing : undefined);
+  setupPhase1Sharing(app,pool,auth,config,options.accessRehearsal ? options.sharing : undefined,participationEnabled);
   setupPhase1Notifications(app, pool, auth, config, options.accessRehearsal === true);
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();

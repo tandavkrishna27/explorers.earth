@@ -51,7 +51,9 @@ describe.sequential('Phase 1 access expansion',()=>{
       VALUES ($1,$2,$3,$4,1,$5,now()+$6::interval) RETURNING id`;
     const address=token();
     const invite=(role='viewer',expiry='335 hours')=>p.query(invitation,[target,role,address,token(),token(),expiry]);
-    await expect(invite('participant')).rejects.toMatchObject({code:'23514'});
+    // Participant invitations require a real seat pool, never a profile.
+    await expect(invite('participant')).rejects.toMatchObject({code:'23503'});
+    await expect(invite('unknown')).rejects.toMatchObject({code:'23514'});
     await expect(invite('viewer','337 hours')).rejects.toMatchObject({code:'23514'});
     const first=(await invite()).rows[0].id;
     await expect(invite()).rejects.toMatchObject({code:'23505'});

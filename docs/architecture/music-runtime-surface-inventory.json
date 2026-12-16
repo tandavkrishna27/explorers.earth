@@ -394,7 +394,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 89
+      "line": 90
     },
     {
       "method": "USE",
@@ -404,7 +404,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 91
+      "line": 92
     },
     {
       "method": "ALL",
@@ -414,7 +414,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 98
+      "line": 99
     },
     {
       "method": "ALL",
@@ -424,7 +424,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 99
+      "line": 100
     },
     {
       "method": "GET",
@@ -434,7 +434,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 104
+      "line": 105
     },
     {
       "method": "GET",
@@ -444,7 +444,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 107
+      "line": 108
     },
     {
       "method": "POST",
@@ -454,7 +454,7 @@
       "policy": "trusted-origin+signed-short-lived-recovery-intent",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 141
+      "line": 142
     },
     {
       "method": "GET",
@@ -464,7 +464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 159
+      "line": 160
     },
     {
       "method": "GET",
@@ -2767,6 +2767,26 @@
       "line": 735
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/participation/:targetId/decision",
+      "classification": "canonical-explorers-viewer",
+      "ownerSource": "verified-google-session",
+      "policy": "participant-or-owner+origin",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/participation.ts",
+      "line": 25
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/participation/:targetId/logistics",
+      "classification": "canonical-explorers-viewer",
+      "ownerSource": "verified-google-session",
+      "policy": "participant-or-owner+origin",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/participation.ts",
+      "line": 29
+    },
+    {
       "method": "GET",
       "path": "/api/explorers/v1/targets/collection/:collectionId/access",
       "classification": "canonical-explorers-owner",
@@ -3104,7 +3124,7 @@
       "policy": "recipient-proof-or-grant-or-target-owner+origin",
       "lifecycle": "request",
       "source": "tunes/server/routes/phase1Sharing.ts",
-      "line": 90
+      "line": 94
     },
     {
       "method": "POST",

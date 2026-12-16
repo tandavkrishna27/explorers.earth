@@ -11,6 +11,8 @@ export const commandErrors = {
   UNAUTHENTICATED: [401, "Sign in to continue."],
   FORBIDDEN: [403, "This action is not permitted."],
   NOT_FOUND: [404, "The resource is unavailable."],
+  FULL: [409, "There are no places left."],
+  CLOSED: [409, "Registration is closed."],
   CONFLICT: [409, "The resource has changed."],
   REQUEST_MISMATCH: [409, "This request key was used with different input."],
   REQUEST_EXPIRED: [409, "The result of this action is no longer available."],

@@ -17,7 +17,7 @@ readonly compatibility_floor_schema="music-schema-floor-v2"
 readonly schema_epoch_schema="music-schema-epoch-v1"
 readonly journal_schema="music-transaction-v1"
 readonly legacy_marker="containment-no-schema-change"
-readonly production_current_marker="0088_phase1_runs"
+readonly production_current_marker="0090_phase1_participant_invites"
 readonly -a known_markers=(
   "$legacy_marker"
   "0002_identity_lifecycle"
@@ -106,6 +106,8 @@ readonly -a known_markers=(
   "0085_phase1_connections"
   "0086_phase1_saved"
   "0087_phase1_offerings"
+  "0088_phase1_runs"
+  "0089_phase1_participation"
   "$production_current_marker"
 )
 current_marker="$production_current_marker"

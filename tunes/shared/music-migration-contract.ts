@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0088_phase1_runs" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0090_phase1_participant_invites" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -87,6 +87,8 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0085_phase1_connections",
   "0086_phase1_saved",
   "0087_phase1_offerings",
+  "0088_phase1_runs",
+  "0089_phase1_participation",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -179,6 +181,8 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0085_phase1_connections",
   "0086_phase1_saved",
   "0087_phase1_offerings",
+  "0088_phase1_runs",
+  "0089_phase1_participation",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

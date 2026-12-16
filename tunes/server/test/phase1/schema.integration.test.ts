@@ -13,6 +13,18 @@ describe.sequential('M1 command receipts',()=>{
     VALUES ('actor','guide.edit',$1,$2,$3,decode(repeat('ab',32),'hex'))`;
   const complete = 'SELECT public.complete_phase1_command($1::uuid,$2::uuid,$3::bigint)';
 
+  it('keeps pool and roster writes behind authenticated commands',async()=>{
+    for(const table of ['participation_targets','participations']){
+      await db.runtime.query('SELECT * FROM '+table+' WHERE false');
+      await expect(db.runtime.query('INSERT INTO '+table+' DEFAULT VALUES')).rejects.toMatchObject({code:'42501'});
+      await expect(db.runtime.query('UPDATE '+table+' SET revision=revision+1 WHERE false')).rejects.toMatchObject({code:'42501'});
+      await expect(db.runtime.query('DELETE FROM '+table+' WHERE false')).rejects.toMatchObject({code:'42501'});
+    }
+    await expect(db.runtime.query(
+      "SELECT phase1_write_participation($1,'actor','confirmed','no-session',NULL)",[randomUUID()]
+    )).rejects.toMatchObject({code:'42501'});
+  });
+
   it('receipt_survives_upgrade and failed migration resumes from the last committed file',async()=>{
     const {owner,close}=await isolatedDatabase();
     try {
@@ -121,6 +133,19 @@ describe.sequential('M1 command receipts',()=>{
     'SELECT ON TABLE public.live_endorsements',
     'SELECT ON TABLE public.experience_offerings',
     'SELECT ON TABLE public.experience_runs',
+    'SELECT ON TABLE public.participation_targets',
+    'SELECT ON TABLE public.participations',
+    'EXECUTE ON FUNCTION public.phase1_lock_pool(uuid)',
+    'EXECUTE ON FUNCTION public.phase1_lock_participation(uuid,text)',
+    'EXECUTE ON FUNCTION public.phase1_lock_seat_context(uuid)',
+    'EXECUTE ON FUNCTION public.phase1_seat_facts(uuid)',
+    'EXECUTE ON FUNCTION public.phase1_write_participation(uuid,text,text,text,uuid)',
+    'EXECUTE ON FUNCTION public.phase1_participant_invite_valid(uuid,text,uuid,integer)',
+    'EXECUTE ON FUNCTION public.phase1_participant_share(text,text,text,uuid,jsonb)',
+    'EXECUTE ON FUNCTION public.phase1_purge_attendance()',
+    'EXECUTE ON FUNCTION public.phase1_sync_pool()',
+    'EXECUTE ON FUNCTION public.phase1_guard_pool()',
+    'EXECUTE ON FUNCTION public.phase1_count_seat()',
     'SELECT ON TABLE public.experience_sessions',
     'SELECT ON TABLE public.restricted_logistics',
     'EXECUTE ON FUNCTION public.phase1_date_identity()',
@@ -183,6 +208,12 @@ describe.sequential('M1 command receipts',()=>{
     ['experience_offerings','phase1_offering_identity'],
     ['experience_runs','phase1_date_identity'],
     ['experience_runs','phase1_run_bounds'],
+    ['account_lifecycle_operations','phase1_purge_attendance'],
+    ['experience_offerings','phase1_purge_attendance'],
+    ['experience_runs','phase1_sync_pool'],
+    ['experience_sessions','phase1_sync_pool'],
+    ['participation_targets','phase1_guard_pool'],
+    ['participations','phase1_count_seat'],
     ['experience_sessions','phase1_date_identity'],
     ['experience_steps','phase1_outline_day'],
     ['collection_items','order_copy_member'],

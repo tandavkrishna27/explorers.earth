@@ -40,10 +40,11 @@ it.each(['',' 10','10 ','10.0','0x0A','2e1','1','51','-4'])('rejects malformed o
   await expect(startCanonicalServer({...production,EXPLORERS_DB_POOL_MAX:value})).rejects.toThrow(/EXPLORERS_DB_POOL_MAX/);
 });
 
-it('keeps proof fields and future roles out of current access contracts',()=>{
+it('limits access contracts to known roles and excludes proof fields',()=>{
   const ref={id:'30bcfce7-8fb4-40a4-b40d-94ae39012bf9',kind:'recommendation'};
   expect(targetRefSchema.parse(ref)).toEqual(ref);
   expect(targetRefSchema.safeParse({...ref,subjectDigest:'hidden'}).success).toBe(false);
-  expect(invitationRoleSchema.safeParse('participant').success).toBe(false);
+  expect(invitationRoleSchema.safeParse('participant').success).toBe(true);
+  expect(invitationRoleSchema.safeParse('owner').success).toBe(false);
   expect(audienceSchema.safeParse('friends').success).toBe(false);
 });

@@ -4642,6 +4642,46 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/participation/:targetId/decision",
+      "source": "tunes/server/routes/participation.ts",
+      "decision": "explorers-participant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/participation/:targetId/logistics",
+      "source": "tunes/server/routes/participation.ts",
+      "decision": "explorers-participant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
       "method": "GET",
       "path": "/api/explorers/v1/targets/collection/:collectionId/access",
       "source": "tunes/server/routes/phase1Access.ts",

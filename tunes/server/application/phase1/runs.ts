@@ -25,7 +25,7 @@ function seal(keys:LogisticsKeys,context:string,value?:Logistics|null){
   const data=Buffer.concat([cipher.update(JSON.stringify(value)),cipher.final()]);
   return {keyVersion:keys.version,ciphertext:Buffer.concat([nonce,cipher.getAuthTag(),data]).toString("base64")};
 }
-function open(keys:LogisticsKeys,context:string,secret:Protected|null){
+export function openLogistics(keys:LogisticsKeys,context:string,secret:Protected|null){
   if(!secret) return undefined;
   try {
     const data=Buffer.from(secret.ciphertext,"base64");
@@ -39,7 +39,7 @@ function open(keys:LogisticsKeys,context:string,secret:Protected|null){
 }
 
 // Keep assignment, membership and protected data in the same statement snapshot.
-// Until attendance is implemented only the current owner can read date details.
+// This editor is owner-only. Attendance uses a separate exact-date projection.
 async function owned(db:Db,actor:CommandActor,ref:Selector){
   const byRun="runId" in ref;
   const {rows:[row]}=await db.query(`SELECT o.id,o.account_id ${editableOffering}
@@ -71,8 +71,8 @@ export async function listRuns(pool:Pool,actor:CommandActor,offeringId:string,ke
   await owned(pool,actor,{offeringId});
   const rows=await stored(pool,actor,offeringId);
   const items=rows.map(r=>({
-    ...r.details,runId:r.id,revision:r.revision,logistics:open(keys,r.id,r.secret),
-    sessions:r.sessions.map(s=>({...s.details,id:s.id,revision:s.revision,logistics:open(keys,r.id+"/"+s.id,s.secret)}))
+    ...r.details,runId:r.id,revision:r.revision,logistics:openLogistics(keys,r.id,r.secret),
+    sessions:r.sessions.map(s=>({...s.details,id:s.id,revision:s.revision,logistics:openLogistics(keys,r.id+"/"+s.id,s.secret)}))
   })) as RunView[];
   return {items};
 }
@@ -107,7 +107,7 @@ function prepare(input:unknown,previous:Row|undefined,id:string,keys:LogisticsKe
     if(Date.parse(start.instant)>=Date.parse(end.instant))throw new CommandError("INVALID_INPUT");
     const secret=prior.get(context);
     if(!secret || !item.logistics) return {start,end,logistics:seal(keys,context,item.logistics)};
-    const original=open(keys,context,secret);
+    const original=openLogistics(keys,context,secret);
     const merged=logistics.parse({...original,...item.logistics});
     if(JSON.stringify(merged)===JSON.stringify(original)) return {start,end,logistics:undefined};
     return {start,end,logistics:Object.values(merged).some(Boolean)?seal(keys,context,merged):null};
