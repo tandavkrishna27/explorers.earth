@@ -7,7 +7,7 @@ import { Audit } from './Audit';
 import { Notice } from './Common';
 import { Content } from './Content';
 import { TodayPage, OperationsPage, AnalyticsPage } from './metrics';
-import { Seeding } from './Seeding';
+import { SeedRunDetail, Seeding } from './Seeding';
 import { canSeed, useAdmin } from './session';
 import { Inbox } from './support/Inbox';
 import { Settings } from './Settings';
@@ -34,6 +34,8 @@ function Workspace() {
       <Route path="/users/:id/*" element={enabled('records') ? <User /> : unavailable} />
       <Route path="/content" element={enabled('records') ? <Content /> : unavailable} />
       <Route path="/audit/*" element={enabled('audit') ? <Audit /> : unavailable} />
+      <Route path="/seeding/runs/:clientId/:runId"
+        element={canSeed(session) && enabled('audit') ? <SeedRunDetail /> : unavailable} />
       <Route path="/seeding/*" element={canSeed(session) ? <Seeding /> : unavailable} />
       <Route path="/settings/*" element={<Settings />} />
       <Route path="*" element={<Notice title="Page unavailable"><Link to="/">Return to Today</Link></Notice>} />

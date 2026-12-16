@@ -33,7 +33,7 @@ export const seedRunReceiptLimit=25;
 export type SeedRun={
   id:string;clientId:string;saved:number;failed:number;startedAt:string;
   savedReceipts:{draftId:string;revision:number;currentRevision:number}[];
-  errors:{request:string;outcome:string}[];
+  errors:{request?:string;outcome:string}[];
 };
 export const seedPauseReasons=["operator_requested","maintenance","investigation"] as const;
 export type SeedPauseReason=typeof seedPauseReasons[number];

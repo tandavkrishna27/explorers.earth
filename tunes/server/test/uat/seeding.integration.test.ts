@@ -8,6 +8,7 @@ import {fixtureAccess,createSeedExecutor} from "../../mcp/seedTools";
 import {startSeedPilot} from "./seedPilot";
 import {readSeedGuest} from "../../application/seedPublication";
 import {launchPilot} from "./pilotHost";
+import {adminApi} from "../../admin/auth/attempts";
 
 describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("Seeding through MCP and founder browser",()=>{
  const state=workspaceDatabase();
@@ -200,6 +201,22 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await auditFilter.waitFor();
      expect(await button("Support").getAttribute("aria-current")).toBe("page");
      await historyLink.waitFor();
+     await page.getByRole("link",{name:"Seeding",exact:true}).click();
+     await page.getByRole("link",{name:"Run history",exact:true}).click();
+     const exactRun="/seeding/runs/"+id+"/"+runId;
+     const runRead=page.waitForResponse(response=>new URL(response.url()).pathname===adminApi+exactRun);
+     await page.getByRole("link",{name:"Open run "+runId+" for client "+id,exact:true}).click();
+     const runResponse=await runRead;
+     expect(runResponse.status(),await runResponse.text()).toBe(200);
+     expect(await runResponse.json()).toMatchObject({id:runId,clientId:id,savedReceipts:expect.arrayContaining([
+       expect.objectContaining({draftId,revision:5,currentRevision:6}),
+     ])});
+     await page.getByRole("heading",{name:"Seeding run",exact:true}).waitFor();
+     expect(new URL(page.url()).pathname).toBe("/super-admin"+exactRun);
+     await page.getByText("Saved revisions",{exact:true}).click();
+     await page.getByText(/Saved revision 5 was superseded/).waitFor();
+     await page.getByRole("link",{name:"Back to run history",exact:true}).click();
+     await page.getByRole("heading",{name:"Run history",exact:true}).waitFor();
      await guest.getByLabel("Email").fill("visitor@example.invalid");
      await guest.getByLabel("Message").fill("Outdated request");
      await guest.getByRole("button",{name:"Send request"}).click();

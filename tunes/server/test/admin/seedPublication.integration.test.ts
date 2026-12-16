@@ -25,7 +25,7 @@ describe("SEED4–7 private rehearsal",()=>{
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read','seed:write','seed:submit'],now()+interval '1 hour')",[id]);
  });
  it("bounds run receipt details and resolves retained editions within the exact client and run",async()=>{
-   const {db,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db);
+   const {db,reader,fixture,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db,true);
    const first=input(),runId=first.runId;
    await exec(id,"create_seed_profile",first);
    const row=await selected();
@@ -61,6 +61,41 @@ describe("SEED4–7 private rehearsal",()=>{
    const other=sameRun.find(run=>run.clientId===otherClient)!;
    expect(other).toMatchObject({saved:1,failed:0,errors:[],savedReceipts:[{revision:1,currentRevision:1}]});
    expect(other.savedReceipts[0].draftId).not.toBe(row.draftId);
+
+   // Insert newer retained failures so selecting the newest 100 before matching
+   // the tuple would lose both original summaries.
+   await db.query(`INSERT INTO ops.seed_audit(principal,run_id,operation,outcome,occurred_at)
+     SELECT $1,gen_random_uuid(),'update_seed_profile','error',clock_timestamp()+interval '1 minute'
+     FROM generate_series(1,101)`,[id]);
+   const recent=(await admin.workspace(ctx())).runs;
+   expect(recent).toHaveLength(100);
+   expect(recent.some(run=>run.id===runId)).toBe(false);
+
+   const exact=await admin.runDetail(ctx(),id,runId);
+   expect(exact).toEqual({...original,errors:Array.from({length:seedRunReceiptLimit},()=>({outcome:"update_seed_profile"}))});
+   expect(await admin.runDetail(ctx(),otherClient,runId)).toEqual(other);
+   const evidence=await db.query("SELECT principal,reason::jsonb AS target FROM ops.seed_audit " +
+     "WHERE operation='run_detail' AND outcome='read' AND run_id=$1 ORDER BY occurred_at,id",[runId]);
+   expect(evidence.rows).toEqual([id,otherClient].map(clientId=>({
+     principal:fixture.founder.grantId,target:{clientId},
+   })));
+   const failureOnly=await admin.runDetail(ctx(),id,recent[0].id);
+   expect(failureOnly).toMatchObject({saved:0,failed:1,savedReceipts:[],errors:[{outcome:"update_seed_profile"}]});
+   await expect(admin.runDetail(ctx(),otherClient,last.runId)).rejects.toMatchObject({status:404});
+   await expect(admin.runDetail(ctx(),randomUUID(),runId)).rejects.toMatchObject({status:404});
+   await expect(admin.runDetail(ctx(),"bad-client",runId)).rejects.toMatchObject({status:422});
+   await expect(admin.runDetail(ctx(),id,"bad-run")).rejects.toMatchObject({status:422});
+
+   const disabled=seedAdmin(db);
+   expect(disabled.endpoints.some(endpoint=>endpoint.path==="/seeding/runs/:clientId/:runId")).toBe(false);
+   await expect(disabled.runDetail(ctx(),id,runId)).rejects.toMatchObject({status:403});
+   const deniedContext=(environment:string,tokenDigest:Buffer)=>createAdminContext(reader,{
+     ...fixture.founder,environment,tokenDigest,requestId:randomUUID(),now:new Date(),
+     signal:new AbortController().signal});
+   for(const denied of [deniedContext("test",Buffer.alloc(32,0x3a)),
+     deniedContext("production",fixture.founder.tokenDigest)]){
+     await expect(admin.runDetail(denied,id,runId)).rejects.toMatchObject({status:403});
+   }
  });
  it("reviews two submissions, rejects stale approval and freezes writes on claim",async()=>{
    const {db,ctx}=state();

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Link, NavLink, Route, Routes, useSearchParams } from 'react-router-dom';
-import { seedCategories, seedPageSize, seedStatuses, type SeedEditionSummary, type SeedPage, type SeedWorkspace, type SeedRow } from '../../../tunes/shared/admin/seedWorkspace';
+import { Link, NavLink, Route, Routes, useParams, useSearchParams } from 'react-router-dom';
+import { seedCategories, seedPageSize, seedStatuses, type SeedEditionSummary, type SeedPage, type SeedWorkspace, type SeedRow, type SeedRun } from '../../../tunes/shared/admin/seedWorkspace';
 import { Avatar, Header, Notice, Select, Waiting } from './Common';
 import { categories, label, useMemory, useRead, utc } from './ui';
 import { GuestPreview, HistoricalEdition, ReviewHistory, SeedReview } from './SeedReview';
@@ -126,37 +126,66 @@ function SuggestedProfiles({ items, update, pending }: Controls & { items: SeedW
   </>;
 }
 
-function Runs({ runs }: { runs: SeedWorkspace['runs'] }) {
-  const [failed, set] = useState(false);
+const runUuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+function seedRunPath(clientId: string, runId: string) {
+  return runUuid.test(clientId) && runUuid.test(runId)
+    ? '/seeding/runs/' + clientId.toLowerCase() + '/' + runId.toLowerCase() : null;
+}
+
+function RunCard({ run, path }: { run: SeedRun; path?: string | null }) {
+  const receipts = run.savedReceipts ?? [];
+  const errors = run.errors ?? [];
+  return <div className="stack tight rule">
+    <div className="between">
+      <div>
+        {path ? <Link to={path} aria-label={'Open run ' + run.id + ' for client ' + run.clientId}><strong>{run.id}</strong></Link> : <strong>{run.id}</strong>}
+        <small>{run.clientId} · {utc(run.startedAt)}</small>
+      </div>
+      <div className="row">{run.saved} saved <span className={run.failed ? 'badge bad' : 'badge'}>{run.failed} failed</span></div>
+    </div>
+    {receipts.length > 0 && <details><summary>Saved revisions</summary>
+      <ul>{receipts.map(({ draftId, revision, currentRevision }) => <li key={draftId + ':' + revision}>
+        {revision !== currentRevision && <span>Saved revision {revision} was superseded. </span>}
+        <Link to={seedDraftPath({ id: draftId, revision: currentRevision, accounts: false })}>
+          {revision === currentRevision ? 'Open saved revision ' : 'Open current revision '}{currentRevision}
+        </Link>
+      </li>)}</ul>
+      {run.saved > receipts.length && <p>Showing {receipts.length} of {run.saved} saved revisions.</p>}
+    </details>}
+    {errors.length > 0 && <details><summary>Failure details</summary>
+      {errors.map((error, index) => <p key={index}>{label(error.outcome)}{error.request && ' · ' + error.request}</p>)}
+      {run.failed > errors.length && <p>Showing {errors.length} of {run.failed} failure details.</p>}
+    </details>}
+  </div>;
+}
+
+function Runs({ runs, links }: { runs: SeedRun[]; links: boolean }) {
+  const [failed, set] = useMemory('seeding-run-failures-only', false);
   const rows = runs.filter(run => !failed || run.failed);
   return <section className="panel stack">
     <div className="between"><h2>Run history</h2><label className="row"><input type="checkbox" checked={failed}
       onChange={e => set(e.target.checked)} />Failures only</label></div>
     {!rows.length && <p>No matching runs.</p>}
-    {rows.map(run => {
-      const receipts = run.savedReceipts ?? [];
-      const errors = run.errors ?? [];
-      return <div key={run.clientId + ':' + run.id} className="stack tight rule">
-        <div className="between">
-          <div><strong>{run.id}</strong><small>{run.clientId} · {utc(run.startedAt)}</small></div>
-          <div className="row">{run.saved} saved <span className={run.failed ? 'badge bad' : 'badge'}>{run.failed} failed</span></div>
-        </div>
-        {receipts.length > 0 && <details><summary>Saved revisions</summary>
-          <ul>{receipts.map(({ draftId, revision, currentRevision }) => <li key={draftId + ':' + revision}>
-            {revision !== currentRevision && <span>Saved revision {revision} was superseded. </span>}
-            <Link to={seedDraftPath({ id: draftId, revision: currentRevision, accounts: false })}>
-              {revision === currentRevision ? 'Open saved revision ' : 'Open current revision '}{currentRevision}
-            </Link>
-          </li>)}</ul>
-          {run.saved > receipts.length && <p>Showing {receipts.length} of {run.saved} saved revisions.</p>}
-        </details>}
-        {errors.length > 0 && <details><summary>Failure details</summary>
-          {errors.map(e => <p key={e.request}>{label(e.outcome)} · {e.request}</p>)}
-          {run.failed > errors.length && <p>Showing {errors.length} of {run.failed} failure details.</p>}
-        </details>}
-      </div>;
-    })}
+    {rows.map(run => <RunCard key={run.clientId + ':' + run.id} run={run}
+      path={links ? seedRunPath(run.clientId, run.id) : null} />)}
   </section>;
+}
+
+export function SeedRunDetail() {
+  const { clientId = '', runId = '' } = useParams();
+  const path = seedRunPath(clientId, runId);
+  const resource = useRead<SeedRun>(path);
+  const run = resource.data;
+  const unavailable = <Notice title="Run unavailable" />;
+  return <div className="stack">
+    <Link to="/seeding/runs">Back to run history</Link>
+    {path ? <>
+      <Header title="Seeding run" resource={resource} />
+      {run ? run.clientId === clientId.toLowerCase() && run.id === runId.toLowerCase()
+        ? <section className="panel stack"><RunCard run={run} /></section>
+        : unavailable : <Waiting resource={resource} />}
+    </> : unavailable}
+  </div>;
 }
 
 export function Seeding() {
@@ -180,7 +209,7 @@ export function Seeding() {
       <Route index element={<Queue paused={data.paused} />} />
       <Route path="accounts" element={<Queue accounts paused={data.paused} />} />
       <Route path="opportunities" element={<SuggestedProfiles items={data.opportunities} pending={pending} update={update} />} />
-      <Route path="runs" element={<Runs runs={data.runs} />} />
+      <Route path="runs" element={<Runs runs={data.runs} links={reviewHistory} />} />
       {reviewHistory && <>
         <Route path="review-history" element={<ReviewHistory />} />
         <Route path="review-history/:eventId" element={<HistoricalEdition />} />

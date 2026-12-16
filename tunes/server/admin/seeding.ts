@@ -38,7 +38,7 @@ type ReviewEvidenceRow=Omit<SeedReviewEvidence,"at"> & {draft_id:string;at:Date}
 const evidence=({id,revision,event,at,name}:ReviewEvidenceRow):SeedReviewEvidence =>
   ({id,revision,event,at:at.toISOString(),name});
 
-export function seedAdmin(pool:Pool,reviewHistoryEnabled=false){
+export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
   async function guarded<T>(ctx:AdminContext,change:boolean,work:(db:PoolClient)=>Promise<T>){
     if(ctx.environment!=="test")throw new AdminError(403,"forbidden");
     const {parameters}=adminAuthority(ctx);
@@ -138,14 +138,14 @@ export function seedAdmin(pool:Pool,reviewHistoryEnabled=false){
     return row;
   });
   const reviewHistory=(ctx:AdminContext)=>guarded<SeedReviewHistory>(ctx,false,async db=>{
-    if(!reviewHistoryEnabled)throw new AdminError(403,"forbidden");
+    if(!auditSeedingEnabled)throw new AdminError(403,"forbidden");
     const {rows}=await db.query<ReviewEvidenceRow>(
       reviewEvidence+" ORDER BY r.occurred_at DESC,r.id DESC LIMIT 51");
     await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,'review_history','read')",[ctx.grantId]);
     return {items:rows.slice(0,50).map(evidence),more:rows.length>50};
   });
   const historicalEdition=(ctx:AdminContext,eventId:string)=>guarded<SeedHistoricalEdition>(ctx,false,async db=>{
-    if(!reviewHistoryEnabled)throw new AdminError(403,"forbidden");
+    if(!auditSeedingEnabled)throw new AdminError(403,"forbidden");
     if(!uuid.safeParse(eventId).success)throw new AdminError(422,"invalid_input");
     const {rows:[row]}=await db.query<ReviewEvidenceRow>(reviewEvidence+" AND r.id=$1",[eventId]);
     if(!row)throw new AdminError(404,"unavailable");
@@ -163,22 +163,19 @@ export function seedAdmin(pool:Pool,reviewHistoryEnabled=false){
     await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,draft_id,revision) VALUES($1,'preview','read',$2,$3)",[ctx.grantId,p.draft_id,p.revision]);
     return {edition:{profile,content,source:identity.url},claimed:!!p.claimed_at};
   });
-  const workspace=(ctx:AdminContext)=>guarded<SeedWorkspace>(ctx,false,async db=>{
-    const {rows:[prefs]}=await db.query("SELECT * FROM ops.seed_settings FOR SHARE");
-    const clients=await db.query(`SELECT id,(write_enabled AND revoked_at IS NULL AND coalesce(expires_at>now(),false)) AS enabled,
-      revoked_at IS NOT NULL AS revoked,scopes,(SELECT max(occurred_at) FROM ops.seed_audit WHERE principal=id_outer.id) AS "lastActivity"
-      FROM ops.seed_clients id_outer ORDER BY created_at DESC LIMIT 100`);
-    const locations=await db.query(`SELECT l.place_id AS "placeId",a.handle AS username,l.branch_label AS label,l.address,
-      l.maps_url AS "mapsUrl",l.is_primary AS "primary" FROM ops.seed_location_links l
-      JOIN public.creator_accounts a ON a.id=l.account_id ORDER BY a.handle,l.branch_label`);
-    const runs=await db.query<SeedRun>(`WITH events AS NOT MATERIALIZED (
+  function readRuns(db:PoolClient,target?:{clientId:string;runId:string}){
+    return db.query<SeedRun>(`WITH events AS NOT MATERIALIZED (
       SELECT client_id,run_id,saved_at AS at,true AS saved,request_key,NULL::text AS outcome FROM ops.seed_receipts
       UNION ALL SELECT client_id,run_id,observed_at,false,request_key,outcome FROM ops.seed_match_conflicts
-      UNION ALL SELECT principal,run_id,occurred_at,false,id,operation FROM ops.seed_audit WHERE run_id IS NOT NULL AND outcome='error'
+      UNION ALL SELECT a.principal,a.run_id,a.occurred_at,false,a.id,a.operation
+      FROM ops.seed_audit a JOIN ops.seed_clients c ON c.id=a.principal
+      WHERE a.run_id IS NOT NULL AND a.outcome='error'
     ), recent AS (
       SELECT run_id,client_id,min(at) AS started_at,
         count(*) FILTER(WHERE saved)::int AS saved,count(*) FILTER(WHERE NOT saved)::int AS failed
-      FROM events GROUP BY run_id,client_id ORDER BY min(at) DESC,client_id,run_id LIMIT 100
+      FROM events
+      WHERE ($2::uuid IS NULL OR (client_id,run_id)=($2::uuid,$3::uuid))
+      GROUP BY run_id,client_id ORDER BY min(at) DESC,client_id,run_id LIMIT 100
     )
     SELECT run.run_id AS id,run.client_id AS "clientId",run.started_at AS "startedAt",run.saved,run.failed,
       receipts.items AS "savedReceipts",failures.items AS errors
@@ -193,7 +190,9 @@ export function seedAdmin(pool:Pool,reviewHistoryEnabled=false){
       ) r JOIN ops.seed_drafts d ON (d.client_id,d.id)=(run.client_id,r.draft_id)
     ) receipts
     CROSS JOIN LATERAL (
-      SELECT coalesce(jsonb_agg(jsonb_build_object('request',e.request_key,'outcome',e.outcome)
+      SELECT coalesce(jsonb_agg(CASE WHEN $2::uuid IS NULL
+        THEN jsonb_build_object('request',e.request_key,'outcome',e.outcome)
+        ELSE jsonb_build_object('outcome',e.outcome) END
         ORDER BY e.at DESC,e.request_key,e.outcome),'[]') AS items
       FROM (
         SELECT at,request_key,outcome FROM events
@@ -201,7 +200,27 @@ export function seedAdmin(pool:Pool,reviewHistoryEnabled=false){
         ORDER BY at DESC,request_key,outcome LIMIT $1
       ) e
     ) failures
-    ORDER BY run.started_at DESC,run.client_id,run.run_id`,[seedRunReceiptLimit]);
+    ORDER BY run.started_at DESC,run.client_id,run.run_id`,[seedRunReceiptLimit,target?.clientId??null,target?.runId??null]);
+  }
+  const runDetail=(ctx:AdminContext,clientId:string,runId:string)=>guarded<SeedRun>(ctx,false,async db=>{
+    if(!auditSeedingEnabled)throw new AdminError(403,"forbidden");
+    if(!uuid.safeParse(clientId).success||!uuid.safeParse(runId).success)throw new AdminError(422,"invalid_input");
+    const {rows:[run]}=await readRuns(db,{clientId,runId});
+    if(!run)throw new AdminError(404,"unavailable");
+    await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,run_id,reason) " +
+      "VALUES($1,'run_detail','read',$2,jsonb_build_object('clientId',$3::uuid)::text)",
+      [ctx.grantId,run.id,run.clientId]);
+    return run;
+  });
+  const workspace=(ctx:AdminContext)=>guarded<SeedWorkspace>(ctx,false,async db=>{
+    const {rows:[prefs]}=await db.query("SELECT * FROM ops.seed_settings FOR SHARE");
+    const clients=await db.query(`SELECT id,(write_enabled AND revoked_at IS NULL AND coalesce(expires_at>now(),false)) AS enabled,
+      revoked_at IS NOT NULL AS revoked,scopes,(SELECT max(occurred_at) FROM ops.seed_audit WHERE principal=id_outer.id) AS "lastActivity"
+      FROM ops.seed_clients id_outer ORDER BY created_at DESC LIMIT 100`);
+    const locations=await db.query(`SELECT l.place_id AS "placeId",a.handle AS username,l.branch_label AS label,l.address,
+      l.maps_url AS "mapsUrl",l.is_primary AS "primary" FROM ops.seed_location_links l
+      JOIN public.creator_accounts a ON a.id=l.account_id ORDER BY a.handle,l.branch_label`);
+    const runs=await readRuns(db);
     const {rows:[lastPauseChange]}=await db.query<SeedPauseChange>("SELECT 'Founder' AS actor, occurred_at AS at, " +
       "operation='pause' AS paused, reason FROM ops.seed_audit " +
       "WHERE operation IN ('pause','resume') AND outcome='success' AND reason=ANY($1::text[]) AND principal IS NOT NULL " +
@@ -280,12 +299,13 @@ export function seedAdmin(pool:Pool,reviewHistoryEnabled=false){
   const endpoints:AdminEndpoint[]=[
     {method:"POST",path:"/seeding/query",handler:queue},
     {method:"GET",path:"/seeding/drafts/:id",handler:(ctx,_,p)=>detail(ctx,p.id)},
-    ...(reviewHistoryEnabled ? [
+    ...(auditSeedingEnabled ? [
+      {method:"GET",path:"/seeding/runs/:clientId/:runId",handler:(ctx,_,p)=>runDetail(ctx,p.clientId,p.runId)},
       {method:"GET",path:"/seeding/review-history",handler:reviewHistory},
       {method:"GET",path:"/seeding/review-history/:eventId",handler:(ctx,_,p)=>historicalEdition(ctx,p.eventId)},
     ] satisfies AdminEndpoint[] : []),
     {method:"GET",path:"/seeding/preview/:username",handler:(ctx,_,p)=>preview(ctx,p.username)},
     {method:"GET",path:"/seeding",handler:workspace},{method:"POST",path:"/seeding/review",handler:review},
     {method:"POST",path:"/seeding/settings",handler:settings}];
-  return {queue,detail,preview,workspace,review,settings,reviewHistory,historicalEdition,endpoints};
+  return {queue,detail,preview,workspace,runDetail,review,settings,reviewHistory,historicalEdition,endpoints};
 }

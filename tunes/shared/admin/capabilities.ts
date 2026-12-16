@@ -13,6 +13,7 @@ export const workspaceRoutes = {
   "POST /actions/preview":"decisions","POST /actions/commit":"decisions","GET /actions/:requestKey":"decisions",
   "POST /moderation/verify":"moderation","POST /holds/:id/review":"moderation",
   "POST /seeding/query":"seeding","GET /seeding/drafts/:id":"seeding","GET /seeding/preview/:username":"seeding",
+  "GET /seeding/runs/:clientId/:runId":"seeding",
   "GET /seeding/review-history":"seeding","GET /seeding/review-history/:eventId":"seeding",
   "GET /seeding":"seeding","POST /seeding/review":"seeding","POST /seeding/settings":"seeding",
   "POST /holds/query":"records",

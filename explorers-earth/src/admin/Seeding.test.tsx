@@ -202,3 +202,67 @@ it("opens the exact audited historical edition without current draft actions",as
     .toEqual([historyPath,editionPath]);
   expect(requests.some(request=>request.route.startsWith("/seeding/drafts/"))).toBe(false);
 });
+
+const exactRunId = 'ddfc69ee-ed2c-4e18-87d5-7caab16d60bf';
+const exactClientId = 'fd533f56-4dff-44b7-8529-c2be9e2ab5d5';
+const otherClientId = '906a4522-15ac-4504-8f00-5aca6c54d686';
+const retainedRun = { id: exactRunId, clientId: exactClientId, startedAt: at, saved: 1, failed: 1,
+  savedReceipts: [{ draftId: river.id, revision: 1, currentRevision: 2 }],
+  errors: [{ outcome: 'blocked' }] };
+const exactPath = '/seeding/runs/' + exactClientId + '/' + exactRunId;
+const otherPath = '/seeding/runs/' + otherClientId + '/' + exactRunId;
+
+it('opens a retained run directly by both IDs with the existing receipt and failure details', async () => {
+  const { requests } = openApp(exactPath, { '/session': enabled, [exactPath]: retainedRun });
+  await screen.findByText(exactRunId);
+  expect(screen.getByRole('link', { name: 'Back to run history' })).toHaveAttribute('href', '/super-admin/seeding/runs');
+  const saved = screen.getByText('Saved revisions');
+  fireEvent.click(saved);
+  expect(screen.getByText('Saved revision 1 was superseded.')).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Open current revision 2' })).toHaveAttribute('href',
+    '/super-admin/seeding?draftId=' + river.id + '&revision=2');
+  fireEvent.click(screen.getByText('Failure details'));
+  expect(screen.getByText('Blocked')).toBeVisible();
+  const request = requests.find(row => row.route === exactPath);
+  expect(request?.init.method).toBe('GET');
+  expect(new Headers(request?.init.headers).get('X-Admin-Session')).toBe(enabled.sessionId);
+  expect(requests.some(row => row.route === '/seeding')).toBe(false);
+});
+
+it('links repeated run IDs to their distinct retained client tuples', async () => {
+  const otherRun = { ...retainedRun, clientId: otherClientId, saved: 0, failed: 2, savedReceipts: [] };
+  const { requests } = openApp('/seeding/runs', { ...api,
+    '/seeding': { ...workspace, runs: [retainedRun, otherRun] }, [otherPath]: otherRun });
+  const links = await screen.findAllByRole('link', { name: new RegExp('Open run ' + exactRunId + ' for client ') });
+  expect(links.map(link => link.getAttribute('href'))).toEqual(['/super-admin' + exactPath, '/super-admin' + otherPath]);
+  fireEvent.click(links[1]);
+  await screen.findByRole('heading', { name: 'Seeding run' });
+  expect(await screen.findByText('2 failed')).toBeVisible();
+  expect(screen.queryByText('Saved revisions')).toBeNull();
+  expect(requests.filter(row => row.route.startsWith('/seeding/runs/')).map(row => row.route)).toEqual([otherPath]);
+});
+
+it.each([[status(404), 'Record unavailable'], [retainedRun, 'Run unavailable']] as const)(
+  'shows the exact requested run as unavailable for a missing or mismatched tuple', async (response, notice) => {
+    const { requests } = openApp(otherPath, { '/session': enabled, [otherPath]: response });
+    expect(await screen.findByText(notice)).toBeVisible();
+    expect(screen.queryByText('Saved revisions')).toBeNull();
+    expect(requests.some(row => row.route === '/seeding' || row.route === exactPath)).toBe(false);
+  });
+
+it.each([
+  { ...enabled, capabilities: enabled.capabilities.filter(cap => cap !== 'audit') },
+  session,
+  { ...enabled, environment: 'production' },
+])('does not request a single run unless both capabilities are active in test', async auth => {
+  const { requests } = openApp(exactPath, { '/session': auth, [exactPath]: retainedRun });
+  expect(await screen.findByText('Unavailable')).toBeVisible();
+  expect(requests.some(row => row.route.startsWith('/seeding'))).toBe(false);
+});
+
+it.each(['/seeding/runs/bad-client/' + exactRunId, '/seeding/runs/' + exactClientId + '/bad-run'])(
+  'rejects invalid route UUIDs before sending any Seeding request', async path => {
+    const { requests } = openApp(path, { '/session': enabled, [path]: retainedRun });
+    expect(await screen.findByText('Run unavailable')).toBeVisible();
+    expect(requests.some(row => row.route.startsWith('/seeding'))).toBe(false);
+  });
