@@ -19,6 +19,8 @@ const functions = {
   "ops.expire_content_revisions(integer)": ["ops_retention"],
   "ops.erase_deleted_content_revisions()": [],
   "ops.capture_creator_activation()": [],
+  "ops.associate_new_support_contact()": [],
+  "ops.reference_new_support_message()": [],
   "ops.snapshot_creator_publication()": [],
   "ops.record_creator_publication_origin()": [],
   "ops.finalize_creator_publication()": [],

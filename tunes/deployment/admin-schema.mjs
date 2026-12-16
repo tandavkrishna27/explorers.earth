@@ -15,6 +15,8 @@ const firstGuestPublication = [...contentHistory, "creator_publication_origins",
 
 const supportConversations = [...firstGuestPublication, "support_conversation_tickets"];
 
+const liveSupportAssociations = [...supportConversations, "support_conversation_message_refs"];
+
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
   ["0072_super_admin_foundation", [foundation, "b4cccd5740769420a319e5ec5d22101a9524df0c0c608f19276c81198bd764f9"]],
@@ -39,6 +41,7 @@ const versions = new Map([
   ["0091_super_admin_daily_growth", [firstGuestPublication, "782b0a828183b0308f85318183e04c9dda43b45ae0a658b33030d9f2dad809c0"]],
   ["0092_super_admin_support_conversations", [supportConversations, "f9ece94104733f8d235403d59d9ceee27883c88b604b539fecc32ed92a8b20f4"]],
   ["0093_super_admin_growth_series", [supportConversations, "d264cf841d313eeb74e96d7bfe1a4510a72ede3789245299ff8cc2a97cf5d098"]],
+  ["0094_super_admin_live_support_associations", [liveSupportAssociations, "576dd1d6f27351c2a84781c03fc4c004da33f9d41870089eebfb3a40a3adaae2"]],
 ]);
 
 export function adminTables(marker) {

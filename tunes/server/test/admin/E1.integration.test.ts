@@ -96,6 +96,8 @@ describe("E1a retained support conversation associations", () => {
       const alice = await signIn(db,"alice-conversations",aliceEmail);
       const aliceWork = await openTicket(db,support,alice,"Alice work");
       const alicePersonal = await openTicket(db,support,alice,"Alice personal");
+      // Model contacts retained from before live association was installed.
+      await db.query("DELETE FROM ops.support_conversation_tickets WHERE ticket_id=ANY($1::uuid[])",[[aliceWork.id,alicePersonal.id]]);
       const guests = await Promise.all(["Guest one","Guest two"].map(subject=>
         openTicket(db,support,{guest:randomBytes(32).toString("base64url")},subject,{email:aliceEmail})));
       const guestIds = guests.map(ticket=>ticket.id).sort();
@@ -136,6 +138,7 @@ describe("E1a retained support conversation associations", () => {
 
       const bob = await signIn(db,"bob-conversations","bob-conversations@example.invalid");
       const bobWork = await openTicket(db,support,bob,"Bob work");
+      await db.query("DELETE FROM ops.support_conversation_tickets WHERE ticket_id=$1",[bobWork.id]);
       await db.query("UPDATE public.account_memberships SET user_id=$1 WHERE account_id=$2",[bob.userId,workAccount]);
       await createInbox(command,keys).update(ctx(),bobWork.id,{
         version:"1",operation:"link",primaryId:aliceWork.id,key:randomUUID(),
@@ -185,6 +188,7 @@ describe("E1a retained support conversation associations", () => {
       const alice = await signIn(db,"alice-conversations",aliceEmail);
       const first = await openTicket(db,support,alice,"First retained request");
       const second = await openTicket(db,support,alice,"Second retained request");
+      await db.query("DELETE FROM ops.support_conversation_tickets WHERE ticket_id=ANY($1::uuid[])",[[first.id,second.id]]);
       expect(await scan(db)).toBe(2);
       const [conversation] = await readConversations(db);
       expect(conversation).toMatchObject({ticket_count:2});
