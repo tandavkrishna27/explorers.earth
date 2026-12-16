@@ -44,6 +44,73 @@ async function waitForDatabaseLock(pid:number) {
 }
 
 describe('recommendation core PostgreSQL contract', () => {
+  it('captures both parent positions before archiving a shared recommendation', async () => {
+    const { captureRevision } = await import('../admin/contentHistory');
+    const { ExplorersRecommendationRepository } = await import('../repositories/explorersRecommendationRepository');
+    const owner = await account();
+    const parentA = await collection(owner);
+    const parentB = await collection(owner);
+    const item = await recommendation(owner, await entity());
+    await pool.query(`INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order)
+      VALUES ($1,$3,$4,'books',2),($2,$3,$4,'books',5)`, [parentA,parentB,item,owner]);
+    await pool.query("INSERT INTO account_category_pin_state(account_id,category) VALUES ($1,'books')",[owner]);
+    await pool.query("INSERT INTO category_recommendation_pins VALUES ($1,'books',$2,$3,0)",[owner,item,parentA]);
+    const tx = await pool.connect();
+    let snapshot;
+    try {
+      await tx.query('BEGIN');
+      snapshot = await captureRevision(tx,{ accountId:owner,id:item,type:'recommendation' });
+      expect(snapshot.parents.map(parent=>parent.position)).toEqual([2,5]);
+      expect(snapshot.categoryPins).toHaveLength(1);
+      await tx.query('DELETE FROM collection_items WHERE recommendation_id=$1',[item]);
+      expect(snapshot.parents.map(parent=>parent.position)).toEqual([2,5]);
+      await tx.query('ROLLBACK');
+    } finally {
+      await tx.query('ROLLBACK');
+      tx.release();
+    }
+    expect((await pool.query('SELECT 1 FROM collection_items WHERE recommendation_id=$1',[item])).rowCount).toBe(2);
+    const repository = new ExplorersRecommendationRepository(pool);
+    await repository.archiveRecommendation(owner,item,1,randomUUID());
+    expect((await pool.query('SELECT 1 FROM collection_items WHERE recommendation_id=$1',[item])).rowCount).toBe(0);
+    expect(snapshot?.parents.map(parent=>parent.position)).toEqual([2,5]);
+  });
+
+  it('captures a private guide and its linked list without crossing owner or kind', async () => {
+    const { captureRevision, sealContentRevision } = await import('../admin/contentHistory');
+    const { openContentRevision } = await import('../admin/auth/keys');
+    const { guideEmptySectionBlocks } = await import('../../shared/explorersGuideContract');
+    const owner = await account();
+    const guide = await collection(owner,'guides');
+    const list = await collection(owner);
+    const otherOwner = await account();
+    await pool.query('INSERT INTO guide_collection_details(collection_id,account_id) VALUES ($1,$2)',[guide,owner]);
+    await pool.query(`INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,blocks)
+      VALUES ($1,$2,0,$3,'Morning route',$4)`,[guide,owner,guideEmptySectionBlocks.version,guideEmptySectionBlocks]);
+    await pool.query(`INSERT INTO collection_list_links(account_id,host_collection_id,host_category,linked_collection_id,linked_category,display_order)
+      VALUES ($1,$2,'guides',$3,'books',0)`,[owner,guide,list]);
+    const tx = await pool.connect();
+    try {
+      await tx.query('BEGIN');
+      const snapshot = await captureRevision(tx,{accountId:owner,id:guide,type:'guide'});
+      expect(snapshot.record).toMatchObject({visibility:'private'});
+      expect(snapshot.related.guide_sections).toMatchObject([{title:'Morning route',blocks:guideEmptySectionBlocks}]);
+      const keys = {environment:'test' as const,encryptionVersion:1,pinVersion:1,
+        encryption:{1:'a'.repeat(64)},pins:{1:'b'.repeat(64)}};
+      const id = randomUUID();
+      const sealed = sealContentRevision(keys,id,snapshot);
+      expect(sealed.includes(Buffer.from('Morning route'))).toBe(false);
+      expect(openContentRevision(keys,id,sealed)).toEqual({version:1,...snapshot});
+      expect(()=>openContentRevision(keys,randomUUID(),sealed)).toThrow();
+      expect(snapshot.listLinks).toMatchObject([{linked_collection_id:list,display_order:0}]);
+      expect(snapshot.linkedRevisions).toEqual([{id:list,revision:expect.stringMatching(/^\d+$/)}]);
+      await expect(captureRevision(tx,{accountId:owner,id:guide,type:'list'})).rejects.toMatchObject({status:404});
+      await expect(captureRevision(tx,{accountId:otherOwner,id:guide,type:'guide'})).rejects.toMatchObject({status:404});
+    } finally {
+      await tx.query('ROLLBACK');
+      tx.release();
+    }
+  });
   it.each(['collection','recommendation'] as const)('rejects runtime purpose mutation of an attached %s asset', async purpose=>{
     const fixture=await contentAttachment(purpose), db=await pool.connect();
     try {

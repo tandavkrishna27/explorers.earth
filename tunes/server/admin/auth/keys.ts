@@ -8,7 +8,7 @@ export type AuthKeys = {
   encryption: Record<string, string>;
   pins: Record<string, string>;
 };
-type Field = "admin_grants.verified_email_ciphertext" | "auth_attempts.verifier_ciphertext" | "actions.preview_ciphertext" | "actions.explanation_ciphertext";
+type Field = "admin_grants.verified_email_ciphertext" | "auth_attempts.verifier_ciphertext" | "actions.preview_ciphertext" | "actions.explanation_ciphertext" | "content_revisions.before_ciphertext";
 
 function key(map: Record<string,string>, version: number) {
   if (!Number.isSafeInteger(version) || version <= 0 || version > 2147483647 ||
@@ -60,6 +60,10 @@ function open(keys: AuthKeys, field: Field, id: string, envelope: Buffer): strin
   cipher.setAuthTag(envelope.subarray(16,32));
   return Buffer.concat([cipher.update(envelope.subarray(32)), cipher.final()]).toString("utf8");
 }
+export function openContentRevision(keys: AuthKeys, id: string, envelope: Buffer): unknown {
+  return JSON.parse(open(keys, "content_revisions.before_ciphertext", id, envelope));
+}
+
 export function openVerifier(keys: AuthKeys, id: string, envelope: Buffer): string {
   return open(keys, "auth_attempts.verifier_ciphertext", id, envelope);
 }

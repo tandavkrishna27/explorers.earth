@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import pg from "pg";
+import pg, { type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAdminContext } from "../../admin/context";
 import { createAdminPool } from "../../admin/db";
@@ -20,6 +20,80 @@ let runtimeCreated = false;
 function context(tokenDigest = seed.founder.tokenDigest) {
   return createAdminContext(reader, {...seed.founder, tokenDigest, now: instant,
     requestId: randomUUID(), signal: new AbortController().signal});
+}
+
+async function seedLaterHandover(db: PoolClient) {
+  const accountId = randomUUID(), sourceRef = randomUUID();
+  const userId = "synthetic-handover-" + randomUUID();
+  const created = "2020-01-01T12:00:00Z", claimed = "2020-01-04T12:00:00Z";
+  await db.query(`INSERT INTO public.auth_user(id,name,email,email_verified,created_at,updated_at)
+    VALUES ($1,'Synthetic claimant',$2,true,$3,$3)`, [userId,userId+"@example.invalid",created]);
+  await db.query("INSERT INTO public.creator_accounts(id,created_at,updated_at) VALUES ($1,$2,$2)",
+    [accountId,created]);
+
+  // The report needs historical provenance. Its synthetic founder receipts
+  // still pass the live proof and session checks in this rollback transaction.
+  const { grantId, sessionId } = seed.founder;
+  let token = seed.founder.tokenDigest;
+  let generation = 1;
+  let prior: { id: string; kind: string; revision: string; at: string } | undefined;
+  const history = [
+    ["create_draft","1",created],
+    ["review_unclaimed","2","2020-01-02T12:00:00Z"],
+    ["publish_unclaimed","3","2020-01-03T12:00:00Z"],
+  ] as const;
+  for (const [kind, revision, at] of history) {
+    const actionId = randomUUID(), previewId = randomUUID(), attemptId = randomUUID();
+    const authority = "synthetic-" + actionId;
+    await db.query(`INSERT INTO ops.actions
+      (id,actor_grant_id,grant_version,session_id,session_generation,request_key,digest_version,
+       request_digest,preview_ciphertext,action_type,reason_code,preview_id,preview_expires_at,
+       target_type,target_id,subject_uuid,expected_target_version)
+      VALUES ($1,$2,1,$3,$4,gen_random_uuid(),1,sha256('fixture'),'fixture',$5,'fixture',$6,
+        now()+interval '5 minutes','account',$7::uuid::text,$7,$8)`,
+      [actionId,grantId,sessionId,generation,kind,previewId,accountId,prior?.revision ?? "0"]);
+    await db.query(`INSERT INTO ops.auth_attempts
+      (id,grant_id,grant_version,session_id,session_generation,purpose,action_id,bound_action_type,
+       bound_target_id,bound_preview_id,state_digest,nonce_digest,browser_binding_digest,verifier_ciphertext,expires_at)
+      VALUES ($1,$2,1,$3,$4,'reauthenticate',$5,$6,$7,$8,$9,
+        sha256('nonce'),sha256('browser'),'fixture',now()+interval '5 minutes')`,
+      [attemptId,grantId,sessionId,generation,actionId,kind,accountId,previewId,randomBytes(32)]);
+    await db.query(`UPDATE ops.auth_attempts SET consumed_at=clock_timestamp(),verifier_ciphertext=NULL
+      WHERE id=$1`, [attemptId]);
+    await db.query(`INSERT INTO ops.audit_events
+      (id,environment,actor,actor_grant_id,request_id,event_type,reason_code,outcome_code,occurred_at)
+      VALUES ($1,'test','founder',$2,gen_random_uuid(),'google_verification','identity_verified','allowed',clock_timestamp())`,
+      [attemptId,grantId]);
+    const nextToken = randomBytes(32);
+    const proof = await db.query<{ issued: boolean }>(`SELECT ops.issue_admin_session(
+      'test',$1,$2,1,'reauthenticate',$3,$4,$5,NULL,NULL,$6,$7,$8,NULL,NULL,gen_random_uuid()) AS issued`,
+      [attemptId,grantId,sessionId,generation,token,actionId,previewId,nextToken]);
+    expect(proof.rows[0]?.issued).toBe(true);
+    token = nextToken;
+    generation++;
+    await db.query(`UPDATE ops.actions SET receipt_state='pending',requested_at=clock_timestamp()
+      WHERE id=$1`, [actionId]);
+    await db.query(`UPDATE ops.actions SET receipt_state='applied',completed_at=clock_timestamp(),
+      preview_ciphertext=NULL,authority_receipt_ref=$2,outcome_code='fixture' WHERE id=$1`, [actionId,authority]);
+    const publication = kind === "publish_unclaimed";
+    const id = randomUUID();
+    await db.query(`INSERT INTO ops.profile_provenance
+      (id,account_id,event_type,action_id,authority_receipt_ref,source_kind,source_ref,purpose_code,
+       profile_revision,occurred_at,prior_id,prior_event_type,prior_revision,prior_at,reviewed_source_ref,publication_id)
+      VALUES ($1,$2,$3,$4,$5,'public_source',$6,'fixture',$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [id,accountId,kind,actionId,authority,sourceRef,revision,at,prior?.id,prior?.kind,
+        prior?.revision,prior?.at,publication ? sourceRef : null,publication ? randomUUID() : null]);
+    prior = { id, kind, revision, at };
+  }
+  await db.query("INSERT INTO public.account_memberships(account_id,user_id,created_at) VALUES ($1,$2,$3)",
+    [accountId,userId,claimed]);
+  const publication = prior!;
+  await db.query(`INSERT INTO ops.profile_provenance
+    (account_id,event_type,authority_receipt_ref,source_kind,source_ref,purpose_code,
+     profile_revision,occurred_at,prior_id,prior_event_type,prior_revision,prior_at,claim_ref)
+    VALUES ($1,'claim_completed',$2,'claim',$3,'fixture','4',$4,$5,$6,$7,$8,gen_random_uuid())`,
+    [accountId,"synthetic-claim-"+accountId,randomUUID(),claimed,
+      publication.id,publication.kind,publication.revision,publication.at]);
 }
 
 describe.sequential("M1–M5 restricted reports", () => {
@@ -72,6 +146,23 @@ describe.sequential("M1–M5 restricted reports", () => {
         SELECT c.id,r.id,$1,'books',0 FROM r CROSS JOIN c`,[seed.linked]);
     } finally { db.release(); }
   },60_000);
+  it("counts a later handover on its own day", async () => {
+    const db = await owner.connect();
+    try {
+      await db.query("BEGIN");
+      await seedLaterHandover(db);
+      await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+      const read = async (from: string, to: string) => (await db.query<{
+        day: { users: number; accounts: number; handovers: number; seededCreated: number };
+      }>("SELECT ops.report_growth($1,$2,$2) AS day", [from,to])).rows[0].day;
+      const origin = await read("2020-01-01T00:00:00Z","2020-01-02T00:00:00Z");
+      expect(origin).toMatchObject({users:1,accounts:1,seededCreated:1,handovers:0});
+      const day = await read("2020-01-04T00:00:00Z","2020-01-05T00:00:00Z");
+      expect([day.users,day.accounts,day.handovers]).toEqual([0,0,1]);
+    } finally {
+      await db.query("ROLLBACK").finally(() => db.release());
+    }
+  });
   afterAll(async () => {
     await Promise.all([reader?.end(), owner?.end()]);
     if (cluster) {
