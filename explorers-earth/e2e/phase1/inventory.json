@@ -65,5 +65,6 @@
   {"id":"G02","stage":"M2","spec":"journeys-privacy.spec.ts","variant":"revocation across accounts","project":"chromium","fixture":"guest-other-owner"},
   {"id":"G05","stage":"M2","spec":"evidence.spec.ts","variant":"profile appearance and category visibility","project":"chromium","fixture":"guest-other-owner"},
   {"id":"T01","stage":"M5","spec":"journeys-guides.spec.ts","variant":"atomic Guide creation and day boundaries on a phone","project":"chromium","fixture":"owner"},
-  {"id":"T08","stage":"M5","spec":"journeys-trips.spec.ts","variant":"create and time a private Trip departure","project":"chromium","fixture":"owner"}
+  {"id":"T08","stage":"M5","spec":"journeys-trips.spec.ts","variant":"create and time a private Trip departure","project":"chromium","fixture":"owner"},
+  {"id":"X01","stage":"M6","spec":"explore-map.spec.ts","variant":"open the gated worldwide Explore list","project":"chromium","fixture":"owner"}
 ]

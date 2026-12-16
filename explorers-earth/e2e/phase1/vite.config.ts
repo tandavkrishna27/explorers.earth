@@ -42,6 +42,7 @@ export default {
     'import.meta.env.VITE_PHASE1_RECOMMEND':JSON.stringify(process.env.VITE_PHASE1_RECOMMEND==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_CONNECTIONS':JSON.stringify(process.env.VITE_PHASE1_CONNECTIONS==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_SAVED':JSON.stringify(process.env.VITE_PHASE1_SAVED==='true'?'true':'false'),
+    'import.meta.env.VITE_PHASE1_EXPLORE':JSON.stringify(process.env.VITE_PHASE1_EXPLORE==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_TRIPS':JSON.stringify(process.env.VITE_PHASE1_TRIPS==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_GUIDE_WRITER':JSON.stringify(process.env.VITE_PHASE1_GUIDE_WRITER==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_TIMELINE':JSON.stringify(process.env.VITE_PHASE1_TIMELINE==='true'?'true':'false'),

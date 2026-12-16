@@ -1,0 +1,16 @@
+import {base,test,expect} from "./fixtures";
+
+test("[X01] open the gated worldwide Explore list",async({session})=>{
+  const owner=await session("owner");
+  const page=await owner.newPage();
+  await page.setViewportSize({width:390,height:844});
+  await page.goto("/explore");
+  await expect(page.getByRole("heading",{name:"Explore",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Items",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"books",exact:true}).click();
+  await page.getByRole("button",{name:"Lists",exact:true}).click();
+  await expect(page.getByRole("button",{name:"books",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByText("No recommendations match these filters.")).toBeVisible();
+  const result=await owner.request.get(base+"/public/explore");
+  expect((await result.json()).list.scope).toBe("worldwide");
+});
