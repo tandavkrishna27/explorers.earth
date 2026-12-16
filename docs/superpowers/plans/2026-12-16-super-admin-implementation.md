@@ -483,7 +483,7 @@ The [flow acceptance matrix](2026-12-16-super-admin-flow-uat.md) is the checklis
 | D1a Source coverage | Implement committed first onboarding, original save and guest publication facts in their owning transactions, with independent login/account/handover definitions. Keep consent and non-consented sources separate. Test replay, late arrivals, sample and admin exclusions, and support the earlier handover test. U05a, U05b. |
 | D1b Daily summaries | 0091 captures versioned, indexed closed UTC days with per-day serialization. Tests cover late changes, equal retry, frozen dates, unknown coverage and caller denial. The isolated worker retries each of the last 14 days. D2, D3 and D4 still need to consume the summary contract. |
 | D4a Existing map | The built dashboard rehearsal verifies the real map, zoom, reset, keyboard country selection, the sortable table and the Views-to-QR layer switch at phone and desktop widths. Other geographic measures, city rows and account drill-down stay in D4 after D1/B2. U05d. |
-| E1a Durable audience migration | Use verified authenticated user ID and separate guests. Define standalone message and revision retention and legal holds before enabling storage. Begin with compatible reads and restartable backfill, verify dual-write/cutover and rollback under concurrent replies. Extend restore verification to new ciphertext and audience rows. U06a, U06c. |
+| E1a Durable audience migration | 0092 adds private background associations from retained verified requester contacts. Bounded owner-run backfill groups one user across accounts and keeps guests separate. Proven concurrency allows legacy acknowledgement during scans. Contact erasure drops the association. New live dual-write, private message references, independent audience ordering, and reader cutover remain open. U06a, U06c. |
 | E2a Founder inbox | Preserve legacy delivery during cutover. Add explicit public-message promotion, unresolved close warning, reopen on visible message only, note isolation, one-use ticket reply, mobile drawer/focus and sticky failed drafts under the original request key and audience. A stale ticket cannot fall back to a general message. U06b. |
 | E3/E4 Requester and delivery | Qualify text over authenticated HTTPS first in three browser contexts. Then add Socket.IO hints with revoked-auth checks, monotonic catch-up, bounded admission and observable failure, leaving HTTPS operational when sockets are disabled. U06c, U06d, U12a. |
 | E5a Images and mail | Qualify private image intent, re-encode/scan, exact payload authorization and cleanup independently. Fake-sink, unread/offline, preference, revocation and dedupe tests qualify the design only. Real email stays deferred until separately approved. U06d. |
@@ -502,6 +502,8 @@ The December 16 product changes authorize a gated founder content-operations wor
 
 
 ### Implementation evidence · 16 December
+
+- 0092 passed support intake, requester isolation, private association concurrency, retention cleanup and restore. The owner-only backfill attaches retained authenticated contacts while legacy support browsing remains active.
 
 - 0091 passed 21 PostgreSQL tests for growth, reporting and migration readiness. Independently restored daily rows remained ready, with both public time indexes preserved.
 

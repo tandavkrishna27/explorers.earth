@@ -13,6 +13,8 @@ const contentHistory = [...seedReview, "content_revisions", "content_revision_me
 
 const firstGuestPublication = [...contentHistory, "creator_publication_origins", "creator_publication_checks"];
 
+const supportConversations = [...firstGuestPublication, "support_conversation_tickets"];
+
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
   ["0072_super_admin_foundation", [foundation, "b4cccd5740769420a319e5ec5d22101a9524df0c0c608f19276c81198bd764f9"]],
@@ -35,6 +37,7 @@ const versions = new Map([
   ["0089_super_admin_activation_sources", [contentHistory, "8b832b7b992d0ed338f64b20e16eaa97cccbc34ae8aefa603a4b0fd6a9f52342"]],
   ["0090_super_admin_first_guest_publication", [firstGuestPublication, "948e321019eec8386fd0d4dc0d4f1dd0154d8c2dd12b6d0a55cefba065c70372"]],
   ["0091_super_admin_daily_growth", [firstGuestPublication, "782b0a828183b0308f85318183e04c9dda43b45ae0a658b33030d9f2dad809c0"]],
+  ["0092_super_admin_support_conversations", [supportConversations, "f9ece94104733f8d235403d59d9ceee27883c88b604b539fecc32ed92a8b20f4"]],
 ]);
 
 export function adminTables(marker) {
@@ -111,6 +114,9 @@ WITH objects AS (
   UNION ALL
   SELECT jsonb_build_array('routine',p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid))
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname='ops'
+  UNION ALL
+  SELECT jsonb_build_array('private_view_options',relname,reloptions)
+  FROM objects WHERE relkind='v' AND relname='support_conversations'
   UNION ALL
   SELECT jsonb_build_array('guest_view',c.relname,c.reloptions,pg_catalog.pg_get_viewdef(c.oid,false))
   FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
