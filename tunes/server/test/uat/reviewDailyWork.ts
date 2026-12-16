@@ -92,6 +92,15 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   const activation=page.getByRole("region",{name:"Seven-day activation",exact:true});
   await activation.getByText("The selected dates are before activation coverage began.",{exact:true}).waitFor();
   await fits("Mobile daily growth");
+  await growth.getByRole("combobox",{name:"Growth grouping",exact:true}).selectOption("week");
+  const weekly=page.getByRole("region",{name:"Weekly growth",exact:true});
+  await weekly.getByRole("group",{name:"New accounts by UTC week"}).getByRole("button",{name:/3 new accounts.*partial/i}).waitFor();
+  await weekly.getByRole("combobox",{name:"Growth grouping",exact:true}).selectOption("month");
+  const monthly=page.getByRole("region",{name:"Monthly growth",exact:true});
+  await monthly.getByRole("group",{name:"New accounts by UTC month"}).getByRole("button",{name:/3 new accounts.*selected dates only/i}).waitFor();
+  await monthly.getByRole("table",{name:"Monthly growth by UTC month"}).getByText(/missing days?/).first().waitFor();
+  await fits("Mobile monthly growth");
+  await monthly.getByRole("combobox",{name:"Growth grouping",exact:true}).selectOption("day");
   await range.selectOption("today");
   await growth.getByText("Daily growth uses complete UTC days.",{exact:true}).waitFor();
   await activation.getByText("Activation uses complete UTC days.",{exact:true}).waitFor();

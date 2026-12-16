@@ -308,3 +308,94 @@ it('keeps the activation rate unavailable when a Growth report has no activation
   expect(await card.findByText('Activation data is unavailable.')).toBeVisible();
   expect(card.queryByText(/\d\s*%/)).toBeNull();
 });
+
+
+const grainCapturedAt = '2026-12-10T01:00:00Z';
+const grainComplete = (value:number) => ({value,coverage:'complete',capturedAt:grainCapturedAt});
+const grainUnavailable = {value:null,coverage:'unavailable',capturedAt:null};
+const grainReport = {
+  ...dailyGrowth,from:'2026-11-25',toExclusive:'2026-12-09',
+  rows: [
+    {day:'2026-11-24',users:grainComplete(900),accounts:grainComplete(900)},
+    {day:'2026-11-25',users:grainComplete(2),accounts:grainComplete(1)},
+    {day:'2026-11-26',users:{value:3,coverage:'partial',capturedAt:grainCapturedAt},accounts:grainComplete(1)},
+    {day:'2026-11-27',users:{value:null,coverage:'missing',capturedAt:null},accounts:grainComplete(1)},
+    {day:'2026-11-28',users:grainUnavailable,accounts:grainComplete(1)},
+    {day:'2026-11-29',users:{value:null,coverage:'missing',capturedAt:null},accounts:grainComplete(0)},
+    ...['2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05','2026-12-06']
+      .map(day=>({day,users:grainComplete(0),accounts:grainComplete(2)})),
+    {day:'2026-12-07',users:grainUnavailable,accounts:grainComplete(0)},
+    {day:'2026-12-09',users:grainComplete(900),accounts:grainComplete(900)},
+  ],
+};
+
+function openGrainReport() {
+  vi.mocked(adminFetch).mockImplementation(async path => path === '/analytics/growth-series' ? grainReport : liveGrowth);
+  openGrowth('?range=custom&from=2026-11-25&through=2026-12-08');
+}
+
+it('groups UTC Monday weeks within the selected dates and distinguishes partial zero from a gap', async () => {
+  openGrainReport();
+  const daily = within(await screen.findByRole('region',{name:'Daily growth'}));
+  fireEvent.change(await daily.findByRole('combobox',{name:'Growth grouping'}),{target:{value:'week'}});
+  const weekly = within(screen.getByRole('region',{name:'Weekly growth'}));
+  const first = weekly.getByRole('button',{name:'2026-11-25 – 2026-11-29 UTC · 5 new users · Partial capture · Selected dates only'});
+  const completeZero = weekly.getByRole('button',{name:'2026-11-30 – 2026-12-06 UTC · 0 new users'});
+  const last = weekly.getByRole('button',{name:'2026-12-07 – 2026-12-08 UTC · Unavailable · Selected dates only'});
+  expect(first.querySelector('span')).toHaveClass('m-growth-partial');
+  expect(completeZero.querySelector('span')).toHaveAttribute('data-zero','true');
+  expect(completeZero.querySelector('span')).not.toHaveClass('m-growth-partial');
+  expect(last.querySelector('span')).toBeNull();
+
+  fireEvent.change(weekly.getByRole('combobox',{name:'Growth metric'}),{target:{value:'accounts'}});
+  expect(weekly.getByRole('button',{name:'2026-11-25 – 2026-11-29 UTC · 4 new accounts · Selected dates only'})).toBeVisible();
+  const partialZero = weekly.getByRole('button',{name:'2026-12-07 – 2026-12-08 UTC · 0 new accounts · Partial capture · Selected dates only'});
+  expect(partialZero.querySelector('span')).toHaveClass('m-growth-partial');
+  expect(partialZero.querySelector('span')).toHaveAttribute('data-zero','true');
+
+  fireEvent.click(weekly.getByText('Weekly counts',{exact:true}));
+  const table = within(weekly.getByRole('table',{name:'Weekly growth by UTC week'}));
+  const [users,accounts] = within(table.getByRole('row',{name:/2026-12-07 – 2026-12-08 UTC/})).getAllByRole('cell');
+  expect(users).toHaveTextContent('Unavailable');
+  expect(users).toHaveTextContent('1 missing day');
+  expect(users).toHaveTextContent('1 unavailable day');
+  expect(accounts).toHaveTextContent('1 complete day');
+  expect(accounts).toHaveTextContent('1 missing day');
+  expect(vi.mocked(adminFetch).mock.calls.filter(([path])=>path==='/analytics/growth-series')).toHaveLength(1);
+});
+
+it('groups UTC calendar months separately across a selected range boundary', async () => {
+  openGrainReport();
+  const daily = within(await screen.findByRole('region',{name:'Daily growth'}));
+  fireEvent.change(await daily.findByRole('combobox',{name:'Growth grouping'}),{target:{value:'month'}});
+  const monthly = within(screen.getByRole('region',{name:'Monthly growth'}));
+  const chart = within(monthly.getByRole('group',{name:'New users by UTC month'}));
+  expect(chart.getAllByRole('button')).toHaveLength(2);
+  expect(chart.getByRole('button',{name:'2026-11-25 – 2026-11-30 UTC · 5 new users · Partial capture · Selected dates only'})).toBeVisible();
+  const december = chart.getByRole('button',{name:'2026-12-01 – 2026-12-08 UTC · 0 new users · Partial capture · Selected dates only'});
+  expect(december.querySelector('span')).toHaveClass('m-growth-partial');
+  fireEvent.click(monthly.getByText('Monthly counts',{exact:true}));
+  const table = within(monthly.getByRole('table',{name:'Monthly growth by UTC month'}));
+  const novemberCells = within(table.getByRole('row',{name:/2026-11-25 – 2026-11-30 UTC/})).getAllByRole('cell');
+  const decemberCells = within(table.getByRole('row',{name:/2026-12-01 – 2026-12-08 UTC/})).getAllByRole('cell');
+  expect(within(novemberCells[1]).getByText('6',{exact:true})).toBeVisible();
+  expect(within(decemberCells[1]).getByText('12',{exact:true})).toBeVisible();
+  expect(decemberCells[1]).toHaveTextContent('1 missing day');
+});
+
+it('renders an unrepresentable grouped sum as unavailable without changing the other metric', async () => {
+  vi.mocked(adminFetch).mockImplementation(async path => path === '/analytics/growth-series' ? {
+    ...dailyGrowth,from:'2026-12-01',toExclusive:'2026-12-03',rows:[
+      {day:'2026-12-01',users:grainComplete(Number.MAX_SAFE_INTEGER),accounts:grainComplete(1)},
+      {day:'2026-12-02',users:grainComplete(1),accounts:grainComplete(2)},
+    ],
+  } : liveGrowth);
+  openGrowth('?range=custom&from=2026-12-01&through=2026-12-02');
+  const daily = within(await screen.findByRole('region',{name:'Daily growth'}));
+  fireEvent.change(await daily.findByRole('combobox',{name:'Growth grouping'}),{target:{value:'week'}});
+  const weekly = within(screen.getByRole('region',{name:'Weekly growth'}));
+  const gap = weekly.getByRole('button',{name:'2026-12-01 – 2026-12-02 UTC · Unavailable · Selected dates only'});
+  expect(gap.querySelector('span')).toBeNull();
+  fireEvent.change(weekly.getByRole('combobox',{name:'Growth metric'}),{target:{value:'accounts'}});
+  expect(weekly.getByRole('button',{name:'2026-12-01 – 2026-12-02 UTC · 3 new accounts · Selected dates only'})).toBeVisible();
+});
