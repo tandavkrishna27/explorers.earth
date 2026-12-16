@@ -77,7 +77,7 @@ describe('recommendation core PostgreSQL contract', () => {
   });
 
   it('captures a private guide and its linked list without crossing owner or kind', async () => {
-    const { captureRevision, sealContentRevision } = await import('../admin/contentHistory');
+    const { captureRevision, sealContentRevision, readRetainedContentRevision } = await import('../admin/contentHistory');
     const { openContentRevision } = await import('../admin/auth/keys');
     const { guideEmptySectionBlocks } = await import('../../shared/explorersGuideContract');
     const owner = await account();
@@ -98,10 +98,15 @@ describe('recommendation core PostgreSQL contract', () => {
       const keys = {environment:'test' as const,encryptionVersion:1,pinVersion:1,
         encryption:{1:'a'.repeat(64)},pins:{1:'b'.repeat(64)}};
       const id = randomUUID();
-      const sealed = sealContentRevision(keys,id,snapshot);
-      expect(sealed.includes(Buffer.from('Morning route'))).toBe(false);
-      expect(openContentRevision(keys,id,sealed)).toEqual({version:1,...snapshot});
-      expect(()=>openContentRevision(keys,randomUUID(),sealed)).toThrow();
+      const capturedAt = new Date('2026-12-16T12:00:00Z');
+      const { encrypted, expiresAt } = sealContentRevision(keys,id,snapshot,capturedAt);
+      expect(expiresAt.toISOString()).toBe('2027-01-15T12:00:00.000Z');
+      expect(encrypted.includes(Buffer.from('Morning route'))).toBe(false);
+      expect(()=>openContentRevision(keys,randomUUID(),encrypted)).toThrow();
+      expect(readRetainedContentRevision(keys,id,encrypted,snapshot.target,new Date(expiresAt.valueOf()-1)))
+        .toMatchObject(snapshot);
+      expect(()=>readRetainedContentRevision(keys,id,encrypted,snapshot.target,expiresAt)).toThrow();
+      expect(()=>readRetainedContentRevision(keys,id,encrypted,{...snapshot.target,id:list},capturedAt)).toThrow();
       expect(snapshot.listLinks).toMatchObject([{linked_collection_id:list,display_order:0}]);
       expect(snapshot.linkedRevisions).toEqual([{id:list,revision:expect.stringMatching(/^\d+$/)}]);
       await expect(captureRevision(tx,{accountId:owner,id:guide,type:'list'})).rejects.toMatchObject({status:404});

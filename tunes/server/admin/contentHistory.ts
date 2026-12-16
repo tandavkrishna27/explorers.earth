@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
-import { seal, type AuthKeys } from "./auth/keys";
+import { z } from "zod";
+import { openContentRevision, seal, type AuthKeys } from "./auth/keys";
 import { AdminError } from "./endpoints";
 
 type RecommendationTarget = { accountId: string; id: string; type: "recommendation" };
@@ -176,10 +177,40 @@ async function captureCollection(tx:PoolClient,target:CollectionTarget): Promise
   };
 }
 
+const retentionMilliseconds = 30 * 24 * 60 * 60 * 1000;
+const envelopeHeader = z.object({
+  version: z.literal(1),
+  capturedAt: z.iso.datetime(),
+  target: z.object({
+    accountId: z.uuid(),
+    id: z.uuid(),
+    type: z.enum(["recommendation","list","guide"]),
+  }),
+}).passthrough();
+
 // Persist the envelope and routing metadata once the history store is enabled.
 // Restore must compare the decrypted target with the command target.
 export function sealContentRevision(
-  keys: AuthKeys, id: string, value: RecommendationRevision | CollectionRevision,
-): Buffer {
-  return seal(keys,"content_revisions.before_ciphertext",id,JSON.stringify({version:1, ...value}));
+  keys: AuthKeys, id: string, value: RecommendationRevision | CollectionRevision, capturedAt: Date,
+) {
+  const expiresAt = new Date(capturedAt.valueOf() + retentionMilliseconds);
+  const encrypted = seal(keys,"content_revisions.before_ciphertext",id,
+    JSON.stringify({version:1,capturedAt:capturedAt.toISOString(), ...value}));
+  return { encrypted, expiresAt };
+}
+
+export function readRetainedContentRevision(
+  keys: AuthKeys, id: string, encrypted: Buffer, expected: RecommendationTarget | CollectionTarget, now: Date,
+) {
+  const data = envelopeHeader.parse(openContentRevision(keys,id,encrypted));
+  const { target } = data;
+  if (target.accountId!==expected.accountId || target.id!==expected.id || target.type!==expected.type) {
+    throw new AdminError(409,"revision_target_changed");
+  }
+  const captured = Date.parse(data.capturedAt);
+  const time = now.valueOf();
+  if (!(time >= captured && time < captured + retentionMilliseconds)) {
+    throw new AdminError(410,"revision_expired");
+  }
+  return data;
 }

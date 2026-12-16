@@ -156,7 +156,7 @@ Verified on the isolated branch with 179 frontend tests, 493 server and contract
 
 The transaction-local capture now handles recommendations, lists and guides. It records parent positions, pins, linked collection revisions, redirects, guide sections and media references. The encrypted envelope binds the snapshot to its revision record ID. PostgreSQL tests cover a recommendation shared by two lists, rollback before archive, and a private guide with a linked list.
 
-The remaining work is the durable private store, retention and targeted erasure, media protection through expiry, and wiring the capture into guarded commands. Confirm the retention period before enabling storage. The capture has no public or founder write route.
+The remaining work is the durable private store, retention and targeted erasure, media protection through expiry, and wiring the capture into guarded commands. The founder approved a 30-day undo window. Set the expiry from the database time of the original capture and keep it fixed on retries. Permanent deletion must erase the account’s snapshots and media references even when the undo window is still open. The capture has no public or founder write route.
 
 **Files** `SRV/repositories/explorersRecommendationRepository.ts` · `+API/contentHistory.ts` · `+DB/admin_content_revisions.sql`
 
