@@ -1,3 +1,4 @@
+import { completeCategorySettings } from "../application/phase1/categories";
 import {cancelPendingRetirement} from "./retirementRecovery";
 import { createHash, randomBytes } from "node:crypto";
 import type { Pool } from "pg";
@@ -79,6 +80,7 @@ export async function consumeRecoveryProof(pool: Pick<Pool, "connect">, token: s
     await cancelPendingRetirement(client,row.account_id);
     await client.query(`UPDATE creator_accounts SET status='active',suspended_at=NULL,
       deletion_requested_at=NULL,revision=revision+1,updated_at=now() WHERE id=$1`, [row.account_id]);
+    await completeCategorySettings(client, row.account_id);
     await client.query(`UPDATE user_security_state SET blocked_at=NULL,session_version=session_version+1,
       updated_at=now() WHERE user_id=$1`, [row.user_id]);
     await client.query("UPDATE account_recovery_proofs SET consumed_at=clock_timestamp() WHERE id=$1", [row.id]);

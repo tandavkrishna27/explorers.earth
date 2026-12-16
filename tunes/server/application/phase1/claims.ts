@@ -1,3 +1,4 @@
+import {completeCategorySettings} from "./categories";
 import {randomUUID} from "node:crypto";
 import type {Pool} from "pg";
 import {claimOfferSchema,claimAttemptSchema,type ClaimAttempt,type ClaimOffer} from "../../../shared/phase1/claims";
@@ -59,6 +60,11 @@ export async function claim(pool:Pool,provider:ClaimProvider,actor:CommandActor,
     }
     const data=action.op==="open"?{...action.body,id:randomUUID(),issuer:provider.issuer}:proof;
     mutation=claimAttemptSchema.parse(await query(tx.client,actor,action.op,scopeId,{...data,actionId:tx.actionId}));
+    if (mutation.state === "approved") {
+      const binding = await tx.client.query("SELECT account_id FROM initial_account_bindings WHERE user_id=$1", [actor.userId]);
+      if (binding.rowCount !== 1) throw new CommandError("CONFLICT");
+      await completeCategorySettings(tx.client, binding.rows[0].account_id);
+    }
     return {resultRef:mutation.id,revision:mutation.state==="approved"?1:0};
   });
   try {return await execute();}

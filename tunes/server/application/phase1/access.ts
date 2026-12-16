@@ -26,7 +26,7 @@ async function resolve(db:Db, actor:CommandActor|null, kind:"target"|"collection
 }
 
 export function permits(p:Policy|null, actor:CommandActor|null, op:Operation, ctx:Context) {
-  if (!p || (actor && p.sessionVersion !== actor.sessionVersion)) return false;
+  if (!p || p.category === "experiences" || (actor && p.sessionVersion !== actor.sessionVersion)) return false;
   if (p.owner) return true;
   if (op === "manage") return false;
   if (op === "edit") return !!ctx.scoped && p.audience === "invited" && p.editor;

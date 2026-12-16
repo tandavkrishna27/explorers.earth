@@ -109,7 +109,8 @@
     "0077_phase1_sharing",
     "0078_phase1_claims",
     "0079_phase1_purge",
-    "0080_phase1_retirement"
+    "0080_phase1_retirement",
+    "0081_phase1_categories"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

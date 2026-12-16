@@ -207,4 +207,11 @@ describe.sequential("M2.2 policy and compatibility", () => {
     expect((await check(list)).allowed).toBe(false);
     await expect(db.runtime.query("UPDATE recommendations SET note=NULL WHERE id=$1",[rec])).rejects.toMatchObject({code:"P4090"});
   });
+  it("keeps disabled Experience lists out of generic access previews even for owners",async()=>{
+    const hidden=randomUUID();
+    await db.owner.query("INSERT INTO collections(id,account_id,category,title,slug,display_order) VALUES($1,$2,'experiences','Trips','trips',0)",[hidden,owner.accountId]);
+    const url=base+"collection/"+hidden+"/access";
+    await request(server.app).get(url).set("Cookie",owner.cookie).expect(404);
+    await request(server.app).get(url).set("Cookie",editor.cookie).expect(404);
+  });
 });

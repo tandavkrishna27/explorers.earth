@@ -442,7 +442,7 @@ it('top picks terminal purge removes commanded pins and cannot replay into the t
   expect((await pins(a,'put',input,key)).status).toBe(403);
   expect((await pool.query('SELECT 1 FROM entities WHERE id=$1',[e])).rowCount).toBe(1);
   expect((await pool.query('SELECT 1 FROM recommendations WHERE id=$1',[other.id])).rowCount).toBe(1);
-  expect((await pool.query('SELECT 1 FROM account_category_content_state WHERE account_id=$1',[a.accountId])).rowCount).toBe(8);
+  expect((await pool.query('SELECT 1 FROM account_category_content_state WHERE account_id=$1',[a.accountId])).rowCount).toBe(9);
 });
 it('top picks fence intervening membership/media mutations and reject wrong-category or wrong-owner replay',async()=>{
   const a=await persona(),b=await persona(),c=await list(a),other=await list(a,'games'),r=await recommendation(a,c,await entity()),wrong=await recommendation(a,other,await entity('game'));

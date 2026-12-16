@@ -80,6 +80,7 @@ describe.sequential("M2.6 reviewed claims",()=>{
    const body=school.proof(user.id,id),key=randomUUID(),otherTab=await login(user.id);
    const done=await user.post(path+"/complete",body,key).expect(200);
    expect(done.body.state).toBe("approved");
+   expect((await db.owner.query("SELECT count(*)::int AS n,bool_or(is_public) AS visible FROM account_category_settings WHERE account_id=$1",[school.data.accountId])).rows[0]).toEqual({n:9,visible:false});
    await otherTab.get("viewer").expect(401);
    await user.get("viewer").expect(401);
    proofs.clear();

@@ -1,3 +1,4 @@
+import { completeCategorySettings } from "../application/phase1/categories";
 import {cancelPendingRetirement} from "./retirementRecovery";
 import { createHash } from "node:crypto";
 import type { Request } from "express";
@@ -116,6 +117,7 @@ export async function recoverAccount(pool: Pool, principal: RecoveryPrincipal, i
     }
     const changed = await client.query<{ revision: string }>(`UPDATE creator_accounts SET status='active',suspended_at=NULL,
       deletion_requested_at=NULL,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING revision::text`, [principal.accountId]);
+    await completeCategorySettings(client, principal.accountId);
     await client.query("UPDATE user_security_state SET blocked_at=NULL,session_version=session_version+1,updated_at=now() WHERE user_id=$1", [principal.userId]);
     await client.query("UPDATE account_recovery_proofs SET consumed_at=clock_timestamp() WHERE id=$1", [principal.proofId]);
     const receipt = await client.query<{ id: string }>(`INSERT INTO application_command_receipts

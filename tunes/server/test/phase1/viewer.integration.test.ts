@@ -78,7 +78,7 @@ describe.sequential("M2.1 viewer and explicit publisher",()=>{
     expect((await get("me")).body.account).toEqual(account);
     expect((await db.owner.query(`SELECT count(*)::int AS categories,bool_or(is_public) AS visible
       FROM account_category_settings JOIN account_presentation USING(account_id) WHERE account_id=$1`,[account.id])).rows[0])
-      .toEqual({categories:8,visible:false});
+      .toEqual({categories:9,visible:false});
     expect((await db.owner.query("SELECT account_id FROM initial_account_bindings WHERE user_id=$1",[id])).rows)
       .toEqual([{account_id:account.id}]);
     await db.owner.query("UPDATE creator_accounts SET status='suspended',suspended_at=now() WHERE id=$1",[account.id]);

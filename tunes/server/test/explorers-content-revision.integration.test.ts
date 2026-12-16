@@ -107,9 +107,9 @@ describe('category revision foundation',()=>{
       for(const table of ['collections','recommendations','collection_items','collection_media','recommendation_media','category_recommendation_pins','account_category_pin_state']) expect((await pool.query(`SELECT 1 FROM ${table} WHERE account_id=$1`,[f.account])).rowCount,table).toBeGreaterThan(0);
       await db.query('BEGIN');await db.query('SET LOCAL ROLE music_runtime');await expect(db.query('SELECT purge_explorers_account_content($1,$2)',[f.account,randomUUID()])).rejects.toMatchObject({code:'42501'});await db.query('ROLLBACK');
       await db.query('BEGIN');await db.query('SET LOCAL ROLE music_runtime');await db.query('SELECT purge_explorers_account_content($1,$2)',[f.account,operation]);await db.query('COMMIT');
-      const purged=await counters();expect(purged).toHaveLength(8);expect(BigInt(purged.find(row=>row.category==='books')!.revision)).toBeGreaterThan(BigInt(before.find(row=>row.category==='books')!.revision));
+      const purged=await counters();expect(purged).toHaveLength(9);expect(BigInt(purged.find(row=>row.category==='books')!.revision)).toBeGreaterThan(BigInt(before.find(row=>row.category==='books')!.revision));
       await pool.query('SELECT purge_explorers_account_content($1,$2)',[f.account,operation]);expect(await counters()).toEqual(purged);
-      await pool.query("UPDATE creator_accounts SET status='deleted',deleted_at=now() WHERE id=$1",[f.account]);expect(await counters()).toHaveLength(8);
+      await pool.query("UPDATE creator_accounts SET status='deleted',deleted_at=now() WHERE id=$1",[f.account]);expect(await counters()).toHaveLength(9);
       for(const table of ['collections','recommendations','collection_items','collection_media','recommendation_media','category_recommendation_pins','account_category_pin_state']) expect((await pool.query(`SELECT 1 FROM ${table} WHERE account_id=$1`,[f.account])).rowCount,table).toBe(0);
       expect((await pool.query('SELECT 1 FROM entities WHERE id=$1',[f.entity])).rowCount).toBe(1);expect((await pool.query('SELECT 1 FROM recommendations WHERE account_id=$1',[other.account])).rowCount).toBeGreaterThan(0);
       await expect(new ExplorersRecommendationRepository(pool).createCollection(f.account,{category:'books',title:'Forbidden',slug:randomUUID()},randomUUID())).rejects.toMatchObject({status:404});
@@ -176,6 +176,7 @@ describe('category revision foundation',()=>{
     await pool.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Recovery',$2)",[user,`${user}@example.invalid`]);
     const {accountId}=await ensureInitialAccount(pool,user);
     await pool.query("UPDATE creator_accounts SET status='suspended',suspended_at=now() WHERE id=$1",[accountId]);
+    await pool.query("DELETE FROM account_category_settings WHERE account_id=$1 AND category='experiences'",[accountId]);
     const token=randomBytes(32).toString('base64url');
     const proof=(await pool.query(`INSERT INTO account_recovery_proofs(user_id,account_id,token_hash,authenticated_at,expires_at)
       VALUES($1,$2,$3,now(),now()+interval '5 minutes') RETURNING id`,[user,accountId,createHash('sha256').update(token).digest()])).rows[0].id;
@@ -188,6 +189,7 @@ describe('category revision foundation',()=>{
       while(Date.now()<deadline&&!pid) {pid=(await pool.query("SELECT pid FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND pid<>pg_backend_pid()")).rows[0]?.pid;if(!pid) await new Promise(resolve=>setTimeout(resolve,10));}
       expect(pid).toBeDefined();await probe.query('BEGIN');await probe.query('SELECT id FROM account_recovery_proofs WHERE id=$1 FOR UPDATE NOWAIT',[proof]);await probe.query('ROLLBACK');
       await holder.query('COMMIT');await pending;expect(await revision(accountId)).toBeGreaterThan(before);
+      expect((await pool.query("SELECT category FROM account_category_settings WHERE account_id=$1",[accountId])).rows).toHaveLength(9);
     } finally {await probe.query('ROLLBACK');await holder.query('ROLLBACK');await pending;holder.release();probe.release();}
   });
   it('takes the category prelock before locking an existing aggregate',async()=>{
@@ -275,12 +277,12 @@ describe('category revision foundation',()=>{
     expect(first).toBeGreaterThan(0n);expect(await repo.createCollection(account,input,key)).toEqual(list);expect(await revision(account)).toBe(first);
     await repo.updateCollection(account,list.id,list.revision,{heading:'Changed'},randomUUID());expect(await revision(account)).toBeGreaterThan(first);
   });
-  it('advances status transitions only and retains eight bounded counters',async()=>{
+  it('advances status transitions only and retains nine bounded counters',async()=>{
     const f=await fixture(),before=await revision(f.account);
     await pool.query("UPDATE creator_accounts SET status='suspended',suspended_at=now() WHERE id=$1",[f.account]);
     const suspended=await revision(f.account);expect(suspended).toBeGreaterThan(before);
     await pool.query('UPDATE creator_accounts SET updated_at=now() WHERE id=$1',[f.account]);expect(await revision(f.account)).toBe(suspended);
     await pool.query("UPDATE creator_accounts SET status='active',suspended_at=NULL WHERE id=$1",[f.account]);expect(await revision(f.account)).toBeGreaterThan(suspended);
-    expect((await pool.query('SELECT count(*)::int AS count FROM account_category_content_state WHERE account_id=$1',[f.account])).rows[0].count).toBe(8);
+    expect((await pool.query('SELECT count(*)::int AS count FROM account_category_content_state WHERE account_id=$1',[f.account])).rows[0].count).toBe(9);
   });
 });

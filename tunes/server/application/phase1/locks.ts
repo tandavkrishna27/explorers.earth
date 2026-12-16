@@ -11,7 +11,7 @@ type RowLock = {
 };
 
 export type LockPlan = {
-  taxonomy?: readonly Exclude<Category, "guides">[];
+  taxonomy?: readonly Exclude<Category, "guides" | "experiences">[];
   logins?: readonly string[];
   accounts?: readonly string[];
   categories?: readonly { accountId: string; category: Category }[];

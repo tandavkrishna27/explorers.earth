@@ -259,11 +259,11 @@ describe("canonical profile", () => {
       "SELECT category,display_order,pinned_order FROM account_category_settings WHERE account_id=$1 ORDER BY category",
       [accountId])).rows;
   }
-  it("seeds a new account with the eight surviving categories", async () => {
+  it("seeds nine settings while keeping the legacy wire response at eight", async () => {
     const owner = await persona();
     const rows = await categoryRows(owner.accountId);
-    expect(rows.map((row) => row.category).sort()).toEqual(["apps", "books", "games", "guides", "movies", "people", "places", "products"]);
-    expect(rows.map((row) => row.display_order).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(rows.map((row) => row.category).sort()).toEqual(["apps", "books", "experiences", "games", "guides", "movies", "people", "places", "products"]);
+    expect(rows.map((row) => row.display_order).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   });
   it("saves a stale nine-category set that still carries music, without writing a music row", async () => {
     const owner = await persona();
@@ -318,8 +318,9 @@ describe("canonical profile", () => {
       .set("origin", config.baseURL).send({ expectedRevision: initial.revision, categories });
     expect(saved.status).toBe(200);
     const rows = await categoryRows(owner.accountId);
-    expect(rows).toHaveLength(8);
-    expect(new Set(rows.map((row) => row.display_order)).size).toBe(8);
+    expect(rows).toHaveLength(9);
+    expect(rows.find(row => row.category === "experiences")).toMatchObject({display_order:8,pinned_order:null});
+    expect(new Set(rows.map((row) => row.display_order)).size).toBe(9);
   });
   it("still refuses a category set that is neither the eight categories nor those plus the retired music", async () => {
     const owner = await persona();

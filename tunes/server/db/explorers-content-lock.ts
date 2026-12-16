@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 
-export const CONTENT_CATEGORIES = ['apps','books','games','guides','movies','people','places','products'] as const;
+export const CONTENT_CATEGORIES = ['apps','books','experiences','games','guides','movies','people','places','products'] as const;
 // Dedicated two-int advisory namespace, distinct from media 44024 and Music keys.
 export const CONTENT_CATEGORY_LOCK_NAMESPACE = 44031;
 

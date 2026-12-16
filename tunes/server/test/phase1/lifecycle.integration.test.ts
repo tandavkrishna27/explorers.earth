@@ -20,6 +20,7 @@ describe.sequential("M2.7 scoped cleanup",()=>{
     await db.owner.query("INSERT INTO auth_account(id,account_id,user_id,provider_id,updated_at) VALUES($1,$2,$2,'google',now())",[randomUUID(),user]);
     const {accountId:a}=await ensureInitialAccount(db.owner,user);
     await db.owner.query("INSERT INTO collections(id,account_id,category,title,slug,display_order) VALUES($1,$2,'books','Reads','reads',1)",[id,a]);
+    await db.owner.query("INSERT INTO collections(account_id,category,title,slug,display_order) VALUES($1,'experiences','Walks','walks',0)",[a]);
     await db.owner.query("INSERT INTO profile_editions(account_id,publication_id,revision,status,source_ref) VALUES($1,$2,1,'published',$3)",[a,id,randomUUID()]);
     await db.owner.query("INSERT INTO claim_authorities(account_id,publication_id,issuer,subject_digest) VALUES($1,$2,'test',$3)",[a,id,Buffer.alloc(32,1)]);
     await db.owner.query("INSERT INTO profile_claims(id,user_id,account_id,publication_id,expected_revision) VALUES($1,$2,$3,$1,1)",[id,user,a]);
@@ -64,6 +65,7 @@ describe.sequential("M2.7 scoped cleanup",()=>{
     await retry(); await run();
     expect(await state()).toEqual({state:"running",prepared:true});
     expect(removed).toEqual([key]);
+    expect((await db.owner.query("SELECT id FROM collections WHERE account_id=$1 AND category='experiences'",[a])).rowCount).toBe(0);
     const token=randomBytes(32).toString("base64url");
     await db.owner.query("INSERT INTO account_recovery_proofs(user_id,account_id,token_hash,authenticated_at,expires_at) VALUES($1,$2,$3,now(),now()+interval '5 minutes')",
       [user,a,createHash("sha256").update(token).digest()]);

@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0080_phase1_retirement",
+    "expectedId": "0081_phase1_categories",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -83,7 +83,8 @@
       "0077_phase1_sharing.sql",
       "0078_phase1_claims.sql",
       "0079_phase1_purge.sql",
-      "0080_phase1_retirement.sql"
+      "0080_phase1_retirement.sql",
+      "0081_phase1_categories.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
