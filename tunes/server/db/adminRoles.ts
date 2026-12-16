@@ -14,6 +14,7 @@ const functions = {
   "ops.admin_report(uuid,bigint,uuid,bigint,bytea,text,uuid,text,timestamp with time zone,timestamp with time zone,text,text,text)": ["ops_reader"],
   "ops.capture_metrics(text)": ["ops_retention"],
   "ops.capture_growth(date)": ["ops_retention"],
+  "ops.admin_growth_series(uuid,bigint,uuid,bigint,bytea,text,uuid,date,date)": ["ops_reader"],
   "ops.expire_metrics()": ["ops_retention"],
   "ops.expire_content_revisions(integer)": ["ops_retention"],
   "ops.erase_deleted_content_revisions()": [],

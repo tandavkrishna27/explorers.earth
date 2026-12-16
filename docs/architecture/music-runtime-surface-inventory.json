@@ -2894,6 +2894,13 @@
     },
     {
       "method": "POST",
+      "path": "/analytics/growth-series",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
       "path": "/inbox",
       "classification": "private-admin-support",
       "source": "tunes/server/admin/auth/requireFounder.ts",
@@ -3064,6 +3071,34 @@
       "method": "POST",
       "path": "/holds/query",
       "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/locate",
+      "classification": "private-admin-contentUndo",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/status",
+      "classification": "private-admin-contentUndo",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/preview",
+      "classification": "private-admin-contentUndo",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/commit",
+      "classification": "private-admin-contentUndo",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57
     },
@@ -3167,6 +3202,13 @@
     },
     {
       "method": "ALL",
+      "path": "/analytics/growth-series",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
       "path": "/inbox",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
@@ -3336,6 +3378,34 @@
     {
       "method": "ALL",
       "path": "/holds/query",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/locate",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/status",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/preview",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/commit",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57

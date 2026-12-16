@@ -120,6 +120,12 @@ export async function seedPilotData(db: pg.Pool, fixture: Base) {
       (id,handle,display_name,account_type,onboarding_status,public_profile)
       VALUES ($1,'north-studio','North Studio','Creator','complete',false)`, [studio]);
     await client.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES ($1,'synthetic-north-loft')", [studio]);
+    await client.query(`INSERT INTO ops.daily_snapshots
+      (snapshot_day,definition_version,metric,dimension,bucket,value,coverage,captured_at)
+      SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date-days_ago,2,metric,'total','all',
+        value,coverage,statement_timestamp()
+      FROM (VALUES(1,'users',12,'partial'),(1,'accounts',3,'complete'),(2,'users',0,'partial')) j(days_ago,metric,value,coverage)
+      ON CONFLICT DO NOTHING`);
     await client.query("SELECT ops.capture_metrics('test')");
     await client.query("COMMIT");
   } catch (error) {

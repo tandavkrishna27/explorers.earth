@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0092_super_admin_support_conversations";
+const head = "0093_super_admin_growth_series";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -83,9 +83,12 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool, options(firstGuestPublication))).appliedIds).toEqual(["0090_super_admin_first_guest_publication"]);
     const dailyGrowth = migrations.filter(m => m.id < "0092");
     expect((await migrateMusicDatabase(pool, options(dailyGrowth))).appliedIds).toEqual(["0091_super_admin_daily_growth"]);
-    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0092' ORDER BY id";
+    const supportConversations = migrations.filter(m => m.id < "0093");
+    expect((await migrateMusicDatabase(pool, options(supportConversations))).appliedIds).toEqual(["0092_super_admin_support_conversations"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0093' ORDER BY id";
     const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(supportConversations))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(dailyGrowth))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(firstGuestPublication))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(activationSources))).rejects.toThrow(/future migration/);
@@ -118,6 +121,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "ALTER FUNCTION ops.admin_decision(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY INVOKER",
         "ALTER FUNCTION ops.admin_moderation(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY DEFINER",
         "ALTER FUNCTION ops.admin_content_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY INVOKER",
+        "ALTER FUNCTION ops.admin_growth_series(uuid,bigint,uuid,bigint,bytea,text,uuid,date,date) SECURITY INVOKER",
         "ALTER FUNCTION ops.save_seed_draft(uuid,jsonb) SECURITY DEFINER",
         "DROP INDEX ops.seed_identity_handle",
         "ALTER TABLE ops.seed_content DISABLE TRIGGER ALL",

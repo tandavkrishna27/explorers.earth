@@ -23,6 +23,16 @@ type Inventory = {
   recommendations: number; people: number; endorsements: number; authors: number;
   categories: {category: string; collections: number; recommendations: number}[];
 };
+export type GrowthCapture = {
+  value: number | null;
+  coverage: "complete" | "partial" | "unavailable" | "missing";
+  capturedAt: string | null;
+};
+export type GrowthDay = { day:string; users:GrowthCapture; accounts:GrowthCapture };
+export type GrowthSeriesReport = {
+  asOf: string; definitionVersion: 2; from: string; toExclusive: string; rows: GrowthDay[];
+};
+
 export type GrowthReport = {
   users: number; accounts: number; organicCreated: number; seededCreated: number; unknownOrigin: number;
   firstOwned: number; complete: number; handovers: number; handoverComplete: number;

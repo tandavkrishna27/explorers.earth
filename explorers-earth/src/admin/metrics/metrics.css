@@ -29,6 +29,14 @@
   background: transparent; border: 0; padding: 4px 0; border-radius: 5px; }
 .metrics .m-chart button > span { width: min(64%, 62px); background: #85a8ee; display: block; border-radius: 5px 5px 1px 1px; }
 .metrics .m-chart button[aria-pressed=true] > span { background: var(--accent); }
+.metrics .m-growth-chart button > span[data-zero] { min-height: 3px; }
+.metrics .m-growth-chart button > span.m-growth-partial {
+  background: repeating-linear-gradient(135deg, var(--accent) 0 2px, var(--tint) 2px 5px);
+}
+.metrics .m-growth-chart button > span.m-growth-partial[data-zero] {
+  border-top: 3px dashed var(--accent); border-radius: 0; background: transparent;
+}
+.metrics td.m-growth-capture small { display: block; }
 .metrics .m-table { overflow-x: auto; min-width: 0; }
 .metrics table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .metrics th, .metrics td { text-align: right; padding: 11px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }

@@ -196,7 +196,7 @@ The list and guide pilot records the post-change graph and allows one successful
 
 #### D1 · Define growth and engagement facts
 
-The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. Migration 0089 records first onboarding and first original recommendation saves for ordinary creator transactions. Migration 0090 records first guest publication for owner-origin content created under its source coverage. Migration 0091 captures private daily growth summaries. Dashboard growth charts and cohort-qualified activation rates remain separate D2 and D3 work.
+The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. Migration 0089 records first onboarding and first original recommendation saves for ordinary creator transactions. Migration 0090 records first guest publication for owner-origin content created under its source coverage. Migration 0091 captures private daily growth summaries. The D2 chart reads those rows through an audited aggregate endpoint. Cohort-qualified activation rates remain D3 work.
 
 **Files** Existing `ops.creator_milestones` and `ops.daily_snapshots` in 0074, growth readers in 0076, activation source triggers in 0089, and the owning commands in `explorersAccountRepository.ts`, `explorersRecommendationRepository.ts` and `application/guides.ts`. Keep opt-in traffic in `explorersAnalyticsEventRepository.ts`. Introduce worker and migration changes when the owning-write and snapshot contracts are defined.
 
@@ -217,6 +217,8 @@ The analytics specification defines the event sources, deduplication and coverag
 5. Set a fixed coverage start for the new producers. Assess activation only for fully observed cohorts and keep existing live sign-in and account creation definitions independent of later handovers. Cover duplicate, failed and delayed commands before enabling summary capture.
 
 #### D2 · Deliver Overview, Growth, Content and Traffic
+
+The daily Growth chart compares users and accounts over the selected closed UTC range. Migration 0093 restricts its audited read to the two version 2 totals. Coverage, capture times, gaps and zeroes are visible in the accessible table. Live totals and chart retries operate independently. Weekly and monthly grains, cumulative balances, exports and broader breakdowns remain pending.
 
 **Files** `SH/metrics.ts` · `API/metrics/index.ts` · `API/metrics/period.ts` · `UI/metrics/Analytics.tsx` · `+DB/admin_report_series.sql`
 
@@ -502,6 +504,8 @@ The December 16 product changes authorize a gated founder content-operations wor
 
 
 ### Implementation evidence · 16 December
+
+- 0093 passed PostgreSQL reader and audit checks plus the standalone and combined built-browser walkthroughs. The Growth chart renders partial values, complete zeroes and unavailable days distinctly, and Today keeps the live cards available without a closed-day chart.
 
 - 0092 passed support intake, requester isolation, private association concurrency, retention cleanup and restore. The owner-only backfill attaches retained authenticated contacts while legacy support browsing remains active.
 

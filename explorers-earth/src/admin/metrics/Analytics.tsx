@@ -3,6 +3,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { accountTypes, categories, layers, ranges, sources, type AnalyticsReport, type GeoReport,
   type Ranked, type ReportFilter, type TrafficDay } from '../../../../tunes/shared/admin/metrics';
 import { Refresh, Select } from '../Common';
+import { DailyGrowth } from './DailyGrowth';
 import { useAdmin } from '../session';
 import { useTodayInbox } from '../support/queue';
 import { label, utc } from '../ui';
@@ -281,6 +282,7 @@ export function AnalyticsPage() {
       {(tab === 'overview' || tab === 'content') && <Content data={analytics.data} full={tab==='content'}/>}
       {tab === 'inbox' && <InboxMetrics data={analytics.data}/>}
     </>}
+    {tab === 'growth' && <DailyGrowth filter={filter}/>}
     {geography.data && <Suspense fallback={<p role="status">Loading geography…</p>}>
       <Geography key={params.toString()} report={geography.data}/>
     </Suspense>}

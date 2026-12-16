@@ -1,4 +1,4 @@
-import type { AnalyticsReport, GeoReport, OperationsReport, Period, ReportFilter, TodayReport } from "../../../shared/admin/metrics";
+import type { AnalyticsReport, GeoReport, GrowthSeriesReport, OperationsReport, Period, ReportFilter, TodayReport } from "../../../shared/admin/metrics";
 import { adminAuthority, type AdminContext } from "../context";
 import { withAdminTx } from "../db";
 import { AdminError, type AdminEndpoint } from "../endpoints";
@@ -54,6 +54,20 @@ export async function analytics(ctx:AdminContext, input:unknown):Promise<Analyti
     previous:trafficPeriod(report.previous,period.priorStart,period.priorEnd,ctx.now)};
 }
 
+
+export async function growthSeries(ctx:AdminContext, input:unknown):Promise<GrowthSeriesReport> {
+  const filter=reportFilter(input,false);
+  if (filter.range==="today" || filter.category || filter.source) throw new AdminError(400,"invalid_report_filter");
+  const period=periodFor(filter,ctx.now);
+  return withAdminTx(ctx, async tx => {
+    const {rows:[row]}=await tx.query<{report:GrowthSeriesReport}>(
+      "SELECT ops.admin_growth_series($1,$2,$3,$4,$5,$6,$7,$8::date,$9::date) AS report",
+      [...adminAuthority(ctx).parameters,period.start.slice(0,10),period.end.slice(0,10)]);
+    if (row?.report?.definitionVersion!==2) throw new Error("Report unavailable");
+    return row.report;
+  });
+}
+
 export async function geography(ctx:AdminContext, input:unknown):Promise<GeoReport> {
   const filter = reportFilter(input,true);
   const period = periodFor(filter,ctx.now);
@@ -77,6 +91,7 @@ const reportRoutes: Omit<AdminEndpoint, "workload">[] = [
   {method:"GET",path:"/analytics/geo",handler:(ctx,input) => geography(ctx,input ?? {})},
   {method:"POST",path:"/analytics",handler:(ctx,input) => analytics(ctx,input)},
   {method:"POST",path:"/analytics/geo",handler:(ctx,input) => geography(ctx,input)},
+  {method:"POST",path:"/analytics/growth-series",handler:(ctx,input) => growthSeries(ctx,input)},
 ];
 
 export const metricEndpoints: AdminEndpoint[] = reportRoutes.map(route => ({ ...route, workload: "aggregate" }));

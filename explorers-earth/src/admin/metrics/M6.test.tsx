@@ -1,5 +1,5 @@
 import { OperationsPage } from './Operations';
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { GeoReport } from "../../../../tunes/shared/admin/metrics";
 import GeographyReport from "./Geography";
@@ -162,4 +162,97 @@ it('No observation is unknown', async () => {
   fireEvent.mouseLeave(check);
   fireEvent.click(check);
   expect(screen.getByRole('tooltip')).toBeVisible();
+});
+
+const growthCounts = {
+  users:19, accounts:22, organicCreated:12, seededCreated:2, unknownOrigin:8, firstOwned:15, complete:11,
+  handovers:2, organicOwned:11, organicComplete:10, mature:9, activated:0,
+};
+const liveGrowth = {
+  asOf:'2026-12-15T12:00:00Z',version:1,retention:'within',
+  period:{start:'2026-12-11T00:00:00Z',end:'2026-12-14T00:00:00Z',priorStart:'2026-12-08T00:00:00Z',priorEnd:'2026-12-11T00:00:00Z'},
+  current:{...growthCounts,sources:[]},previous:growthCounts,
+};
+const capturedAt = '2026-12-14T01:00:00Z';
+const dailyGrowth = {
+  asOf:'2026-12-15T12:15:00Z',definitionVersion:2,from:'2026-12-11',toExclusive:'2026-12-15',
+  rows:[
+    {day:'2026-12-11',users:{value:2,coverage:'complete',capturedAt},accounts:{value:3,coverage:'complete',capturedAt}},
+    {day:'2026-12-12',users:{value:0,coverage:'complete',capturedAt},accounts:{value:1,coverage:'complete',capturedAt}},
+    {day:'2026-12-13',users:{value:null,coverage:'missing',capturedAt:null},accounts:{value:4,coverage:'partial',capturedAt}},
+    {day:'2026-12-14',users:{value:0,coverage:'partial',capturedAt},accounts:{value:null,coverage:'unavailable',capturedAt:null}},
+  ],
+};
+
+function openGrowth(search = '') {
+  return render(<MemoryRouter initialEntries={['/analytics/growth' + search]}><AnalyticsPage/></MemoryRouter>);
+}
+
+it('reports separate daily user and account counts, a captured zero, and missing or partial coverage', async () => {
+  vi.mocked(adminFetch).mockImplementation(async path => path === '/analytics/growth-series' ? dailyGrowth : liveGrowth);
+  openGrowth('?range=custom&from=2026-12-11&through=2026-12-14');
+  const growth = within(await screen.findByRole('region',{name:'Daily growth'}));
+  expect(await growth.findByRole('button',{name:'2026-12-12 · 0 new users'})).toBeVisible();
+  expect(growth.getByRole('button',{name:'2026-12-13 · No capture'}).querySelector('span')).toBeNull();
+  const partialZero = growth.getByRole('button',{name:'2026-12-14 · 0 new users · Partial capture'});
+  expect(partialZero.querySelector('span')).toHaveClass('m-growth-partial');
+  expect(growth.getByRole('button',{name:'2026-12-12 · 0 new users'}).querySelector('span')).not.toHaveClass('m-growth-partial');
+  expect(growth.getByText(/striped bars and dashed zero markers/i)).toBeVisible();
+  fireEvent.change(growth.getByRole('combobox',{name:'Growth metric'}),{target:{value:'accounts'}});
+  expect(growth.getByRole('button',{name:'2026-12-11 · 3 new accounts'})).toBeVisible();
+  expect(growth.getByRole('button',{name:'2026-12-14 · Unavailable'}).querySelector('span')).toBeNull();
+  const partial = growth.getByRole('button',{name:'2026-12-13 · 4 new accounts · Partial capture'});
+  expect(partial.querySelector('span')).toHaveClass('m-growth-partial');
+  fireEvent.focus(partial);
+  expect(partial).toHaveAttribute('aria-pressed','true');
+
+  fireEvent.click(growth.getByText('Daily counts',{exact:true}));
+  const table = within(growth.getByRole('table',{name:'Daily growth by UTC day'}));
+  for (const [day, users, accounts] of [
+    ['2026-12-11','2','3'],['2026-12-12','0','1'],['2026-12-13','No capture','4'],['2026-12-14','0','Unavailable'],
+  ]) {
+    const [userCell,accountCell] = within(table.getByRole('row',{name:new RegExp(day)})).getAllByRole('cell');
+    expect(within(userCell).getByText(users,{exact:true})).toBeVisible();
+    expect(within(accountCell).getByText(accounts,{exact:true})).toBeVisible();
+  }
+  expect(vi.mocked(adminFetch).mock.calls.filter(([path])=>path==='/analytics/growth-series').map(([,request])=>JSON.parse(String(request?.body))))
+    .toEqual([{range:'custom',from:'2026-12-11',through:'2026-12-14'}]);
+});
+
+it('retries the daily growth request without replacing or reloading live totals', async () => {
+  let fail = true;
+  vi.mocked(adminFetch).mockImplementation(async path => {
+    if (path !== '/analytics/growth-series') return liveGrowth;
+    if (fail) throw new Error('Snapshot unavailable');
+    return dailyGrowth;
+  });
+  openGrowth();
+  expect(await screen.findByRole('link',{name:/New users.*19/})).toBeVisible();
+  const growth = within(await screen.findByRole('region',{name:'Daily growth'}));
+  const retry = await growth.findByRole('button',{name:'Try again'});
+  fail = false;
+  fireEvent.click(retry);
+  expect(await growth.findByRole('button',{name:'2026-12-11 · 2 new users'})).toBeVisible();
+  expect(vi.mocked(adminFetch).mock.calls.map(([path])=>path).filter(path=>path==='/analytics')).toHaveLength(1);
+});
+
+it('clears the previous series on range changes and skips the request for Today', async () => {
+  let resolveOlder: (value: unknown)=>void = () => undefined;
+  const older = new Promise(resolve => { resolveOlder = resolve; });
+  vi.mocked(adminFetch).mockImplementation(async (path, request) => {
+    if (path !== '/analytics/growth-series') return liveGrowth;
+    return JSON.parse(String(request?.body)).range === '30' ? older : dailyGrowth;
+  });
+  openGrowth();
+  const growth = within(await screen.findByRole('region',{name:'Daily growth'}));
+  expect(await growth.findByRole('button',{name:'2026-12-11 · 2 new users'})).toBeVisible();
+  fireEvent.change(screen.getByRole('combobox',{name:'Date range'}),{target:{value:'30'}});
+  expect(await growth.findByText('Loading…',{exact:false})).toBeVisible();
+  expect(growth.queryByRole('button',{name:'2026-12-11 · 2 new users'})).toBeNull();
+  fireEvent.change(screen.getByRole('combobox',{name:'Date range'}),{target:{value:'today'}});
+  await act(async () => resolveOlder(dailyGrowth));
+  expect(growth.getByText('Daily growth uses complete UTC days.')).toBeVisible();
+  expect(growth.queryByRole('button',{name:'2026-12-11 · 2 new users'})).toBeNull();
+  expect(vi.mocked(adminFetch).mock.calls.filter(([path])=>path==='/analytics/growth-series').map(([,request])=>JSON.parse(String(request?.body))))
+    .toEqual([{range:'7'},{range:'30'}]);
 });

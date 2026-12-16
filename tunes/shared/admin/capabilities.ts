@@ -4,7 +4,7 @@ export type Capability=typeof capabilities[number];
 export const workspaceRoutes = {
   "GET /session":"session", "GET /access":"session", "POST /activity":"session", "POST /logout":"session", "POST /sessions/revoke":"session",
   "POST /audit":"audit", "GET /today":"analytics", "GET /operations":"operations",
-  "GET /analytics":"analytics","POST /analytics":"analytics","GET /analytics/geo":"analytics","POST /analytics/geo":"analytics",
+  "GET /analytics":"analytics","POST /analytics":"analytics","GET /analytics/geo":"analytics","POST /analytics/geo":"analytics","POST /analytics/growth-series":"analytics",
   "POST /inbox":"support","GET /inbox/:id":"support","POST /inbox/:id/update":"support","POST /avatar":"records",
   "POST /lookup":"records", "GET /accounts/:id":"records","GET /users/:id":"records",
   "POST /accounts/:id/activity":"records","POST /users/:id/activity":"records",
