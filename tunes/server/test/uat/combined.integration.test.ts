@@ -100,6 +100,7 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         await page.getByRole("link",{name:/Ana Travels/}).click();
         await button("Approve").waitFor();
         expect(await page.locator("main summary").filter({hasText:/My |Weekend/}).count()).toBe(8);
+        await reviewSeedPublication(page);
         await link("Users & accounts").first().click();
         await page.getByRole("link",{name:/River Club/}).first().click();
         await page.getByRole("link",{name:"Account",exact:true}).click();
@@ -165,4 +166,39 @@ async function reviewMira(page:Page,{db}:ReturnType<ReturnType<typeof workspaceD
   ]);
   const events=await db.query("SELECT outcome_code FROM ops.audit_events WHERE event_type='decision_applied' AND target_ref=$1 ORDER BY occurred_at",[before.id]);
   expect(events.rows.map(row=>row.outcome_code)).toEqual(["edit_profile","verify","change_type","change_handle"]);
+}
+
+async function reviewSeedPublication(page:Page){
+  const username="ana-travels";
+  const review=page.url();
+  const button=(name:string)=>page.getByRole("button",{name,exact:true});
+  await button("Approve").click();
+  await page.getByRole("dialog").getByRole("checkbox").check();
+  await page.getByLabel("Confirmation").fill(username);
+  await button("Confirm approval").click();
+  await button("Publish in test").click();
+  await page.getByLabel("Confirmation").fill(username);
+  await button("Confirm publication").click();
+  await page.getByRole("link",{name:"View test publication"}).click();
+  const [guest]=await Promise.all([
+    page.context().waitForEvent("page",{timeout:8000}),
+    page.getByRole("link",{name:"Open visitor view"}).click(),
+  ]);
+  guest.setDefaultTimeout(8000);
+  await guest.getByRole("link",{name:"Claim this profile"}).click();
+  await guest.getByLabel("Email").fill("guest@example.invalid");
+  await guest.getByLabel("Message").fill("Please help me claim Ana Travels.");
+  await guest.getByRole("button",{name:"Send request"}).click();
+  await guest.getByRole("heading",{name:"Request received"}).waitFor();
+  await page.bringToFront();
+  await page.goto(new URL("/super-admin/inbox",review).href);
+  await page.getByRole("link").filter({hasText:"Claim help for @"+username}).click();
+  await page.getByText(/Please help me claim Ana Travels/).first().waitFor();
+  await page.goto(review);
+  await button("Withdraw from test").click();
+  await page.getByLabel("Confirmation").fill(username);
+  await button("Confirm withdrawal").click();
+  await page.getByText(/Withdrawn · Revision/).waitFor();
+  expect((await guest.goto(new URL("/"+username,review).href))?.status()).toBe(404);
+  await guest.close();
 }
