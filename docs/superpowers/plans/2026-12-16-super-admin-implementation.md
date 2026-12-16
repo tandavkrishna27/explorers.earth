@@ -74,35 +74,43 @@ Each task is one review and commit boundary. The assertion is the required behav
 
 ### A · Navigation and operational clarity
 
+**December 16 implementation review**
+
+- A1 used reduced viewport sizes and double pixel density. Native browser zoom still needs manual verification.
+- A2 preserves the time of a stale service observation while marking current health unknown. A missing report alone cannot establish whether the operator configured monitoring.
+- A3 resolves older public item events on demand by exact ID and type through the existing authorized content query. Private or missing targets stay unavailable. No new owner ID is stored. Keep the event contract extension open for later destinations.
+- B1 reused the existing record and history APIs. The original reader already passed the two-membership assertion. The pilot fixture failed until the additional membership was added. The UI shows session count only. Individual session metadata remains outside the reader. Review any extension with Identity before exposing more. Ownership writes remain off.
+- Automated checks passed for 171 frontend tests, 493 server and contract tests, 21 browser tests and 9 PostgreSQL integration tests including the eight-scenario walkthrough. The frontend type check passed and the backend baseline reported 137 existing diagnostics. Founder acceptance and deployment remain separate.
+
 #### A1 · Fix the navigation shell
 
 **Files** `UI/Shell.tsx` · `UI/admin.css`
 
-- [ ] In `ROOT/explorers-earth/e2e/admin/dashboard.pw.ts`, add “Reopen after resizing”. Assert `expect(await rail.boundingBox()).toMatchObject({y:0})`.
-- [ ] Run `npm --prefix explorers-earth run test:admin:e2e` and verify the expected failure.
-- [ ] Navigation({close,count}) stays shared. Put branding and toggle at the top of the full-height desktop rail. Offset header and main by the same width. Replace the reversed compact rules at 768–1039px with explicit expanded/collapsed state. Persist only desktop preference. At 767px and below use an independent dismissible drawer. Verify toggle twice, rotation, route changes, Escape, focus return, keyboard skip, icon labels, zoom and no clipping at 390/767/768/1039/1040/1440px.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "A1 Fix the navigation shell"`.
+- [x] In `ROOT/explorers-earth/e2e/admin/dashboard.pw.ts`, add “Reopen after resizing”. Assert `expect(await rail.boundingBox()).toMatchObject({y:0})`.
+- [x] Run `npm --prefix explorers-earth run test:admin:e2e` and verify the expected failure.
+- [x] Navigation({close,count}) stays shared. Put branding and toggle at the top of the full-height desktop rail. Offset header and main by the same width. Replace the reversed compact rules at 768–1039px with explicit expanded/collapsed state. Persist only desktop preference. At 767px and below use an independent dismissible drawer. Verify toggle twice, rotation, route changes, Escape, focus return, keyboard skip, icon labels, zoom and no clipping at 390/767/768/1039/1040/1440px.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and commit with `git commit -m "A1 Fix the navigation shell"`.
 
 #### A2 · Explain health and partial history
 
 **Files** `UI/metrics/Operations.tsx` · `UI/Common.tsx` · `UI/accounts/Activity.tsx` · `+UI/metrics/HealthHelp.tsx`
 
-- [ ] In `UI/metrics/M6.test.tsx`, add “No observation is unknown”. Assert `expect(screen.getByText(/No recent report/)).toBeVisible()`.
-- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/metrics/M6.test.tsx` and verify the expected failure.
-- [ ] describeHealth(key:string,state:HealthState) returns {label, meaning, nextStep}. Keep Today. Name affected jobs and last observations. Explain every check on focus, tap and hover. Distinguish unconfigured, stale, failed, healthy and unavailable media. Explain 30-day grace, overdue by 60 minutes and 25 displayed rows. For partial activity show earliest available record if known, no claim of completeness or Retry unless fetch failed. Extend R1.test.tsx for the River Club case.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "A2 Explain health and partial history"`.
+- [x] In `UI/metrics/M6.test.tsx`, add “No observation is unknown”. Assert `expect(screen.getByText(/No recent report/)).toBeVisible()`.
+- [x] Run `npm --prefix explorers-earth run test:unit -- src/admin/metrics/M6.test.tsx` and verify the expected failure.
+- [x] describeHealth(key:string,state:HealthState) returns {label, meaning, nextStep}. Keep Today. Name affected jobs and last observations. Explain every check on focus, tap and hover. Distinguish unconfigured, stale, failed, healthy and unavailable media. Explain 30-day grace, overdue by 60 minutes and 25 displayed rows. For partial activity show earliest available record if known, no claim of completeness or Retry unless fetch failed. Extend R1.test.tsx for the River Club case.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and commit with `git commit -m "A2 Explain health and partial history"`.
 
 #### A3 · Link historical evidence to exact records
 
 **Files** `UI/Audit.tsx` · `API/audit.ts` · `+UI/auditTarget.ts`
 
-- [ ] In `UI/__tests__/R4.test.tsx`, add “Missing target never opens another record”. Assert `expect(auditHref(removed, grants)).toBeNull()`.
-- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/__tests__/R4.test.tsx` and verify the expected failure.
+- [x] In `UI/__tests__/R4.test.tsx`, add “Missing target never opens another record”. Assert `expect(auditHref(removed, grants)).toBeNull()`.
+- [x] Run `npm --prefix explorers-earth run test:unit -- src/admin/__tests__/R4.test.tsx` and verify the expected failure.
 - [ ] Export AuditRow from UI/Audit.tsx. auditHref(event:AuditRow,grants:readonly string[]):string|null maps a validated target kind plus retained stable ID to the account, user, item, ticket, seed edition, run or settings section. Extend the event DTO where target context is absent. Never guess from display names or follow a stored URL. Reauthorize on landing. Preserve filters, pagination and scroll. Test deleted, masked, renamed, unauthorized and unsupported targets. Wire destinations introduced by E and F in those tasks and use a disabled reason until then.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "A3 Link historical evidence to exact records"`.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and commit with `git commit -m "A3 Link historical evidence to exact records"`.
 
 ### B · Users, accounts and content browsing
 
@@ -110,11 +118,11 @@ Each task is one review and commit boundary. The assertion is the required behav
 
 **Files** `UI/accounts/User.tsx` · `UI/ManageLogin.tsx` · `UI/accounts/Directory.tsx` · `SH/records.ts` · `API/lookup.ts` · `TEST/uat/pilotData.ts`
 
-- [ ] In `TEST/admin/R1.integration.test.ts`, add “One login with two memberships”. Assert `expect(new Set(user.accounts.map(a=>a.id))).toEqual(new Set([river,second]))`.
+- [x] In `TEST/admin/R1.integration.test.ts`, add “One login with two memberships”. Assert `expect(new Set(user.accounts.map(a=>a.id))).toEqual(new Set([river,second]))`.
 - [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/R1.integration.test.ts` and verify the expected failure.
 - [ ] Extend GET /users/:id with provider, verification, active session count and available sign-in evidence. Render full email, copyable auth_user.id, count and all managed accounts with ID, photo, username, type and status. Remove View content. Show former links separately. Add Access & Security with review from either side, restricted session details and ticket links. Keep writes off. Use synthetic zero, one and two membership pairs with only one initial binding per login per 0022. Update UI/__tests__/H1.test.tsx and fixture totals.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "B1 Clarify login access and managed accounts"`.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and commit with `git commit -m "B1 Clarify login access and managed accounts"`.
 
 #### B2 · Organize the account by category
 
