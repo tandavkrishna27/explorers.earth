@@ -28,17 +28,19 @@ export function pendingChoice(target?: string): Choice | undefined {
   return { kind: kind as Choice["kind"], id, collectionId: collectionId || undefined, dishId: dishId || undefined };
 }
 
-export function SaveAction(props: Choice & { confirm?: boolean; onDone?: () => void }) {
+type SaveProps=Choice & {confirm?:boolean;onDone?:()=>void;returnTo?:"/explore"|"/explore?tab=lists"; list?:boolean};
+
+export function SaveAction(props:SaveProps) {
   if (import.meta.env.VITE_PHASE1_SAVED !== "true" || !props.id) return null;
   return <ScopedAction {...props} />;
 }
 
-function ScopedAction(props: Choice & { confirm?: boolean; onDone?: () => void }) {
+function ScopedAction(props:SaveProps) {
   const generation = useAuthStore(state => state.generation);
   return <Action key={generation + JSON.stringify(props)} {...props} />;
 }
 
-function Action({id, kind, collectionId, dishId, confirm, onDone}: Choice & {confirm?: boolean; onDone?: () => void}) {
+function Action({id, kind, collectionId, dishId, confirm, onDone, returnTo, list}:SaveProps) {
   const { status, generation, isAuthenticated } = useAuthStore();
   useEffect(() => {
     if (status === "loading") void import("../../lib/sessionBootstrap").then(module => module.ensureSessionBootstrap());
@@ -47,7 +49,7 @@ function Action({id, kind, collectionId, dishId, confirm, onDone}: Choice & {con
   const attempt = useRef<string>();
   const busy = state === "busy";
   const slow = useSlow(busy);
-  const label = dishId ? "Save dish" : kind === "recommendation" ? "Save tip" : kind === "collection" ? "Save list" : "Save item";
+  const label = dishId ? "Save dish" : kind === "recommendation" ? "Save tip" : (kind === "collection" || list) ? "Save list" : "Save item";
   async function save() {
     set("busy");
     try {
@@ -55,7 +57,7 @@ function Action({id, kind, collectionId, dishId, confirm, onDone}: Choice & {con
         const target = [kind,id,collectionId,dishId].join(".");
         if (!pendingChoice(target)) throw Error();
         const { authClient } = await import("../../lib/authClient");
-        await authClient.startGoogleSignIn(false, {route:"/recommendations/saved",action:"save",target});
+        await authClient.startGoogleSignIn(false, {route:returnTo??"/recommendations/saved",action:"save",target});
         return;
       }
       attempt.current ??= crypto.randomUUID();

@@ -34,7 +34,7 @@ export default function GoogleAuthRedirect() {
       if (isAuthenticated || status === "terminal") broadcastSessionChange();
       navigate(isAuthenticated ? intent?.route ?? "/home"
         : status === "terminal" ? "/reactivate" : "/login?error=oauth_failed", { replace: true,
-          ...(isAuthenticated && intent?.action === "save" && intent.route === "/recommendations/saved" && { state: {save: intent.target} }) });
+          ...(isAuthenticated && intent?.action === "save" && (intent.route === "/recommendations/saved" || intent.route === "/explore" || intent.route === "/explore?tab=lists") && { state: {save: intent.target} }) });
     });
     return () => { live = false; unsubscribe(); };
   }, [navigate, search]);

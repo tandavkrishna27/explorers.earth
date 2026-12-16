@@ -62,6 +62,8 @@ test("[X01] open the gated worldwide Explore list",async({session})=>{
   await expect(page.getByText("Alex’s reading note")).toBeHidden();
   await page.getByRole("button",{name:"Also recommended by 1 other"}).click();
   await expect(page.getByText("Alex’s reading note")).toBeVisible();
+  await page.getByRole("button",{name:"Save item",exact:true}).click();
+  await expect(page.getByRole("link",{name:"View saved"})).toBeVisible();
   await page.getByRole("button",{name:"Back to results"}).click();
   await expect(item).toBeFocused();
   await expect(page.getByRole("button",{name:"Clear Maya Explorer"})).toBeVisible();

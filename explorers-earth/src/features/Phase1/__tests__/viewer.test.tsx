@@ -49,8 +49,8 @@ function backend(viewer = guest as { loginId: string; state: string; publisherId
 }
 
 function Path() {
-  const { pathname, search, hash } = useLocation();
-  return <p>{pathname + search + hash}</p>;
+  const { pathname, search, hash, state } = useLocation();
+  return <><p>{pathname + search + hash}</p>{state?.save&&<p>{state.save}</p>}</>;
 }
 
 function mount(path = "/home") {
@@ -196,6 +196,16 @@ describe("Google return intent", () => {
     mount("/google-auth/callback");
     expect(await screen.findByText("/alice?tab=gallery#photos")).toBeVisible();
     expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
+    expect(writes).toEqual([]);
+  });
+
+  it.each(["/explore","/explore?tab=lists"])("returns to %s for explicit save confirmation",async route=>{
+    const {writes}=backend();
+    const target="target."+publisherId+"..";
+    sessionStorage.setItem("explorers-return-intent",JSON.stringify({route,action:"save",target,createdAt:Date.now()}));
+    mount("/google-auth/callback");
+    expect(await screen.findByText(route)).toBeVisible();
+    expect(screen.getByText(target)).toBeVisible();
     expect(writes).toEqual([]);
   });
 

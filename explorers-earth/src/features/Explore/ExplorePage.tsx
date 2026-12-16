@@ -2,7 +2,8 @@ import {useEffect,useReducer,useRef,useState} from "react";
 import {AdvancedMarker,Map as GoogleMap,type MapCameraChangedEvent} from "@vis.gl/react-google-maps";
 import {GoogleMapsProvider} from "../../components/GoogleMapsProvider";
 import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
-import {Link} from "react-router-dom";
+import {Link,useLocation,useNavigate} from "react-router-dom";
+import {pendingChoice,SaveAction} from "../Saved/SaveAction";
 import {BookOpen,ChevronDown,ChevronUp,Compass,Film,Gamepad2,MapPin,Route,ShoppingBag,Smartphone,Users} from "lucide-react";
 import {useTranslation} from "react-i18next";
 import VisitorMenu from "../Authentication/VisitorMenu";
@@ -38,7 +39,7 @@ function ExplorePlaceMap({groups,camera,onCamera,onSelect}:{groups:MapGroup[];ca
     </GoogleMap>}
   </div>;
 }
-function ExploreDetail({target,mode,author,onBack}:{target:string;mode:"items"|"lists";author:string|null;onBack:()=>void}){
+function ExploreDetail({target,mode,author,confirmSave,onBack}:{target:string;mode:"items"|"lists";author:string|null;confirmSave:boolean;onBack:()=>void}){
   const [detail,setDetail]=useState<Detail>();
   const [error,setError]=useState(false);
   const [expanded,setExpanded]=useState(!author);
@@ -69,6 +70,7 @@ function ExploreDetail({target,mode,author,onBack}:{target:string;mode:"items"|"
       <h2 ref={heading} tabIndex={-1} className="break-words text-xl font-semibold">{detail.title}</h2>
       {!!detail.facts?.length&&<p className="text-dashboard-muted">{detail.facts.join(" · ")}</p>}
       <p>{detail.authorCount} {detail.authorCount===1?"recommender":"recommenders"}</p>
+      <div><SaveAction id={target} kind="target" confirm={confirmSave} list={mode==="lists"} returnTo={mode==="lists"?"/explore?tab=lists":"/explore"}/></div>
       {authorIsPresent&&others.length>0&&<button type="button" className="flex min-h-11 flex-wrap items-center gap-2 justify-self-start rounded-xl border px-3"
         aria-expanded={expanded} aria-controls="explore-opinions" onClick={()=>setExpanded(value=>!value)}>
         <span aria-hidden="true" className="flex -space-x-2">{others.slice(0,4).map(row=>
@@ -91,7 +93,18 @@ function ExploreDetail({target,mode,author,onBack}:{target:string;mode:"items"|"
 
 export default function ExplorePage(){
   const {t}=useTranslation();
-  const [state,dispatch]=useReducer(reduceExplore,{...initialExplore,layout:"list"});
+  const location=useLocation();
+  const navigate=useNavigate();
+  const pending=location.state?.save?pendingChoice(location.state.save):undefined;
+  const restored=pending?.kind==="target"&&/^[a-f0-9-]{36}$/i.test(pending.id)?pending:undefined;
+  const [state,dispatch]=useReducer(reduceExplore,{...initialExplore,layout:"list",
+    mode:new URLSearchParams(location.search).get("tab")==="lists"?"lists":"items"});
+  const [confirmSave,setConfirmSave]=useState(false);
+  useEffect(()=>{
+    if(!restored)return;
+    setDetailTarget(restored.id);
+    setConfirmSave(true);
+  },[restored?.id]);
   const [items,setItems]=useState<Result[]>([]);
   const [groups,setGroups]=useState<MapGroup[]>([]);
   const [selectedGroup,setSelectedGroup]=useState<MapGroup>();
@@ -102,6 +115,7 @@ export default function ExplorePage(){
   const sheetDrag=useRef<number|null>(null);
   function openDetail(target:string,trigger:HTMLButtonElement){
     detailTrigger.current={target,button:trigger};
+    setConfirmSave(false);
     setDetailTarget(target);
     setSheet("expanded");
   }
@@ -190,7 +204,11 @@ export default function ExplorePage(){
     },250);
     return ()=>{active=false;window.clearTimeout(timer);};
   },[searchKey,state.layout,mapQuery,retry]);
-  useEffect(()=>{setGroups([]);setDetailTarget(undefined);},[searchKey]);
+  const previousSearch=useRef(searchKey);
+  useEffect(()=>{
+    if(previousSearch.current===searchKey)return;
+    previousSearch.current=searchKey;setGroups([]);setDetailTarget(undefined);setConfirmSave(false);
+  },[searchKey]);
   function mapSettled(event:MapCameraChangedEvent){
     const {west,south,east,north}=event.detail.bounds;
     const viewport=[west,south,east,north].map(value=>value.toFixed(4)).join(",");
@@ -294,8 +312,10 @@ export default function ExplorePage(){
       </div>
     </div>}
     <div id="explore-result-body" className={state.layout==="map"&&sheet==="collapsed"?"hidden lg:block":undefined}>
-    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} onBack={()=>{
+    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} confirmSave={confirmSave} onBack={()=>{
       setDetailTarget(undefined);
+      setConfirmSave(false);
+      if(restored)navigate(location.pathname,{replace:true});
       requestAnimationFrame(()=>{
         const trigger=detailTrigger.current;
         if(!trigger)return;

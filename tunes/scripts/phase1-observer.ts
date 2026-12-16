@@ -161,7 +161,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const hosting=['E03','E04','E05','E06','E07'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
     const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
-    const saved=["R06","R07","R08","G03","G07"].includes(entry.id);
+    const saved=["R06","R07","R08","G03","G07","X01"].includes(entry.id);
     const subjects=saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const accessRehearsal=subjects||['T01','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
