@@ -1,0 +1,429 @@
+# Explorers Super Admin · post-UAT implementation plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Deliver the founder's December 16 changes in individually reversible increments, while keeping the public product available and ownership changes disabled.
+
+**Architecture:** The private React entry calls the founder API. PostgreSQL holds canonical domain data, narrow admin commands and audit receipts. Background processing handles reporting, delivery and agent work outside the public request path.
+
+**Tech Stack:** Node 24.22.1, npm lockfiles, React/Vite, TypeScript, Express, PostgreSQL 15, pg, Socket.IO, Vitest, Playwright and disposable Docker fixtures.
+
+**Spec:** [PRD](../../product/super-admin-v1-prd.md) · [Original plan](2026-12-14-super-admin-v1.md) · [Original test matrix](2026-12-14-super-admin-v1-tests.md) · [UAT evidence](2026-12-15-super-admin-uat.md) · [Analytics](2026-12-16-super-admin-analytics.md) · [Chat](2026-12-16-support-chat.md) · [Prototype](2026-12-16-support-chat.html) · [Seeding foundation](2026-12-15-super-admin-seeding.md) · [Seeding UAT](2026-12-16-super-admin-seeding-uat.md) · [Identity inventory](../../architecture/account-access-inventory.md).
+
+## Founder decisions and delivery order
+
+This is the execution index for the next iteration. December 16 decisions below replace conflicting older UI requirements. Retain previous security, privacy, test and rollback obligations. The founder reviewed a synthetic build. No production, authentication or overall acceptance sign-off is implied.
+
+| Order | Deliverable | Dependency and exit |
+|---|---|---|
+| A | Full-height navigation, clear health, exact audit links | Start A1. Recheck the reported responsive bug on the existing build first. |
+| B | Account, user and content navigation | After A1. Read-only assistance can ship without ownership writes. |
+| C | Founder content operations and undo | After B. Before turning on writes, prove restoration and legacy hold safety. |
+| D | Growth, nine analytics reports, account metrics and maps | Specify events immediately alongside A. Start aggregation independently. Require isolation before use. |
+| E | One support chat per user with several tickets | Start storage design alongside B. Separate founder, requester and delivery releases. |
+| F | Seed inventory, suggestions, agent setup and publication | Queue UX can follow A1. Durable account handoff requires approved Identity behavior. |
+| G | Security, ownership and account-only lifecycle | Inventory and simulation now. Real changes wait for Identity, safe cleanup and independent qualification. |
+| Q | Combined acceptance and staged rollout | Run applicable gates per increment. One joint walkthrough on the integrated candidate. |
+
+The primary session owns routing, migration order, contract reconciliation and final acceptance evidence. Give each worker one task and its dependencies. A second reviewer checks the diff against its negative tests. Do not run concurrent writers against shared contracts, migration heads, the built dashboard or the same database fixture. Merge the tested increment before a dependent task starts. A blocked release must not delay unrelated development.
+
+## Global Constraints
+
+- Baseline `codex/super-admin-visibility` at `ef80c961`. Local main diverges. Cached origin/main at `24d3b2c8` was 49 commits behind. Verify remote and target branch before integration. Recheck conflicting routes, Identity code and migration allocation. No reset to local main.
+- Maintain /super-admin on the main origin with separate founder Google client, verified subject, grant, session, CSRF and server checks. No signup, role based on email alone or creator session fallback. Keep credential replacement in the existing audited operator procedure. No production access from tests.
+- The dashboard is ahead of deployed functionality. [Configuration](../../../tunes/server/admin/config.ts) limits decisions to loopback test and seeding to test. [Pilot host](../../../tunes/server/test/uat/pilotHost.ts) injects seed routes. Keep those gates. New release adapters require separate permission and role proof. Never promote a pilot credential, identity simulator, test cookie or fixture SQL function.
+- No live transfers or claims until the separate username/Instagram plan is approved. Never infer ownership from an email, public handle, support message, URL or empty membership. No silent merging, automatic blank account on claim, permanent user deletion, owner-confirmation requirement for founder deletion or static PIN.
+- Music is retired in product UI. Preserve shared migration and deployment contracts named Music and keep Socket.IO available. Exclude Music from current category choices. Support Places, Guides, Movies & Shows, Books, Games, Apps & Tools, Products and People.
+- No general admin access for MCP. Agent schedules and research stay external. Founder approves each publication including updates. Automated validation and free username alternatives are allowed. No automatic publication policy, outreach, bulk onboarding, staff invitations or personal messaging in this release.
+- Private inspection remains purpose-bound, temporary and audited. Protect results, thumbnails, histories, caches and browser back navigation after inspection ends or access changes. Never use a visible UI control as authority.
+
+## Review Focus
+
+1. An already authenticated claimant owns another profile and a second browser changes the target during review. Preserve both accounts and reject stale authority (G2, F4).
+2. A recommendation belongs to two lists and its slug, pins or media change before undo. No partial overwrite or orphan cleanup (C1–C3).
+3. A user who has already read a message reconnects after an edit and a private note. Only the public correction arrives (E1–E4).
+4. Missing days, anonymous visits and seeded inventory make a growth chart look healthier than reality. Report unknown coverage and keep denominators distinct (D1–D4).
+5. A delayed deletion worker races cancellation after a database restore. Stale jobs cannot touch a login, shared file or new schedule (G3–G4, Q2).
+
+## File map and integration rules
+
+Paths in tasks use these roots. A leading + marks a proposed file. New interfaces are proposed contracts. Use existing validators and types when equivalent.
+
+| Prefix | Directory | Responsibility |
+|---|---|---|
+| UI | explorers-earth/src/admin | Private shell, detail screens and browser state |
+| WEB | explorers-earth/src | Requester experience |
+| API | tunes/server/admin | Founder routes, authenticated reads and commands |
+| SRV | tunes/server | Domain services, repositories and authorization |
+| SH | tunes/shared/admin | Validated shared contracts |
+| DB | tunes/migrations | Append-only changes |
+| TEST | tunes/server/test | Vitest and UAT fixtures |
+| ROOT | . | Cross-application tests and deployment |
+
+**For each route** update SH/capabilities.ts, API/workspace.ts, API/config.ts and UI/routes.tsx where relevant. Scope new operations separately and default off. Verify path and method rejection, stale session, wrong origin, missing capability and direct-object access. Restrict public requester routes to SRV/routes/support.ts and its requester role. Never expose private DTOs there.
+
+**For each schema change** allocate the next free migration number when serial integration starts. Names below are suffixes, not reserved numbers. Start from 0084_super_admin_seed_review. Never edit applied migrations. Run `git grep -l 0084_super_admin_seed_review` with the current head substituted on later steps. Review every consumer, preserving historical expectations. Update tunes/shared/music-migration-contract.ts, tunes/deployment/admin-schema.mjs, fixtures/db/music-runtime-table-manifest.json, docs/architecture/music-documentation-contract.json, affected compose pins, rehearsal and smoke contracts together. Verify the generated PostgreSQL 15 fingerprint independently. Narrow grants in SRV/db/adminRoles.ts and SRV/db/music-runtime-role.ts. Deny direct runtime table writes. Rehearse fresh, upgrade, restore, reprovision, duplicate and rollback-reader paths. Backfill in bounded restartable batches, compare totals and orphan counts before switching reads. Revoke new commands on rollback without discarding history. Run the DB gates below.
+
+**For each mutation** domain validation and server-authorized scope precede a durable request key. Bind actor, target, proposed payload and relevant versions. A matching retry returns its existing outcome. Reject key reuse with changed payload. Keep business effect and receipt together. Use the original decision preview, fresh verification, confirmation and reconciliation protocol for privileged changes. Chat replies use authenticated support commands. Audit actor, action, time, reason, target, outcome and protected revision reference. Keep sensitive values out of logs.
+
+## Execution checklist
+
+Task IDs below belong to the December 16 plan. Prefix them with the date when referencing work from older F, G or Q plans. A migration and its contract updates belong to the same increment. Within each workstream follow numeric order, except that Q1 is reusable as soon as reporting starts. B3 requires B2, D4 requires B2 and D1, E2 requires A1 and E1, F4 requires F1–F3 and the separately approved Identity integration from G2. G3–G4 also require the original Identity and owner-path gates. Leave dependent checks blocked in Q2 until their gates pass.
+
+Each task is one review and commit boundary. The assertion is the required behavior to encode in the named test using its fixtures. A red run must fail on the behavior, not configuration. Reuse the exact command for green, run the related regression gates and stage only reviewed task files and required contracts.
+
+### A · Navigation and operational clarity
+
+#### A1 · Fix the navigation shell
+
+**Files** `UI/Shell.tsx` · `UI/admin.css`
+
+- [ ] In `ROOT/explorers-earth/e2e/admin/dashboard.pw.ts`, add “Reopen after resizing”. Assert `expect(await rail.boundingBox()).toMatchObject({y:0})`.
+- [ ] Run `npm --prefix explorers-earth run test:admin:e2e` and verify the expected failure.
+- [ ] Navigation({close,count}) stays shared. Put branding and toggle at the top of the full-height desktop rail. Offset header and main by the same width. Replace the reversed compact rules at 768–1039px with explicit expanded/collapsed state. Persist only desktop preference. At 767px and below use an independent dismissible drawer. Verify toggle twice, rotation, route changes, Escape, focus return, keyboard skip, icon labels, zoom and no clipping at 390/767/768/1039/1040/1440px.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "A1 Fix the navigation shell"`.
+
+#### A2 · Explain health and partial history
+
+**Files** `UI/metrics/Operations.tsx` · `UI/Common.tsx` · `UI/accounts/Activity.tsx` · `+UI/metrics/HealthHelp.tsx`
+
+- [ ] In `UI/metrics/M6.test.tsx`, add “No observation is unknown”. Assert `expect(screen.getByText(/No recent report/)).toBeVisible()`.
+- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/metrics/M6.test.tsx` and verify the expected failure.
+- [ ] describeHealth(key:string,state:HealthState) returns {label, meaning, nextStep}. Keep Today. Name affected jobs and last observations. Explain every check on focus, tap and hover. Distinguish unconfigured, stale, failed, healthy and unavailable media. Explain 30-day grace, overdue by 60 minutes and 25 displayed rows. For partial activity show earliest available record if known, no claim of completeness or Retry unless fetch failed. Extend R1.test.tsx for the River Club case.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "A2 Explain health and partial history"`.
+
+#### A3 · Link historical evidence to exact records
+
+**Files** `UI/Audit.tsx` · `API/audit.ts` · `+UI/auditTarget.ts`
+
+- [ ] In `UI/__tests__/R4.test.tsx`, add “Missing target never opens another record”. Assert `expect(auditHref(removed, grants)).toBeNull()`.
+- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/__tests__/R4.test.tsx` and verify the expected failure.
+- [ ] Export AuditRow from UI/Audit.tsx. auditHref(event:AuditRow,grants:readonly string[]):string|null maps a validated target kind plus retained stable ID to the account, user, item, ticket, seed edition, run or settings section. Extend the event DTO where target context is absent. Never guess from display names or follow a stored URL. Reauthorize on landing. Preserve filters, pagination and scroll. Test deleted, masked, renamed, unauthorized and unsupported targets. Wire destinations introduced by E and F in those tasks and use a disabled reason until then.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "A3 Link historical evidence to exact records"`.
+
+### B · Users, accounts and content browsing
+
+#### B1 · Clarify login access and managed accounts
+
+**Files** `UI/accounts/User.tsx` · `UI/ManageLogin.tsx` · `UI/accounts/Directory.tsx` · `SH/records.ts` · `API/lookup.ts` · `TEST/uat/pilotData.ts`
+
+- [ ] In `TEST/admin/R1.integration.test.ts`, add “One login with two memberships”. Assert `expect(new Set(user.accounts.map(a=>a.id))).toEqual(new Set([river,second]))`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/R1.integration.test.ts` and verify the expected failure.
+- [ ] Extend GET /users/:id with provider, verification, active session count and available sign-in evidence. Render full email, copyable auth_user.id, count and all managed accounts with ID, photo, username, type and status. Remove View content. Show former links separately. Add Access & Security with review from either side, restricted session details and ticket links. Keep writes off. Use synthetic zero, one and two membership pairs with only one initial binding per login per 0022. Update UI/__tests__/H1.test.tsx and fixture totals.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "B1 Clarify login access and managed accounts"`.
+
+#### B2 · Organize the account by category
+
+**Files** `UI/accounts/Account.tsx` · `UI/accounts/Links.tsx` · `UI/Content.tsx` · `UI/ProfileEditor.tsx` · `API/lookup.ts` · `SH/records.ts` · `+DB/admin_category_counts.sql`
+
+- [ ] In `UI/__tests__/R1.test.tsx`, add “All eight categories with scoped counts”. Assert `expect(screen.getAllByRole('link',{name:/Browse category/})).toHaveLength(8)`.
+- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/__tests__/R1.test.tsx` and verify the expected failure.
+- [ ] Extend GET /accounts/:id with categoryCounts keyed by category for permitted rows only. Fetch private counts through the inspection scope. Lead Account content with counts, nested lists, standalone recommendations and Guides under Guides. No double counting across lists. Keep title, visibility, update date, per-item URL and QR. Distinguish item and account restrictions. End inspection clears all scoped data. Keep profile fields, username, Personal/Creator/Business, verification, manager, messages and activity easy to find. Add Analytics via D4.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "B2 Organize the account by category"`.
+
+#### B3 · Make content search and detail predictable
+
+**Files** `UI/Content.tsx` · `UI/accounts/ItemDetail.tsx` · `UI/ui.ts` · `API/records/inputs.ts` · `SH/records.ts` · `+DB/admin_content_order.sql`
+
+- [ ] In `TEST/admin/R1.integration.test.ts`, add “Stable paging across equal dates”. Assert `expect(new Set([...first,...second].map(r=>r.id)).size).toBe(first.length+second.length)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/R1.integration.test.ts` and verify the expected failure.
+- [ ] POST /content/query extends ContentFilter with direction asc or desc, existing sort keys and category/type. Bind cursor to scope, sort and direction with stable kind and ID tie breakers. Show category, item count with units, owner, publication, guest visibility and updated date. Sort applicable headers with indicators. POST /content/detail opens the exact ID and revision, showing content before diagnostics. Returning preserves filters, scroll and selection. Verify all eight categories and private denial. Keep aggregate statistics in Analytics.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "B3 Make content search and detail predictable"`.
+
+### C · Content changes and reversal
+
+#### C1 · Capture reversible changes before allowing writes
+
+**Files** `SRV/repositories/explorersRecommendationRepository.ts` · `+API/contentHistory.ts` · `+DB/admin_content_revisions.sql`
+
+- [ ] In `TEST/explorers-recommendations.integration.test.ts`, add “Archive shared recommendation with two parents”. Assert `expect(snapshot.parents.map(p=>p.position)).toEqual([2,5])`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/explorers-recommendations.integration.test.ts` and verify the expected failure.
+- [ ] captureRevision(tx:PoolClient,target:ContentTarget):Promise<ContentRevision> locks the account and affected graph in deterministic order. Store encrypted before-state, parent positions, pins, slugs, redirects, guide structure, media references, visibility, versions, actor and retention metadata in ops.content_revisions. Protect restorable media from garbage collection until expiry. Define and approve retention before activation. Exercise failure rollback and targeted erasure. Existing archive removes links and pins.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "C1 Capture reversible changes before allowing writes"`.
+
+#### C2 · Add founder content commands
+
+**Files** `API/decisions.ts` · `UI/DecisionReview.tsx` · `UI/accounts/ItemDetail.tsx` · `+SH/contentDecision.ts` · `+API/contentCommands.ts` · `+DB/admin_content_commands.sql`
+
+- [ ] In `TEST/admin/decisions.integration.test.ts`, add “Cannot commit a stale preview”. Assert `expect(staleCommit.status).toBe(409)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/decisions.integration.test.ts` and verify the expected failure.
+- [ ] Extend POST /actions/preview and /actions/commit with discriminated create, edit, publish, unpublish and archive actions for list, guide and recommendation. Bind account, item or creation scope, category, revision, dependents and reason. Use narrow commands and existing validation without impersonation. Capture C1 in the same transaction. Confirm target and affected items. Respect separate private visibility and existing holds. Unpublish returns to draft without preventing future creator publication. Delete is recoverable archive. Reconcile retries via GET /actions/:requestKey. Test each kind, category constraints, duplicate requests and public URL/cache effects.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "C2 Add founder content commands"`.
+
+#### C3 · Implement undo and retire routine hide controls
+
+**Files** `API/contentHistory.ts` · `API/contentCommands.ts` · `UI/ModerationPanel.tsx` · `UI/HoldReviews.tsx` · `UI/Audit.tsx` · `+DB/admin_content_undo.sql`
+
+- [ ] In `TEST/admin/moderation.integration.test.ts`, add “Undo cannot override a changed parent”. Assert `expect(result.outcome).toBe('conflict')`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/moderation.integration.test.ts` and verify the expected failure.
+- [ ] Add undo_content with revisionId and expected current versions to C2. Restore graph and media atomically, or reject conflicts including reused slugs, creator edits, expired evidence or a missing attachment. Reverse create by archiving. Append a compensating event. Verify two-list restore and original private visibility. Remove routine Hide and Restore from normal navigation. Preserve legacy enforcement, notices and appeals with a separate authorized review path. Inventory each active hold, require explicit safe disposition and verify guest visibility across direct URLs, search, QR and caches before any release. Never mass-release.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "C3 Implement undo and retire routine hide controls"`.
+
+### D · Measurement and geography
+
+#### D1 · Define growth and engagement facts
+
+**Files** `SH/metrics.ts` · `SRV/repositories/explorersAnalyticsEventRepository.ts` · `API/metrics/worker.ts` · `+DB/admin_daily_growth.sql`
+
+- [ ] In `TEST/admin/Metrics.integration.test.ts`, add “A later claim is not a signup”. Assert `expect([day.users,day.accounts,day.handovers]).toEqual([0,0,1])`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/Metrics.integration.test.ts` and verify the expected failure.
+- [ ] Implement ops.capture_growth(day date) using unique login and account creation facts, immutable origin and first ownership. Record independent onboarding, first original save and publication facts. Publish event dictionary with trigger, dimensions, source, dedupe key, consent, retention and coverage start for signed-in and anonymous traffic. Preserve existing account/client event dedupe. Exclude test/administrative traffic. Rebuild daily summaries idempotently, including late arrivals. Exercise seeded drafts, two accounts per user, repeated QR tags and refused consent. Keep optional telemetry bounded and failure-independent.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "D1 Define growth and engagement facts"`.
+
+#### D2 · Deliver Overview, Growth, Content and Traffic
+
+**Files** `SH/metrics.ts` · `API/metrics/index.ts` · `API/metrics/period.ts` · `UI/metrics/Analytics.tsx` · `+DB/admin_report_series.sql`
+
+- [ ] In `UI/metrics/M6.test.tsx`, add “New users and accounts have different series”. Assert `expect(series.map(d=>[d.users,d.accounts])).toEqual([[2,3],[0,1]])`.
+- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/metrics/M6.test.tsx` and verify the expected failure.
+- [ ] Extend POST /analytics with dailyGrowth and validated grain day/week/month. Add daily and cumulative graphs from a known opening balance, net changes, origin and account type splits, creator and content rankings, distinct entities vs recommendations, outbound clicks, campaign sources and device coverage. Define metric tooltips, previous equivalent UTC period, incomplete-day marker, authorized drill-down and bounded CSV export with formula escaping. Update SQL and filter controls together. Existing 90-day raw cap stays. Quarter/year ranges use covered summaries only. Distinguish unknown, withheld and zero. Test unsupported filters and removal of Music from selectors.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "D2 Deliver Overview, Growth, Content and Traffic"`.
+
+#### D3 · Deliver Activation & Retention, Discovery, Seeding & Claims and QR
+
+**Files** `SH/metrics.ts` · `API/metrics/worker.ts` · `UI/metrics/Analytics.tsx` · `+UI/metrics/Cohorts.tsx` · `+DB/admin_cohorts.sql`
+
+- [ ] In `TEST/admin/Metrics.integration.test.ts`, add “Younger users stay out of day seven”. Assert `expect([report.eligible,report.returned]).toEqual([3,1])`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/Metrics.integration.test.ts` and verify the expected failure.
+- [ ] Add report section keys activation, discovery, seeding and qr. Use D1 milestones and F4 receipts when available. Define active creators by original creation/update/publication and visitor actions by meaningful discovery events. Report distinct daily/weekly/monthly populations, funnel drop-off, day 1/7/30 retention and weekly cohorts only with complete follow-up and permitted identifiers. Keep unlinked anonymous traffic aggregate. Show searches, zero results and result clicks without exposing private query text. Distinguish agent batches, unique profiles, published editions and actual claims. Report tagged QR views, never physical scans. Gate unsupported measures as unavailable.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "D3 Deliver Activation & Retention, Discovery, Seeding & Claims and QR"`.
+
+#### D4 · Show Geography and per-account analytics
+
+**Files** `API/auth/requireFounder.ts` · `API/metrics/index.ts` · `UI/metrics/Geography.tsx` · `UI/metrics/metrics.css` · `UI/accounts/Account.tsx` · `SH/metrics.ts` · `+DB/admin_geo_scope.sql`
+
+- [ ] In `ROOT/explorers-earth/e2e/admin/dashboard.pw.ts`, add “Map and controls visible on a phone”. Assert `await expect(page.getByLabel('Country distribution')).toBeVisible()`.
+- [ ] Run `npm --prefix explorers-earth run test:admin:e2e` and verify the expected failure.
+- [ ] Extend POST /analytics/geo for users, new users, active users, accounts, creators, businesses and recommendations alongside existing layers. Separate snapshot, registration, visitor and place location. Drill country to region to city only with approved coarse data. Suppress small groups and derived differences. Remove 700px map suppression. Verify in dashboard.pw.ts at 390, 700, 701 and 1440px, including map failure and sortable table. Add POST /analytics/accounts/:id under the report pool, with scoped views, lists, QR, geographic and engagement data. Test wrong-account drill-down and privacy leakage with real DB fixtures.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "D4 Show Geography and per-account analytics"`.
+
+### E · Support conversations
+
+#### E1 · Migrate one continuous support timeline per user
+
+**Files** `SH/inbox.ts` · `SH/support.ts` · `API/inbox.ts` · `SRV/application/support.ts` · `SRV/routes/support.ts` · `+DB/support_conversations.sql`
+
+- [ ] In `TEST/admin/S2.integration.test.ts`, add “Two tickets share one chat and private sequences are invisible”. Assert `expect([chats.length,chat.tickets.length,afterNote.cursor]).toEqual([1,2,before.cursor])`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/S2.integration.test.ts` and verify the expected failure.
+- [ ] Create unique authenticated-user conversations, ticket association, encrypted standalone messages, per-audience ordered timeline references and per-viewer acknowledgments. Preserve existing ticket keys, opening-message constraints and per-ticket requester_sequence. Backfill by verified auth_user_id with stable ordering and restart checkpoints. Keep guest requests separate even with identical email. Preserve legacy reads, retention and legal holds. Return {items,next,unread,tickets} from POST /inbox/conversations/:id/timeline and requester GET /conversation under existing support mount. Never serialize admin data into requester payloads. Keep ops_support_login separate from the founder role.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "E1 Migrate one continuous support timeline per user"`.
+
+#### E2 · Move Inbox to chat and inline tickets
+
+**Files** `UI/support/Inbox.tsx` · `UI/support/Thread.tsx` · `API/inbox.ts` · `SH/inbox.ts` · `+UI/support/Composer.tsx`
+
+- [ ] In `UI/support/Inbox.test.tsx`, add “Close chat without closing either ticket”. Assert `expect(ticketStates).toEqual(['in_review','waiting'])`.
+- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/support/Inbox.test.tsx` and verify the expected failure.
+- [ ] Use the approved prototype inside Shell. Add POST /inbox/conversations/:id/commands with discriminated message, note, open, close, create_ticket and ticket_update. Keep existing investigation links and separate authors. General messages require no ticket. Explicit Reply chip applies once. Structured submissions create a ticket. Resolve, reopen, set waiting party, follow-up and reason on the targeted ticket only. A closed chat with unresolved work stays in the ticket queue. Due reminders surface independently. Separate unsent drafts by conversation, audience and ticket. Keep standalone delivery off until E3. Account mutations stay in account management.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "E2 Move Inbox to chat and inline tickets"`.
+
+#### E3 · Deliver requester chat and audited corrections
+
+**Files** `WEB/features/Support/HelpPanel.tsx` · `SRV/application/support.ts` · `SRV/routes/support.ts` · `API/inbox.ts` · `+DB/support_revisions.sql`
+
+- [ ] In `TEST/admin/S3.integration.test.ts`, add “Edit after the requester read the original”. Assert `expect(delta.items.map(m=>m.body)).toEqual(['Corrected text'])`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/S3.integration.test.ts` and verify the expected failure.
+- [ ] Add requester POST /conversation/messages with requestKey, optional ticket reference, body and cursor. Authenticate from session. Show one timeline with ticket cards, status, appeal and targeted follow-up. Add edit_reply(messageId,expectedVersion,body,reason) for authorized founder replies. Append encrypted history and increment public change cursor even after read. Preserve legacy ticket sequence and show corrected text on legacy reads. Exclude notes from preview, timestamps, exports and email. Exercise chat transfer isolation, private history, revocation and separate guest flow in two real browser contexts.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "E3 Deliver requester chat and audited corrections"`.
+
+#### E4 · Deliver changes and recover after outages
+
+**Files** `SRV/routes/support.ts` · `API/inbox.ts` · `TEST/uat/pilotHost.ts` · `+SRV/socket/supportGateway.ts` · `+WEB/features/Support/sync.ts` · `+DB/support_delivery.sql`
+
+- [ ] In `TEST/uat/support.integration.test.ts`, add “Reconnect after losing the acknowledgment”. Assert `expect(delivered.filter(m=>m.id===sent.id)).toHaveLength(1)`.
+- [ ] Run `npm --prefix tunes run build:admin-uat && npm --prefix tunes run test:admin-db -- server/test/uat/support.integration.test.ts` and verify the expected failure.
+- [ ] Write a durable outbox record with each committed public change. Use same-origin dedicated Socket.IO support paths with separate authenticated audiences and revocation. Emit cursor hints only. syncAfter(cursor:string) fetches bounded pages and merges by message ID/version. Include reconnect, multi-tab and polling fallback with backoff. Update test proxy, CSP, pilot request allowlist and release admission together. Verify staff-only notes never wake a requester and public pages work while gateway is down. Disable sockets independently.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "E4 Deliver changes and recover after outages"`.
+
+#### E5 · Qualify optional support images and deferred mail
+
+**Files** `SRV/application/support.ts` · `WEB/features/Support/HelpPanel.tsx` · `UI/support/Composer.tsx` · `+SRV/application/supportImages.ts` · `+DB/support_media.sql`
+
+- [ ] In `TEST/admin/S1.integration.test.ts`, add “A private note image cannot be downloaded by its requester”. Assert `expect(requesterDownload.status).toBe(404)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/S1.integration.test.ts` and verify the expected failure.
+- [ ] Issue a short-lived private upload intent bound to message, audience and actor. Start with one JPEG, PNG or WebP up to 5 MiB. Quarantine, validate dimensions and actual bytes, scan and re-encode before release. Recheck access per fetch, erase abandoned files and test interrupted upload. Ship text separately if storage or validation is unavailable. Reserve delayed unread email delivery via E4 outbox with verified contact, opt-in, offline and read checks, coalescing and generic login links. Test non-delivery with a fake sink. No external mail or user-to-user rollout.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "E5 Qualify optional support images and deferred mail"`.
+
+### F · Seeding
+
+#### F1 · Show seeded inventory and next actions
+
+**Files** `UI/Seeding.tsx` · `UI/SeedReview.tsx` · `SH/seedWorkspace.ts` · `API/seeding.ts`
+
+- [ ] In `UI/Seeding.test.tsx`, add “Published version alongside a pending revision”. Assert `expect([row.publishedRevision,row.reviewRevision]).toEqual([1,2])`.
+- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/Seeding.test.tsx` and verify the expected failure.
+- [ ] Extend POST /seeding/query summaries with per-edition categories, list/guide and unique recommendation counts, run reference, publication dates, ownership and stable accountId when mapped. Keep pages of 25, avoid full editions per row. Filter owned and unclaimed with a separate unpublished state. Offer state-appropriate row actions and sticky review controls using existing confirmation, evidence, revision and digest checks. Test stale editions, prior approval replay, public preview link and both directions of navigation. No invented account links before F4.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "F1 Show seeded inventory and next actions"`.
+
+#### F2 · Explain suggestions and the pause switch
+
+**Files** `UI/Seeding.tsx` · `UI/Settings.tsx` · `SRV/application/seedOpportunities.ts` · `API/seeding.ts`
+
+- [ ] In `TEST/admin/seedOpportunities.integration.test.ts`, add “Two eligible recommenders for one branch and one for another do not qualify”. Assert `expect(suggestions).toHaveLength(0)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/seedOpportunities.integration.test.ts` and verify the expected failure.
+- [ ] Show Suggested profiles, evidence, human-readable subject, current count, threshold, existing matches and manual review. Count eligible public accounts once per Instagram identity (2), Google place ID (3), canonical app (3) or catalog product (3). Exclude seeded and private contributions. Do not group on names. Allow multiple branches per business. Update settings with version checks. Explain that Pause stops agent calls, approval and publication while preserving review, withdrawal and existing pages. Test fewer signals after removal, settings changes and active-client revocation.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "F2 Explain suggestions and the pause switch"`.
+
+#### F3 · Prepare external agent integration
+
+**Files** `UI/Settings.tsx` · `SRV/mcp/seedAccess.ts` · `SRV/mcp/seedTools.ts` · `SRV/mcp/seedTransport.ts` · `ROOT/docs/operations/seeding-agent.md` · `+SRV/mcp/seedGateway.ts`
+
+- [ ] In `+TEST/admin/seedGateway.integration.test.ts`, add “Two gateway connections compete for the final tool reservation”. Assert `expect(successes).toBe(1)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/seedGateway.integration.test.ts` and verify the expected failure.
+- [ ] Add Settings → Integrations → Seeding MCP with unavailable/test/verified states. Build a separately gated adapter using an isolated command role and authenticated scoped clients. Provision, rotate, expire and revoke without revealing credentials. Preserve cross-instance 60 attempts per rolling minute at READ COMMITTED, including discovery and denials. Test run receipts, retry keys and disabled sync. Verify actual client interoperability separately for Codex and Claude before showing connection instructions as ready. Keep live access off. Future-host setup requires an approved endpoint and client authorization, never a founder cookie.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "F3 Prepare external agent integration"`.
+
+#### F4 · Bind approved publications to durable accounts
+
+**Files** `SRV/application/seedPublication.ts` · `API/seeding.ts` · `UI/SeedReview.tsx` · `UI/accounts/Directory.tsx` · `+SRV/application/seedAccount.ts` · `+DB/seed_account_links.sql`
+
+- [ ] In `TEST/admin/seedPublication.integration.test.ts`, add “Republish keeps the same account and stable URL”. Assert `expect(republished.accountId).toBe(first.accountId)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/seedPublication.integration.test.ts` and verify the expected failure.
+- [ ] After G2 identity agreement, implement publishApproved(input:ApprovedEdition) returning {accountId,publicationId,revision}. Persist a unique draft-to-account mapping independent of rotating publication receipts. Lock identity, slug, edition, status and current domain versions. Allocate an available username before confirmation. On collision after approval refresh the proposed alternative for review. Publish via domain invariants with provenance and attribution, no artificial login. Enable Manage account by accountId and guest links by current username. Exercise eight categories, business locations, disclosure, search, sitemap, QR, correction/removal, withdrawal and republish. Reject changes after claim or intervening founder edit. Preserve accepted content and links for the owner. Keep fixture-only helpers out of production.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "F4 Bind approved publications to durable accounts"`.
+
+### G · Access and lifecycle
+
+#### G1 · Restrict logins and revoke user sessions independently
+
+**Files** `UI/accounts/User.tsx` · `API/decisions.ts` · `SRV/auth/canonicalApp.ts` · `+API/userAccess.ts` · `+DB/admin_user_access.sql`
+
+- [ ] In `TEST/admin/H1.integration.test.ts`, add “Block one login without mutating its accounts”. Assert `expect(after.memberships).toEqual(before.memberships)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/H1.integration.test.ts` and verify the expected failure.
+- [ ] Add scoped revoke_user_sessions, restrict_login and restore_login decisions against an authentication user and current security version. Preview all affected sessions and accounts. Reuse existing security-state version checks. Invalidate access across guarded routes, refresh and socket rechecks. Restore never revives old sessions. Verify unrelated users and separate founder sessions survive. Keep permanent user deletion out.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "G1 Restrict logins and revoke user sessions independently"`.
+
+#### G2 · Rehearse account connection and recovery
+
+**Files** `UI/ManageLogin.tsx` · `SRV/auth/canonicalApp.ts` · `SRV/auth/initialAccount.ts` · `ROOT/docs/architecture/account-access-inventory.md` · `+API/ownershipPreview.ts`
+
+- [ ] In `TEST/admin/H1.integration.test.ts`, add “Existing manager claiming another profile”. Assert `expect([preview.state,createdAccounts]).toEqual(['review',0])`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/H1.integration.test.ts` and verify the expected failure.
+- [ ] Implement previewOwnership(userId:string,accountId:string,action:LinkAction) for connect, disconnect, reconnect and replace, including reciprocal navigation, verified evidence and a side-by-side comparison. Separate never-owned, former, disputed and claimed. Simulate claim, recovery and signup intents. Reject stale membership generations, conflicting bindings and weak evidence. Record proposed dispositions, never auto-merge. The preview never grants access. Require Identity approval of proofs, uniqueness, existing-profile behavior, no auto-provision and recovery before implementing live H2/H2a from the original plan. Update and review the access inventory after any line drift.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "G2 Rehearse account connection and recovery"`.
+
+#### G3 · Separate suspension, deactivation and account-only cleanup
+
+**Files** `SH/lifecyclePolicy.ts` · `SRV/application/accountLifecycle.ts` · `SRV/application/accountLifecycleMaintenance.ts` · `SRV/application/accountDeletionGrace.ts` · `+DB/account_only_cleanup.sql`
+
+- [ ] In `TEST/explorers-lifecycle.integration.test.ts`, add “Cleanup preserves a second account, login and shared media”. Assert `expect(after.unrelated).toEqual(before.unrelated)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/explorers-lifecycle.integration.test.ts` and verify the expected failure.
+- [ ] After G2 and the original H5–H6 gates, persist suspension review dates and indefinite deactivation independently. Preserve owner recovery and founder restrictions separately. Quarantine ambiguous old schedules and shared or uncertain assets. Replace account cleanup that clears auth_user, credentials and sessions. Prove owner-path cleanup first. Enforce account-only scope and lease, upload, generation, restore and dependency fences before every destructive effect. Verify no visibility leak through caches, discovery, QR or media. Run lifecycleInventory and account-deletion-grace tests.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "G3 Separate suspension, deactivation and account-only cleanup"`.
+
+#### G4 · Schedule and cancel founder deletion
+
+**Files** `UI/ManageLogin.tsx` · `API/decisions.ts` · `SH/lifecyclePolicy.ts` · `+API/deletion.ts` · `+DB/founder_deletion_schedule.sql`
+
+- [ ] In `+TEST/admin/founderDeletion.integration.test.ts`, add “Cancellation races two workers”. Assert `expect(Number(cancelWon)+Number(claimWon)).toBe(1)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/founderDeletion.integration.test.ts` and verify the expected failure.
+- [ ] After G3 and original H7 conditions, allow only deactivated accounts with no unresolved ownership or recovery blockers. Show impact and UTC eligibility. Bind fresh founder verification after preview to the exact action, version and typed username or immutable ID when absent. Require a reason. Schedule 720 hours from acceptance. Keep hidden. Cancellation is valid until durable worker claim and leaves the account deactivated. Never reuse a schedule, reset the timer on retry or require owner approval. Run two-connection race, interruption, stale proof, restore and worker replay tests using a controlled clock.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "G4 Schedule and cancel founder deletion"`.
+
+### Q · Qualification
+
+#### Q1 · Prove reporting isolation and service degradation
+
+**Files** `API/db.ts` · `API/auth/requireFounder.ts` · `TEST/uat/pilotHost.ts`
+
+- [ ] In `+TEST/admin/reportIsolation.integration.test.ts`, add “Blocked reporting leaves ordinary reads available”. Assert `expect(ordinaryRead.status).toBe(200)`.
+- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/reportIsolation.integration.test.ts` and verify the expected failure.
+- [ ] Use distinct capped pools in a dedicated test host. Verify every aggregate route uses the correct pool. Saturate reports while login, save, publish and guest reads run. Compare matched workloads with reporting disabled, peak filters and failed workers. Require zero additional public failures, approved latency budgets and bounded queues. Start with proposed p95 and p99 increase at most 5% each under matched load, measure three runs and record public connection headroom. Verify timeout, last-known data with timestamp, no raw fallback and independent shutdown. Browser pilot shares reader today and is insufficient evidence.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "Q1 Prove reporting isolation and service degradation"`.
+
+#### Q2 · Qualify the integrated candidate and rollback
+
+**Files** `TEST/uat/pilot-guide.html` · `ROOT/docs/replatform/super-admin-runbook.md` · `ROOT/docs/superpowers/plans/2026-12-15-super-admin-uat.md`
+
+- [ ] In `TEST/uat/combined.integration.test.ts`, add “Notes retain every pending founder result”. Assert `expect(pendingChecks).toHaveLength(12)`.
+- [ ] Run `npm --prefix tunes run build:admin-uat && npm --prefix tunes run test:admin-db -- server/test/uat/combined.integration.test.ts` and verify the expected failure.
+- [ ] Extend the guide using the matrix below. Use `U` plus `String(index+1).padStart(2,"0")` to avoid U010. Assert exported U01 through U12 in order with no private content. Preserve five checks in read-only mode. Update exported notes, counters and route checks together. Run the production-built private entry on fresh synthetic data. Add a separate signed-in requester and isolated guest. Rehearse denied access, outage, rollback and restore into quarantine. Mark absent capabilities blocked. Keep human decisions distinct from automatic results. Run all gates before the joint session.
+- [ ] Repeat the command and require green with the new case executed.
+- [ ] Review the scoped diff and commit with `git commit -m "Q2 Qualify the integrated candidate and rollback"`.
+
+## Verification and release gates
+
+Run commands from the isolated repository root with the pinned Node runtime. The command block and per-task builds use PowerShell 7. On Windows use npm.cmd where necessary and prepend Git Bash to PATH for release scripts. Check the actual bash executable before interpreting failures. Use Docker only with disposable local data. Never supply ambient live database credentials. Keep HEAD fixed until each test process exits. Run database commands serially. Existing integration tests that depend on a built web entry can otherwise silently skip.
+
+```powershell
+$env:PATH = 'C:/Program Files/Git/bin;C:/Program Files/Git/usr/bin;' + $env:PATH
+node --version; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+git status -sb; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+git diff --check; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+node scripts/generate-music-fixture-dockerignore.mjs --check; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix explorers-earth run test:unit -- src/admin src/features/Support --maxWorkers=3; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+node explorers-earth/node_modules/typescript/bin/tsc --project explorers-earth/tsconfig.app.json --noEmit; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run music:types:baseline; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes test -- server/test/admin/ server/test/migrations/music-migration-contract.test.ts server/test/contracts/runtime-table-manifest.test.ts server/test/deployment/admin-release.test.ts server/test/deployment/rehearsal-forward.test.ts --maxWorkers=3; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix explorers-earth run test:admin:e2e; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run build:admin-uat; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run test:admin-db -- server/test/admin/F2.integration.test.ts server/test/admin/F3.integration.test.ts server/test/admin/Q1.forward.integration.test.ts; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run test:admin-db -- server/test/migrations/music-migration.integration.test.ts; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run test:admin-db -- server/test/music-runtime-role.integration.test.ts; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run test:admin-db -- server/test/admin/seedQuota.integration.test.ts server/test/admin/seedIdentity.integration.test.ts server/test/admin/seedContent.integration.test.ts server/test/admin/seedDrafts.integration.test.ts server/test/admin/seedOpportunities.integration.test.ts server/test/admin/seedPublication.integration.test.ts; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run test:admin-visibility; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run test:admin-visibility-browser; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+npm --prefix tunes run test:admin-uat; if ($LASTEXITCODE -ne 0) { throw 'Verification stopped' }
+```
+
+Also run each task's listed tests on the final candidate, full affected public feature suites, release matrix and full Linux regression per the [runbook](../../replatform/super-admin-runbook.md). Fail on unexpected skip, new diagnostics, zero tests selected, missing generated assets or unresolved failures. The server baseline compares known diagnostics. It does not imply a clean compiler run. Recheck role boundaries and recovery after restore. Check current deployment contracts and affected creator routes before promoting anything.
+
+### Combined founder UAT · proposed 12 checks
+
+Run `npm --prefix tunes run admin:combined` once Q2 is implemented. Today it opens the eight-check rehearsal. The dedicated test browser opens at sign-in, alongside the guide. Use only synthetic identities. Save notes before closing or the 60-minute timeout. Use separate sessions if necessary, retaining completed evidence by build. Keep identifiers U01–U08 aligned with the interactive guide. Prefix these records with the run/build ID to distinguish them from the older release matrix.
+
+| Check | Journey and expected proof |
+|---|---|
+| U01 | Different account denied. Test founder allowed. Lock two tabs and verify no data on back. Confirm creator sign-in unchanged separately. |
+| U02 | Today to Operations. Name the late job, unknown service and pending grace case. Verify tooltip via focus and touch, full-height rail, collapse, resize and return. |
+| U03 | Find River Club and Alex by email, handle and name. Copy correct user ID, see multiple managed accounts and previous access. Check zero and one memberships too. |
+| U04 | Inspect Winter reading shortlist for support. End inspection. Confirm no title, media, search snippet or browser history leak. |
+| U05 | Reconcile daily growth and QR totals against fixture facts. Change dates, sort, drill into Books and return. Compare country map and table at phone width. Check unknown and withheld groups. |
+| U06 | One chat, two tickets. Resolve one, close chat, send general message, then a targeted follow-up. Verify notes absent in requester traffic, edits visible after reconnect and a guest isolated. |
+| U07 | Edit Mira, change type, verify, rename and test cancellation and stale confirmations. Compare manager, URL, history and links after refresh. |
+| U08 | Review Ana, compare revisions, pause and resume seeding, approve and publish in test. Open guest view, decode QR and submit help. Withdraw. Rehearse claimed freeze and manage-account round trip only where supported. |
+| U09 | Create, publish, unpublish, edit, archive and restore a shared recommendation. Verify pins, order and conflict handling. Repeat for guides and lists. |
+| U10 | Preview access conflict and cancellation at deletion deadline. Exercise active-account denial and login preservation on synthetic workers only. |
+| U11 | Check Audit deep links and unavailable targets. Inspect settings, client scope and revocation. Demonstrate 2/3 recommendation thresholds, branch separation and replay without duplicate seeds. |
+| U12 | Disable sockets and reports independently, verify public reads, signup and saves. Check restore quarantine, pre-restore session rejection and staged rollback. |
+
+Record Pass, Fail, Blocked or Pending for each, together with build, viewport, expected vs observed, redacted evidence, owner and retest result. The founder alone records acceptance. An unavailable live feature stays blocked for release even when simulation passes.
+
+### Rollout and rollback
+
+1. Record exact source, schema and artifact digests, enabled capabilities, owners, load budgets, retention policy and tested fallback. Resolve discrepancies before activation. Require independent review of each enabled command, restore evidence and real-host founder callback verification. No deployment is authorized by this plan.
+2. Start with read-only access. Enable individual verified capabilities independently. Compare public errors, latency, database headroom, queue lag and unexpected authorization denials after each change. Stop on any new exposure, unreconciled writes, failed isolation or identity crossover.
+3. Stop new operations at ingress and on the server. Revoke affected sessions or clients. Preserve receipts, restrictions, pending cancellations and protected media. Reconcile in-flight operations by key. Use a compatible read artifact, never roll back schema destructively. Keep the admin path reserved even when unavailable. Restore into quarantine and prove session invalidation, worker fencing and role checks before reopening.
+
+## Independent review record · 16 December
+
+Three read-only reviews covered identity/content, reporting/chat, and seeding/release at ef80c961. Findings incorporated in B1, C1–C3, D2/D4, E1–E4, F3/F4, G2–G4 and Q1. No remote branch refresh was performed. Recheck the target before allocating migrations.
+
+Fresh checks on the existing candidate during planning passed 159 UI tests in 17 files, 20 admin browser cases, the separate guest visibility browser check, the offline chat prototype checks across five widths, 493 selected server checks in 31 files with Git Bash and 62 disposable PostgreSQL checks in nine files (F2, F3, R1, Metrics, S2, S3, seedPublication, seedQuota and lifecycleInventory). The first Windows server run failed three admin-release checks before the Git Bash rerun. These are baseline results only. None of the proposed task checkboxes or the expanded UAT is complete.
