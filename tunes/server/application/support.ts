@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { RESERVED_HANDLES } from "../../shared/explorersReservedHandles";
 import type {
@@ -69,6 +69,11 @@ const noticePage=z.strictObject({
 
 const encodedSupportText = z.string().regex(/^(?:[a-f0-9]{2})+$/).nullable();
 const previewTimestamp = z.iso.datetime({offset:true});
+const conversationBoundary = z.strictObject({
+  scope:z.uuid(),before:z.string().regex(/^[1-9][0-9]{0,18}$/).refine(value=>value.length<19||value<="9223372036854775807"),
+});
+const cursorToken = /^v1\.[0-9A-Za-z_-]{80}$/;
+const cursorLifetimeMs = 15 * 60_000;
 const conversationPreview = z.strictObject({
   items:z.array(z.strictObject({
     id:z.uuid(),ticketReference:z.uuid(),sender:z.enum(["requester","founder","system"]),
@@ -78,7 +83,7 @@ const conversationPreview = z.strictObject({
     id:z.uuid(),reference:z.uuid(),subject:encodedSupportText,status:z.enum(["new","in_review","waiting","resolved"]),
     updatedAt:previewTimestamp,unread:z.boolean(),version:z.number().int().positive(),
   })).max(20),
-  next:z.null(),unread:z.boolean(),more:z.boolean(),coverage:z.enum(["complete","partial"]),
+  next:conversationBoundary.nullable(),unread:z.boolean(),more:z.boolean(),coverage:z.enum(["complete","partial"]),
 });
 
 export function createSupport(options:SupportOptions) {
@@ -92,6 +97,35 @@ export function createSupport(options:SupportOptions) {
   const mac=(...fields:unknown[])=>createHmac("sha256",secret).update(JSON.stringify(["support/v1",keys.environment,origin,...fields])).digest("hex");
   const identity=(caller:SupportCaller)=>"userId" in caller ? ["user",caller.userId] : ["guest",caller.guest];
   const binding=(caller:SupportCaller)=>mac("session",identity(caller),"userId" in caller ? caller.sessionToken : "");
+  const cursorKey=Buffer.from(mac("conversation-before-key/v1"),"hex");
+  const cursorAad=(caller:SupportCaller)=>Buffer.from(JSON.stringify(["support/conversation/before/v1",binding(caller)]));
+  function sealCursor(caller:SupportCaller,boundary:z.infer<typeof conversationBoundary>) {
+    const plaintext=Buffer.alloc(32);
+    Buffer.from(boundary.scope.replaceAll("-",""),"hex").copy(plaintext);
+    plaintext.writeBigInt64BE(BigInt(boundary.before),16);
+    plaintext.writeBigInt64BE(BigInt(Date.now()+cursorLifetimeMs),24);
+    const nonce=randomBytes(12);
+    const cipher=createCipheriv("aes-256-gcm",cursorKey,nonce);
+    cipher.setAAD(cursorAad(caller));
+    const encrypted=Buffer.concat([cipher.update(plaintext),cipher.final()]);
+    return "v1."+Buffer.concat([nonce,encrypted,cipher.getAuthTag()]).toString("base64url");
+  }
+  function readCursor(caller:SupportCaller,cursor:string):z.infer<typeof conversationBoundary> {
+    if(!cursorToken.test(cursor))fail(422);
+    const packed=Buffer.from(cursor.slice(3),"base64url");
+    try {
+      const decipher=createDecipheriv("aes-256-gcm",cursorKey,packed.subarray(0,12));
+      decipher.setAAD(cursorAad(caller));
+      decipher.setAuthTag(packed.subarray(44));
+      const plaintext=Buffer.concat([decipher.update(packed.subarray(12,44)),decipher.final()]);
+      const scope=plaintext.subarray(0,16).toString("hex").replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/,"$1-$2-$3-$4-$5");
+      const boundary=conversationBoundary.safeParse({scope,before:plaintext.readBigInt64BE(16).toString()});
+      if(boundary.success&&plaintext.readBigInt64BE(24)>BigInt(Date.now()))return boundary.data;
+    } catch {
+      // Malformed, foreign and modified tokens all fail with the same response.
+    }
+    return fail(422);
+  }
   const same=(actual:string,expected:string)=>/^[a-f0-9]{64}$/.test(actual)&&timingSafeEqual(Buffer.from(actual,"hex"),Buffer.from(expected,"hex"));
   const open=(field:Parameters<typeof openSupport>[1],id:string,hex:string|null)=>
     hex===null?null:openSupport(keys,field,id,Buffer.from(hex,"hex"));
@@ -181,15 +215,17 @@ export function createSupport(options:SupportOptions) {
       if(!result.success)fail(503);
       return result.data;
     },
-    async previewConversation(caller:SupportCaller,intent:string):Promise<RequesterConversationPreview>{
+    async previewConversation(caller:SupportCaller,intent:string,cursor?:string):Promise<RequesterConversationPreview>{
       if(!testRequesterReads)fail(404);
       authorized(caller,intent);
-      const result=conversationPreview.safeParse(await command(caller,"conversation",{}));
+      const boundary=cursor===undefined ? {} : readCursor(caller,cursor);
+      const result=conversationPreview.safeParse(await command(caller,"conversation",boundary));
       if(!result.success)fail(503);
-      const {items,tickets,...page}=result.data;
+      const {items,tickets,next,...page}=result.data;
+      if(page.more!==(next!==null))fail(503);
       const references=new Set(tickets.map(ticket=>ticket.reference));
       if(items.some(message=>!references.has(message.ticketReference)))fail(503);
-      return {...page,tickets:tickets.map(summary),items:items.map(message=>({
+      return {...page,next:next===null ? null : sealCursor(caller,next),tickets:tickets.map(summary),items:items.map(message=>({
         ...message,body:open("ticket_messages.body_ciphertext",message.id,message.body),
       }))};
     },

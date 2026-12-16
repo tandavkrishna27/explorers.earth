@@ -145,7 +145,7 @@ describe.sequential("S1-S2 scoped requester support on an isolated support login
     const unrelated=await support.submitTicket(guest,guestContext.intent,{
       ...input,requestKey:randomUUID(),email:bob.userId+"@example.invalid",body:"Separate guest message",
     });
-    const preview=()=>support.previewConversation(bob,firstContext.intent);
+    const preview=(cursor?:string)=>support.previewConversation(bob,firstContext.intent,cursor);
     const before=await preview();
     expect(before).toMatchObject({next:null,unread:false,more:false,coverage:"complete"});
     expect(before.tickets.map(ticket=>ticket.reference).sort()).toEqual([first.reference,second.reference].sort());
@@ -169,15 +169,26 @@ describe.sequential("S1-S2 scoped requester support on an isolated support login
       });
     }
     const bounded=await preview();
-    expect(bounded).toMatchObject({next:null,more:true,coverage:"complete"});
+    expect(bounded).toMatchObject({next:expect.any(String),more:true,coverage:"complete"});
+    const cursor=bounded.next!;
+    let older=await preview(cursor);
+    expect(older).toMatchObject({next:null,more:false,items:[{id:firstMessage?.id,body:null}]});
+    expect(bounded.items.some(message=>message.id===firstMessage?.id)).toBe(false);
     expect(bounded.items).toHaveLength(25);
     const {rows:[oldest]}=await db.query<{id:string}>(`SELECT m.id FROM ops.ticket_messages m
       JOIN ops.ticket_contacts c ON c.ticket_id=m.ticket_id
       WHERE c.auth_user_id=$1 AND m.audience='requester' ORDER BY m.received_at,m.id LIMIT 1`,[bob.userId]);
     await db.query("DELETE FROM ops.support_conversation_message_refs WHERE message_id=$1 AND lane='requester'",[oldest.id]);
-    expect(await preview()).toEqual({...bounded,coverage:"partial"});
+    expect(await preview()).toEqual({...bounded,next:null,more:false,coverage:"partial"});
+    older=await preview(cursor);
+    expect(older).toMatchObject({items:[],next:null,more:false,coverage:"partial"});
     await db.query("DELETE FROM ops.ticket_contacts WHERE auth_user_id=$1",[bob.userId]);
     expect(await preview()).toEqual({items:[],tickets:[],next:null,unread:false,more:false,coverage:"complete"});
+    await expect(preview(cursor)).rejects.toMatchObject({status:404});
+    const renewed=await support.context(bob,"dashboard");
+    const newTicket=await support.submitTicket(bob,renewed.intent,{...input,requestKey:randomUUID(),body:"New conversation"});
+    expect((await preview()).items).toMatchObject([{ticketReference:newTicket.reference,body:"New conversation"}]);
+    await expect(preview(cursor)).rejects.toMatchObject({status:404});
     expect((await db.query("SELECT 1 FROM ops.tickets t JOIN ops.ticket_contacts c ON c.ticket_id=t.id WHERE t.reference=$1",[unrelated.reference])).rowCount).toBe(1);
     const query="SELECT ops.requester_support($1,$2,$3,'conversation',$4,'{}'::jsonb) AS result";
     const digest=createHash("sha256").update(bob.sessionToken).digest("hex");

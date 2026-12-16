@@ -8,6 +8,7 @@ const cookie="__Secure-ee_help";
 const contextBody=z.strictObject({source:z.enum(["contact","dashboard"])});
 const ackBody=z.strictObject({acknowledgement:z.string().max(96)});
 const cursor=z.strictObject({cursor:z.string().regex(/^[1-9]\d{0,7}$/).optional()});
+const conversationCursor=z.strictObject({cursor:z.string().max(83).optional()});
 type Operation="context"|"notices"|"conversation"|"list"|"read"|"submit"|"reply"|"ack";
 type Lookup=(request:Request)=>Promise<Extract<SupportCaller,{userId:string}>|null>;
 
@@ -53,8 +54,8 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
       if(req.headers.authorization||req.headers["x-user-id"]||req.headers["x-account-id"])return failure(res,401);
       if(!get&&(!req.is("application/json")||!req.body||Object.keys(req.query).length))return failure(res,422);
       if(!get&&Buffer.byteLength(JSON.stringify(req.body))>16_384)return failure(res,413);
-      const query=cursor.safeParse(req.query);
-      if(!query.success||((op==="notices"||op==="conversation")&&Object.keys(req.query).length))return failure(res,422);
+      const query=(op==="conversation" ? conversationCursor : cursor).safeParse(req.query);
+      if(!query.success||(op==="notices"&&Object.keys(req.query).length))return failure(res,422);
       const writing=["submit","reply","ack"].includes(op);
       const wait=allow("network",req.ip??req.socket.remoteAddress??"unknown",writing);
       if(wait){res.set("Retry-After",String(wait));return failure(res,429);}
@@ -85,7 +86,7 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
       }else if(op==="notices"){
         res.json(await service.listNotices(caller,intent));
       }else if(op==="conversation"){
-        res.json(await service.previewConversation(caller,intent));
+        res.json(await service.previewConversation(caller,intent,query.data.cursor));
       }else if(op==="list"){
         res.json(await service.listTickets(caller,intent,query.data.cursor));
       }else if(op==="read"){

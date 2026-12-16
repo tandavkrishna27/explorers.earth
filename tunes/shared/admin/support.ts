@@ -26,7 +26,7 @@ export type RequesterTickets = { items:TicketSummary[]; next:string|null };
 export type RequesterConversationPreview = {
   items:(TicketThread["messages"][number] & {id:string;ticketReference:string})[];
   tickets:TicketSummary[];
-  next:null;
+  next:string|null;
   unread:boolean;
   more:boolean;
   coverage:"complete"|"partial";

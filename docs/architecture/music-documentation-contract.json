@@ -130,7 +130,8 @@
     "0098_super_admin_games_rating_actions",
     "0099_super_admin_requester_conversation_preview",
     "0100_super_admin_requester_ordering_foundation",
-    "0101_super_admin_live_requester_positions"
+    "0101_super_admin_live_requester_positions",
+    "0102_super_admin_requester_conversation_pagination"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

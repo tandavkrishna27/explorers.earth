@@ -190,3 +190,46 @@ it("reads only a verified requester conversation preview without accepting a cur
   setupSupportRoutes(production,{...options,keys:{...keys,environment:"production"}},async()=>({userId:"alice",sessionToken:"test"}));
   await request(production).get(path+"/conversation").expect(404);
 });
+
+it("keeps pagination opaque, bounded to the verified session, and expiring",async()=>{
+  const app=express();
+  app.use(express.json());
+  const path="/api/explorers/v1/support";
+  const scope=randomUUID();
+  const calls:unknown[][]=[];
+  const options={...settings,pool:{async query(_sql:string,args:unknown[]){
+    if(args[3]==="context")return {rows:[{result:{ok:true}}]};
+    calls.push(args);
+    const first=args[5]==="{}";
+    return {rows:[{result:{items:[],tickets:[],next:first?{scope,before:"57"}:null,unread:false,more:first,coverage:"complete"}}]};
+  }}};
+  setupSupportRoutes(app,options,async req=>{
+    const user=req.get("Cookie");
+    return user==="alice"||user==="bob" ? {userId:user,sessionToken:"paging-fixture:"+user}:null;
+  });
+  const intent=async (name:string)=>(await request(app).post(path+"/context").set("Cookie",name)
+    .set("Origin",origin).send({source:"dashboard"}).expect(200)).body.intent as string;
+  const alice=await intent("alice"),bob=await intent("bob");
+  const get=(name:string,proof:string)=>request(app).get(path+"/conversation").set("Cookie",name).set("X-Support-Intent",proof);
+  const first=await get("alice",alice).expect(200);
+  const token=first.body.next as string;
+  expect(token).toMatch(/^v1\.[0-9A-Za-z_-]{80}$/);
+  expect(first.text).not.toContain(scope);
+  expect(first.text).not.toContain('"before"');
+  const tampered=token.slice(0,-1)+(token.endsWith("A")?"B":"A");
+  await get("bob",bob).query({cursor:token}).expect(422);
+  await get("alice",alice).query({cursor:tampered}).expect(422);
+  await get("alice",alice).query({cursor:token+"="}).expect(422);
+  await get("alice",alice).query({cursor:[token,token]}).expect(422);
+  await get("alice",alice).query({cursor:"x".repeat(1024)}).expect(422);
+  expect(calls).toHaveLength(1);
+  expect((await get("alice",alice).query({cursor:token}).expect(200)).body.next).toBeNull();
+  expect(JSON.parse(calls[1][5] as string)).toEqual({scope,before:"57"});
+
+  const clock=vi.spyOn(Date,"now").mockReturnValue(Date.now()+16*60_000);
+  try{
+    const fresh=await intent("alice");
+    await get("alice",fresh).query({cursor:token}).expect(422);
+    expect(calls).toHaveLength(2);
+  }finally{clock.mockRestore();}
+});

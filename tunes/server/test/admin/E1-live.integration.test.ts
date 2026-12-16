@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
 import { createInbox } from "../../admin/inbox";
@@ -448,4 +448,29 @@ describe("E1b live support conversation references", () => {
     });
   });
 
+  it("bounds retained contacts and rejects malformed positions through the restricted requester login",async()=>{
+    const {db}=state();
+    await withRequester(db,async(support,requester)=>{
+      const owner=await signIn(db,"bounded-preview-owner","bounded-preview-owner@example.invalid");
+      const context=await support.context(owner,"dashboard");
+      for(let index=1;index<=20;index++){
+        await openTicket(db,support,owner,"Retained conversation ticket "+index);
+      }
+      const page=await support.previewConversation(owner,context.intent);
+      expect(page.tickets).toHaveLength(20);
+      expect(page.items).toHaveLength(20);
+      expect(page).toMatchObject({next:null,more:false,coverage:"complete"});
+      const sql="SELECT ops.requester_support('test',$1,$2,'conversation',$3,$4::jsonb) AS result";
+      const digest=createHash("sha256").update(owner.sessionToken).digest("hex");
+      for(const invalid of [{scope:randomUUID(),before:"9223372036854775808"},{scope:randomUUID(),before:1},{before:"1"}]){
+        const read=await requester.query(sql,[owner.userId,digest,randomUUID(),JSON.stringify(invalid)]);
+        expect(read.rows[0].result).toEqual({error:"invalid"});
+      }
+      await openTicket(db,support,owner,"One retained ticket over the preview limit");
+      await expect(support.previewConversation(owner,context.intent)).rejects.toMatchObject({status:409});
+      const other=await signIn(db,"different-bounded-owner","different-bounded-owner@example.invalid");
+      const unrelated=await support.context(other,"dashboard");
+      expect(await support.previewConversation(other,unrelated.intent)).toMatchObject({items:[],tickets:[],more:false});
+    });
+  });
 });
