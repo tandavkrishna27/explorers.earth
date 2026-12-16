@@ -211,6 +211,13 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
     await guide.getByRole("link",{name:"Open dashboard",exact:true}).first().waitFor({timeout:8000});
     const waitForFounder=async()=>{
       if(!manual)throw Error("Explicit manual run required");
+      // Only the launcher's browser has the local pilot cookie and certificate trust.
+      // Keep the guide available for notes and start the review at the real sign-in screen.
+      const dashboard=await context.newPage();
+      const response=await dashboard.goto(origin+"/super-admin");
+      if(!response?.ok())throw Error("Dashboard unavailable");
+      await dashboard.getByRole("button",{name:"Continue with Google",exact:true}).waitFor({state:"visible",timeout:10000});
+      await dashboard.bringToFront();
       status("ready");
       await new Promise<void>(resolveEnd=>{
         const timer=setTimeout(resolveEnd,duration);
