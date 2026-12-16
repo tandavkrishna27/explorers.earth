@@ -206,6 +206,9 @@ BEGIN
     RETURNING * INTO STRICT target;
     IF category_name='places' THEN
       INSERT INTO public.place_collection_details(collection_id,account_id,location_snapshot) VALUES(subject,owner_id,'{}');
+      -- Run the location guard before returning to the restricted caller.
+      SET CONSTRAINTS public.place_collection_details_guard IMMEDIATE;
+      SET CONSTRAINTS public.place_collection_details_guard DEFERRED;
     ELSIF category_name='guides' THEN
       INSERT INTO public.guide_collection_details(collection_id,account_id) VALUES(subject,owner_id);
     END IF;
