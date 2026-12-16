@@ -789,6 +789,7 @@ const Home = memo(() => {
           </div>
 
           <ReviewContent handle={canonicalHandle} />
+      {import.meta.env.VITE_PHASE1_SAVED === "true" && <a className="inline-block min-h-11 py-3 underline" href="/recommendations/saved">Saved</a>}
 
           {/* Enhanced Profile Card */}
           {account?.Account_Name && (

@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../../../PublicHome/components/PublicCategoryThemeContext";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -11,6 +12,7 @@ import DialogPanel from "../../../../components/ui/DialogPanel";
 import { keyboardActivation } from "../../../../utils/keyboardActivation";
 
 interface AppDetailModalProps {
+  collectionId?: string;
   app: RecommendedApp | null;
   open: boolean;
   onClose: () => void;
@@ -18,7 +20,7 @@ interface AppDetailModalProps {
 
 const FALLBACK_LOGO = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100' viewBox='0 0 100 100'><rect width='100' height='100' fill='%23171e2e'/></svg>`;
 
-const AppDetailModal = ({ app, open, onClose }: AppDetailModalProps) => {
+const AppDetailModal = ({ collectionId, app, open, onClose }: AppDetailModalProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const { isOpen: isMediaOpen, currentIndex, openViewer, closeViewer } = useMediaViewer();
   const [_screenshotIdx, _setScreenshotIdx] = useState(0);
@@ -180,6 +182,8 @@ const AppDetailModal = ({ app, open, onClose }: AppDetailModalProps) => {
                   {/* Title */}
                   <div className="flex-1 pt-16 min-w-0">
                     <h2 className="text-xl font-bold text-[color:var(--category-text,#fff)] mt-1 leading-tight">{app.title}</h2>
+                    <SaveAction kind="entity" id={app.documentId} />
+                    <SaveAction kind="recommendation" id={app.documentId} collectionId={collectionId ?? app.app_list?.documentId} />
                     {app.developer && (
                       <p className="text-sm text-[color:var(--category-muted,rgba(255,255,255,0.4))] mt-0.5">{app.developer}</p>
                     )}

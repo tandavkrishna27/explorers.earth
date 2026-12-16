@@ -43,6 +43,11 @@ describe("Music surface authorization policy", () => {
     expect(decisionForRoute({...route,classification:'tombstone'})).toBe('tombstone');
   });
   it.each([
+    ["phase1Saved", "GET", "/api/explorers/v1/viewer/saved", "explorers-saved"],
+    ["phase1Saved", "PUT", "/api/explorers/v1/viewer/saved/:targetId", "explorers-saved"],
+    ["phase1Saved", "DELETE", "/api/explorers/v1/viewer/saved/:targetId", "explorers-saved"],
+    ["phase1Saved", "POST", "/api/explorers/v1/copies", "explorers-owner"],
+    ["phase1Saved", "PUT", "/api/explorers/v1/copies/:draftId", "explorers-owner"],
     ["phase1Connections", "GET", "/api/explorers/v1/targets/:id/connections", "explorers-owner"],
     ["phase1Connections", "GET", "/api/explorers/v1/recommendations/:id/connections", "explorers-owner"],
     ["phase1Connections", "GET", "/api/explorers/v1/collections/:id/connections", "explorers-owner"],
@@ -82,7 +87,7 @@ describe("Music surface authorization policy", () => {
     const route = { source: `tunes/server/routes/${file}.ts`, method, path, classification: "private" };
     expect(decisionForRoute(route)).toBe(decision);
     expect(decisionForRoute({ ...route, source: "legacy.ts" })).toBe("tombstone");
-    expect(decisionForRoute({ ...route, method: "PUT" })).toBe("tombstone");
+    expect(decisionForRoute({ ...route, method: file === "phase1Saved" ? "OPTIONS" : "PUT" })).toBe("tombstone");
     expect(decisionForRoute({ ...route, path: `${path}/admin` })).toBe("tombstone");
     expect(decisionForRoute({ ...route, classification: "tombstone" })).toBe("tombstone");
   });

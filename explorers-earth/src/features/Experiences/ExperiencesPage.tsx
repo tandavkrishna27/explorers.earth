@@ -1,3 +1,4 @@
+import { SaveAction } from "../Saved/SaveAction";
 import { useEffect, useState } from "react";
 import useAuthStore from "../../store/store";
 import { request } from "../Phase1/shareEntry";
@@ -31,6 +32,7 @@ function Workspace() {
         {data.items.length > 0 && <ul className="divide-y max-h-64 overflow-auto">
           {data.items.map(item => <li key={item.listId + item.recommendationId} className="py-2 break-words">
             <strong>{item.title}</strong> · {data.lists.find(list => list.id === item.listId)?.title}
+            <SaveAction kind="recommendation" id={item.recommendationId} collectionId={item.listId} />
             {item.selfGuided && <p>Self-guided</p>}
             {item.placeTitle && <p>Recommendation place · {item.placeTitle}</p>}
             {(item.suggestedProvider || item.providerSuggestion) &&

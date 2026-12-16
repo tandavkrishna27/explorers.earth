@@ -1,3 +1,4 @@
+import {compactCollection} from "../repositories/collectionPositions";
 import { randomUUID } from "node:crypto";
 import type { Express } from "express";
 import type { Pool, PoolClient } from "pg";
@@ -79,10 +80,9 @@ async function detach(client:PoolClient, list:Policy, edge:Connection) {
   const args=[list.parentId,edge.parentId];
   const pins=await client.query("DELETE FROM category_recommendation_pins WHERE collection_id=$1 AND recommendation_id=$2",args);
   if (pins.rowCount) await client.query("UPDATE account_category_pin_state SET revision=revision+1 WHERE account_id=$1 AND category=$2",[list.ownerId,list.category]);
-  const deleted=await client.query("DELETE FROM collection_items WHERE collection_id=$1 AND recommendation_id=$2 RETURNING display_order",args);
+  const deleted=await client.query("DELETE FROM collection_items WHERE collection_id=$1 AND recommendation_id=$2",args);
   if (!deleted.rowCount) throw new CommandError("CONFLICT");
-  await client.query("UPDATE collection_items SET display_order=display_order-1 WHERE collection_id=$1 AND display_order>$2",
-    [list.parentId,deleted.rows[0].display_order]);
+  await compactCollection(client,list.parentId);
   await client.query("UPDATE recommendations SET revision=revision+1,updated_at=now() WHERE id=$1",[edge.parentId]);
 }
 

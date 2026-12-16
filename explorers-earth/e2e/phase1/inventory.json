@@ -1,4 +1,6 @@
 [
+  {"id":"G03","stage":"M3","spec":"evidence.spec.ts","variant":"discover renamed lists and remove private pins","project":"chromium","fixture":"owner"},
+  {"id":"G07","stage":"M3","spec":"evidence.spec.ts","variant":"recheck ordered movie images after visibility changes","project":"chromium","fixture":"owner"},
   {"id":"E01","stage":"M4","spec":"journeys-host.spec.ts","variant":"recommend privately and recover the same draft","project":"chromium","fixture":"owner"},
   {"id":"E02","stage":"M4","spec":"journeys-host.spec.ts","variant":"aliases and unassigned provider suggestions","project":"chromium","fixture":"owner"},
   {"id":"E03","stage":"M4","spec":"journeys-host.spec.ts","variant":"host defaults exclude originals","project":"chromium","fixture":"owner"},
@@ -8,6 +10,9 @@
   {"id":"R03","stage":"M3","spec":"journeys-content.spec.ts","variant":"independent authors and lists","project":"chromium","fixture":"owner"},
   {"id":"R04","stage":"M3","spec":"journeys-content.spec.ts","variant":"create a place with references and dishes","project":"chromium","fixture":"owner"},
   {"id":"R05","stage":"M3","spec":"journeys-content.spec.ts","variant":"navigate one hop with explicit membership","project":"chromium","fixture":"owner"},
+  {"id":"R06","stage":"M3","spec":"journeys-saved.spec.ts","variant":"save a book with selected tips and live collections","project":"chromium","fixture":"owner"},
+  {"id":"R07","stage":"M3","spec":"journeys-saved.spec.ts","variant":"highlight two dishes on one restaurant","project":"chromium","fixture":"owner"},
+  {"id":"R08","stage":"M3","spec":"journeys-saved.spec.ts","variant":"preserve private notes and recheck copied links","project":"chromium","fixture":"owner"},
   {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"apps keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},
   {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"products keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},
   {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"people keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},

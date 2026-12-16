@@ -1,3 +1,4 @@
+import { SaveAction } from "../../Saved/SaveAction";
 import { memo, useState, useRef, useMemo, useEffect, type CSSProperties } from "react";
 import { withGoogleMapsProvider } from "../../../components/GoogleMapsProvider";
 import { usePublicCategoryThemeStyles } from "./PublicCategoryThemeContext";
@@ -1614,6 +1615,7 @@ const PublicHome = memo(() => {
                         <h2 className="text-2xl font-black text-[var(--category-text,#FFFFFF)] leading-tight">
                           {selectedCityName}
                         </h2>
+                        {selectedCity?.documentId && <SaveAction kind="collection" id={selectedCity.documentId} />}
                         <p className="text-xs text-[var(--category-muted,rgba(255,255,255,0.5))] leading-relaxed mt-1">
                           {locationNote || "Explore my curated recommendations."}
                         </p>
@@ -1857,6 +1859,7 @@ const PublicHome = memo(() => {
                       >
                         <PlaceOverview
                           placeId={isExpanded.documentId}
+                          collectionId={selectedCity?.documentId}
                           publicPlace={expandedPlace as Record<string, unknown>}
                           parentListThumbnail={selectedCity?.List_Name_Details?.thumbnail}
                           onClose={() =>
@@ -1874,6 +1877,7 @@ const PublicHome = memo(() => {
                 <ProductDetailModal
                   open={!!selectedProduct}
                   product={selectedProduct}
+                  collectionId={selectedProduct?._listId}
                   onClose={() => setProductSelection(null)}
                 />
 
@@ -1881,6 +1885,7 @@ const PublicHome = memo(() => {
                 <PersonDetailModal
                   open={!!selectedPerson}
                   person={selectedPerson}
+                  collectionId={selectedPerson?._listId}
                   onClose={() => setPersonSelection(null)}
                 />
               </>

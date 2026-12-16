@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../../../PublicHome/components/PublicCategoryThemeContext";
 import { useState, useCallback, useEffect } from "react";
 import { useParams, Link, useOutletContext, useLocation } from "react-router-dom";
@@ -119,6 +120,7 @@ const PublicAppList = () => {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h1 className="text-xl md:text-2xl font-poppins font-bold text-[color:var(--category-text,#fff)] mb-1">{list.List_Name}</h1>
+              <SaveAction kind="collection" id={list.documentId} />
                 {list.list_description && (
                   <p className="text-[color:var(--category-muted,#9ca3af)] font-poppins text-xs md:text-sm mt-1 max-w-xl">{list.list_description}</p>
                 )}
@@ -169,7 +171,7 @@ const PublicAppList = () => {
           <PublicScrollContinuation {...page} label="apps" className="mt-6" />
         </div>
 
-        <AppDetailModal
+        <AppDetailModal collectionId={list?.documentId}
           open={!!selectedApp}
           app={selectedApp}
           onClose={() => setSelectedApp(null)}

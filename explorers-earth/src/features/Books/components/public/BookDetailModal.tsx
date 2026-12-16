@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../../../PublicHome/components/PublicCategoryThemeContext";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -12,6 +13,7 @@ import DialogPanel from "../../../../components/ui/DialogPanel";
 import { keyboardActivation } from "../../../../utils/keyboardActivation";
 
 interface BookDetailModalProps {
+  collectionId?: string;
   book: RecommendedBook | null;
   open: boolean;
   onClose: () => void;
@@ -20,7 +22,7 @@ interface BookDetailModalProps {
 
 const FALLBACK = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='%23171e2e'/></svg>`;
 
-const BookDetailModal = ({ book, open, onClose, onTrackClick }: BookDetailModalProps) => {
+const BookDetailModal = ({ collectionId, book, open, onClose, onTrackClick }: BookDetailModalProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const { isOpen: isMediaOpen, currentIndex, openViewer, closeViewer } = useMediaViewer();
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -203,6 +205,8 @@ const BookDetailModal = ({ book, open, onClose, onTrackClick }: BookDetailModalP
                   {/* Title info */}
                   <div className="flex-1 pt-28 min-w-0">
                     <h2 className="text-xl font-bold text-[color:var(--category-text,#fff)] mt-1 leading-tight">{book.title}</h2>
+                    <SaveAction kind="entity" id={book.documentId} />
+                    <SaveAction kind="recommendation" id={book.documentId} collectionId={collectionId ?? book.book_list?.documentId} />
                     {book.subtitle && (
                       <p className="text-sm text-[color:var(--category-muted,rgba(255,255,255,0.5))] mt-0.5 leading-tight">{book.subtitle}</p>
                     )}

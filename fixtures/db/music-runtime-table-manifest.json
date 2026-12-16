@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0085_phase1_connections",
+    "expectedId": "0086_phase1_saved",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -88,7 +88,8 @@
       "0082_phase1_subjects.sql",
       "0083_phase1_catalog.sql",
       "0084_phase1_recommend.sql",
-      "0085_phase1_connections.sql"
+      "0085_phase1_connections.sql",
+      "0086_phase1_saved.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -424,6 +425,18 @@
       "lifecycle": "strip-on-deletion"
     },
     {
+      "name": "copied_entries",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "copy_sources",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
       "name": "creator_accounts",
       "managedBy": "drizzle",
       "family": "profile",
@@ -746,6 +759,30 @@
       "managedBy": "drizzle",
       "family": "user-content",
       "lifecycle": "strip-on-deletion"
+    },
+    {
+      "name": "saved",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "saved_dishes",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "saved_source_paths",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "saved_sources",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
     },
     {
       "name": "seo_settings",

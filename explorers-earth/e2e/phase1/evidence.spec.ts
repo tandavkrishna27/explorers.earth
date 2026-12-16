@@ -234,3 +234,94 @@ test('[G05] profile appearance and category visibility', async ({session, owner}
   await update('Hidden bookshelf',{preset:'sunset-glow',recommendations:{layout:'shelves',categoryOrder:['apps','books']}},false);
   await update(initial.displayName,initial.themeSettings,true);
 });
+
+async function filmFixture(ctx:BrowserContext,list:List) {
+  const resolved=await command(ctx.request,'post','/entities/resolve',{category:'movies',kind:'manual',details:{title:'Silver light'}});
+  const result=await command(ctx.request,'post','/recommendations',{category:'movies',collectionId:list.id,
+    entityId:(await resolved.json()).entity.id,expectedCollectionRevision:list.revision,publicationState:'published'});
+  expect(result.status()).toBe(201);
+  return (await result.json()).recommendation;
+}
+
+async function changeList(ctx:BrowserContext,id:string,changes:object) {
+  const path='/collections/'+id;
+  const current=await ctx.request.get(base+path+'/editable?status=active');
+  const result=await command(ctx.request,'patch',path,{expectedRevision:(await current.json()).collection.revision,...changes});
+  expect(result.status()).toBe(200);
+}
+
+test('[G03] discover renamed lists and remove private pins',async({session,owner})=>{
+  const ctx=await session('owner'), guest=await session('guest');
+  const list=await publish(ctx,'movies'), film=await filmFixture(ctx,list);
+  const pins='/categories/movies/top-picks';
+  const page=await (await ctx.request.get(base+pins)).json();
+  const pin=await command(ctx.request,'put',pins,{expectedCategoryRevision:page.snapshot,expectedPinRevision:page.pinRevision,
+    orderedPins:[{collectionId:list.id,recommendationId:film.id}]});
+  expect(pin.status()).toBe(200);
+  const path=base+'/profiles/'+owner.handle+'/recommendations/movies';
+  async function check(visible:boolean) {
+    const result=await guest.request.get(path);
+    expect(result.status()).toBe(200);
+    const data=await result.json();
+    expect(data.movieLists.some((item:List)=>item.slug===list.slug)).toBe(visible);
+    expect(JSON.stringify(data.topPicks).includes(film.id)).toBe(visible);
+    for(const slug of [list.slug,previous]) {
+      const answer=await guest.request.get(path+'/'+slug);
+      expect(answer.status()).toBe(visible?200:404);
+      expect((await answer.text()).includes(film.id)).toBe(visible);
+    }
+  }
+  await check(true);
+  await changeList(ctx,list.id,{visibility:'private'});
+  await check(false);
+  await changeList(ctx,list.id,{visibility:'public'});
+  await check(true);
+  await changeList(ctx,list.id,{publicationState:'draft',visibility:'private'});
+  await check(false);
+  await checkRoute(guest,'guest',owner.handle,list,'previous',{denied:true});
+});
+
+test('[G07] recheck ordered movie images after visibility changes',async({session,owner})=>{
+  const ctx=await session('owner'),guest=await session('guest');
+  const list=await publish(ctx,'movies'), film=await filmFixture(ctx,list);
+  const page=await ctx.newPage();
+  const upload=(data:Buffer,type='image/png')=>ctx.request.post(base+'/media',{headers:{
+    Origin:origin,'Content-Type':type,'X-Media-Purpose':'recommendation','X-File-Name':'test.png'},data});
+  const bad=await upload(Buffer.from('invalid'),'text/plain');
+  expect(bad.status()).toBe(422);
+  expect(await bad.text()).toContain('JPEG');
+  const oversized=await upload(Buffer.alloc(5242881));
+  expect(oversized.status()).toBe(422);
+  expect(await oversized.text()).toContain('5 MB');
+  const ids:string[]=[];
+  for(const color of ['green','blue','orange']) {
+    await page.setContent('<body style="background:'+color+'"></body>');
+    const bytes=await page.screenshot({clip:{x:0,y:0,width:32,height:32}});
+    const response=await upload(bytes);
+    expect(response.status()).toBe(201);
+    ids.push((await response.json()).media.id);
+  }
+  const path=base+'/profiles/'+owner.handle+'/recommendations/movies/'+list.slug;
+  const media=(id:string)=>guest.request.get(base+'/media/'+id+'/content');
+  const attach=async(mediaIds:string[])=>{
+    const result=await command(ctx.request,'patch','/recommendations/'+film.id,{expectedRevision:film.revision,mediaIds});
+    expect(result.status()).toBe(200);
+    film.revision=(await result.json()).recommendation.revision;
+    const data=await (await guest.request.get(path)).json();
+    expect(data.movieLists[0].recommended_movies[0].Media.map((m:{documentId:string})=>m.documentId)).toEqual(mediaIds);
+    for(const id of ids) expect((await media(id)).status()).toBe(mediaIds.includes(id)?200:404);
+  };
+  const [a,b,c]=ids;
+  const invalid=await command(ctx.request,'patch','/recommendations/'+film.id,{expectedRevision:film.revision,mediaIds:[a,a]});
+  expect(invalid.ok()).toBe(false);
+  await attach([a,b]);
+  await attach([b,a]);
+  await attach([c,a]);
+  await attach([c]);
+  await changeList(ctx,list.id,{visibility:'private'});
+  expect((await media(c)).status()).toBe(404);
+  expect((await guest.request.get(path)).status()).toBe(404);
+  await changeList(ctx,list.id,{visibility:'public'});
+  expect((await media(c)).status()).toBe(200);
+  await attach([]);
+});

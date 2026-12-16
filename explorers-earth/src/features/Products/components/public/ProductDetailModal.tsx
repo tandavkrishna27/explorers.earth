@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../../../PublicHome/components/PublicCategoryThemeContext";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -13,6 +14,7 @@ import { keyboardActivation } from "../../../../utils/keyboardActivation";
 import { whereToBuy } from "../../../../../../tunes/shared/explorersProductContract";
 
 interface ProductDetailModalProps {
+  collectionId?: string;
   product: RecommendedProduct | null;
   open: boolean;
   onClose: () => void;
@@ -20,7 +22,7 @@ interface ProductDetailModalProps {
 
 const FALLBACK_IMAGE = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300' viewBox='0 0 300 300'><rect width='300' height='300' fill='%23171e2e'/></svg>`;
 
-const ProductDetailModal = ({ product, open, onClose }: ProductDetailModalProps) => {
+const ProductDetailModal = ({ collectionId, product, open, onClose }: ProductDetailModalProps) => {
   const formatMoney = useFormatMoney();
   const categoryStyles = usePublicCategoryThemeStyles();
   const { isOpen: isMediaOpen, currentIndex, openViewer, closeViewer } = useMediaViewer();
@@ -169,6 +171,8 @@ const ProductDetailModal = ({ product, open, onClose }: ProductDetailModalProps)
                   {/* Title and Brand */}
                   <div className="flex-1 pt-16 min-w-0">
                     <h2 className="text-xl font-bold text-[color:var(--category-text,#fff)] mt-1 leading-tight">{product.title}</h2>
+                    <SaveAction kind="entity" id={product.documentId} />
+                    <SaveAction kind="recommendation" id={product.documentId} collectionId={collectionId ?? product.product_list?.documentId} />
                     {product.brand && (
                       <p className="text-sm text-[color:var(--category-muted,rgba(255,255,255,0.4))] mt-0.5">{product.brand}</p>
                     )}

@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../PublicCategoryThemeContext";
 import { FC, memo, useState, useRef, useEffect, type CSSProperties } from "react";
 import CrossIcon from "../../../../assets/icons/CrossIcon";
@@ -19,6 +20,7 @@ import DialogPanel from "../../../../components/ui/DialogPanel";
 
 interface PlaceOverviewProps {
   placeId: string | null;
+  collectionId?: string;
   onClose: () => void;
   mobile?: string;
   placeLink?: string;
@@ -38,7 +40,7 @@ const placePhotoCandidates = (place: any): unknown[] => [
 ];
 
 const PlaceOverview: FC<PlaceOverviewProps> = memo(
-  ({ placeId, onClose, isPublicProfile = false, scrollLockOwner = "self", publicPlace, parentListThumbnail }) => {
+  ({ collectionId, placeId, onClose, isPublicProfile = false, scrollLockOwner = "self", publicPlace, parentListThumbnail }) => {
     const categoryStyles = usePublicCategoryThemeStyles();
     const [activeTab, setActiveTab] = useState("Overview");
 
@@ -117,7 +119,10 @@ const PlaceOverview: FC<PlaceOverviewProps> = memo(
     // tabs with data
     const tabs = {
       Overview: (
+        <>
+        {placeId && collectionId && <SaveAction kind="recommendation" id={placeId} collectionId={collectionId} />}
         <Overview fetchedPlace={fetchedPlace} onTabChange={handleTabChange} isPublicCategory={isPublicProfile && Boolean(categoryStyles)} />
+        </>
       ),
       Media: <MediaGallery Media={fetchedPlace?.media_details?.imageDetails} />,
       Address: !isPersonType ? (

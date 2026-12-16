@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { InvitationDecision } from "../features/Phase1/InvitationDecision";
 import { Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
@@ -14,12 +15,15 @@ import ProtectedRoute from "../components/ProtectedRoute";
 // Import NotFound page
 import NotFound from "../pages/NotFound";
 
+const SavedPage = lazy(() => import("../features/Saved/SavedPage"));
+
 const AppRoutes = () => {
   usePageTracking();
 
   return (
     <Suspense fallback={<RouteFallback />}>
     <Routes>
+      {import.meta.env.VITE_PHASE1_SAVED === "true" && <Route path="/recommendations/saved" element={<SavedPage />} />}
       <Route path="/recommendations/access/:id" element={<InvitationDecision />} />
       <Route path="/recommendations/invite" element={<InvitationDecision />} />
       {/* Legacy Redirect Routes (handled before PublicRoutes :username/* matching).

@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../../../PublicHome/components/PublicCategoryThemeContext";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -13,6 +14,7 @@ import { keyboardActivation } from "../../../../utils/keyboardActivation";
 import ProviderRatingChip from "../../../../components/ProviderRatingChip";
 
 interface GameDetailModalProps {
+  collectionId?: string;
   game: RecommendedGame | null;
   open: boolean;
   onClose: () => void;
@@ -20,7 +22,7 @@ interface GameDetailModalProps {
 
 const FALLBACK_COVER = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='%23171e2e'/></svg>`;
 
-const GameDetailModal = ({ game, open, onClose }: GameDetailModalProps) => {
+const GameDetailModal = ({ collectionId, game, open, onClose }: GameDetailModalProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const { isOpen: isMediaOpen, currentIndex, openViewer, closeViewer } = useMediaViewer();
   const [dragStartY, setDragStartY] = useState<number | null>(null);
@@ -190,6 +192,8 @@ const GameDetailModal = ({ game, open, onClose }: GameDetailModalProps) => {
                       )}
                     </div>
                     <h2 className="text-xl font-bold text-[color:var(--category-text,#fff)] mt-1 leading-tight">{game.title}</h2>
+                    <SaveAction kind="entity" id={game.documentId} />
+                    <SaveAction kind="recommendation" id={game.documentId} collectionId={collectionId ?? game.game_list?.documentId} />
                     {game.developer && (
                       <p className="text-xs text-[color:var(--category-muted,rgba(255,255,255,0.4))] mt-0.5">{game.developer}</p>
                     )}

@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { useState, useCallback, useEffect } from "react";
 import { useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
 import { Gamepad2, ArrowLeft, Star } from "lucide-react";
@@ -155,6 +156,7 @@ const PublicGamesList = () => {
             <h1 style={categoryStyles && coverUrl ? { color: '#FFFFFF' } : undefined} className="text-3xl md:text-5xl font-bold text-[color:var(--category-text,#fff)] mb-3 tracking-tight">
               {list.List_Name}
             </h1>
+              <SaveAction kind="collection" id={list.documentId} />
             {list.list_description && (
               <p style={categoryStyles && coverUrl ? { color: 'rgba(255,255,255,.7)' } : undefined} className="text-[color:var(--category-muted,rgba(255,255,255,0.7))] max-w-2xl text-lg">{list.list_description}</p>
             )}
@@ -184,7 +186,7 @@ const PublicGamesList = () => {
           <PublicScrollContinuation {...page} label="games" className="mt-6" />
         </div>
 
-        <GameDetailModal
+        <GameDetailModal collectionId={list?.documentId}
           open={modalState.open}
           game={modalState.game}
           onClose={() => setModalState({ open: false, game: null })}

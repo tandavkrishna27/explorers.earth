@@ -104,6 +104,8 @@ explorers-earth/src/features/Products/*
 explorers-earth/src/features/Profile/*
 !explorers-earth/src/features/PublicHome/
 explorers-earth/src/features/PublicHome/*
+!explorers-earth/src/features/Saved/
+explorers-earth/src/features/Saved/*
 !explorers-earth/src/features/Settings/
 explorers-earth/src/features/Settings/*
 !explorers-earth/src/features/shared/
@@ -995,6 +997,8 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/PublicHome/utils/guideStops.ts
 !explorers-earth/src/features/PublicHome/utils/publicGuidePhotoViewModel.ts
 !explorers-earth/src/features/PublicHome/utils/publicProfileContent.ts
+!explorers-earth/src/features/Saved/SaveAction.tsx
+!explorers-earth/src/features/Saved/SavedPage.tsx
 !explorers-earth/src/features/Settings/Settings.tsx
 !explorers-earth/src/features/Settings/accountDeactivationCoordinator.ts
 !explorers-earth/src/features/Settings/api/mutation.ts
@@ -1287,4 +1291,5 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !tunes/shared/phase1/connections.ts
 !tunes/shared/phase1/identity.ts
 !tunes/shared/phase1/recommendExperience.ts
+!tunes/shared/phase1/saved.ts
 !tunes/shared/phase1/sharing.ts

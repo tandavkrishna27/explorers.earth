@@ -73,6 +73,7 @@ function classificationFor(method: string, path: string, priorClassification: st
     "explorers-proof": "canonical-explorers-proof",
     "explorers-claimant": "canonical-explorers-claimant",
     "explorers-recipient": "canonical-explorers-recipient",
+    "explorers-saved": "canonical-explorers-viewer",
     "explorers-notifications": "canonical-explorers-viewer",
     "explorers-viewer": "canonical-explorers-viewer",
     "explorers-publisher": "canonical-explorers-publisher",
@@ -171,7 +172,7 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
             else if (classification === "canonical-explorers-claimant") policy = path.endsWith("/complete")
               ? "claimant+trusted-origin+one-time-identity-proof" : "claimant+origin-on-mutation";
             else if (classification === "canonical-explorers-recipient") policy = "recipient-proof-or-grant-or-target-owner+origin";
-            else if (classification === "canonical-explorers-viewer") policy = path.startsWith("/api/explorers/v1/viewer/notifications")
+            else if (classification === "canonical-explorers-viewer") policy = (path.startsWith("/api/explorers/v1/viewer/notifications") || path.startsWith("/api/explorers/v1/viewer/saved"))
               ? "own-login+live-target-access+origin-on-mutation" : "own-session+lifecycle-state-only";
             else if (classification === "canonical-explorers-publisher") policy = "active-session+trusted-origin+explicit-intent+claim-check";
             else if (classification === "canonical-explorers-owner") policy = "better-auth-session+google-provider+active-initial-account-binding";

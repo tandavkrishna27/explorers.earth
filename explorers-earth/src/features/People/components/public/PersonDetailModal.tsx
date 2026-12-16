@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../../../PublicHome/components/PublicCategoryThemeContext";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -13,6 +14,7 @@ import DialogPanel from "../../../../components/ui/DialogPanel";
 import { keyboardActivation } from "../../../../utils/keyboardActivation";
 
 interface PersonDetailModalProps {
+  collectionId?: string;
   person: RecommendedPerson | null;
   open: boolean;
   onClose: () => void;
@@ -20,7 +22,7 @@ interface PersonDetailModalProps {
 
 const FALLBACK_IMAGE = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300' viewBox='0 0 300 300'><rect width='300' height='300' fill='%23171e2e'/></svg>`;
 
-const PersonDetailModal = ({ person, open, onClose }: PersonDetailModalProps) => {
+const PersonDetailModal = ({ collectionId, person, open, onClose }: PersonDetailModalProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const { isOpen: isMediaOpen, currentIndex, openViewer, closeViewer } = useMediaViewer();
   const [dragStartY, setDragStartY] = useState<number | null>(null);
@@ -175,6 +177,8 @@ const PersonDetailModal = ({ person, open, onClose }: PersonDetailModalProps) =>
                   <div className="flex-1 pt-16 min-w-0 pb-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h2 className="text-xl font-bold text-[color:var(--category-text,#fff)] leading-tight">{person.full_name}</h2>
+                    <SaveAction kind="entity" id={person.documentId} />
+                    <SaveAction kind="recommendation" id={person.documentId} collectionId={collectionId ?? person.person_list?.documentId} />
                       {person.platform && (
                         <PlatformIcon platform={person.platform} size={16} className="flex-shrink-0" />
                       )}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { LayoutDashboard, LogOut, UserRound } from "lucide-react";
+import { Bookmark, LayoutDashboard, LogOut, UserRound } from "lucide-react";
 import { useLogout } from "../../hooks/useLogout";
 import { authClient } from "../../lib/authClient";
 import { useSessionBootstrap } from "../../lib/sessionBootstrap";
@@ -45,6 +45,9 @@ function AccountMenu() {
       <Link to="/home" className="flex min-h-11 items-center gap-3 rounded-lg px-3 hover:bg-white/10">
         <LayoutDashboard aria-hidden="true" size={17} /> {t("visitor.dashboard", "Dashboard")}
       </Link>
+      {import.meta.env.VITE_PHASE1_SAVED === "true" && <Link to="/recommendations/saved" className="flex min-h-11 items-center gap-3 rounded-lg px-3 hover:bg-white/10">
+        <Bookmark aria-hidden="true" size={17} /> Saved
+      </Link>}
       <button type="button" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 hover:bg-white/10" onClick={() => void logout()}>
         <LogOut aria-hidden="true" size={17} /> {t("visitor.signOut", "Sign out")}
       </button>

@@ -75,6 +75,13 @@ const revisionTriggers = Object.freeze([
 export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({"table":"experience_entity_details","name":"phase1_experience_identity","enabled":"O","type":23}),
   Object.freeze({"table":"connected_items","name":"check_connected_item","enabled":"O","type":7}),
+  Object.freeze({"table":"collection_items","name":"lock_copy_member","enabled":"O","type":23}),
+  Object.freeze({"table":"collection_items","name":"order_copy_member","enabled":"O","type":21}),
+  Object.freeze({"table":"copied_entries","name":"guard_copy_entry","enabled":"O","type":23}),
+  Object.freeze({"table":"copied_entries","name":"lock_copy_reference","enabled":"O","type":23}),
+  Object.freeze({"table":"copied_entries","name":"order_copy_reference","enabled":"O","type":21}),
+  Object.freeze({"table":"copy_sources","name":"guard_copy_source","enabled":"O","type":23}),
+  Object.freeze({"table":"saved","name":"phase1_detach_saved","enabled":"O","type":19}),
   Object.freeze({"table":"place_menu_items","name":"check_place_menu_item","enabled":"O","type":7}),
   Object.freeze({"table":"experience_media","name":"experience_asset_guard","enabled":"O","type":23}),
   Object.freeze({"table":"media_assets","name":"experience_asset_reverse","enabled":"O","type":19}),

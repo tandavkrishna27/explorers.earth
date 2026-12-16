@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { useState, useCallback, useEffect } from "react";
 import { useParams, useOutletContext, useLocation } from "react-router-dom";
 import { ArrowLeft, Star } from "lucide-react";
@@ -117,6 +118,7 @@ const PublicBookList = () => {
             {/* Header */}
             <div className="mb-6">
               <h1 className="text-2xl md:text-3xl font-bold text-[color:var(--category-text,#fff)]">{rawList.List_Name}</h1>
+              <SaveAction kind="collection" id={rawList.documentId} />
               {rawList.list_description && (
                 <p className="text-[color:var(--category-muted,rgba(255,255,255,0.5))] text-sm mt-1">{rawList.list_description}</p>
               )}
@@ -165,7 +167,7 @@ const PublicBookList = () => {
         <PublicScrollContinuation {...page} label="books" className="mt-6" />
       </div>
 
-      <BookDetailModal onTrackClick={analytics.trackClick}
+      <BookDetailModal collectionId={rawList?.documentId} onTrackClick={analytics.trackClick}
         book={modalState.book}
         open={modalState.open}
         onClose={() => setModalState({ open: false, book: null })}

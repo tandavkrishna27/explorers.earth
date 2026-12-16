@@ -26,6 +26,7 @@ const sharedContractEntryPoints = [
   "tunes/shared/phase1/catalog.ts",
   "tunes/shared/phase1/recommendExperience.ts",
   "tunes/shared/phase1/connections.ts",
+  "tunes/shared/phase1/saved.ts",
   "tunes/shared/explorersContract.ts",
   "tunes/shared/explorersOwnerContentContract.ts",
   "tunes/shared/explorersSearchContract.ts",

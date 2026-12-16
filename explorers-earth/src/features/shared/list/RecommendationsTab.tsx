@@ -1,3 +1,4 @@
+import { SaveAction } from "../../Saved/SaveAction";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -64,6 +65,7 @@ export default function RecommendationsTab({ adapter, active, selectedId }: { ad
   };
   return (
     <div className="grid gap-2 pt-3">
+      {!sample && adapter.list && <SaveAction kind="collection" id={adapter.list.id} />}
       <ReorderableList controls="keyboard" axis="y" items={order} getKey={(i) => i.id} getLabel={(i) => i.title} onReorder={(next) => void save(next)}
         ariaLabel={t("dashboard.wp3b.items", "Items")} className="grid gap-2" itemClassName="rounded-xl border border-dashboard-border bg-dashboard-sidebar text-dashboard"
         renderItem={(item) => (
@@ -82,6 +84,7 @@ export default function RecommendationsTab({ adapter, active, selectedId }: { ad
               onClick={() => setMenu(menu === item.id ? null : item.id)} className="h-11 w-11 rounded-lg">⋯</button>
             {menu === item.id && (
               <div role="menu" className="absolute right-2 top-12 z-10 grid min-w-[160px] rounded-xl border border-dashboard-border bg-dashboard-sidebar p-1 text-sm text-dashboard shadow-lg">
+                <SaveAction kind="recommendation" id={item.id} collectionId={adapter.list?.id} />
                 <button role="menuitem" type="button" onClick={() => navigate(adapter.editPath(item.id))} className="rounded px-3 py-2 text-left hover:bg-white/5">{t("dashboard.wp3b.edit", "Edit")}</button>
                 <button role="menuitem" type="button" onClick={() => void remove(item.id)} className="rounded px-3 py-2 text-left text-dashboard-danger hover:bg-dashboard-muted">{t("dashboard.wp3b.remove", "Remove from list")}</button>
               </div>

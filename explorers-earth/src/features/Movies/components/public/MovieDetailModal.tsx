@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { usePublicCategoryThemeStyles } from "../../../PublicHome/components/PublicCategoryThemeContext";
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -12,6 +13,7 @@ import DialogPanel from "../../../../components/ui/DialogPanel";
 import { keyboardActivation } from "../../../../utils/keyboardActivation";
 
 interface MovieDetailModalProps {
+  collectionId?: string;
   movie: RecommendedMovie | null;
   open: boolean;
   onClose: () => void;
@@ -19,7 +21,7 @@ interface MovieDetailModalProps {
 
 const FALLBACK_POSTER = `data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='450' viewBox='0 0 300 450'><rect width='300' height='450' fill='%23171e2e'/></svg>`;
 
-const MovieDetailModal = ({ movie, open, onClose }: MovieDetailModalProps) => {
+const MovieDetailModal = ({ collectionId, movie, open, onClose }: MovieDetailModalProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const { isOpen: isMediaOpen, currentIndex, openViewer, closeViewer } = useMediaViewer();
   const [photoIndex, setPhotoIndex] = useState(0);
@@ -229,6 +231,8 @@ const MovieDetailModal = ({ movie, open, onClose }: MovieDetailModalProps) => {
                       )}
                     </div>
                     <h2 className="text-xl font-bold text-[color:var(--category-text,#fff)] mt-1 leading-tight">{movie.title}</h2>
+                    <SaveAction kind="entity" id={movie.documentId} />
+                    <SaveAction kind="recommendation" id={movie.documentId} collectionId={collectionId ?? movie.movie_list?.documentId} />
                     {movie.original_title && movie.original_title !== movie.title && (
                       <p className="text-xs text-[color:var(--category-muted,rgba(255,255,255,0.4))] mt-0.5">{movie.original_title}</p>
                     )}

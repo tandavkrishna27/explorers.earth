@@ -1,3 +1,4 @@
+import { SaveAction } from "../../Saved/SaveAction";
 import { convertPublicGuideSection } from "../utils/publicGuidePhotoViewModel";
 import { memo, useState, useMemo, useEffect, useRef, useCallback, type CSSProperties } from "react";
 import { useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
@@ -794,6 +795,7 @@ const PublicGuideDetailPage = memo(() => {
                     }}>
                       {guide.Title}
                     </h1>
+                    <SaveAction kind="collection" id={guide.documentId} />
                     {/* Total Days Badge - Immediately Right of Title - Smaller */}
                     {guide.Number_Of_Days && (
                       <motion.div

@@ -1,3 +1,4 @@
+import {appendCollectionMember} from "../../repositories/collectionPositions";
 import {applyParentConnections} from "./connectionParent";
 import type { Pool, PoolClient } from "pg";
 import { recommendExperienceCommand, recommendExperienceResult,
@@ -96,9 +97,7 @@ export async function recommendExperience(actor:CommandActor,command:unknown,poo
       const {activityId,targetId} = await createSubject(client,actor,accountId,subject);
       await client.query(`INSERT INTO recommendations(id,account_id,entity_id,category,publication_state,note)
         VALUES ($1,$2,$3,'experiences','draft',$4)`,[actionId,accountId,activityId,noteFromText(note)]);
-      await client.query(`INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order)
-        SELECT $1,$2,$3,'experiences',coalesce(max(display_order)+1,0) FROM collection_items WHERE collection_id=$1`,
-      [listId,actionId,accountId]);
+      await appendCollectionMember(client,listId,actionId,accountId,"experiences");
       await writeSubject(client,accountId,actionId,activityId,targetId,listId);
       await client.query("SELECT public.phase1_recommend_context($1,$2,$3,$4,$5,$6)",
         [accountId,actionId,place ?? null,provider ?? null,sourceUrl ?? null,selfGuided ?? null]);

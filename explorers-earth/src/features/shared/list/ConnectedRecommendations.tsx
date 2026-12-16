@@ -1,3 +1,4 @@
+import { SaveAction } from "../../Saved/SaveAction";
 import useAuthStore from "../../../store/store";
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionEdits } from "../../../../../tunes/shared/phase1/connections";
@@ -36,7 +37,7 @@ export function useConnections(scope: string, id?: string, place = false) {
   return {
     patch: connections ? { connections } : {},
     panel: import.meta.env.VITE_PHASE1_CONNECTIONS === "true" && <ConnectedRecommendations key={key} draft={draft} change={next => set({ key, draft: next })}
-      place={place} source={id ? "recommendations/" + id : undefined} />,
+      collectionId={scope} place={place} source={id ? "recommendations/" + id : undefined} />,
   };
 }
 
@@ -51,8 +52,8 @@ function ListDraft({ collectionId }: { collectionId: string }) {
   return <ConnectedRecommendations source={"collections/" + collectionId} list draft={draft} change={change} />;
 }
 
-export function ConnectedRecommendations({ source, place, list, draft, change }: {
-  source?: string; place?: boolean; list?: boolean; draft: Draft; change: (draft: Draft) => void;
+export function ConnectedRecommendations({ collectionId, source, place, list, draft, change }: {
+  collectionId?: string; source?: string; place?: boolean; list?: boolean; draft: Draft; change: (draft: Draft) => void;
 }) {
   const accountId = useAuthStore(state => state.accountId);
   const owns = (edge: Edge) => !!accountId && edge.authorId === accountId;
@@ -140,6 +141,7 @@ export function ConnectedRecommendations({ source, place, list, draft, change }:
   function row(label: string, remove: () => void, key: string, edge?: Edge) {
     return <li key={key} className="flex items-center justify-between gap-2">
       <span className="break-words min-w-0">{label}</span>
+      {!edge && source?.startsWith("recommendations/") && <SaveAction kind="recommendation" id={source.split("/")[1]} collectionId={collectionId} dishId={key} />}
       {edge && owns(edge) && <button type="button" className={control} onClick={() => follow(edge)}>Explore</button>}
       <button className={control} type="button" aria-label={"Unlink " + label} onClick={remove}>Unlink</button>
     </li>;

@@ -49,6 +49,7 @@ export default function PrivateDashboard({ signOut }: { signOut: () => void }) {
         {t("visitor.signedIn", "Signed in as {{name}}", { name: user?.email || user?.displayName || user?.username })}
       </p>
       {pending && <PendingClaim />}
+      {import.meta.env.VITE_PHASE1_SAVED === "true" && <a className="inline-block min-h-11 py-3 underline" href="/recommendations/saved">Saved</a>}
       {restricted || pending ? <p className="mt-8 max-w-lg text-dashboard-muted">
         {pending ? t("visitor.pendingDetail", "Your profile claim is under review. You can continue browsing while you wait.")
           : t("visitor.restrictedDetail", "You can’t publish with this account. Sign out to use another Google account.")}

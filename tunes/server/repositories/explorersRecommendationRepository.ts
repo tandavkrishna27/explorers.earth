@@ -1,3 +1,4 @@
+import {appendCollectionMember,compactCollection} from "./collectionPositions";
 import {applyParentConnections,type ConnectionActor} from "../application/phase1/connectionParent";
 import type {ConnectionEdits} from "../../shared/phase1/connections";
 import {publicAccountGate, publicCollectionGate} from '../publicProfile/publicProfilePolicy';
@@ -363,9 +364,7 @@ export class ExplorersRecommendationRepository {
       if(list.is_sample&&(input.publicationState??'draft')!=='draft')throw sampleRefusal();
       const result=await db.query(`INSERT INTO recommendations(account_id,entity_id,category,user_rating,publication_state,note,is_sample)
         VALUES($1,$2,$3,$4,$5,$6::jsonb,$7) RETURNING *`,[accountId,input.entityId,input.category,input.userRating??null,input.publicationState??'draft',input.note==null?null:JSON.stringify(input.note),input.isSample===true]);
-      await db.query(`INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order)
-        SELECT $1,$2,$3,$4,coalesce(max(display_order)+1,0) FROM collection_items WHERE collection_id=$1`,
-        [input.collectionId,result.rows[0].id,accountId,input.category]);
+      await appendCollectionMember(db,input.collectionId,result.rows[0].id,accountId,input.category);
       await db.query('UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1',[input.collectionId]);
       if(input.displayOverrides!==undefined) await this.replaceOverrides(db,accountId,result.rows[0].id,input.displayOverrides);
       if(input.bookContext!==undefined) await writeBookContext(db,result.rows[0].id,accountId,input.bookContext);
@@ -400,8 +399,7 @@ export class ExplorersRecommendationRepository {
       const active=current.rows.filter(r=>!r.archived_at).map(r=>r.recommendation_id);
       if(ids.length!==active.length||new Set(ids).size!==ids.length||ids.some(value=>!active.includes(value)))
         throw new RecommendationFailure(422,'Order requires exact active member set');
-      // Archived recommendations lose membership in the archive operation, avoiding rank collisions.
-      for(let position=0;position<ids.length;position++) await db.query('UPDATE collection_items SET display_order=$3 WHERE collection_id=$1 AND recommendation_id=$2',[id,ids[position],position]);
+      await compactCollection(db,id,ids);
       const result=await db.query('UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *',[id]);
       return this.collectionRecord(db,result.rows[0]);
     });
@@ -522,13 +520,13 @@ export class ExplorersRecommendationRepository {
       const existing=await db.query('SELECT 1 FROM collection_items WHERE collection_id=$1 AND recommendation_id=$2',[collectionId,recommendationId]);
       if(attached){
         if(existing.rowCount)throw new RecommendationFailure(409,'Membership already exists');
-        await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) SELECT $1,$2,$3,$4,coalesce(max(display_order)+1,0) FROM collection_items WHERE collection_id=$1",[collectionId,recommendationId,accountId,category]);
+        await appendCollectionMember(db,collectionId,recommendationId,accountId,category);
       }else{
         if(!existing.rowCount)throw new RecommendationFailure(404,'Membership unavailable');
         const pins=await db.query("DELETE FROM category_recommendation_pins WHERE account_id=$1 AND category=$4 AND collection_id=$2 AND recommendation_id=$3 RETURNING position",[accountId,collectionId,recommendationId,category]);
         if(pins.rowCount)await db.query("UPDATE account_category_pin_state SET revision=revision+1 WHERE account_id=$1 AND category=$2",[accountId,category]);
         await db.query('DELETE FROM collection_items WHERE collection_id=$1 AND recommendation_id=$2',[collectionId,recommendationId]);
-        await db.query('WITH ranks AS (SELECT recommendation_id,row_number() OVER(ORDER BY display_order,recommendation_id)-1 AS position FROM collection_items WHERE collection_id=$1) UPDATE collection_items ci SET display_order=ranks.position FROM ranks WHERE ci.collection_id=$1 AND ci.recommendation_id=ranks.recommendation_id',[collectionId]);
+        await compactCollection(db,collectionId);
       }
       const list=await db.query('UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *',[collectionId]);
       const row=await db.query('UPDATE recommendations SET revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *',[recommendationId]);

@@ -1,3 +1,4 @@
+import { SaveAction } from "../../../Saved/SaveAction";
 import { useState, useCallback, useEffect } from "react";
 import { useParams, Link, useOutletContext, useLocation } from "react-router-dom";
 import { Users, ArrowLeft } from "lucide-react";
@@ -115,6 +116,7 @@ const PublicPersonList = () => {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h1 className="text-xl md:text-2xl font-poppins font-bold text-[color:var(--category-text,#fff)] mb-1">{list.List_Name}</h1>
+              <SaveAction kind="collection" id={list.documentId} />
                 {list.list_description && (
                   <p className="text-[color:var(--category-muted,#9ca3af)] font-poppins text-xs md:text-sm mt-1 max-w-xl">{list.list_description}</p>
                 )}
@@ -173,7 +175,7 @@ const PublicPersonList = () => {
           <PublicScrollContinuation {...page} label="people" className="mt-6" />
         </div>
 
-        <PersonDetailModal
+        <PersonDetailModal collectionId={list?.documentId}
           open={!!selectedPerson}
           person={selectedPerson}
           onClose={() => setSelectedPerson(null)}

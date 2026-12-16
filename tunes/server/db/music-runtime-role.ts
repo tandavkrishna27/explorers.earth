@@ -36,6 +36,10 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_copy_order()",
+  "phase1_copy_origin()",
+  "phase1_copy_parent()",
+  "phase1_detach_saved()",
   "phase1_check_connection()",
   "phase1_check_subject_coverage()",
   "phase1_experience_asset()",
@@ -123,6 +127,8 @@ const expectedRuntimeTables = [
   "command_receipts",
   "connected_items",
   "content_targets",
+  "copied_entries",
+  "copy_sources",
   "creator_accounts",
   "deletion_feedback",
   "deliveries",
@@ -206,6 +212,10 @@ const expectedRuntimeTables = [
   "recommendations",
   "resource_access",
   "sample_seeding_receipts",
+  "saved",
+  "saved_dishes",
+  "saved_source_paths",
+  "saved_sources",
   "seo_settings",
   "session",
   "share_links",
@@ -357,8 +367,12 @@ const expectedRuntimeFunctions = [
   "phase1_check_subject_coverage()",
   "phase1_claim(text,text,text,uuid,jsonb)",
   "phase1_claim_state(text,text)",
+  "phase1_copy_order()",
+  "phase1_copy_origin()",
+  "phase1_copy_parent()",
   "phase1_create_experience(uuid,uuid,text,jsonb)",
   "phase1_default_policy()",
+  "phase1_detach_saved()",
   "phase1_dispatch(text,jsonb)",
   "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
   "phase1_experience_asset()",
@@ -1113,12 +1127,15 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
+        'lock_copy_member','order_copy_member','guard_copy_entry','lock_copy_reference','order_copy_reference','guard_copy_source','phase1_detach_saved',
         'check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
     "change_events.change_events_immutable",
+    "collection_items.lock_copy_member",
+    "collection_items.order_copy_member",
     "collection_items.phase1_guard_member",
     "collection_items.phase1_live_member",
     "collection_items.phase1_mirror_membership",
@@ -1132,6 +1149,10 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "connected_items.check_connected_item",
     "content_targets.content_targets_default_policy",
     "content_targets.content_targets_immutable",
+    "copied_entries.guard_copy_entry",
+    "copied_entries.lock_copy_reference",
+    "copied_entries.order_copy_reference",
+    "copy_sources.guard_copy_source",
     "creator_accounts.phase1_mirror_parent",
     "entities.phase1_mirror_parent",
     "experience_assignments.experience_provider_reverse",
@@ -1152,6 +1173,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "recommendations.phase1_live_item",
     "recommendations.phase1_mirror_parent",
     "recommendations.phase1_sync_item",
+    "saved.phase1_detach_saved",
   ])) {
     throw new Error("Phase 1 trigger checks failed");
   }
@@ -1281,6 +1303,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       SELECT acl.grantee,acl.is_grantable,
         class.relname=ANY($3::name[]) AND acl.grantee<>class.relowner,
         class.relname='command_receipts' AND acl.privilege_type IN ('SELECT','INSERT')
+          OR (class.relname IN ('copied_entries','copy_sources','saved','saved_dishes','saved_source_paths','saved_sources') AND acl.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE'))
           OR (class.relname IN ('connected_items','place_menu_items') AND acl.privilege_type IN ('SELECT','INSERT','DELETE'))
           OR (class.relname=ANY($6::name[]) AND acl.privilege_type='SELECT')
       FROM pg_class class
@@ -1310,7 +1333,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         OR (grants.grantee=principals.capability_oid AND grants.is_grantable)
         OR (grants.phase1_nonowner AND (NOT grants.runtime_allowed
           OR grants.grantee IS DISTINCT FROM principals.capability_oid))`, [
-    loginRole, capabilityRole, ["command_receipts", "connected_items", "place_menu_items", ...phase1StagedTables, ...subjectReadOnly],
+    loginRole, capabilityRole, ["copied_entries", "copy_sources", "saved", "saved_dishes", "saved_source_paths", "saved_sources", "command_receipts", "connected_items", "place_menu_items", ...phase1StagedTables, ...subjectReadOnly],
     [...phase1RuntimeFunctions, ...phase1OwnerOnlyFunctions], phase1RuntimeFunctions, subjectReadOnly,
   ])).rows[0]?.count ?? "1");
   if (unexpectedSources !== 0) throw new Error("runtime database privilege grant source is unsafe");
