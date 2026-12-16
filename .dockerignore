@@ -656,6 +656,8 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Books/utils/bookHelpers.ts
 !explorers-earth/src/features/Experiences/CatalogSearch.tsx
 !explorers-earth/src/features/Experiences/ExperiencesPage.tsx
+!explorers-earth/src/features/Experiences/HostEditor.tsx
+!explorers-earth/src/features/Experiences/HostPlan.tsx
 !explorers-earth/src/features/Experiences/PlanFields.tsx
 !explorers-earth/src/features/Experiences/Recommend.tsx
 !explorers-earth/src/features/Favorites/api/explorersAdapter.ts
@@ -1289,6 +1291,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !tunes/shared/phase1/catalog.ts
 !tunes/shared/phase1/claims.ts
 !tunes/shared/phase1/connections.ts
+!tunes/shared/phase1/hosting.ts
 !tunes/shared/phase1/identity.ts
 !tunes/shared/phase1/recommendExperience.ts
 !tunes/shared/phase1/saved.ts

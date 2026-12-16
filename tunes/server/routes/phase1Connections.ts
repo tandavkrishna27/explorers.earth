@@ -89,12 +89,13 @@ export async function searchTips(pool:Pool,actor:ConnectionActor,q:string,catalo
   return {items:rows};
 }
 
-export function setupPhase1Connections(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean,catalog=false) {
-  const guard:RequestHandler=(_req,res,next)=>{
+export function setupPhase1Connections(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean,catalog=false,hosting=false) {
+  const gate=(allowed:boolean):RequestHandler=>(_req,res,next)=>{
     res.set("Cache-Control","private, no-store");
-    if(!enabled) return void res.sendStatus(404);
+    if(!allowed) return void res.sendStatus(404);
     next();
   };
+  const guard=gate(enabled);
   const limit=rateLimit({windowMs:60000,limit:60,standardHeaders:"draft-7",legacyHeaders:false});
   const read=(kind:"target"|"collection"|"recommendation"|"search"):RequestHandler=>async(req,res)=>{
     try {
@@ -125,7 +126,7 @@ export function setupPhase1Connections(app:Express,pool:Pool,auth:ExplorersAuth,
       sendActorError(req,res,error);
     }
   };
-  app.get("/api/explorers/v1/connections/search",guard,limit,read("search"));
+  app.get("/api/explorers/v1/connections/search",gate(enabled||hosting),limit,read("search"));
   app.get("/api/explorers/v1/targets/:id/connections",guard,limit,read("target"));
   app.get("/api/explorers/v1/collections/:id/connections",guard,limit,read("collection"));
   app.get("/api/explorers/v1/recommendations/:id/connections",guard,limit,read("recommendation"));

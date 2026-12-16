@@ -83,6 +83,7 @@ describe("Music Compose ownership safety", () => {
       "tunes/shared/phase1/recommendExperience.ts",
       "tunes/shared/phase1/connections.ts",
       "tunes/shared/phase1/saved.ts",
+      "tunes/shared/phase1/hosting.ts",
       "tunes/shared/explorersOwnerContentContract.ts",
       "tunes/shared/explorersSearchContract.ts",
       "tunes/shared/explorersPublicContentContract.ts",

@@ -4,7 +4,7 @@ import pg from "pg";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { contentBodyParser } from "../../application/contentBodyParser";
+import { contentBodyParser, phase1Authoring } from "../../application/contentBodyParser";
 import { createExplorersAuth, resolveExplorersAuthConfig } from "../../auth/betterAuth";
 import { phase1Command } from "../../http/phase1Command";
 import { setupCanonicalTerminator } from "../../middleware/canonicalTerminator";
@@ -21,6 +21,24 @@ it("locks mixed catalogs once in the account maintenance order", async () => {
 });
 
 const path = "/api/explorers/v1/fixture";
+
+it("only admits large offering drafts on create and exact UUID edits",async()=>{
+  const app=express();
+  app.use(contentBodyParser(phase1Authoring));
+  app.use((_req,res)=>{res.sendStatus(204)});
+  setupCanonicalTerminator(app);
+  const path="/api/explorers/v1/offerings", edit=path+"/"+randomUUID();
+  const valid={summary:"a".repeat(65536)}, huge={summary:"a".repeat(1048576)};
+  await request(app).post(path).send(valid).expect(204);
+  await request(app).patch(edit).send(valid).expect(204);
+  await request(app).patch(edit+"/other").send(valid).expect(413);
+  await request(app).patch(path+"/invalid").send(valid).expect(413);
+  await request(app).post(edit).send(valid).expect(413);
+  for(const response of [await request(app).post(path).send(huge),await request(app).patch(edit).send(huge)]) {
+    expect(response.status).toBe(413);
+    expect(response.body.error.code).toBe("RESOURCE_TOO_LARGE");
+  }
+});
 
 describe("command body limits", () => {
   const app = express();

@@ -120,3 +120,149 @@ test("[E06] catalog artwork falls back to family",async({session})=>{
   await expect(cover).toHaveAttribute("data-cover-source","family");
   await expect.poll(()=>cover.evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 });
+
+async function hostEditor(page: import("@playwright/test").Page) {
+  await page.goto("/recommendations");
+  const host = page.getByRole("region", { name: "Hosted by me" });
+  const click = (name: string) => host.getByRole("button", { name, exact: true }).click();
+  const save = async () => {
+    await click("Save draft");
+    await expect(host.getByText("Draft saved")).toBeVisible();
+  };
+  await click("Host");
+  return { host, click, save };
+}
+
+test("[E03] edit shared defaults and reopen the private offering", async ({ session }) => {
+  const ctx = await session("owner");
+  const page = await ctx.newPage();
+  const { host, click, save } = await hostEditor(page);
+  await host.getByLabel("Experience title").fill("Hampta");
+  await expect(host.getByRole("button", { name: "Hampta Pass" })).toBeVisible();
+  await expect(host.getByRole("button", { name: "Hampta course" })).toHaveCount(0);
+  await click("Hampta Pass");
+  await expect(host.getByLabel("Summary")).toHaveValue("Reviewed route");
+  await host.getByLabel("Title", { exact: true }).fill("Sunset crossing");
+  await host.getByLabel("Summary").fill("Our route");
+  await click("Plan");
+  await expect(host.getByLabel("Amount")).toHaveValue("5");
+  await save();
+  await page.reload();
+  await click("Edit Sunset crossing");
+  await expect(host.getByLabel("Summary")).toHaveValue("Our route");
+  const other = await session("other");
+  expect((await (await other.request.get(base + "/offerings")).json()).items).toEqual([]);
+});
+
+test("[E04] resume a timed route with a stop and photo after reordering", async ({ session }) => {
+  const ctx = await session("owner");
+  const page = await ctx.newPage();
+  const { host, click, save } = await hostEditor(page);
+  await click("Start blank");
+  await host.getByLabel("Title").fill("Ridge walk");
+  await host.getByLabel("Family").selectOption("outdoor");
+  await click("Add location");
+  await host.getByLabel("Type").selectOption("stop");
+  await host.getByLabel("Location name").fill("Lookout");
+  await click("Plan");
+  await host.getByLabel("Duration").selectOption("flexible");
+  await save();
+  await page.reload();
+  await click("Edit Ridge walk");
+  await click("Plan");
+  await expect(host.getByLabel("Duration")).toHaveValue("flexible");
+  await host.getByLabel("Duration").selectOption("hour");
+  await host.getByLabel("Amount").fill("2");
+  await host.getByLabel("Extra minutes").fill("30");
+  await click("Add step");
+  await host.getByLabel("Step title").fill("View");
+  await host.getByLabel("Stop").selectOption({ label: "Lookout" });
+  const buffer = await page.screenshot({ clip: { x: 0, y: 0, width: 32, height: 32 } });
+  await host.getByLabel("Step photo").setInputFiles({ name: "ridge.png", mimeType: "image/png", buffer });
+  await expect(host.getByRole("button", { name: "Remove step photo" })).toBeVisible();
+  await click("Add step");
+  await host.getByLabel("Step title").last().fill("Start");
+  await host.getByRole("group", { name: "Step 2" }).getByText("Move up").click();
+  for (const label of ["Languages", "Skill level", "Accessibility", "Equipment"]) {
+    await host.getByLabel(label).fill("Sample " + label);
+  }
+  await click("Add packing item");
+  await host.getByLabel("Item", { exact: true }).fill("Water");
+  const gear = await listFixture(ctx, "products");
+  await host.getByLabel("Find a product or list").fill(gear.title);
+  await host.getByRole("button", { name: /My list of products/ }).click();
+  await save();
+  await page.reload();
+  await click("Edit Ridge walk");
+  await click("Plan");
+  const step = host.getByRole("group", { name: "Step 2" });
+  await expect(step.getByLabel("Step title")).toHaveValue("View");
+  await expect(step.getByLabel("Stop").locator("option:checked")).toHaveText("Lookout");
+  await expect(step.getByText("Remove step photo")).toBeVisible();
+  await expect(host.getByLabel("Extra minutes")).toHaveValue("30");
+  await expect(host.getByLabel("Item", { exact: true })).toHaveValue("Water");
+  await expect(host.getByText("Remove packing link")).toBeVisible();
+  await expect(host.getByLabel("Equipment")).toHaveValue("Sample Equipment");
+});
+
+test("[E05] keep public areas and venues separate from online arrangements", async ({ session }) => {
+  const page = await (await session("owner")).newPage();
+  const { host, click, save } = await hostEditor(page);
+  await click("Start blank");
+  await host.getByLabel("Title").fill("Surf class");
+  await host.getByLabel("Family").selectOption("classes");
+  await host.getByLabel("Delivery").selectOption("online");
+  await host.getByLabel("Online method").fill("Video call");
+  await save();
+  await host.getByLabel("Delivery").selectOption("hybrid");
+  for (const [type, name] of [["area", "Coast"], ["venue", "North beach"], ["venue", "South beach"]]) {
+    await click("Add location");
+    await host.getByRole("combobox", { name: "Type" }).last().selectOption(type);
+    await host.getByLabel("Location name").last().fill(name);
+  }
+  await save();
+  await page.reload();
+  await click("Edit Surf class");
+  await expect(host.getByLabel("Online method")).toHaveValue("Video call");
+  await expect(host.getByLabel("Location name")).toHaveCount(3);
+  await expect(host.getByLabel("Location name").last()).toHaveValue("South beach");
+  await click("Plan");
+  await expect(host.getByLabel("Duration")).toHaveValue("");
+  for (const name of ["Dates", "Access", "Preview"]) await expect(host.getByRole("button", { name })).toBeDisabled();
+});
+
+test("[E06] replace and remove a cover across all family defaults", async ({ session }) => {
+  const page = await (await session("owner")).newPage();
+  const { host, click, save } = await hostEditor(page);
+  await click("Start blank");
+  await host.getByLabel("Title").fill("Garden tour");
+  const cover = host.locator("img[data-cover-source]");
+  await expect(cover).toHaveAttribute("data-cover-source", "generic");
+  for (const family of ["tours", "outdoor", "food", "classes", "wellness", "visits", "events", "nature"]) {
+    await host.getByLabel("Family").selectOption(family);
+    await expect(cover).toHaveAttribute("src", "/experience-art/" + family + ".svg");
+    await expect.poll(() => cover.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  }
+  let previous = "";
+  for (const x of [0, 80]) {
+    const buffer = await page.screenshot({ clip: { x, y: 0, width: 32, height: 32 } });
+    await host.getByLabel("Cover", { exact: true }).setInputFiles({ name: "garden.png", mimeType: "image/png", buffer });
+    await expect(host.getByRole("button", { name: "Remove cover" })).toBeVisible();
+    await save();
+    await expect(cover).toHaveAttribute("data-cover-source", "media");
+    await expect.poll(() => cover.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+    const src = await cover.getAttribute("src");
+    expect(src).not.toEqual(previous);
+    previous = src!;
+  }
+  await page.route("**/media/*/content", route => route.fulfill({ status: 404 }));
+  await page.reload();
+  await click("Edit Garden tour");
+  await expect(cover).toHaveAttribute("data-cover-source", "family");
+  await click("Remove cover");
+  await save();
+  await page.reload();
+  await click("Edit Garden tour");
+  await expect(host.getByText("Remove cover")).toHaveCount(0);
+  await expect(cover).toHaveAttribute("data-cover-source", "family");
+});

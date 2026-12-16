@@ -42,6 +42,7 @@ export default {
     'import.meta.env.VITE_PHASE1_RECOMMEND':JSON.stringify(process.env.VITE_PHASE1_RECOMMEND==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_CONNECTIONS':JSON.stringify(process.env.VITE_PHASE1_CONNECTIONS==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_SAVED':JSON.stringify(process.env.VITE_PHASE1_SAVED==='true'?'true':'false'),
+    'import.meta.env.VITE_PHASE1_HOST':JSON.stringify(process.env.VITE_PHASE1_HOST==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_CATALOG_PREVIEW':JSON.stringify(process.env.VITE_PHASE1_CATALOG_PREVIEW==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_CATALOG':JSON.stringify(process.env.VITE_PHASE1_CATALOG==='true'?'true':'false')},
   plugins: [...(profile.plugins ?? []), ...(process.env.PHASE1_SHARE_PAGES === '1' ? [sharePages] : [])],

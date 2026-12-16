@@ -4,11 +4,13 @@ const capabilityRole = "music_runtime";
 const safeRoleName = /^[a-z_][a-z0-9_]{1,62}$/;
 const safePassword = /^[A-Za-z0-9_-]{43,256}$/;
 const subjectReadOnly = [
+  "public_credits",
   "experience_assignments",
   "experience_entity_details",
   "experience_families",
   "experience_locations",
   "experience_media",
+  "experience_offerings",
   "experience_recommendation_context",
   "experience_steps",
   "experience_terms",
@@ -55,6 +57,7 @@ const phase1OwnerOnlyFunctions = [
   "phase1_membership_trigger()",
   "phase1_mirror(text,uuid)",
   "phase1_mirror_trigger()",
+  "phase1_offering_identity()",
   "phase1_retire_publisher(uuid,text,uuid)",
   "retire_phase1_commands(integer)",
 ];
@@ -73,6 +76,7 @@ const phase1RuntimeFunctions = [
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
   "phase1_release_publisher(uuid,uuid)",
+  "phase1_save_offering(text,uuid,uuid,uuid,bigint,bigint,jsonb)",
   "phase1_share(text,text,text,uuid,jsonb)",
 ];
 const expectedRuntimeTables = [
@@ -142,6 +146,7 @@ const expectedRuntimeTables = [
   "experience_families",
   "experience_locations",
   "experience_media",
+  "experience_offerings",
   "experience_recommendation_context",
   "experience_steps",
   "experience_terms",
@@ -201,6 +206,7 @@ const expectedRuntimeTables = [
   "profile_editions",
   "profile_feed_items",
   "profile_media",
+  "public_credits",
   "recommendation_app_screenshots",
   "recommendation_book_covers",
   "recommendation_display_overrides",
@@ -383,11 +389,13 @@ const expectedRuntimeFunctions = [
   "phase1_membership_trigger()",
   "phase1_mirror(text,uuid)",
   "phase1_mirror_trigger()",
+  "phase1_offering_identity()",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
   "phase1_recommend_context(uuid,uuid,uuid,jsonb,text,boolean)",
   "phase1_release_publisher(uuid,uuid)",
   "phase1_retire_publisher(uuid,text,uuid)",
+  "phase1_save_offering(text,uuid,uuid,uuid,bigint,bigint,jsonb)",
   "phase1_share(text,text,text,uuid,jsonb)",
   "phase1_sync_subject(uuid)",
   "phase1_sync_subject_trigger()",
@@ -1128,7 +1136,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
         'lock_copy_member','order_copy_member','guard_copy_entry','lock_copy_reference','order_copy_reference','guard_copy_source','phase1_detach_saved',
-        'check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
+        'phase1_offering_identity','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
@@ -1158,6 +1166,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "experience_assignments.experience_provider_reverse",
     "experience_entity_details.phase1_experience_identity",
     "experience_media.experience_asset_guard",
+    "experience_offerings.phase1_offering_identity",
     "guide_collection_details.phase1_mirror_membership",
     "guide_sections.phase1_mirror_membership",
     "live_endorsements.phase1_guard_live",

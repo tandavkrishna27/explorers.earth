@@ -1,3 +1,4 @@
+import {setupHosting} from "../routes/hosting";
 import {setupPhase1Saved} from "../routes/phase1Saved";
 import {setupPhase1Connections} from "../routes/phase1Connections";
 import {setupPhase1Recommend} from "../routes/phase1Recommend";
@@ -65,7 +66,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { hosting?:boolean; saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -97,7 +98,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   app.all("/api/auth", authHandler);
   app.all("/api/auth/*splat", authHandler);
   app.use(cookieParser());
-  app.use(contentBodyParser(phase1Authoring));
+  const hostingEnabled = !!(options.accessRehearsal && options.experienceCatalog && options.hosting);
+  app.use(contentBodyParser(hostingEnabled ? phase1Authoring : []));
   if(admission)app.use(admission.afterJsonParser);
   app.get("/health/live", (_request, response) => response.status(200).json({ status: "live" }));
   setupExplorersSeoRoutes(app, pool);
@@ -177,8 +179,9 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
     }
   });
 
+  setupHosting(app,pool,auth,config,hostingEnabled);
   setupPhase1Saved(app,pool,auth,config,options.accessRehearsal===true && options.saved===true);
-  setupPhase1Connections(app,pool,auth,config,connectionsEnabled,options.experienceCatalog===true);
+  setupPhase1Connections(app,pool,auth,config,connectionsEnabled,options.experienceCatalog===true,hostingEnabled);
   setupPhase1Recommend(app,pool,auth,config,!!(options.accessRehearsal && options.experienceCatalog && options.experienceRecommend),connectionsEnabled);
   setupPhase1Claims(app,pool,auth,config,options.accessRehearsal ? options.claims : undefined);
   setupPhase1Identity(app, pool, auth, config);

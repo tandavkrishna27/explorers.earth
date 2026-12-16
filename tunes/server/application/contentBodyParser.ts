@@ -3,8 +3,16 @@ import { requestIdFor } from "../http/requestId";
 
 export type AuthoringRoute = { method: "POST" | "PATCH" | "PUT" | "DELETE"; path: string };
 
-// No Phase 1 authoring routes are admitted yet. Add method/path pairs with their 413 tests.
-export const phase1Authoring: readonly AuthoringRoute[] = [];
+export const phase1Authoring: readonly AuthoringRoute[] = [
+  {method:"POST",path:"/api/explorers/v1/offerings"},
+  {method:"PATCH",path:"/api/explorers/v1/offerings/:id"},
+];
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+function matches(template:string,path:string) {
+  if (!template.endsWith("/:id")) return template===path;
+  const prefix=template.slice(0,-3);
+  return path.startsWith(prefix) && uuid.test(path.slice(prefix.length));
+}
 
 /** Keep legacy content budgets. Each additional authoring route must opt in explicitly. */
 export function contentBodyParser(authoring: readonly AuthoringRoute[] = []): RequestHandler {
@@ -12,7 +20,7 @@ export function contentBodyParser(authoring: readonly AuthoringRoute[] = []): Re
   return (req, res, next) => {
     const legacy = ["POST", "PATCH", "DELETE", "PUT"].includes(req.method)
       && /^\/api\/explorers\/v1\/(recommendations|collections)(?:\/|$)/.test(req.path);
-    const large = legacy || authoring.some(route => route.method === req.method && route.path === req.path);
+    const large = legacy || authoring.some(route => route.method === req.method && matches(route.path,req.path));
     (large ? content : standard)(req, res, error => {
       if ((large || (req.method === "PATCH" && /^\/api\/explorers\/v1\/targets\/[^/]+\/access\/?$/i.test(req.path))) && error?.type === "entity.too.large") {
         const requestId = requestIdFor(req);

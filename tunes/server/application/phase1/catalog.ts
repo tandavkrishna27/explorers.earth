@@ -22,6 +22,7 @@ export const catalogCoverGate = `d.form='original' AND d.approved_at <= now() AN
     AND x.provider_id=m.account_id AND x.status='assigned')`;
 
 // Opaque keys from the reviewed art registry, never URLs supplied by an author.
+export {registry as catalogArtworkRegistry};
 const registry = {
   "hampta-pass":"outdoor", "campuhan-ridge":"outdoor", "canggu-surf":"outdoor",
   "ubud-pottery":"classes", "ubud-yoga":"wellness", "academy-yoga-25":"wellness",

@@ -115,7 +115,8 @@
     "0083_phase1_catalog",
     "0084_phase1_recommend",
     "0085_phase1_connections",
-    "0086_phase1_saved"
+    "0086_phase1_saved",
+    "0087_phase1_offerings"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

@@ -30,7 +30,7 @@ async function resolve(db:Db,viewer:Viewer,id:string,path?:string,inline=false,b
     LEFT JOIN collections c ON p->>'kind'='collection' AND c.id=(p->>'parentId')::uuid
     LEFT JOIN recommendation_subjects r ON p->>'kind'='recommendation' AND r.recommendation_id=(p->>'parentId')::uuid
     LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.recommendation_id
-    LEFT JOIN subject_entities s ON p IS NULL AND $1='target' AND s.target_id=$2
+    LEFT JOIN subject_entities s ON s.offering_id IS NULL AND p IS NULL AND $1='target' AND s.target_id=$2
     LEFT JOIN entities e ON e.id=coalesce(s.entity_id,r.entity_id)
     LEFT JOIN experience_entity_details d ON d.entity_id=e.id
     LEFT JOIN LATERAL (
@@ -90,7 +90,7 @@ export async function applyConnections(tx:PoolClient,actor:Actor,source:string,e
     if (create) {
       const {rows:[entity]}=await tx.query(`INSERT INTO entities(kind,title,origin,search_document)
         VALUES ($1,$2,'manual',to_tsvector('simple',$2)) RETURNING id`,[create.kind,create.title]);
-      target=(await tx.query("SELECT target_id FROM subject_entities WHERE entity_id=$1",[entity.id])).rows[0]?.target_id;
+      target=(await tx.query("SELECT target_id FROM subject_entities WHERE entity_id=$1 AND offering_id IS NULL",[entity.id])).rows[0]?.target_id;
     }
     if (!target) throw new CommandError("NOT_FOUND");
     const dst=await resolve(tx,actor,target,collectionId,!!create);

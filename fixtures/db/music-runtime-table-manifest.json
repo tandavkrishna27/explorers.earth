@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0086_phase1_saved",
+    "expectedId": "0087_phase1_offerings",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -89,7 +89,8 @@
       "0083_phase1_catalog.sql",
       "0084_phase1_recommend.sql",
       "0085_phase1_connections.sql",
-      "0086_phase1_saved.sql"
+      "0086_phase1_saved.sql",
+      "0087_phase1_offerings.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -414,6 +415,18 @@
     },
     {
       "name": "connected_items",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_offerings",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "public_credits",
       "managedBy": "unmanaged-raw-sql",
       "family": "user-content",
       "lifecycle": "delete-with-parent"

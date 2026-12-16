@@ -89,9 +89,10 @@ async function run(args:string[]) {
         cwd:frontend,windowsHide:true,stdio:'inherit',env:{...child,NODE_ENV:'development',
           VITE_PHASE1_SAVED:ids.some(id=>["R06","R07","R08","G03","G07"].includes(id))?"true":"false",
           VITE_PHASE1_CONNECTIONS:ids.some(id=>["R04","R05","R07"].includes(id))?"true":"false",
-          VITE_PHASE1_RECOMMEND:ids.some(id=>["E01","E02"].includes(id))?"true":"false",
+          VITE_PHASE1_HOST:ids.some(id=>["E03","E04","E05","E06"].includes(id))?"true":"false",
+          VITE_PHASE1_RECOMMEND:ids.some(id=>["E01","E02","E03","E04","E05","E06"].includes(id))?"true":"false",
           VITE_PHASE1_CATALOG_PREVIEW:ids.some(id=>["E03","E06"].includes(id))?"true":"false",
-          VITE_PHASE1_CATALOG:ids.some(id=>["E01","E02","E03","E06"].includes(id))?"true":"false",
+          VITE_PHASE1_CATALOG:ids.some(id=>["E01","E02","E03","E04","E05","E06"].includes(id))?"true":"false",
           PHASE1_SHARE_PAGES:ids.some(id=>['G01','G02','G03','G05','A03','A04','A05','A06','A07','A08','A09'].includes(id))?'1':'0',
           PROFILE_E2E_LOCAL_AUTHORITY:'owned-disposable-pg15',PROFILE_E2E_WEB_PORT:String(webPort),PROFILE_E2E_API_PORT:String(apiPort)}
       });

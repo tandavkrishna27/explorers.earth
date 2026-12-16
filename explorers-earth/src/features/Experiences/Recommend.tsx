@@ -7,7 +7,7 @@ import {
 import { explorersApiClient } from "../../lib/explorersApiClient";
 import useAuthStore from "../../store/store";
 import { request } from "../Phase1/shareEntry";
-import { Artwork, button, CatalogSearch, field, ProviderLookup } from "./CatalogSearch";
+import { Artwork, button, CatalogSearch, familyCodes, field, ProviderLookup } from "./CatalogSearch";
 import { PlanFields, readPlan } from "./PlanFields";
 
 export type OwnerData = {
@@ -142,7 +142,7 @@ export function Recommend({ data, onSaved }: { data: OwnerData; onSaved: () => v
           {!item && <>
             <label className="block">Family<select className={field} required name="family">
               <option value="">Choose a family</option>
-              {["tours","outdoor","food","classes","wellness","visits","events","nature"].map(value =>
+              {familyCodes.map(value =>
                 <option key={value} value={value}>{value}</option>)}
             </select></label>
             <PlanFields />

@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   catalogPage, providerPage, providerSuggestion,
@@ -16,13 +17,14 @@ const covers = new Map([
   ["hampta-pass", "outdoor"], ["campuhan-ridge", "outdoor"], ["canggu-surf", "outdoor"],
   ["ubud-pottery", "classes"], ["ubud-yoga", "wellness"], ["academy-yoga-25", "wellness"],
 ]);
-const families = new Set(["tours", "outdoor", "food", "classes", "wellness", "visits", "events", "nature"]);
+export const familyCodes = ["tours", "outdoor", "food", "classes", "wellness", "visits", "events", "nature"] as const;
+const families = new Set<string>(familyCodes);
 
-export function Artwork({ item: { artwork, fallbackArtwork, familyArtwork, family, targetId } }: { item: CatalogItem }) {
+export function Artwork({ item: { artwork, fallbackArtwork, familyArtwork, family, targetId }, owned = false }: { item: CatalogItem; owned?: boolean }) {
   const [index, setIndex] = useState(0);
   const sources = [];
   const media = "/api/explorers/v1/" + artwork + "/content";
-  if (isCanonicalMediaPath(media)) sources.push(["media", media + "?targetId=" + encodeURIComponent(targetId)]);
+  if (isCanonicalMediaPath(media)) sources.push(["media", owned ? media : media + "?targetId=" + encodeURIComponent(targetId)]);
   const cover = fallbackArtwork ?? artwork;
   if (cover && covers.get(cover) === family) {
     sources.push(["catalog", "/experience-art/" + cover + ".svg"]);
@@ -40,7 +42,8 @@ type LookupProps<T> = {
   row: (item: T) => ReactNode;
 };
 
-function Results<T>({ path, parse, row }: LookupProps<T>) {
+export function Results<T>({ path, parse, row }: LookupProps<T>) {
+  const { t } = useTranslation();
   const [items, setItems] = useState<T[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [next, setNext] = useState<string | null>(null);
@@ -63,12 +66,12 @@ function Results<T>({ path, parse, row }: LookupProps<T>) {
   }, [path, parse, cursor, status]);
   return <>
     {items.map(row)}
-    {status === "loading" && <p role="status">Searching…</p>}
-    {status === "error" && <p role="alert">Search unavailable. <button type="button" className={button}
-      onClick={() => setStatus("loading")}>Retry</button></p>}
-    {status === "ready" && !items.length && <p role="status">No matches found.</p>}
+    {status === "loading" && <p role="status">{t("hosting.searching", "Searching…")}</p>}
+    {status === "error" && <p role="alert">{t("hosting.searchFailed", "Search unavailable.")} <button type="button" className={button}
+      onClick={() => setStatus("loading")}>{t("hosting.retry", "Retry")}</button></p>}
+    {status === "ready" && !items.length && <p role="status">{t("hosting.none", "No matches found.")}</p>}
     {status === "ready" && next && <button type="button" className={button}
-      onClick={() => { setCursor(next); setStatus("loading"); }}>Show more</button>}
+      onClick={() => { setCursor(next); setStatus("loading"); }}>{t("hosting.more", "Show more")}</button>}
   </>;
 }
 
@@ -79,10 +82,11 @@ type SearchProps = {
 };
 
 export function CatalogSearch({ intent, onSelect, onCreate }: SearchProps) {
+  const { t } = useTranslation();
   const [title, setTitle] = useState("");
   const path = "experience-catalog?" + new URLSearchParams({ intent, q: title.trim() });
   return <>
-    <label className="block">Experience title
+    <label className="block">{t("hosting.experienceTitle", "Experience title")}
       <input type="search" className={field} maxLength={120} value={title}
         onChange={event => setTitle(event.target.value)} />
     </label>
@@ -92,7 +96,7 @@ export function CatalogSearch({ intent, onSelect, onCreate }: SearchProps) {
         onClick={() => onSelect({ targetId: item.targetId, expectedRevision: item.revision }, item)}>
         <Artwork item={item} />{item.title} <small>{item.family}</small>
       </button>} />}
-    <button type="button" className={button} disabled={!title.trim()} onClick={() => onCreate(title)}>Create new</button>
+    <button type="button" className={button} disabled={!title.trim()} onClick={() => onCreate(title)}>{t("hosting.createNew", "Create new")}</button>
   </>;
 }
 

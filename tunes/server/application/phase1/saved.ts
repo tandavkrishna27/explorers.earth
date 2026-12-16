@@ -24,7 +24,7 @@ async function visible(tx:PoolClient,actor:CommandActor,target:string,path:Path)
     LEFT JOIN collections c ON p->>'kind'='collection' AND c.id=(p->>'parentId')::uuid
       AND (p->>'owner'='true' OR p->>'published'='true') AND $4::uuid IS NULL
     LEFT JOIN creator_accounts profile ON profile.id=c.account_id
-    LEFT JOIN subject_entities s ON s.target_id=$1
+    LEFT JOIN subject_entities s ON s.target_id=$1 AND s.offering_id IS NULL
     LEFT JOIN entities e ON e.id=s.entity_id
     LEFT JOIN experience_entity_details d ON d.entity_id=e.id
     LEFT JOIN LATERAL (
@@ -107,7 +107,7 @@ async function selection(tx:PoolClient,actor:CommandActor,id:string,input:SaveIn
     WITH requested AS (SELECT phase1_policy($1,$2,$3,$4,NULL) p)
     SELECT coalesce(e.target_id,r.target_id,CASE WHEN p->>'kind'='collection' THEN (p->>'targetId')::uuid END) target,
       r.recommendation_id rec FROM requested
-    LEFT JOIN subject_entities e ON ($1='entity' AND e.entity_id=$2) OR ($1='target' AND e.target_id=$2)
+    LEFT JOIN subject_entities e ON e.offering_id IS NULL AND (($1='entity' AND e.entity_id=$2) OR ($1='target' AND e.target_id=$2))
     LEFT JOIN recommendation_subjects r ON p->>'kind'='recommendation' AND r.recommendation_id=(p->>'parentId')::uuid`,
     [input.kind??"target",id,actor.userId,actor.sessionId]);
   const recommendationId=row.rec??input.recommendationId;

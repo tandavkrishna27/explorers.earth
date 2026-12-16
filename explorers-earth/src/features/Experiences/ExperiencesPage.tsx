@@ -1,3 +1,4 @@
+import { HostEditor } from "./HostEditor";
 import { SaveAction } from "../Saved/SaveAction";
 import { useEffect, useState } from "react";
 import useAuthStore from "../../store/store";
@@ -49,5 +50,8 @@ function Workspace() {
 
 export function ExperiencesPage() {
   const generation = useAuthStore(state => state.generation);
-  return <Workspace key={generation} />;
+  return <>
+    <Workspace key={generation} />
+    {import.meta.env.VITE_PHASE1_HOST === "true" && <HostEditor key={"host-" + generation} />}
+  </>;
 }

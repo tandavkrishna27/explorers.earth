@@ -18,6 +18,8 @@ export function readPlan(form: FormData) {
   return Object.keys(plan).length ? plan : undefined;
 }
 
+export const durationUnits = ["minute", "hour", "day", "week"] as const;
+
 export function PlanFields() {
   const [unit, setUnit] = useState("hour");
   return <details className="space-y-3">
@@ -32,7 +34,7 @@ export function PlanFields() {
       <label>Season<input className={field} name="season" maxLength={200} /></label>
       <label>Duration<input className={field} name="duration" type="number" min="1" max="10000" /></label>
       <label>Duration unit<select name="unit" className={field} value={unit} onChange={e => setUnit(e.target.value)}>
-        {["minute","hour","day","week"].map(value => <option key={value} value={value}>{value}s</option>)}
+        {durationUnits.map(value => <option key={value} value={value}>{value}s</option>)}
       </select></label>
       {unit === "hour" && <label>Extra minutes<input className={field} name="minutes" type="number" min="0" max="59" /></label>}
     </div>
