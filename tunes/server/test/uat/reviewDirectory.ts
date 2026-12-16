@@ -31,9 +31,20 @@ export async function reviewDirectory(page: Page) {
   await page.getByRole("link",{name:/Alex Rivera/}).click();
   await heading("Alex Rivera").waitFor();
   await page.getByText(email,{exact:true}).waitFor();
+  await heading("Access & Security").waitFor();
+  await heading("Sign-in history").waitFor();
+  await heading("Managed accounts (1)").waitFor();
+  await page.getByRole("button",{name:"Copy user ID"}).waitFor();
   expect(await page.locator(".record-title .avatar").textContent()).toBe("AR");
   await page.getByRole("navigation",{name:"User sections"}).getByRole("link",{name:"Activity"}).click();
   await page.getByText("Sign in",{exact:true}).first().waitFor();
+  await crumbs.getByRole("link",{name:"Users",exact:true}).click();
+  await page.getByRole("link",{name:/Rae Lee/}).first().click();
+  await heading("Managed accounts (2)").waitFor();
+  await page.getByText(/Ownership needs review/).waitFor();
+  for (const name of [/North Loft/, /North Studio/]) {
+    await page.getByRole("link",{name}).first().waitFor();
+  }
   await crumbs.getByRole("link",{name:"Users",exact:true}).click();
   await page.getByRole("link",{name:/Alex Rivera/}).first().click();
   await heading("Alex Rivera").waitFor();

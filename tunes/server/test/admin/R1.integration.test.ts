@@ -191,4 +191,19 @@ describe.sequential("R1-R4 and S4 audited read projections through a real reader
     expect((await db.query("SELECT count(*)::int n FROM public.analytics_events")).rows[0].n).toBe(0);
     expect((await db.query("SELECT count(*)::int n FROM public.sample_seeding_receipts")).rows[0].n).toBe(0);
   });
+
+  it("one login with two memberships exposes both records without granting a second binding", async () => {
+    const second = randomUUID();
+    await db.query(`INSERT INTO public.creator_accounts(id,handle,display_name,account_type,onboarding_status,public_profile)
+      VALUES ($1,'river-studio','River Studio','Creator','complete',false)`,[second]);
+    await db.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES ($1,$2)",[second,seeded.creator]);
+    const user = await readRecord(context(),"user",seeded.creator);
+    expect(user.id).toBe(seeded.creator);
+    expect(new Set(user.accounts.map(a=>a.id))).toEqual(new Set([seeded.linked,second]));
+    expect((await db.query("SELECT account_id FROM public.initial_account_bindings WHERE user_id=$1",[user.id])).rows)
+      .toEqual([{account_id:seeded.linked}]);
+    for(const account of user.accounts) {
+      expect(await readRecord(context(),"account",account.id)).toMatchObject({managerState:"conflict",manager:null});
+    }
+  });
 });

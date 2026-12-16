@@ -229,6 +229,14 @@
       13
     ]
   },
+  "tunes/server/test/admin/R1.integration.test.ts": {
+    "memberships": [
+      199
+    ],
+    "bindings": [
+      203
+    ]
+  },
   "tunes/server/test/admin/S1.integration.test.ts": {
     "memberships": [
       103,
@@ -488,7 +496,8 @@
   "tunes/server/test/uat/pilotData.ts": {
     "memberships": [
       44,
-      52
+      52,
+      122
     ],
     "bindings": [
       45,

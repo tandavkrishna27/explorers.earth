@@ -15,6 +15,12 @@ describe.sequential("local founder walkthrough data", () => {
     expect(directory.accounts.items.map(row => row.type)).toEqual(expect.arrayContaining(["Personal","Creator","Business"]));
     expect(directory.accounts.items.some(row => row.status === "suspended")).toBe(true);
     expect(directory.users.items.find(row=>row.email==="eli@example.invalid")?.accounts).toEqual([]);
+    expect(directory.users.items.find(row=>row.id===fixture.creator)?.accounts).toHaveLength(1);
+    const multi = await readRecord(ctx(), "user", "synthetic-north-loft");
+    expect(multi.accounts.map(a=>a.handle).sort()).toEqual(["north-loft","north-studio"]);
+    for (const link of multi.accounts) {
+      expect(directory.accounts.items.find(a=>a.id===link.id)).toMatchObject({manager:null, managerState:"conflict"});
+    }
     const account = await readRecord(ctx(), "account", fixture.linked);
     expect(account.manager?.email).toBe("river-club@example.invalid");
     expect(account.activity.items.some(row => row.event === "profile_updated")).toBe(true);

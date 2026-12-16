@@ -161,3 +161,64 @@ it('uses lifecycle values from the account records', async () => {
   const options = within(await screen.findByLabelText('Lifecycle')).getAllByRole('option', { hidden: true });
   expect(options.map(o => o.getAttribute('value'))).toEqual(['', 'active', 'suspended', 'pending_deletion', 'deleted']);
 });
+
+const userPath = '/users/' + alex.id;
+it('reviews both memberships without inferring ownership or joining by handle', async () => {
+  const { requests } = openApp(userPath, {
+    [userPath]: { ...alex, accounts: [river, candidate] },
+    '/lookup': { ...lookup, accounts: group([{ ...candidate, id: 'different', status: 'deleted' }, river]) },
+    [userPath + '/activity']: { ...alex.activity, items: [{ ...alex.activity.items[0], event: 'sign_in' }] },
+  });
+  expect(await screen.findByRole('heading', { name: 'Managed accounts (2)' })).toBeVisible();
+  expect(screen.getByText(/Ownership needs review/)).toBeVisible();
+  for (const account of [river, candidate]) {
+    const link = screen.getByRole('link', { name: new RegExp(account.name) });
+    expect(link).toHaveAttribute('href', '/super-admin/accounts/' + account.id + '/account');
+    expect(link).toHaveTextContent(account.id);
+    expect(link).toHaveTextContent('@' + account.handle);
+    expect(link).toHaveTextContent('Business');
+  }
+  expect(await screen.findByText('Status unavailable')).toBeVisible();
+  expect(screen.getByRole('link', { name: /River Club/ })).toHaveTextContent('Active');
+  expect(screen.queryByText('Deleted')).toBeNull();
+  expect(screen.getByText('Sign in')).toBeVisible();
+  expect(requests.filter(r => r.route === '/lookup').map(r => r.json)).toEqual([{ query: alex.id }]);
+  expect(requests.find(r => r.route === userPath + '/activity')?.json).toEqual({ event: 'sign_in' });
+  expect(screen.queryByRole('button', { name: /Connect|Disconnect|Replace|Revoke/ })).toBeNull();
+});
+
+it('copies the login ID and links to tickets without a content shortcut', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', { clipboard: { writeText } });
+  openApp(userPath, { [userPath + '/activity']: { ...alex.activity, items: [], coverage: 'partial' } });
+  expect(await screen.findByRole('heading', { name: 'Access & Security' })).toBeVisible();
+  expect(screen.getByText(alex.email)).toBeVisible();
+  expect(screen.getByText('Active sessions').nextElementSibling).toHaveTextContent('2');
+  expect(screen.getByRole('link', { name: /tickets/i })).toHaveAttribute('href', '/super-admin' + userPath + '/messages');
+  expect(screen.queryByText('View content')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Copy user ID' }));
+  expect(writeText).toHaveBeenCalledWith(alex.id);
+  expect(await screen.findByText('User ID copied')).toBeVisible();
+  expect(await screen.findByText(/Other activity may be missing/)).toBeVisible();
+});
+
+it('keeps a previous link outside the current membership count', async () => {
+  openApp(userPath, { [userPath]: { ...alex, accounts: [], formerAccounts: [river] } });
+  expect(await screen.findByRole('heading', { name: 'Managed accounts (0)' })).toBeVisible();
+  expect(screen.getByText('No linked account')).toBeVisible();
+  expect(screen.getByText('Previous links · No access').parentElement).toHaveTextContent(river.id);
+  expect(screen.queryByText(/Ownership needs review/)).toBeNull();
+});
+
+it('keeps earlier status matches when loading another page of linked accounts', async () => {
+  openApp(userPath, {
+    [userPath]: { ...alex, accounts: [river, candidate] },
+    '/lookup': ({ accountCursor }: { accountCursor?: string }) => ({ ...lookup,
+      accounts: accountCursor === '25' ? group([{ ...candidate, status: 'suspended' }]) : { ...group([river]), next: '25' } }),
+    [userPath + '/activity']: alex.activity,
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Load more account statuses' }));
+  expect(await screen.findByText('Suspended')).toBeVisible();
+  expect(screen.getByRole('link', { name: /River Club/ })).toHaveTextContent('Active');
+  expect(screen.queryByText('Load more account statuses')).toBeNull();
+});

@@ -114,6 +114,12 @@ export async function seedPilotData(db: pg.Pool, fixture: Base) {
       VALUES ($2,$1,'guides','A riverside weekend','riverside-weekend',0,'public','published'),
         (gen_random_uuid(),$1,'books','Winter reading shortlist','winter-reading',1,'private','draft')`,[fixture.linked,guide]);
     await client.query("INSERT INTO public.guide_collection_details(collection_id,account_id) VALUES($1,$2)",[guide,fixture.linked]);
+    // A second membership without a binding must be reported for review.
+    const studio = randomUUID();
+    await client.query(`INSERT INTO public.creator_accounts
+      (id,handle,display_name,account_type,onboarding_status,public_profile)
+      VALUES ($1,'north-studio','North Studio','Creator','complete',false)`, [studio]);
+    await client.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES ($1,'synthetic-north-loft')", [studio]);
     await client.query("SELECT ops.capture_metrics('test')");
     await client.query("COMMIT");
   } catch (error) {

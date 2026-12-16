@@ -76,6 +76,7 @@ async function fixture(context: BrowserContext, support = false, reviews: HoldRo
     ['/inbox/' + ticket.id]: { ...ticket, related: [], messages: [{ kind: 'requester', body: 'Please check the book list.', at }] },
     '/lookup': { ...lookup, accounts: group([river, waiting, disconnected]) },
     ['/accounts/' + river.id]: river, ['/users/' + alex.id]: alex,
+    ['/users/' + alex.id + '/activity']: { ...alex.activity, items: [{ ...alex.activity.items[0], event: 'sign_in' }] },
     ['/accounts/' + waiting.id]: profileHeld ? { ...waiting, held: true, guestVisible: false } : waiting,
     '/public-view': { observedAt: at, guestVisible: true, url: origin + '/river', qrUrl, eligibleParents: [],
       preview: { title: river.name, description: 'Public profile' }, checks: [{ key: 'profile', result: 'passed' }] },
@@ -314,6 +315,9 @@ for (const width of [390, 1430]) {
     await expect(row).toBeVisible();
     await page.getByRole('link', { name: 'Overview' }).click();
     await page.getByRole('link', { name: /Alex Rivera/ }).click();
+    await expect(page.getByRole('heading', { name: 'Sign-in history' })).toBeVisible();
+    await expect(page.getByText('Sign in', { exact: true })).toBeVisible();
+    await layout(page, 'login details');
     await page.getByRole('link', { name: 'Messages', exact: true }).click();
     await expect(row).toBeVisible();
     expect(unexpected).toEqual([]);
