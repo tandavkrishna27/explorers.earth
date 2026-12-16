@@ -39,6 +39,7 @@ Use a forward migration. Review replacement functions as well as the original de
 | `tunes/migrations/0077_super_admin_visibility.sql` | Count effective owners in admin_account_state and detect binding mismatches without treating retired pairs as conflicts. |
 | `tunes/migrations/0079_super_admin_decisions.sql` | In admin_directory list current managers only and preserve unclaimed accounts. |
 | `tunes/migrations/0080_super_admin_moderation.sql` | Lock the effective manager in admin_moderation. Resolve requester_support scope from the current assignment and deny ambiguous links. |
+| `tunes/migrations/0089_super_admin_activation_sources.sql` | Check for a current membership before recording a first-action milestone from the source transaction. Review owner eligibility if membership can outlive an assignment. |
 | `tunes/shared/explorersSchema.ts` | Model history and assignment generation separately from the active binding. |
 | `tunes/server/db/music-runtime-role.ts` | Replace direct writes with narrow transitions and update expected grants together. Verify after repeated provision and restore. |
 | `fixtures/db/music-runtime-table-manifest.json` | Regenerate after approved schema changes and verify fixture cleanup boundaries. |

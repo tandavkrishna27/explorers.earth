@@ -117,7 +117,8 @@
     "0085_super_admin_content_browsing",
     "0086_super_admin_content_history",
     "0087_super_admin_content_actions",
-    "0088_super_admin_content_publication"
+    "0088_super_admin_content_publication",
+    "0089_super_admin_activation_sources"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

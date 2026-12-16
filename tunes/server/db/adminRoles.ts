@@ -16,6 +16,7 @@ const functions = {
   "ops.expire_metrics()": ["ops_retention"],
   "ops.expire_content_revisions(integer)": ["ops_retention"],
   "ops.erase_deleted_content_revisions()": [],
+  "ops.capture_creator_activation()": [],
   "ops.issue_admin_session(text,uuid,uuid,bigint,text,uuid,bigint,bytea,uuid,bytea,uuid,uuid,bytea,text,text,uuid)": ["ops_command"],
   "ops.workspace_session(text,bytea,text,uuid,uuid)": ["ops_command"],
   "ops.workspace_access(uuid,bigint,uuid,bigint,bytea,text,uuid)": ["ops_reader"],

@@ -30,6 +30,7 @@ const versions = new Map([
   ["0086_super_admin_content_history", [contentHistory, "5b90a2dc290aac46ab1bfd3be7d510f0cd8b092ebab33ee5099078d518181a7f"]],
   ["0087_super_admin_content_actions", [contentHistory, "d9419e1d1d074e96f98ed43866ac05af3ff467e29cbc91e201a6173a16916bfd"]],
   ["0088_super_admin_content_publication", [contentHistory, "ed60f27e16001dbfa9ed1267e8c9d247647bae8e97f0563cd5e7daa274fa7630"]],
+  ["0089_super_admin_activation_sources", [contentHistory, "8b832b7b992d0ed338f64b20e16eaa97cccbc34ae8aefa603a4b0fd6a9f52342"]],
 ]);
 
 export function adminTables(marker) {
@@ -76,7 +77,11 @@ WITH objects AS (
   SELECT jsonb_build_array('public_trigger',c.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid,false))
   FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
   JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-  WHERE n.nspname='public' AND c.relname='creator_accounts' AND t.tgname='erase_deleted_content_revisions'
+  WHERE n.nspname='public' AND (c.relname,t.tgname) IN (
+    ('creator_accounts','erase_deleted_content_revisions'),
+    ('creator_accounts','record_creator_onboarding'),
+    ('recommendations','record_original_recommendation')
+  )
   UNION ALL
   SELECT jsonb_build_array('public_routine',p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid))
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON p.pronamespace=n.oid

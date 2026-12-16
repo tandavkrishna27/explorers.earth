@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0088_super_admin_content_publication";
+const head = "0089_super_admin_activation_sources";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -75,9 +75,12 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool, options(contentHistory))).appliedIds).toEqual(["0086_super_admin_content_history"]);
     const contentActions = migrations.filter(m => m.id < "0088");
     expect((await migrateMusicDatabase(pool, options(contentActions))).appliedIds).toEqual(["0087_super_admin_content_actions"]);
-    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0088' ORDER BY id";
+    const contentPublication = migrations.filter(m => m.id < "0089");
+    expect((await migrateMusicDatabase(pool, options(contentPublication))).appliedIds).toEqual(["0088_super_admin_content_publication"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0089' ORDER BY id";
     const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(contentPublication))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(contentActions))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(contentHistory))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(browsing))).rejects.toThrow(/future migration/);
@@ -119,6 +122,8 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "ALTER TABLE ops.admin_sessions DROP CONSTRAINT admin_sessions_pkey CASCADE",
         "ALTER FUNCTION ops.expire_admin_attempts() SECURITY INVOKER",
         "ALTER TABLE public.creator_accounts DISABLE TRIGGER erase_deleted_content_revisions",
+        "ALTER TABLE public.creator_accounts DISABLE TRIGGER record_creator_onboarding",
+        "ALTER TABLE public.recommendations DISABLE TRIGGER record_original_recommendation",
         "ALTER FUNCTION public.explorers_media_has_revision_hold(uuid,uuid) SECURITY INVOKER",
         "CREATE FUNCTION ops.unknown() RETURNS int LANGUAGE SQL AS 'SELECT 1'",
         "CREATE TABLE ops.extra (id uuid)",

@@ -8,10 +8,12 @@ import { provisionMusicRuntimeLogin } from "../../db/music-runtime-role";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 import { migrateMusicDatabase } from "../../db/migrate";
 import { provisionAdminRoles } from "../../db/adminRoles";
+import { ExplorersAccountRepository } from "../../repositories/explorersAccountRepository";
+import { ExplorersRecommendationRepository } from "../../repositories/explorersRecommendationRepository";
 import { seedAdminScenario } from "./fixtures";
 
 const database = "metrics_" + process.pid;
-let cluster: pg.Pool, owner: pg.Pool, reader: pg.Pool;
+let cluster: pg.Pool, owner: pg.Pool, reader: pg.Pool, creator: pg.Pool;
 let seed: Awaited<ReturnType<typeof seedAdminScenario>>;
 let instant: Date;
 let created = false;
@@ -104,7 +106,12 @@ describe.sequential("M1–M5 restricted reports", () => {
     url.pathname = "/" + database;
     owner = new pg.Pool({connectionString:url.href,max:2});
     await migrateMusicDatabase(owner);
-    await provisionMusicRuntimeLogin(owner,{loginRole:runtime,password:randomBytes(32).toString("base64url")});
+    const runtimePassword = randomBytes(32).toString("base64url");
+    await provisionMusicRuntimeLogin(owner,{loginRole:runtime,password:runtimePassword});
+    const creatorUrl = new URL(url);
+    creatorUrl.username=runtime;
+    creatorUrl.password=runtimePassword;
+    creator=new pg.Pool({connectionString:creatorUrl.href,max:1});
     runtimeCreated = true;
     const db = await owner.connect();
     try {
@@ -164,7 +171,7 @@ describe.sequential("M1–M5 restricted reports", () => {
     }
   });
   afterAll(async () => {
-    await Promise.all([reader?.end(), owner?.end()]);
+    await Promise.all([reader?.end(), owner?.end(), creator?.end()]);
     if (cluster) {
       await cluster.query("DROP DATABASE IF EXISTS " + database);
       if (created) await cluster.query("DROP ROLE ops_reader_login");
@@ -274,4 +281,78 @@ describe.sequential("M1–M5 restricted reports", () => {
     expect((await owner.query("SELECT state FROM ops.job_runs WHERE job_key='media'")).rows).toEqual([{state:"running"}]);
     expect((await operations(context())).jobs.map(j=>j.key)).toContain("media");
   });
+  it("captures the first committed owner setup and original recommendation through the runtime login", async () => {
+    const accountId = randomUUID(), historic = randomUUID(), listId = randomUUID(), sampleList = randomUUID(), entity = randomUUID();
+    const handle = "activation-" + accountId.slice(0,8);
+    await owner.query("INSERT INTO public.creator_accounts(id) VALUES ($1),($2)",[accountId,historic]);
+    await owner.query("INSERT INTO public.account_presentation(account_id) VALUES ($1)",[accountId]);
+    await owner.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES ($1,$2)",[accountId,seed.emptySignup.userId]);
+    await owner.query("INSERT INTO public.entities(id,kind,title,origin) VALUES ($1,'book','Activation example','manual')",[entity]);
+    await owner.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,is_sample)
+      VALUES ($1,$3,'books','Original','original',0,'private',false),($2,$3,'books','Sample','sample',1,'private',true)`,
+      [listId,sampleList,accountId]);
+    const profile = new ExplorersAccountRepository(creator);
+    const recommendations = new ExplorersRecommendationRepository(creator);
+    const facts = () => owner.query<{milestone:string;occurred_at:Date;coverage_start:Date;observed_at:Date}>(
+      "SELECT milestone,occurred_at,coverage_start,observed_at FROM ops.creator_milestones WHERE account_id=$1 ORDER BY milestone",[accountId]);
+    const setup = {onboardingStatus:"complete",handle,displayName:"Activation fixture",accountType:"Personal"} as const;
+    await expect(profile.update(accountId,{...setup,profileImageId:randomUUID()},1)).rejects.toThrow();
+    expect((await facts()).rows).toEqual([]);
+
+    const session = await creator.connect();
+    try {
+      await session.query("BEGIN");
+      await session.query(`UPDATE public.creator_accounts SET onboarding_status='complete',account_type='Personal',
+        display_name='Rolled back setup',handle=$2 WHERE id=$1`,[accountId,handle]);
+      await session.query("SET CONSTRAINTS ALL IMMEDIATE");
+    } finally {
+      await session.query("ROLLBACK").finally(()=>session.release());
+    }
+    expect((await facts()).rows).toEqual([]);
+    expect((await profile.get(accountId)).onboardingStatus).toBe("incomplete");
+    const completed = await profile.update(accountId,setup,1);
+    const setupFacts = (await facts()).rows;
+    expect(setupFacts.map(row=>row.milestone)).toEqual(["onboarding_complete"]);
+    await profile.update(accountId,setup,completed.revision);
+    expect((await facts()).rows).toEqual(setupFacts);
+
+    const shared = {entityId:entity,category:"books",expectedCollectionRevision:1} as const;
+    await recommendations.createRecommendation(accountId,{...shared,collectionId:sampleList},randomUUID());
+    expect((await facts()).rows).toEqual(setupFacts);
+    await recommendations.createRecommendation(accountId,{...shared,collectionId:listId,isSample:true},randomUUID());
+    expect((await facts()).rows).toEqual(setupFacts);
+    const original = {...shared,expectedCollectionRevision:2,collectionId:listId};
+    await expect(recommendations.createRecommendation(accountId,{...original,mediaIds:[randomUUID()]},randomUUID())).rejects.toThrow();
+    expect((await facts()).rows).toEqual(setupFacts);
+    const request = randomUUID();
+    const first = await recommendations.createRecommendation(accountId,original,request);
+    const replay = await recommendations.createRecommendation(accountId,original,request);
+    expect(replay.id).toBe(first.id);
+
+    const accepted = (await facts()).rows;
+    expect(accepted.map(row=>row.milestone)).toEqual(["first_original_save","onboarding_complete"]);
+    for(const row of accepted) {
+      expect(row.coverage_start.valueOf()).toBeLessThanOrEqual(row.occurred_at.valueOf());
+      expect(row.observed_at).toEqual(row.occurred_at);
+    }
+
+    const historicItem = randomUUID(), historicList = randomUUID();
+    await owner.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES ($1,$2)",[historic,seed.emptySignup.userId]);
+    await owner.query(`UPDATE public.creator_accounts SET onboarding_status='complete',account_type='Personal',
+      display_name='Historical profile',handle=$2 WHERE id=$1`,[historic,"history-"+historic.slice(0,8)]);
+    await owner.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility)
+      VALUES ($1,$2,'books','Historical list','history',0,'private')`,[historicList,historic]);
+    await owner.query(`WITH imported AS (
+      INSERT INTO public.recommendations(id,account_id,category,entity_id)
+      VALUES ($1,$2,'books',$3) RETURNING id,account_id,category
+    ) INSERT INTO public.collection_items(collection_id,recommendation_id,account_id,category,display_order)
+      SELECT $4,id,account_id,category,0 FROM imported`,[historicItem,historic,entity,historicList]);
+    await creator.query("UPDATE public.creator_accounts SET onboarding_status=onboarding_status WHERE id=$1",[historic]);
+    await creator.query("UPDATE public.recommendations SET updated_at=now() WHERE id=$1",[historicItem]);
+    expect((await owner.query("SELECT 1 FROM ops.creator_milestones WHERE account_id=$1",[historic])).rowCount).toBe(0);
+    await expect(creator.query("SELECT 1 FROM ops.creator_milestones LIMIT 1")).rejects.toMatchObject({code:"42501"});
+    await expect(creator.query("SELECT ops.capture_creator_activation()")).rejects.toMatchObject({code:"42501"});
+    await expect(reader.query("SELECT ops.capture_creator_activation()")).rejects.toMatchObject({code:"42501"});
+  });
+
 });

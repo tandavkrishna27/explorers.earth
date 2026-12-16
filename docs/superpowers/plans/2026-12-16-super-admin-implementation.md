@@ -196,12 +196,13 @@ The list and guide pilot records the post-change graph and allows one successful
 
 #### D1 · Define growth and engagement facts
 
-The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. The new milestone producers and daily growth capture still need implementation.
+The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. Migration 0089 records first onboarding and first original recommendation saves for ordinary creator transactions. First guest publication and daily growth capture are pending.
 
-**Files** Existing `ops.creator_milestones` and `ops.daily_snapshots` in 0074, growth readers in 0076, and the owning commands in `explorersAccountRepository.ts`, `explorersRecommendationRepository.ts` and `application/guides.ts`. Keep opt-in traffic in `explorersAnalyticsEventRepository.ts`. Introduce worker and migration changes when the owning-write and snapshot contracts are defined.
+**Files** Existing `ops.creator_milestones` and `ops.daily_snapshots` in 0074, growth readers in 0076, activation source triggers in 0089, and the owning commands in `explorersAccountRepository.ts`, `explorersRecommendationRepository.ts` and `application/guides.ts`. Keep opt-in traffic in `explorersAnalyticsEventRepository.ts`. Introduce worker and migration changes when the owning-write and snapshot contracts are defined.
 
 - [x] Preserve the existing later-claim regression in `TEST/admin/Metrics.integration.test.ts`, which asserts zero new users and accounts and one handover.
-- [ ] Add failing owning-command cases for the first onboarding, original save and guest publication. Exercise a duplicate operation, a failed transaction, sample and admin exclusions, and privately published content. Run `npm --prefix tunes run test:admin-db -- server/test/admin/Metrics.integration.test.ts` and confirm the new cases fail while the existing handover case passes.
+- [x] Exercise first onboarding and first original save through actual creator commands and the restricted database login. Verify rollback, replay, sample exclusion and edits to historical records.
+- [ ] Add failing owning-command cases for first guest publication. Exercise catalog attachment, collection restoration, visibility changes, sample and admin exclusions, and privately published content.
 - [ ] Implement ops.capture_growth(day date) using unique login and account creation facts, immutable origin and first ownership. Record independent onboarding, first original save and publication facts. Publish event dictionary with trigger, dimensions, source, dedupe key, consent, retention and coverage start for signed-in and anonymous traffic. Preserve existing account/client event dedupe. Exclude test/administrative traffic. Rebuild daily summaries idempotently, including late arrivals. Exercise seeded drafts, two accounts per user, repeated QR tags and refused consent. Keep optional telemetry bounded and failure-independent.
 - [ ] Repeat the command and require green with the new case executed.
 - [ ] Review the scoped diff and commit with `git commit -m "D1 Define growth and engagement facts"`.
@@ -212,7 +213,7 @@ The analytics specification defines the event sources, deduplication and coverag
 1. Record the first transition to complete inside the existing account update transaction, after the account, category, presentation and media writes. Sample provisioning runs after that transaction. Preserve the first observation on retries or a later transition.
 2. Record the first owner-created recommendation after validation and list membership writes in the existing idempotent recommendation transaction. Exclude both sample recommendations and sample lists. Provider-backed catalog entities can still carry an original owner recommendation.
 3. Record first guest publication when an owner command changes canonical guest eligibility. Compare eligible content before and after relevant profile and category updates, collection creation and restoration, recommendation changes, and attachment. Current public state alone cannot distinguish earlier founder writes from the owner transition. Use durable origin wherever claimed samples or seeded content would otherwise pass the current flags.
-4. Give the app runtime a narrow, permission-checked local write boundary. Keep reporting reads and worker processing outside the owner transaction. Use one database clock sample for synchronous occurrence and observation, and ensure retained origin evidence follows account erasure.
+4. Capture the first two facts through deferred database triggers on the actual owner transitions. The runtime role has no direct reporting table or function access. Keep reporting reads and worker processing outside the owner transaction. Use one database clock sample for synchronous occurrence and observation, and ensure retained origin evidence follows account erasure.
 5. Set a fixed coverage start for the new producers. Assess activation only for fully observed cohorts and keep existing live sign-in and account creation definitions independent of later handovers. Cover duplicate, failed and delayed commands before enabling summary capture.
 
 #### D2 · Deliver Overview, Growth, Content and Traffic
@@ -501,6 +502,8 @@ The December 16 product changes authorize a gated founder content-operations wor
 
 
 ### Implementation evidence · 16 December
+
+- 0089 preserved all 88 prior migration journal entries. Disabling either activation trigger failed readiness. The 442-case guest visibility suite passed, including sample claims, recommendation writes and public readers.
 
 - 0088 preserves the installed 0087 journal. Independently replayed on PostgreSQL 15.19, verified the new schema fingerprint and repeated the migration with no changes. The rollback probe prevented partial publication changes.
 - The built-browser list and guide rehearsals covered edit, archive, exact Audit recovery, unpublish, republish, Undo and guest URL and QR checks. PostgreSQL covered pinned lists, changed member recommendations, protected creator drafts and changed category visibility.

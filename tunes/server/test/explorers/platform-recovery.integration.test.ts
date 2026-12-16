@@ -94,7 +94,7 @@ describePostgres("platform recovery round trip", () => {
     expect(globals.status, globals.stderr).toBe(0);
     const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
     const manifest = {
-      roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: "0088_super_admin_content_publication",
+      roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: "0089_super_admin_activation_sources",
       migratorRole: target().username, runtimeLoginRole: "explorers_runtime",
     };
     const db = await admin.connect();
@@ -355,19 +355,19 @@ describePostgres("platform recovery round trip", () => {
       expect((await restored.query("SELECT to_regnamespace('ops') AS n")).rows[0].n).toBeNull();
       const before = await proveRestoredDatabase(restored, manifest);
       expect(before).toEqual({ rows: 71, currentId: "0071_explorers_samples",
-        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity", "0083_super_admin_seed_content", "0084_super_admin_seed_review", "0085_super_admin_content_browsing", "0086_super_admin_content_history", "0087_super_admin_content_actions", "0088_super_admin_content_publication"] });
+        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity", "0083_super_admin_seed_content", "0084_super_admin_seed_review", "0085_super_admin_content_browsing", "0086_super_admin_content_history", "0087_super_admin_content_actions", "0088_super_admin_content_publication", "0089_super_admin_activation_sources"] });
 
       await migrateRestoredForward(url(targetName), migratorRole);
       const upgraded = await inspectMusicDatabase(restored);
       expect(upgraded.ready).toBe(true);
-      expect(upgraded.currentId).toBe("0088_super_admin_content_publication");
+      expect(upgraded.currentId).toBe("0089_super_admin_activation_sources");
       expect(upgraded.schemaChecksum).toMatch(/^[a-f0-9]{64}$/);
       expect(upgraded.schemaChecksum).not.toBe(manifest.schemaChecksum);
       const restoredJournal = await restored.query("SELECT schema_checksum FROM music_schema_migrations WHERE id=$1",
         [manifest.migrationMarker]);
       expect(restoredJournal.rows).toEqual([{ schema_checksum: manifest.schemaChecksum }]);
       const proof = await quarantinePrivateRestore(restored, { environment: "local", migratorRole });
-      expect(proof).toMatchObject({ migrationMarker: "0088_super_admin_content_publication", keysVerified: true, unreconciled: 0 });
+      expect(proof).toMatchObject({ migrationMarker: "0089_super_admin_activation_sources", keysVerified: true, unreconciled: 0 });
       await provisionMusicRuntimeLogin(restored, { loginRole, password });
       await restorePrivateRoles(restored, migratorRole);
       const runtime = new URL(url(targetName)); runtime.username = loginRole; runtime.password = password;
@@ -454,7 +454,7 @@ describePostgres("platform recovery round trip", () => {
         .toEqual([{ rolname: owner }]);
       const password = createHash("sha256").update(name).digest("base64url");
       await expect(quarantinePrivateRestore(ownerPool, { environment: "local", migratorRole: owner })).resolves.toMatchObject({
-        migrationMarker: "0088_super_admin_content_publication", sessionsRemaining: 0, keysVerified: true,
+        migrationMarker: "0089_super_admin_activation_sources", sessionsRemaining: 0, keysVerified: true,
       });
       await provisionMusicRuntimeLogin(ownerPool, { loginRole: login, password });
       await restorePrivateRoles(ownerPool, owner);
