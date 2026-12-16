@@ -4,7 +4,7 @@ import type {Pool} from "pg";
 import {z} from "zod";
 import {exploreBounds,exploreCategory,exploreQuery} from "../../shared/phase1/explore";
 import {requestIdFor} from "../http/requestId";
-import {ExploreCursorChanged,readExploreItems,readExplorePlaceGroups,readExploreProfiles} from "../repositories/phase1ExploreRepository";
+import {ExploreCursorChanged,readExploreDetail,readExploreItems,readExplorePlaceGroups,readExploreProfiles} from "../repositories/phase1ExploreRepository";
 
 const listQuery=z.strictObject({
   mode:z.enum(["items","lists"]).optional(),
@@ -66,5 +66,18 @@ export function setupExplore(app:Express,pool:Pool,enabled:boolean){
         res.status(422).json({error:{code:"INVALID_INPUT",message:"Choose valid search filters.",requestId}});
       }else res.status(503).json({error:{code:"UNAVAILABLE",message:"Explore is temporarily unavailable.",requestId}});
     }
+  });
+  app.get("/api/explorers/v1/public/explore/targets/:id",limit,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    if(!enabled)return void res.sendStatus(404);
+    const id=z.uuid().safeParse(req.params.id);
+    const query=z.strictObject({mode:z.enum(["items","lists"]).default("items"),author:z.uuid().optional()}).safeParse(req.query);
+    if(!id.success||!query.success)return void res.sendStatus(422);
+    try{
+      if(!await isAvailable(pool))return void res.sendStatus(404);
+      const detail=await readExploreDetail(pool,id.data,query.data.mode,query.data.author);
+      if(!detail)return void res.sendStatus(404);
+      res.json(detail);
+    }catch{res.sendStatus(503);}
   });
 }

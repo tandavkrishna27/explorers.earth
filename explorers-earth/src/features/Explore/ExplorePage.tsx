@@ -3,6 +3,7 @@ import {AdvancedMarker,Map as GoogleMap,type MapCameraChangedEvent} from "@vis.g
 import {GoogleMapsProvider} from "../../components/GoogleMapsProvider";
 import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {Link} from "react-router-dom";
+import {ChevronDown,ChevronUp} from "lucide-react";
 import {useTranslation} from "react-i18next";
 import VisitorMenu from "../Authentication/VisitorMenu";
 import {exploreCategories,type ExploreCategory} from "../../../../tunes/shared/phase1/explore";
@@ -11,13 +12,21 @@ import {request} from "../Phase1/shareEntry";
 
 type Profile={id:string;handle:string;name:string};
 type Result={targetId:string;title:string;category:ExploreCategory;authorCount:number};
+type Opinion={id:string;name:string;handle:string;note:string|null;listTitle:string;listPath:string|null};
+type Detail={title:string;category:ExploreCategory;authorCount:number;recommendations:Opinion[]};
 type MapGroup={id:string;latitude:number;longitude:number;targetIds:string[];items:{targetId:string;title:string}[]};
 
-function ExplorePlaceMap({groups,onCamera,onSelect}:{groups:MapGroup[];onCamera:(event:MapCameraChangedEvent)=>void;onSelect:(group:MapGroup)=>void}){
+type Camera={center:{lat:number;lng:number};zoom:number};
+const initialCamera:Camera={center:{lat:12,lng:0},zoom:2};
+type SheetHeight="collapsed"|"half"|"expanded";
+const sheetHeights={collapsed:"max-h-16",half:"max-h-[45dvh]",expanded:"max-h-[75dvh]"};
+
+function ExplorePlaceMap({groups,camera,onCamera,onSelect}:{groups:MapGroup[];camera:Camera;
+  onCamera:(event:MapCameraChangedEvent)=>void;onSelect:(group:MapGroup)=>void}){
   const usable=useMapsUsable();
   return <div className="relative h-[55dvh] min-h-72 w-full overflow-hidden rounded-2xl border lg:h-[calc(100dvh-2rem)]">
     {!usable&&<p className="p-4" role="status">Map unavailable. You can continue exploring the list.</p>}
-    {usable&&<GoogleMap defaultCenter={{lat:12,lng:0}} defaultZoom={2} mapId="DEMO_MAP_ID"
+    {usable&&<GoogleMap defaultCenter={camera.center} defaultZoom={camera.zoom} mapId="DEMO_MAP_ID"
       gestureHandling="cooperative" onCameraChanged={onCamera}>
       {groups.map(group=><AdvancedMarker key={group.id} position={{lat:group.latitude,lng:group.longitude}}
         onClick={()=>onSelect(group)} title={group.targetIds.length+" mapped recommendations"}>
@@ -28,12 +37,72 @@ function ExplorePlaceMap({groups,onCamera,onSelect}:{groups:MapGroup[];onCamera:
     </GoogleMap>}
   </div>;
 }
+function ExploreDetail({target,mode,author,onBack}:{target:string;mode:"items"|"lists";author:string|null;onBack:()=>void}){
+  const [detail,setDetail]=useState<Detail>();
+  const [error,setError]=useState(false);
+  const [expanded,setExpanded]=useState(!author);
+  const [retry,setRetry]=useState(0);
+  const heading=useRef<HTMLHeadingElement>(null);
+  const others=detail?detail.recommendations.filter(row=>row.id!==author):[];
+  const authorIsPresent=!!author&&!!detail?.recommendations.some(row=>row.id===author);
+  useEffect(()=>{
+    let active=true;
+    setDetail(undefined);
+    setError(false);
+    const query=new URLSearchParams({mode});
+    if(author)query.set("author",author);
+    request("public/explore/targets/"+target+"?"+query).then(value=>{
+      if(active)setDetail(value);
+    },()=>{if(active)setError(true);});
+    return ()=>{active=false;};
+  },[target,mode,author,retry]);
+  useEffect(()=>heading.current?.focus(),[detail]);
+  return <div className="grid gap-3 py-3">
+    <button type="button" className="justify-self-start underline" onClick={onBack}>Back to results</button>
+    {!detail&&!error&&<p role="status">Loading recommendation…</p>}
+    {error&&<div role="alert">This recommendation is unavailable.{" "}
+      <button type="button" className="underline" onClick={()=>setRetry(value=>value+1)}>Try again</button>
+    </div>}
+    {detail&&<>
+      <p className="capitalize text-dashboard-muted">{detail.category}</p>
+      <h2 ref={heading} tabIndex={-1} className="break-words text-xl font-semibold">{detail.title}</h2>
+      <p>{detail.authorCount} {detail.authorCount===1?"recommender":"recommenders"}</p>
+      {authorIsPresent&&others.length>0&&<button type="button" className="flex min-h-11 flex-wrap items-center gap-2 justify-self-start rounded-xl border px-3"
+        aria-expanded={expanded} aria-controls="explore-opinions" onClick={()=>setExpanded(value=>!value)}>
+        <span aria-hidden="true" className="flex -space-x-2">{others.slice(0,4).map(row=>
+          <span key={row.id} className="grid size-7 place-items-center rounded-full border-2 border-white bg-blue-700 text-xs text-white">
+            {Array.from(row.name||row.handle||"•")[0].toUpperCase()}
+          </span>)}</span>
+        {expanded?"Show fewer recommendations":"Also recommended by "+(detail.authorCount===2?"1 other":(detail.authorCount-1)+" others")}
+      </button>}
+      <ul id="explore-opinions" className="grid gap-2">
+        {(expanded||!authorIsPresent?detail.recommendations:detail.recommendations.filter(row=>row.id===author)).map(row=><li key={row.id} className="rounded-xl border p-3">
+          {row.handle?<Link className="font-semibold underline" to={"/"+encodeURIComponent(row.handle)}>{row.name}</Link>:<span>{row.name}</span>}
+          {row.note&&<div className="my-2 break-words" dangerouslySetInnerHTML={{__html:row.note}}/>}
+          {row.listPath&&<Link className="block underline" to={row.listPath}>{row.listTitle}</Link>}
+        </li>)}
+      </ul>
+      {expanded&&detail.authorCount>detail.recommendations.length&&<p>Showing {detail.recommendations.length} recommenders.</p>}
+    </>}
+  </div>;
+}
+
 export default function ExplorePage(){
   const {t}=useTranslation();
   const [state,dispatch]=useReducer(reduceExplore,{...initialExplore,layout:"list"});
   const [items,setItems]=useState<Result[]>([]);
   const [groups,setGroups]=useState<MapGroup[]>([]);
   const [selectedGroup,setSelectedGroup]=useState<MapGroup>();
+  const camera=useRef(initialCamera);
+  const [sheet,setSheet]=useState<SheetHeight>("half");
+  const [detailTarget,setDetailTarget]=useState<string>();
+  const detailTrigger=useRef<{target:string;button:HTMLButtonElement}|null>(null);
+  const sheetDrag=useRef<number|null>(null);
+  function openDetail(target:string,trigger:HTMLButtonElement){
+    detailTrigger.current={target,button:trigger};
+    setDetailTarget(target);
+    setSheet("expanded");
+  }
   const [mapQuery,setMapQuery]=useState({viewport:"-180,-85,180,85",zoom:2});
   const [mapError,setMapError]=useState(false);
   const [mapTruncated,setMapTruncated]=useState(false);
@@ -119,11 +188,12 @@ export default function ExplorePage(){
     },250);
     return ()=>{active=false;window.clearTimeout(timer);};
   },[searchKey,state.layout,mapQuery,retry]);
-  useEffect(()=>setGroups([]),[searchKey]);
+  useEffect(()=>{setGroups([]);setDetailTarget(undefined);},[searchKey]);
   function mapSettled(event:MapCameraChangedEvent){
     const {west,south,east,north}=event.detail.bounds;
     const viewport=[west,south,east,north].map(value=>value.toFixed(4)).join(",");
-    const zoom=event.detail.zoom;
+    const {zoom,center}=event.detail;
+    camera.current={center,zoom};
     setMapQuery(current=>current.viewport===viewport&&current.zoom===zoom?current:{viewport,zoom});
     setSelectedGroup(undefined);
   }
@@ -132,7 +202,7 @@ export default function ExplorePage(){
     const categories=state.categories.includes(category)?state.categories.filter(item=>item!==category):[...state.categories,category];
     dispatch({type:"setCategories",categories});
   };
-  return <main className="relative min-h-dvh bg-dashboard p-3 sm:p-4">
+  return <main className={"relative min-h-dvh bg-dashboard p-3 sm:p-4"+(state.layout==="map"?" pb-[50dvh] lg:pb-4":"")}>
     <div className="absolute right-5 top-5 z-20 sm:right-7 sm:top-7"><VisitorMenu/></div>
     <div className={state.layout==="map"?"grid gap-3 lg:grid-cols-[minmax(19rem,25rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]":"mx-auto max-w-6xl"}>
     <section aria-labelledby="explore-heading" className="min-w-0 rounded-2xl border bg-dashboard p-4 lg:p-5">
@@ -178,7 +248,7 @@ export default function ExplorePage(){
     </div>
     </section>
     {state.layout==="map"&&<section aria-label="Recommendation map" className="min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
-      <GoogleMapsProvider><ExplorePlaceMap groups={groups} onCamera={mapSettled} onSelect={setSelectedGroup}/></GoogleMapsProvider>
+      <GoogleMapsProvider><ExplorePlaceMap groups={groups} camera={camera.current} onCamera={mapSettled} onSelect={setSelectedGroup}/></GoogleMapsProvider>
       {mapError&&<p role="alert">Couldn’t load map markers. <button className="underline" type="button"
         onClick={()=>setRetry(value=>value+1)}>Try again</button></p>}
       {mapTruncated&&<p role="status">Zoom in to see more mapped recommendations.</p>}
@@ -187,11 +257,50 @@ export default function ExplorePage(){
           <h2 className="font-semibold">{selectedGroup.targetIds.length} mapped recommendations</h2>
           <button type="button" onClick={()=>setSelectedGroup(undefined)}>Close</button>
         </div>
-        <ul>{selectedGroup.items.map(item=><li key={item.targetId}>{item.title}</li>)}</ul>
+        <ul>{selectedGroup.items.map(item=><li key={item.targetId}>
+          <button type="button" className="min-h-11 underline" onClick={event=>openDetail(item.targetId,event.currentTarget)}>
+            {item.title}
+          </button>
+        </li>)}</ul>
         {selectedGroup.targetIds.length>selectedGroup.items.length&&<p>Zoom in to see more results.</p>}
       </section>}
     </section>}
-    <section aria-label="Explore results" className="min-w-0 rounded-2xl border bg-dashboard p-4 lg:p-5">
+    <section aria-label="Explore results" className={"min-w-0 rounded-2xl border bg-dashboard p-4 lg:p-5"+
+      (state.layout==="map"?" fixed inset-x-3 bottom-2 z-10 overflow-y-auto overscroll-contain shadow-xl lg:static lg:max-h-none lg:overflow-visible lg:shadow-none "+sheetHeights[sheet]:"")}>
+    {state.layout==="map"&&<div className="sticky -top-4 z-10 -mx-4 -mt-4 flex min-h-14 items-center justify-between gap-2 rounded-t-2xl border-b bg-dashboard px-4 lg:hidden">
+      <div className="flex min-h-11 flex-1 touch-none select-none items-center gap-2"
+        onPointerDown={event=>{sheetDrag.current=event.clientY;event.currentTarget.setPointerCapture(event.pointerId);}}
+        onPointerCancel={()=>{sheetDrag.current=null;}}
+        onPointerUp={event=>{
+          const start=sheetDrag.current;
+          sheetDrag.current=null;
+          if(start===null)return;
+          const moved=event.clientY-start;
+          if(moved<-28)setSheet(sheet==="collapsed"?"half":"expanded");
+          if(moved>28)setSheet(sheet==="expanded"?"half":"collapsed");
+        }}>
+        <span aria-hidden="true" className="h-1 w-7 rounded-full bg-current opacity-30"/>
+        <p className="font-semibold">{t("explore.results","Results")}</p>
+      </div>
+      <div className="flex gap-1">
+        <button type="button" aria-label={t("explore.collapseResults","Show less of the results")}
+          aria-controls="explore-result-body" disabled={sheet==="collapsed"} className="grid size-11 place-items-center rounded-xl border disabled:opacity-40"
+          onClick={()=>setSheet(sheet==="expanded"?"half":"collapsed")}><ChevronDown aria-hidden="true"/></button>
+        <button type="button" aria-label={t("explore.expandResults","Show more of the results")}
+          aria-controls="explore-result-body" disabled={sheet==="expanded"} className="grid size-11 place-items-center rounded-xl border disabled:opacity-40"
+          onClick={()=>setSheet(sheet==="collapsed"?"half":"expanded")}><ChevronUp aria-hidden="true"/></button>
+      </div>
+    </div>}
+    <div id="explore-result-body" className={state.layout==="map"&&sheet==="collapsed"?"hidden lg:block":undefined}>
+    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} onBack={()=>{
+      setDetailTarget(undefined);
+      requestAnimationFrame(()=>{
+        const trigger=detailTrigger.current;
+        if(!trigger)return;
+        if(trigger.button.isConnected){trigger.button.focus();return;}
+        document.getElementById("explore-result-"+trigger.target)?.focus();
+      });
+    }}/>:<>
     <label className="my-3 flex items-center gap-2">{t("explore.sort","Sort")}
       <select aria-label={t("explore.sort","Sort")} className="rounded-lg border bg-dashboard px-3 py-2" value={sort} onChange={event=>setSort(event.target.value)}>
         <option value="relevant">{t("explore.sortRelevant","Most relevant")}</option>
@@ -205,7 +314,8 @@ export default function ExplorePage(){
     {status==="ready"&&!total&&<p className="mt-4">{t("explore.noResults","No recommendations match these filters.")}</p>}
     <ul className="mt-5 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
       {items.map(item=><li className="rounded-2xl border p-4" key={item.targetId}>
-        <h2 className="font-semibold">{item.title}</h2>
+        <h2 className="font-semibold"><button type="button" id={"explore-result-"+item.targetId} className="text-left underline"
+          onClick={event=>openDetail(item.targetId,event.currentTarget)}>{item.title}</button></h2>
         <p className="capitalize">{t("explore.category."+item.category,item.category)}</p>
         <p>{t("explore.recommendationCount","Recommended by {{count}}",{count:item.authorCount})}</p>
       </li>)}
@@ -214,6 +324,8 @@ export default function ExplorePage(){
       onClick={()=>setRetry(value=>value+1)}>Reload results</button></p>}
     {nextCursor&&<button className="my-4 min-h-11 rounded-lg border px-4" type="button" disabled={loadingMore}
       onClick={()=>void loadMore()}>{loadingMore?"Loading…":"Load more results"}</button>}
+    </>}
+    </div>
     </section>
     </div>
   </main>;

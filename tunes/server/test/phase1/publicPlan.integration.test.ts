@@ -1,4 +1,4 @@
-import {ExploreCursorChanged,readExploreItems,readExplorePlaceGroups,readExploreProfiles} from "../../repositories/phase1ExploreRepository";
+import {ExploreCursorChanged,readExploreDetail,readExploreItems,readExplorePlaceGroups,readExploreProfiles} from "../../repositories/phase1ExploreRepository";
 import {exploreQuery} from "../../../shared/phase1/explore";
 import {randomUUID} from "node:crypto";
 import {afterAll,beforeAll,expect,it} from "vitest";
@@ -76,6 +76,20 @@ it("pages a stable worldwide list and invalidates it when a source is hidden",as
   await expect(readExploreItems(db.runtime,{...query,query:"other",cursor})).rejects.toBeInstanceOf(RangeError);
   await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id=$1",[hidden]);
   await expect(readExploreItems(db.runtime,{...query,cursor})).rejects.toBeInstanceOf(ExploreCursorChanged);
+});
+
+it("shows one detail opinion per public profile and removes revoked paths",async()=>{
+  const sql=db.owner;
+  const row=(await sql.query("SELECT id FROM content_targets WHERE collection_id=$1",[source])).rows[0];
+  await sql.query("UPDATE resource_access SET audience='public' WHERE target_id=$1",[row.id]);
+  await sql.query("UPDATE recommendations SET note=$2 WHERE id=$1",[rec,{version:1,format:"quill-html",html:"<p>Worth reading</p>"}]);
+  const first=await readExploreDetail(db.runtime,target,"items",account);
+  expect(first).toMatchObject({title:"Book",authorCount:1,recommendations:[{id:account,name:"Maya",note:"<p>Worth reading</p>"}]});
+  expect(await readExploreDetail(db.runtime,target,"items",randomUUID())).toBeNull();
+  expect(await readExploreDetail(db.runtime,row.id,"lists")).toMatchObject({title:"First",recommendations:[{note:null,listTitle:"First",listPath:"/parity/books/first"}]});
+  await sql.query("UPDATE resource_access SET audience='private' WHERE target_id=$1",[row.id]);
+  expect(await readExploreDetail(db.runtime,row.id,"lists")).toBeNull();
+  expect(await readExploreDetail(db.runtime,target,"items")).toMatchObject({recommendations:[{listTitle:"Second"}]});
 });
 
 it("counts a book once per author and omits it after its last public list is hidden",async()=>{

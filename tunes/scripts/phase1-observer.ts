@@ -182,6 +182,32 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     }
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
+    if(entry.id==="X01"){
+      const {rows:[entity]}=await db.query(
+        "INSERT INTO entities(kind,title,origin) VALUES('book','Explore reading fixture','manual') RETURNING id");
+      for(const [index,author] of [owner,other].entries()){
+        await db.query("UPDATE creator_accounts SET display_name=$2,onboarding_status='complete',public_profile=true WHERE id=$1",
+          [author.accountId,index===0?"Maya Explorer":"Alex Explorer"]);
+        await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='books'",[author.accountId]);
+        const {rows:[collection]}=await db.query(
+          "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
+          "VALUES($1,'books','Explore reading list','explore-reading-list','public','published',0) RETURNING id",
+          [author.accountId]);
+        const {rows:[recommendation]}=await db.query(
+          "INSERT INTO recommendations(account_id,category,entity_id,publication_state,note) VALUES($1,'books',$2,'published',$3) RETURNING id",
+          [author.accountId,entity.id,{version:1,format:'quill-html',html:index===0?'<p>Maya’s reading note</p>':'<p>Alex’s reading note</p>'}]);
+        await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
+          "VALUES($1,$2,$3,'books',0)",[collection.id,recommendation.id,author.accountId]);
+        const {rows:[target]}=await db.query("SELECT id FROM content_targets WHERE entity_id=$1",[entity.id]);
+        await db.query("INSERT INTO recommendation_subjects(recommendation_id,entity_id,target_id) VALUES($1,$2,$3) "+
+          "ON CONFLICT (recommendation_id) DO NOTHING",[recommendation.id,entity.id,target.id]);
+        await db.query("INSERT INTO live_endorsements(collection_id,recommendation_id,target_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+          [collection.id,recommendation.id,target.id]);
+        await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
+          "WHERE target_id IN (SELECT id FROM content_targets WHERE profile_id=$1 OR collection_id=$2 OR recommendation_id=$3)",
+          [author.accountId,collection.id,recommendation.id]);
+      }
+    }
     if(entry.id==="T08"){
       const {rows:[list]}=await db.query(
         "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+

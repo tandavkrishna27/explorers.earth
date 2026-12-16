@@ -1,3 +1,5 @@
+import {normalizeRichNote} from "../application/richNote";
+import {RecommendationFailure} from "./explorersRecommendationRepository";
 import {groupExploreAnchors} from "../../shared/phase1/exploreGroups";
 import type {ExploreBounds} from "../../shared/phase1/explore";
 import {createHash} from "node:crypto";
@@ -27,7 +29,7 @@ function listCursor(query:Query){
 
 
 const checkedPaths=[
-  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,e.id entity_id,",
+  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,e.id entity_id,coalesce(a.display_name,a.handle) author_name,c.slug,r.note,",
   "(public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'targetId')::uuid list_target",
   "FROM public.live_endorsements l",
   "JOIN public.collection_items ci ON ci.collection_id=l.collection_id AND ci.recommendation_id=l.recommendation_id",
@@ -86,6 +88,37 @@ export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
   }finally{
     client.release();
   }
+}
+
+function publicNote(input:unknown){
+  try{return normalizeRichNote(input)?.html??null;}
+  catch(error){if(error instanceof RecommendationFailure)return null;throw error;}
+}
+
+export async function readExploreDetail(pool:Pick<Pool,"query">,targetId:string,mode:"items"|"lists",author?:string){
+  const {rows}=await pool.query<{
+    title:string;category:string;account_id:string;handle:string;author_name:string;
+    recommendation_id:string;list_id:string;list_title:string;slug:string;note:unknown;author_total:number;
+  }>(
+    "WITH paths AS ("+checkedPaths+"),"+
+    " matches AS (SELECT *,row_number() OVER(PARTITION BY account_id ORDER BY published_at DESC,recommendation_id,list_id) rank "+
+    " FROM paths WHERE CASE WHEN $4='lists' THEN list_target=$3 ELSE target_id=$3 END),"+
+    " authors AS (SELECT *,count(*) OVER()::int author_total FROM matches WHERE rank=1) "+
+    "SELECT * FROM authors ORDER BY (account_id=$5) DESC NULLS LAST,published_at DESC,account_id LIMIT 25",
+    [[],null,targetId,mode,author??null]);
+  if(!rows.length||(author&&rows[0].account_id!==author))return null;
+  const primary=rows[0];
+  return {
+    targetId,category:primary.category,title:mode==="lists"?primary.list_title:primary.title,
+    authorCount:primary.author_total,
+    recommendations:rows.map(row=>({
+      id:row.account_id,name:row.author_name,handle:row.handle,
+      note:mode==="items"?publicNote(row.note):null,
+      listTitle:row.list_title,
+      listPath:row.handle&&row.slug&&row.category!=="experiences"?
+        "/"+[row.handle,row.category,row.slug].map(encodeURIComponent).join("/"):null,
+    })),
+  };
 }
 
 export async function readExploreProfiles(pool:Pick<Pool,"query">,query:string){
