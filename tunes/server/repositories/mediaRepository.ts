@@ -10,6 +10,7 @@ export class MediaAccountInactive extends Error {}
 const ABANDONED = `(
         (m.status='uploading' AND m.created_at < now()-interval '10 minutes') OR
         (m.status='ready' AND m.created_at < now()-interval '24 hours'
+          AND NOT public.explorers_media_has_revision_hold(m.account_id,m.id)
           AND NOT EXISTS (SELECT 1 FROM profile_media WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM profile_feed_items WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM collection_media WHERE media_id=m.id)
@@ -141,7 +142,8 @@ export class MediaRepository {
         + (SELECT count(*) FROM guide_section_photos WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_media WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_app_screenshots WHERE media_id=$1 AND account_id=$2)
-        + (SELECT count(*) FROM recommendation_place_photos WHERE media_id=$1 AND account_id=$2))::text AS count`, [id, accountId]);
+        + (SELECT count(*) FROM recommendation_place_photos WHERE media_id=$1 AND account_id=$2)
+        + public.explorers_media_has_revision_hold($2,$1)::int)::text AS count`, [id, accountId]);
       if (Number(refs.rows[0]?.count) > 0) { await client.query("ROLLBACK"); return undefined; }
       const changed = await client.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready' RETURNING id", [id, accountId]);
       if (!changed.rows[0]) { await client.query("ROLLBACK"); return undefined; }
@@ -164,6 +166,7 @@ export class MediaRepository {
     const result = await this.db.query<{ id: string; object_key: string; storage_version_id: string | null }>(`SELECT m.id,o.object_key,o.storage_version_id
       FROM media_assets m JOIN media_objects o ON o.media_id=m.id AND o.variant='original'
       WHERE m.account_id=$1 AND m.status='pending_delete' AND o.storage_environment=$2
+        AND NOT public.explorers_media_has_revision_hold(m.account_id,m.id)
       ORDER BY m.delete_requested_at,m.id LIMIT $3`, [accountId, environment, limit]);
     return result.rows;
   }
@@ -174,7 +177,8 @@ export class MediaRepository {
   async accountsNeedingCleanup(environment: StorageEnvironment, limit = 25): Promise<string[]> {
     const result = await this.db.query<{ account_id: string }>(`SELECT m.account_id FROM media_assets m
       JOIN media_objects o ON o.media_id=m.id AND o.variant='original'
-      WHERE o.storage_environment=$1 AND (m.status='pending_delete' OR ${ABANDONED})
+      WHERE o.storage_environment=$1 AND ((m.status='pending_delete'
+        AND NOT public.explorers_media_has_revision_hold(m.account_id,m.id)) OR ${ABANDONED})
       GROUP BY m.account_id ORDER BY min(coalesce(m.delete_requested_at,m.created_at)),m.account_id LIMIT $2`, [environment, limit]);
     return result.rows.map((row) => row.account_id);
   }

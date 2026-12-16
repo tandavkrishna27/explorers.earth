@@ -156,15 +156,17 @@ Verified on the isolated branch with 179 frontend tests, 493 server and contract
 
 The transaction-local capture now handles recommendations, lists and guides. It records parent positions, pins, linked collection revisions, redirects, guide sections and media references. The encrypted envelope binds the snapshot to its revision record ID. PostgreSQL tests cover a recommendation shared by two lists, rollback before archive, and a private guide with a linked list.
 
-The remaining work is the durable private store, retention and targeted erasure, media protection through expiry, and wiring the capture into guarded commands. The founder approved a 30-day undo window. Set the expiry from the database time of the original capture and keep it fixed on retries. Permanent deletion must erase the account’s snapshots and media references even when the undo window is still open. The capture has no public or founder write route.
+Migration 0086 adds the private encrypted store, bounded expiry cleanup, automatic erasure when an account reaches its permanent deletion state, and checks that keep referenced media out of normal cleanup. It grants no content-history writer to application roles. The remaining work is to write snapshots in the same transaction as an authorized content action and to validate and restore the saved graph. The founder approved a 30-day undo window. Set the expiry from the database time of the original capture and keep it fixed on retries. Permanent deletion must erase the account’s snapshots and media references even when the undo window is still open. The capture has no public or founder write route.
 
-**Files** `SRV/repositories/explorersRecommendationRepository.ts` · `+API/contentHistory.ts` · `+DB/admin_content_revisions.sql`
+**Files** `SRV/repositories/explorersRecommendationRepository.ts` · `+API/contentHistory.ts` · `DB/0086_super_admin_content_history.sql`
 
-- [ ] In `TEST/explorers-recommendations.integration.test.ts`, add “Archive shared recommendation with two parents”. Assert `expect(snapshot.parents.map(p=>p.position)).toEqual([2,5])`.
-- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/explorers-recommendations.integration.test.ts` and verify the expected failure.
+- [x] In `TEST/explorers-recommendations.integration.test.ts`, add “Archive shared recommendation with two parents”. Assert `expect(snapshot.parents.map(p=>p.position)).toEqual([2,5])`.
+- [x] Run `npm --prefix tunes run test:admin-db -- server/test/explorers-recommendations.integration.test.ts` and verify the expected failure.
 - [ ] captureRevision(tx:PoolClient,target:ContentTarget):Promise<ContentRevision> locks the account and affected graph in deterministic order. Store encrypted before-state, parent positions, pins, slugs, redirects, guide structure, media references, visibility, versions, actor and retention metadata in ops.content_revisions. Protect restorable media from garbage collection until expiry. Define and approve retention before activation. Exercise failure rollback and targeted erasure. Existing archive removes links and pins.
-- [ ] Repeat the command and require green with the new case executed.
+- [x] Repeat the command and require green with the new case executed.
 - [ ] Review the scoped diff and commit with `git commit -m "C1 Capture reversible changes before allowing writes"`.
+
+PostgreSQL verified migration from the prior head, runtime role isolation, the active and expired media cases, and erasure from an account tombstone. Normal media deletion and both movie retirement paths respect active holds. The lifecycle worker still requires the account-only deletion redesign before enabling founder deletion.
 
 #### C2 · Add founder content commands
 

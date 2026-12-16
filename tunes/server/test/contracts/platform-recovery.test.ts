@@ -660,7 +660,7 @@ describe("role bootstrap", () => {
   });
 
   const adminRoles = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
-  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0085_super_admin_content_browsing" };
+  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0086_super_admin_content_history" };
   const privateGlobals = [globals, ...adminRoles.map(role =>
     `CREATE ROLE ${role};\nALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;`)].join("\n");
 
@@ -947,7 +947,7 @@ import { adminTables, expectedAdminFingerprint } from "../../../deployment/admin
 import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-drill";
 
 describe("private backup evidence", () => {
-  const marker = "0085_super_admin_content_browsing";
+  const marker = "0086_super_admin_content_history";
   const makePrivate = () => ({
     ...manifest(), migrationMarker: marker, roles: [...PERMITTED_RESTORE_ROLES],
     privateSchema: {
@@ -962,7 +962,7 @@ describe("private backup evidence", () => {
   });
   const makeReceipt = (proof: object) => ({
     ...receipt(), migrationMarker: marker,
-    proofs: { ...receipt().proofs, journal: { rows: 85, currentId: marker }, privateSchema: proof },
+    proofs: { ...receipt().proofs, journal: { rows: 86, currentId: marker }, privateSchema: proof },
   });
   const privateGate = (proof: object) => evaluateGate({
     manifest: makePrivate(), receipt: makeReceipt(proof), candidate: { ...candidate(), migrationMarker: marker },
@@ -972,7 +972,7 @@ describe("private backup evidence", () => {
   it("requires exactly the qualified private inventory, the reviewed checksum and the capability set", () => {
     const source = makePrivate();
     const { tableRowCounts } = source.privateSchema;
-    expect(Object.keys(tableRowCounts)).toHaveLength(34);
+    expect(Object.keys(tableRowCounts)).toHaveLength(36);
     expect(backupManifestSchema.parse(buildManifest(source)).privateSchema).toEqual(source.privateSchema);
     for (const invalid of [
       { version: "ops/v2" }, { schemaChecksum: sha("0") },
@@ -1025,7 +1025,7 @@ describe("private backup evidence", () => {
     const source = migrationMarker === marker ? makePrivate() : { ...manifest(), migrationMarker };
     const verified = makeReceipt(makeProof());
     const proof = { ...verified, migrationMarker,
-      proofs: { ...verified.proofs, journal: { currentId: migrationMarker, rows: migrationMarker === marker ? 85 : 71 } } };
+      proofs: { ...verified.proofs, journal: { currentId: migrationMarker, rows: migrationMarker === marker ? 86 : 71 } } };
     const input = { now, candidate: { ...candidate(), migrationMarker: marker },
       manifest: { ...source, completedAt: atGate }, receipt: { ...proof, drilledAt: atGate } };
     expect(evaluateGate(input)).toEqual({ exitCode: 0 });
@@ -1049,7 +1049,7 @@ describe("private backup evidence", () => {
     expect(evaluateGate({ ...input, receipt: makeReceipt(makeProof()) })).toEqual({ exitCode: 1, code: "DRILL_MARKER_MISMATCH" });
   });
 
-  it("preserves 0074 backup evidence but requires a fresh private proof through 0085 for an upgrade", () => {
+  it("preserves 0074 backup evidence but requires a fresh private proof through 0086 for an upgrade", () => {
     const prior = "0074_super_admin_metrics";
     const priorChecksum = "efd6f306d366aa85466aa0b6d575d87d9dca7ab85ce7cf9e0841340231da9d27";
     const source = makePrivate();

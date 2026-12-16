@@ -51,6 +51,7 @@ async function run() {
     if (plan.retention) {
       await pool.query("SELECT ops.expire_admin_attempts()");
       await pool.query("SELECT ops.expire_metrics()");
+      await pool.query("SELECT ops.expire_content_revisions($1)",[100]);
     }
   } finally { await pool.end(); }
 }

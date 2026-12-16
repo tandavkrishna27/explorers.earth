@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0085_super_admin_content_browsing";
+const head = "0086_super_admin_content_history";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -30,11 +30,11 @@ async function isolated(work: (pool: pg.Pool) => Promise<void>) {
 describe.sequential("F2 private migrations on PostgreSQL 15", () => {
   it("installs from empty, serializes two starters and verifies repeat readiness", () => isolated(async pool => {
     const starts = await Promise.all([migrateMusicDatabase(pool), migrateMusicDatabase(pool)]);
-    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,85]);
+    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,86]);
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
     expect(tables).toEqual(adminTables(head));
-    expect(tables).toHaveLength(34);
+    expect(tables).toHaveLength(36);
     expect(tables.filter(name => /outreach|invites|recommendation_mentions|delivery_attempts/.test(name))).toEqual([]);
     expect((await pool.query("SELECT count(*)::int AS n FROM ops.admin_grants")).rows[0].n).toBe(0);
     const publicTables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(row=>row.tablename);
@@ -68,7 +68,13 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool,options(content))).appliedIds).toEqual(["0083_super_admin_seed_content"]);
     const seedReview = migrations.filter(m => m.id < "0085");
     expect((await migrateMusicDatabase(pool, options(seedReview))).appliedIds).toEqual(["0084_super_admin_seed_review"]);
+    const browsing = migrations.filter(m => m.id < "0086");
+    const throughBrowsing = await migrateMusicDatabase(pool, options(browsing));
+    expect(throughBrowsing.appliedIds).toEqual(["0085_super_admin_content_browsing"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0086' ORDER BY id";
+    const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(browsing))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(seedReview))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(content))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(identities))).rejects.toThrow(/future migration/);
@@ -80,7 +86,10 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     await expect(verifyMusicDatabase(pool, options(workspace))).rejects.toThrow(/future migration/);
     expect(upgraded.appliedIds).toEqual([head]);
     await expect(verifyMusicDatabase(pool, options(metrics))).rejects.toThrow(/future migration/);
-    expect(upgraded.schemaChecksum).toBe(previous.schemaChecksum);
+    expect(upgraded.schemaChecksum).toMatch(/^[a-f0-9]{64}$/);
+    expect(upgraded.schemaChecksum).not.toBe(throughBrowsing.schemaChecksum);
+    expect((await verifyMusicDatabase(pool)).schemaChecksum).toBe(upgraded.schemaChecksum);
+    expect((await pool.query(historicalJournal)).rows).toEqual(beforeHistory);
     expect((await pool.query(history)).rows).toEqual(original);
     await expect(verifyMusicDatabase(pool, options(prior))).rejects.toThrow(/future migration/);
     const client = await pool.connect();
@@ -102,6 +111,8 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "ALTER TABLE ops.admin_sessions ALTER COLUMN generation SET DEFAULT 4",
         "ALTER TABLE ops.admin_sessions DROP CONSTRAINT admin_sessions_pkey CASCADE",
         "ALTER FUNCTION ops.expire_admin_attempts() SECURITY INVOKER",
+        "ALTER TABLE public.creator_accounts DISABLE TRIGGER erase_deleted_content_revisions",
+        "ALTER FUNCTION public.explorers_media_has_revision_hold(uuid,uuid) SECURITY INVOKER",
         "CREATE FUNCTION ops.unknown() RETURNS int LANGUAGE SQL AS 'SELECT 1'",
         "CREATE TABLE ops.extra (id uuid)",
       ]) {

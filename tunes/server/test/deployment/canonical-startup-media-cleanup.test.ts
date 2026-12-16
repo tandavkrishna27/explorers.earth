@@ -28,7 +28,7 @@ describe("canonical startup media cleanup", () => {
     }, { pool: pool as never, host: "127.0.0.1", port: 0 });
     try {
       await vi.waitFor(() => {
-        expect(statements.some((sql) => sql.includes("m.status='pending_delete' OR"))).toBe(true);
+        expect(statements.some((sql) => sql.includes("m.status='pending_delete'") && sql.includes("explorers_media_has_revision_hold"))).toBe(true);
       });
     } finally {
       await started.shutdown();

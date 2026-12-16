@@ -13,6 +13,8 @@ const functions = {
   "ops.admin_report(uuid,bigint,uuid,bigint,bytea,text,uuid,text,timestamp with time zone,timestamp with time zone,text,text,text)": ["ops_reader"],
   "ops.capture_metrics(text)": ["ops_retention"],
   "ops.expire_metrics()": ["ops_retention"],
+  "ops.expire_content_revisions(integer)": ["ops_retention"],
+  "ops.erase_deleted_content_revisions()": [],
   "ops.issue_admin_session(text,uuid,uuid,bigint,text,uuid,bigint,bytea,uuid,bytea,uuid,uuid,bytea,text,text,uuid)": ["ops_command"],
   "ops.workspace_session(text,bytea,text,uuid,uuid)": ["ops_command"],
   "ops.workspace_access(uuid,bigint,uuid,bigint,bytea,text,uuid)": ["ops_reader"],
@@ -147,7 +149,7 @@ export async function provisionAdminRoles(db: PoolClient): Promise<void> {
   await db.query(`GRANT CONNECT ON DATABASE ${target.database} TO ${roles}`);
   await db.query(`GRANT USAGE ON SCHEMA ops TO ${roles}`);
   for (const [signature, allowed] of Object.entries(functions)) {
-    await db.query(`GRANT EXECUTE ON FUNCTION ${signature} TO ${allowed.join(",")}`);
+    if (allowed.length) await db.query(`GRANT EXECUTE ON FUNCTION ${signature} TO ${allowed.join(",")}`);
   }
   await verifyAdminRoles(db);
 }

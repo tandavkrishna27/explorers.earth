@@ -201,6 +201,7 @@ const expectedRuntimeFunctions = [
   "explorers_content_revision_insert()",
   "explorers_content_revision_lifecycle()",
   "explorers_content_revision_update()",
+  "explorers_media_has_revision_hold(uuid,uuid)",
   "explorers_place_chunk_dirty()",
   "explorers_place_chunk_validate()",
   "explorers_place_draft_immutable()",

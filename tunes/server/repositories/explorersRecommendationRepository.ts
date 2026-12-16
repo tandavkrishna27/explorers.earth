@@ -674,7 +674,7 @@ export class ExplorersRecommendationRepository {
             +(SELECT count(*) FROM recommendation_media WHERE media_id=$1)
             +(SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1)
             +(SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1))::text AS count`,[mediaId]);
-          if(Number(refs.rows[0]?.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready'",[mediaId,accountId]);
+          if(Number(refs.rows[0]?.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready' AND NOT public.explorers_media_has_revision_hold($2,$1)",[mediaId,accountId]);
         }
       }
       const result=(await db.query('UPDATE recommendations SET entity_id=$2,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *',[id,entityId])).rows[0];

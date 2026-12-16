@@ -114,7 +114,8 @@
     "0082_super_admin_seed_identity",
     "0083_super_admin_seed_content",
     "0084_super_admin_seed_review",
-    "0085_super_admin_content_browsing"
+    "0085_super_admin_content_browsing",
+    "0086_super_admin_content_history"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

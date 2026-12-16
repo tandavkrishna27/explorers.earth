@@ -69,7 +69,7 @@ export type RecommendationRevision = {
 export function captureRevision(tx:PoolClient,target:RecommendationTarget): Promise<RecommendationRevision>;
 export function captureRevision(tx:PoolClient,target:CollectionTarget): Promise<CollectionRevision>;
 export async function captureRevision(tx:PoolClient,target:RecommendationTarget | CollectionTarget) {
-  const owner = await tx.query("SELECT id FROM public.creator_accounts WHERE id=$1 FOR UPDATE", [target.accountId]);
+  const owner = await tx.query("SELECT id FROM public.creator_accounts WHERE id=$1 AND status<>'deleted' FOR UPDATE", [target.accountId]);
   if (!owner.rowCount) throw new AdminError(404,"not_found");
   return target.type==="recommendation" ? captureRecommendation(tx,target) : captureCollection(tx,target);
 }
