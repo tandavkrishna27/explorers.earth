@@ -14,6 +14,13 @@ type DayCounts = Record<Capture['coverage'], number>;
 type ChartCapture = Capture & { days?: DayCounts };
 type Point = { day: string; through?: string; boundary?: boolean; users: ChartCapture; accounts: ChartCapture };
 const dayMs = 86_400_000;
+const maxGrowthDays = 90;
+const csvCoverage = ['complete', 'partial', 'missing', 'unavailable'] as const;
+const csvHeader = [
+  'grain', 'range_from_utc', 'range_through_utc', 'from_utc', 'through_utc', 'selected_dates_only',
+  'new_users', 'users_coverage', ...csvCoverage.map(state => 'users_' + state + '_days'),
+  'new_accounts', 'accounts_coverage', ...csvCoverage.map(state => 'accounts_' + state + '_days'),
+];
 const captureStatus = {
   complete: 'Unavailable',
   partial: 'Partial capture',
@@ -21,8 +28,15 @@ const captureStatus = {
   missing: 'No capture',
 };
 
-function plottedValue(capture: Capture) {
-  return capture.coverage === 'complete' || capture.coverage === 'partial' ? capture.value : null;
+function plottedValue({ value, coverage }: Capture) {
+  return (coverage === 'complete' || coverage === 'partial') &&
+    value !== null && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function displayedCoverage(capture: Capture, value: number | null): Capture['coverage'] {
+  if (capture.coverage === 'missing') return 'missing';
+  if (capture.coverage === 'partial' && (value !== null || capture.value === null)) return 'partial';
+  return value === null ? 'unavailable' : 'complete';
 }
 
 function dayKey(date: number) {
@@ -43,7 +57,7 @@ function combineCaptures(captures: (Capture | undefined)[]): ChartCapture {
       continue;
     }
     const value = plottedValue(capture);
-    if (value === null || !Number.isSafeInteger(value) || value < 0) {
+    if (value === null) {
       days.unavailable++;
       continue;
     }
@@ -62,7 +76,7 @@ function growthPoints({ from, toExclusive, rows }: GrowthSeriesReport, grain: Gr
   const start = dayValue(from);
   const end = dayValue(toExclusive);
   const length = (end - start) / dayMs;
-  if (!(length >= 1 && length <= 90)) return [];
+  if (!(length >= 1 && length <= maxGrowthDays)) return [];
   const byDay = new Map(rows.map(row => [row.day, row]));
   if (byDay.size !== rows.length) return [];
 
@@ -90,12 +104,63 @@ function dateLabel(point: Point) {
   return (point.day === point.through ? point.day : point.day + ' – ' + point.through) + ' UTC';
 }
 
+function captureCsv(capture: ChartCapture, grain: Grain, length: number) {
+  const value = plottedValue(capture);
+  const coverage = displayedCoverage(capture, value);
+  const counts = csvCoverage.map(state => grain === 'day' ? Number(state === coverage) : capture.days?.[state] ?? -1);
+  if (counts.some(count => !Number.isSafeInteger(count) || count < 0 || count > length) ||
+      counts.reduce((total, count) => total + count, 0) !== length) return undefined;
+  return [value ?? '', coverage, ...counts];
+}
+
+function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows: Point[]) {
+  const start = dayValue(from);
+  const end = dayValue(toExclusive);
+  const length = (end - start) / dayMs;
+  if (!Object.keys(groupNames).includes(grain) || !rows.length || rows.length > maxGrowthDays ||
+      !(length >= 1 && length <= maxGrowthDays)) return undefined;
+
+  const through = dayKey(end - dayMs);
+  const lines = [csvHeader.join(',')];
+  let nextDay = start;
+  for (const row of rows) {
+    const last = row.through ?? row.day;
+    const firstDay = dayValue(row.day);
+    const lastDay = dayValue(last);
+    if (!(firstDay >= nextDay && lastDay >= firstDay && lastDay < end)) return undefined;
+    const days = (lastDay - firstDay) / dayMs + 1;
+    const users = captureCsv(row.users, grain, days);
+    const accounts = captureCsv(row.accounts, grain, days);
+    if (!users || !accounts) return undefined;
+    // All cells are fixed tokens, canonical ISO dates, or checked integers.
+    lines.push([grain, from, through, row.day, last, row.boundary ? 'yes' : 'no', ...users, ...accounts].join(','));
+    nextDay = lastDay + dayMs;
+  }
+  return { name: 'growth-' + grain + '-' + from + '-through-' + through + '.csv', text: lines.join('\r\n') + '\r\n' };
+}
+
+function saveGrowthCsv(csv: { name: string; text: string }) {
+  const link = document.createElement('a');
+  const url = URL.createObjectURL(new Blob([csv.text], { type: 'text/csv;charset=utf-8' }));
+  try {
+    link.href = url;
+    link.download = csv.name;
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+}
+
 function CaptureCell({ capture }: { capture: ChartCapture }) {
+  const value = plottedValue(capture);
+  const coverage = displayedCoverage(capture, value);
   const days = capture.days && Object.entries(capture.days).filter(([, count]) => count > 0)
     .map(([coverage, count]) => count + ' ' + coverage + (count === 1 ? ' day' : ' days')).join(' · ');
   return <td className="m-growth-capture">
-    <strong>{capture.value === null ? captureStatus[capture.coverage] : amount(capture.value)}</strong>
-    {capture.value !== null && capture.coverage !== 'complete' && <small>{captureStatus[capture.coverage]}</small>}
+    <strong>{value === null ? captureStatus[coverage] : amount(value)}</strong>
+    {value !== null && coverage !== 'complete' && <small>{captureStatus[coverage]}</small>}
     {days && <small>{days}</small>}
     {capture.capturedAt && <small>Captured {utc(capture.capturedAt)}</small>}
   </td>;
@@ -106,27 +171,47 @@ function GrowthTrend({ report, grain, setGrain }: {
 }) {
   const [measure, setMeasure] = useState<keyof typeof measures>('users');
   const [selected, select] = useState('');
+  const [exportError, setExportError] = useState('');
   const rows = growthPoints(report, grain);
   const chosen = rows.find(row => row.day === selected) ?? rows[rows.length - 1];
 
   const max = Math.max(...rows.map(row => plottedValue(row[measure]) ?? 0), 1);
-  const hasPartial = rows.some(row => row[measure].coverage === 'partial' && row[measure].value !== null);
+  const hasPartial = rows.some(row => row[measure].coverage === 'partial' && plottedValue(row[measure]) !== null);
   const pointLabel = (row: Point) => {
     const capture = row[measure];
     const value = plottedValue(capture);
-    return dateLabel(row) + ' · ' + (value === null ? captureStatus[capture.coverage]
+    return dateLabel(row) + ' · ' + (value === null ? captureStatus[displayedCoverage(capture, value)]
       : amount(value) + ' ' + measures[measure].toLowerCase() + (capture.coverage === 'partial' ? ' · Partial capture' : '')) +
       (row.boundary ? ' · Selected dates only' : '');
   };
+
+  function download() {
+    const csv = growthCsv(report, grain, rows);
+    if (!csv) {
+      setExportError('Growth CSV is unavailable for this range.');
+      return;
+    }
+    try {
+      saveGrowthCsv(csv);
+      setExportError('');
+    } catch {
+      setExportError('Growth CSV could not be downloaded.');
+    }
+  }
 
   return <>
     <div className="between">
       {chosen && <p aria-live="polite">{pointLabel(chosen)}</p>}
       <div className="row">
-        <Select name="Growth grouping" choices={groupNames} value={grain} set={value => setGrain(value as Grain)}/>
+        <Select name="Growth grouping" choices={groupNames} value={grain} set={value => {
+          setGrain(value as Grain);
+          setExportError('');
+        }}/>
         <Select name="Growth metric" choices={measures} value={measure} set={value => setMeasure(value as keyof typeof measures)}/>
+        <button type="button" disabled={!rows.length} onClick={download}>Download growth CSV</button>
       </div>
     </div>
+    {exportError && <p role="status">{exportError}</p>}
     {!chosen ? <p className="muted">{grain === 'day'
       ? 'No daily growth rows in this range.' : 'No growth rows are available for this grouping.'}</p> : <>
       <div className="m-chart m-growth-chart" role="group" aria-label={measures[measure] + ' by UTC ' + grain}>

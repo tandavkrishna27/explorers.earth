@@ -1,5 +1,5 @@
 import { OperationsPage } from './Operations';
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { GeoReport } from "../../../../tunes/shared/admin/metrics";
 import GeographyReport from "./Geography";
@@ -398,4 +398,132 @@ it('renders an unrepresentable grouped sum as unavailable without changing the o
   expect(gap.querySelector('span')).toBeNull();
   fireEvent.change(weekly.getByRole('combobox',{name:'Growth metric'}),{target:{value:'accounts'}});
   expect(weekly.getByRole('button',{name:'2026-12-01 – 2026-12-02 UTC · 3 new accounts · Selected dates only'})).toBeVisible();
+});
+
+
+function captureGrowthDownload() {
+  const blobs = vi.fn((_blob: Blob) => 'blob:growth-fixture');
+  const revoke = vi.fn();
+  const names: string[] = [];
+  class DownloadURL extends URL {
+    static createObjectURL = blobs;
+    static revokeObjectURL = revoke;
+  }
+  vi.stubGlobal('URL',DownloadURL);
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(function(this:HTMLAnchorElement) {
+    names.push(this.download);
+  });
+  async function readCsv() {
+    const blob = blobs.mock.calls[0][0];
+    const text = await new Promise<string>((resolve,reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(blob);
+    });
+    return {blob,rows:text.trimEnd().split('\r\n').map(line=>line.split(',')),text};
+  }
+  return {blobs,revoke,names,anchorClick,readCsv};
+}
+
+it('exports both daily Growth metrics on click with explicit zero, partial, missing and unavailable cells', async () => {
+  const download = captureGrowthDownload();
+  vi.mocked(adminFetch).mockImplementation(async path=>path==='/analytics/growth-series' ? dailyGrowth : liveGrowth);
+  openGrowth('?range=custom&from=2026-12-11&through=2026-12-14');
+  const growth = within(await screen.findByRole('region',{name:'Daily growth'}));
+  const button = await growth.findByRole('button',{name:'Download growth CSV'});
+  expect(download.blobs).not.toHaveBeenCalled();
+  fireEvent.change(growth.getByRole('combobox',{name:'Growth metric'}),{target:{value:'accounts'}});
+  fireEvent.click(button);
+  const {blob,rows} = await download.readCsv();
+  expect(blob.type).toBe('text/csv;charset=utf-8');
+  expect(download.names).toEqual(['growth-day-2026-12-11-through-2026-12-14.csv']);
+  expect(rows[0]).toEqual([
+    'grain','range_from_utc','range_through_utc','from_utc','through_utc','selected_dates_only',
+    'new_users','users_coverage','users_complete_days','users_partial_days','users_missing_days','users_unavailable_days',
+    'new_accounts','accounts_coverage','accounts_complete_days','accounts_partial_days','accounts_missing_days','accounts_unavailable_days',
+  ]);
+  expect(rows.slice(1)).toEqual([
+    ['day','2026-12-11','2026-12-14','2026-12-11','2026-12-11','no','2','complete','1','0','0','0','3','complete','1','0','0','0'],
+    ['day','2026-12-11','2026-12-14','2026-12-12','2026-12-12','no','0','complete','1','0','0','0','1','complete','1','0','0','0'],
+    ['day','2026-12-11','2026-12-14','2026-12-13','2026-12-13','no','','missing','0','0','1','0','4','partial','0','1','0','0'],
+    ['day','2026-12-11','2026-12-14','2026-12-14','2026-12-14','no','0','partial','0','1','0','0','','unavailable','0','0','0','1'],
+  ]);
+  expect(vi.mocked(adminFetch).mock.calls.map(([path])=>path).sort()).toEqual(['/analytics','/analytics/growth-series']);
+  await waitFor(()=>expect(download.revoke).toHaveBeenCalledWith('blob:growth-fixture'));
+});
+
+it('exports the selected grouped Growth dates and their daily coverage counts', async () => {
+  const download = captureGrowthDownload();
+  openGrainReport();
+  const daily = within(await screen.findByRole('region',{name:'Daily growth'}));
+  fireEvent.change(await daily.findByRole('combobox',{name:'Growth grouping'}),{target:{value:'week'}});
+  const weekly = within(screen.getByRole('region',{name:'Weekly growth'}));
+  fireEvent.click(weekly.getByRole('button',{name:'Download growth CSV'}));
+  const {rows,text} = await download.readCsv();
+  expect(download.names).toEqual(['growth-week-2026-11-25-through-2026-12-08.csv']);
+  expect(rows.slice(1)).toEqual([
+    ['week','2026-11-25','2026-12-08','2026-11-25','2026-11-29','yes','5','partial','1','1','2','1','4','complete','5','0','0','0'],
+    ['week','2026-11-25','2026-12-08','2026-11-30','2026-12-06','no','0','complete','7','0','0','0','14','complete','7','0','0','0'],
+    ['week','2026-11-25','2026-12-08','2026-12-07','2026-12-08','yes','','unavailable','0','0','1','1','0','partial','1','0','1','0'],
+  ]);
+  expect(text).not.toContain('900');
+  await waitFor(()=>expect(download.revoke).toHaveBeenCalledTimes(1));
+});
+
+it('disables the Growth CSV download for an empty view', async () => {
+  const download = captureGrowthDownload();
+  vi.mocked(adminFetch).mockImplementation(async path=>path==='/analytics/growth-series'
+    ? {...dailyGrowth,rows:[]} : liveGrowth);
+  openGrowth();
+  const button = await screen.findByRole('button',{name:'Download growth CSV'});
+  expect(button).toBeDisabled();
+  fireEvent.click(button);
+  expect(download.blobs).not.toHaveBeenCalled();
+  expect(download.anchorClick).not.toHaveBeenCalled();
+});
+
+it('keeps formula-like metric values out of an otherwise valid Growth CSV', async () => {
+  const download = captureGrowthDownload();
+  const formula = '=HYPERLINK("https://example.invalid","click")';
+  vi.mocked(adminFetch).mockImplementation(async path=>path==='/analytics/growth-series' ? {
+    ...dailyGrowth,from:'2026-12-11',toExclusive:'2026-12-12',
+    rows:[{day:'2026-12-11',users:{value:formula,coverage:'partial',capturedAt:null},accounts:grainComplete(2)}],
+  } : liveGrowth);
+  openGrowth('?range=custom&from=2026-12-11&through=2026-12-11');
+  fireEvent.click(await screen.findByRole('button',{name:'Download growth CSV'}));
+  const {rows,text} = await download.readCsv();
+  expect(rows[1]).toEqual([
+    'day','2026-12-11','2026-12-11','2026-12-11','2026-12-11','no',
+    '','unavailable','0','0','0','1','2','complete','1','0','0','0',
+  ]);
+  expect(text).not.toContain(formula);
+  await waitFor(()=>expect(download.revoke).toHaveBeenCalledTimes(1));
+});
+
+it('refuses to export a non-date Growth point instead of placing it in a spreadsheet cell', async () => {
+  const download = captureGrowthDownload();
+  vi.mocked(adminFetch).mockImplementation(async path=>path==='/analytics/growth-series' ? {
+    ...dailyGrowth,rows:[{...dailyGrowth.rows[0],day:'=1+2'}],
+  } : liveGrowth);
+  openGrowth();
+  fireEvent.click(await screen.findByRole('button',{name:'Download growth CSV'}));
+  expect(await screen.findByText('Growth CSV is unavailable for this range.')).toBeVisible();
+  expect(download.blobs).not.toHaveBeenCalled();
+  expect(download.anchorClick).not.toHaveBeenCalled();
+});
+
+it('refuses a Growth CSV response beyond the 90-day row bound', async () => {
+  const download = captureGrowthDownload();
+  const rows = Array.from({length:91},(_,index)=>({
+    day:new Date(Date.UTC(2026,8,1)+index*86_400_000).toISOString().slice(0,10),
+    users:grainComplete(1),accounts:grainComplete(0),
+  }));
+  vi.mocked(adminFetch).mockImplementation(async path=>path==='/analytics/growth-series' ? {
+    ...dailyGrowth,from:'2026-09-01',toExclusive:'2026-11-30',rows,
+  } : liveGrowth);
+  openGrowth('?range=custom&from=2026-09-01&through=2026-11-29');
+  fireEvent.click(await screen.findByRole('button',{name:'Download growth CSV'}));
+  expect(await screen.findByText('Growth CSV is unavailable for this range.')).toBeVisible();
+  expect(download.blobs).not.toHaveBeenCalled();
 });

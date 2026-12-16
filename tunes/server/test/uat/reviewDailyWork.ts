@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Page } from "../../../../explorers-earth/node_modules/playwright";
 import { expect } from "vitest";
 
@@ -100,6 +101,15 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   await monthly.getByRole("group",{name:"New accounts by UTC month"}).getByRole("button",{name:/3 new accounts.*selected dates only/i}).waitFor();
   await monthly.getByRole("table",{name:"Monthly growth by UTC month"}).getByText(/missing days?/).first().waitFor();
   await fits("Mobile monthly growth");
+  const downloading=page.waitForEvent("download");
+  await monthly.getByRole("button",{name:"Download growth CSV",exact:true}).click();
+  const csv=await downloading;
+  expect(csv.suggestedFilename()).toMatch(/^growth-month-\d{4}-\d{2}-\d{2}-through-\d{4}-\d{2}-\d{2}\.csv$/);
+  const [header,...counts]=(await readFile(await csv.path(),"utf8")).trimEnd().split(/\r?\n/).map(row=>row.split(","));
+  const accountColumn=header.indexOf("new_accounts");
+  expect(header).toContain("new_users");
+  expect(accountColumn).toBeGreaterThan(0);
+  expect(counts.some(row=>row[accountColumn]==="3" && row[accountColumn+1]==="partial")).toBe(true);
   await monthly.getByRole("combobox",{name:"Growth grouping",exact:true}).selectOption("day");
   await range.selectOption("today");
   await growth.getByText("Daily growth uses complete UTC days.",{exact:true}).waitFor();
