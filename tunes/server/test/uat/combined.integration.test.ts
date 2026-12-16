@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { createSeedExecutor } from "../../mcp/seedTools";
+import { editionFixture } from "../admin/seedContentFixture";
 import { reviewDirectory } from "./reviewDirectory";
 import type { Page } from "../../../../explorers-earth/node_modules/playwright";
 import { profileControls } from "./profileControls";
@@ -18,7 +21,7 @@ const built = existsSync(resolve("../explorers-earth/dist/super-admin/index.html
 
 describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic accounts", () => {
   const state = workspaceDatabase();
-  it(manual ? "opens the combined founder walkthrough" : "runs all seven checks with the same founder, support threads and account records", async () => {
+  it(manual ? "opens the combined founder walkthrough" : "runs all eight checks with the same founder, support threads and account records", async () => {
     const fixture = state();
     await seedPilotData(fixture.db,fixture.fixture);
     const {rows:[winter]} = await fixture.db.query(
@@ -26,7 +29,19 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
     await holdFixtures(state).hide("list",winter.id);
     const support = await supportScenario(fixture);
     try {
-      const pilot = await launchPilot(fixture,manual,true,support.keys);
+      // An internal synthetic client has no bearer credential and no network listener.
+      const clientId=randomUUID();
+      await fixture.db.query("UPDATE ops.seed_settings SET paused=false");
+      await fixture.db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read','seed:write','seed:submit'],now()+interval '1 hour')",[clientId]);
+      const execute=createSeedExecutor(fixture.db);
+      const meta={runId:randomUUID(),externalKey:"instagram:ana.fixture"};
+      const identity={platform:"instagram",handle:"ana.fixture",url:"https://instagram.com/ana.fixture"};
+      const example=editionFixture();
+      await execute(clientId,"create_seed_profile",{...meta,requestKey:randomUUID(),expectedRevision:0,identity,
+        payload:{accountType:"creator",name:"Ana Travels",username:"ana-travels",sources:[{field:"name",url:identity.url}]},
+        content:example});
+      await execute(clientId,"submit_for_review",{...meta,requestKey:randomUUID(),expectedRevision:1});
+      const pilot = await launchPilot(fixture,manual,true,support.keys,false,support);
       try {
         if (manual) {
           await pilot.waitForFounder();
@@ -34,12 +49,12 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         }
         const {guide,context} = pilot;
         guide.setDefaultTimeout(8000);
-        await guide.getByText("0 of 7 reviewed",{exact:true}).waitFor();
-        expect(await guide.locator("details").count()).toBe(7);
+        await guide.getByText("0 of 8 reviewed",{exact:true}).waitFor();
+        expect(await guide.locator("details").count()).toBe(8);
         expect(await guide.locator("body").innerText()).not.toContain("Inbox unavailable");
         await guide.getByText("U06",{exact:true}).click();
         await guide.getByLabel("U06 result").selectOption("Blocked");
-        await guide.getByText("1 of 7 reviewed",{exact:true}).waitFor();
+        await guide.getByText("1 of 8 reviewed",{exact:true}).waitFor();
         await guide.getByLabel("U06 result").selectOption("Pending");
         await guide.getByText("U07",{exact:true}).click();
         await guide.getByLabel("U07 observations").fill("Synthetic rehearsal only");
@@ -81,6 +96,16 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         for (const action of ["Edit profile","Verify account","Change account type","Change username"]) {
           await page.locator("main summary").filter({hasText:action+" · Applied"}).first().waitFor();
         }
+        await link("Seeding").click();
+        await page.getByRole("link",{name:/Ana Travels/}).click();
+        await button("Approve").waitFor();
+        expect(await page.locator("main summary").filter({hasText:/My |Weekend/}).count()).toBe(8);
+        await link("Users & accounts").first().click();
+        await page.getByRole("link",{name:/River Club/}).first().click();
+        await page.getByRole("link",{name:"Account",exact:true}).click();
+        await page.getByText("Preview account changes").click();
+        await page.getByLabel("Proposed change").selectOption("delete");
+        await page.getByText(/720 hours/).waitFor();
         const second=await context.newPage();
         second.setDefaultTimeout(8000);
         await second.goto(pilot.origin+"/super-admin/accounts");
@@ -99,7 +124,7 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         const download=guide.waitForEvent("download");
         await guide.getByRole("button",{name:"Download notes"}).click();
         const notes=readFileSync(await (await download).path(),"utf8");
-        expect(notes.match(/^U0[1-7] · .* · Pending$/gm)).toHaveLength(7);
+        expect(notes.match(/^U0[1-8] · .* · Pending$/gm)).toHaveLength(8);
         expect(notes).toContain("Synthetic rehearsal only");
         expect(notes).toContain("Release approval is pending");
         expect(notes).not.toContain("Winter reading shortlist");

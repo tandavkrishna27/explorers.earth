@@ -179,6 +179,15 @@ if (document.body.dataset.combined === 'yes') {
     ],
     expected: 'Only reviewed test changes take effect. Incorrect confirmation does not apply a change. If verification expires, sign in again. Keep ownership changes and untested cases marked as pending or blocked.',
     links: [['Accounts', 'accounts'], ['Audit', 'audit']]
+  }, {
+    title: 'Seeding and account controls',
+    steps: [
+      'Open Seeding and select Ana Travels. Review the seven lists, the guide and the synthetic source details. No need to visit external sites.',
+      'Approve the example using ana-travels. Choose Publish in test and confirm again. Select View test publication, then Open visitor view. Try claim help or a correction with a fictional email and check Inbox.',
+      'Return to Seeding and withdraw the publication. Reload the visitor page and check that it is unavailable. In River Club, open Account and compare the read-only suspension, deactivation and deletion previews.'
+    ],
+    expected: 'All changes stay in this temporary workspace. A support request gives no access. The account preview sends no command and starts no deletion timer.',
+    links: [['Seeding', 'seeding'], ['Accounts', 'accounts'], ['Inbox', 'inbox']]
   });
 }
 document.querySelector('progress').max = checks.length;

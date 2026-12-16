@@ -5,6 +5,8 @@ import path from 'node:path';
 // connect to Postgres, so run them with a reachable test DB:
 //   DATABASE_URL_TEST=postgresql://tunes:tunes@127.0.0.1:5433/tunes_e2e npm run test:integration
 export default defineConfig({
+  // The guest publication rehearsal renders the same TSX projection in Node.
+  oxc: { jsx: { runtime: 'automatic' } },
   resolve: {
     alias: {
       '@shared': path.resolve(__dirname, 'shared'),

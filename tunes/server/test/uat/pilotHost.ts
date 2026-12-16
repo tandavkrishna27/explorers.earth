@@ -1,3 +1,5 @@
+import {pilotIntake} from "./supportScenario";
+import {seedGuestRouter} from "./seedGuestHost";
 import {seedAdmin} from "../../admin/seeding";
 import {certificate} from "./pilotCertificate";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -28,14 +30,14 @@ const localToken=()=>randomBytes(32).toString("base64url");
 
 
 // The test identity selector never handles passwords, provider tokens or real Google accounts.
-function simulatedProvider(app:express.Express,origin:string,subject:string,email:string):GoogleProvider{
+function simulatedProvider(app:express.Express,origin:string,subject:string,email:string,loginPath:string):GoogleProvider{
   const attempts=new Map<string,{expires:number;code?:string;founder?:boolean}>();
   function valid(state:unknown){
     if(typeof state!=="string")return;
     const pending=attempts.get(state);
     if(pending && pending.expires>Date.now())return pending;
   }
-  app.get("/pilot-identity",(req,res)=>{
+  app.get(loginPath,(req,res)=>{
     const state=req.query.state;
     if(typeof state!=="string"||!valid(state)||!/^[\w-]{43}$/.test(state))return res.sendStatus(404);
     res.type("html").send(`<!doctype html><html lang="en"><title>Choose a test login</title>
@@ -47,12 +49,12 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
     button:first-of-type{background:#1253c6;color:white}a{color:#1850a3;display:inline-block;margin-top:14px}</style>
     <main><small>Explorers.earth · Local test</small><h1>Choose a test login</h1>
     <p>Use the founder to enter. Try a different account to confirm access is denied. Google is simulated in this window.</p>
-    <form method="post" action="/pilot-identity"><input type="hidden" name="state" value="${state}">
+    <form method="post" action="${loginPath}"><input type="hidden" name="state" value="${state}">
     <button name="identity" value="founder">Test founder</button>
     <button name="identity" value="other">Different account</button></form>
     <a href="/super-admin">Back to sign-in</a></main></html>`);
   });
-  app.post("/pilot-identity",express.urlencoded({extended:false,limit:"1kb",parameterLimit:2}),(req,res)=>{
+  app.post(loginPath,express.urlencoded({extended:false,limit:"1kb",parameterLimit:2}),(req,res)=>{
     const state=req.body?.state, pending=valid(state);
     if(!pending||pending.code||!["founder","other"].includes(req.body?.identity))return res.sendStatus(404);
     pending.code=localToken();
@@ -64,7 +66,7 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
       for(const [key,value] of attempts)if(value.expires<=Date.now())attempts.delete(key);
       if(attempts.size>=32)throw Error("Too many attempts");
       attempts.set(state,{expires:Date.now()+5*minutes});
-      return new URL(origin+"/pilot-identity?state="+state);
+      return new URL(origin+loginPath+"?state="+state);
     },
     async verify({state,callback}){
       const pending=valid(state);
@@ -75,8 +77,10 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seeding=false){
-  if(seeding && (manual || !decisions || supportKeys || moderation))throw Error("Automated seeding rehearsal only");
+export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false){
+  const seeding=!!seedMode;
+  const shared=typeof seedMode==="object"?seedMode:null;
+  if(seeding && (!decisions || moderation || (shared ? supportKeys!==shared.keys : manual || !!supportKeys)))throw Error("Isolated seeding rehearsal required");
   if(moderation && (manual || !decisions || supportKeys))throw Error("Automated moderation rehearsal only");
   const combined=decisions && !!supportKeys;
   if(manual && (decisions !== !!supportKeys || process.env.EE_ADMIN_WALKTHROUGH !== (combined ? "combined" : "interactive"))) {
@@ -102,8 +106,10 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
   const host="127.0.0.1:"+(server.address() as AddressInfo).port;
   const origin="https://"+host;
   let browser:import("../../../../explorers-earth/node_modules/playwright").Browser|undefined;
+  const walkthrough=seeding?"/hub/walkthrough":"/walkthrough";
   const gate="__Host-ee_pilot="+localToken();
   const id=randomUUID();
+  let seedIntake:Awaited<ReturnType<typeof pilotIntake>>|undefined;
   let released=false;
   const status=(phase:string)=>{
     if(!manual)return;
@@ -119,11 +125,16 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
     try { await browser?.close(); } finally {
       server.closeAllConnections();
       await new Promise<void>(ok=>server.close(()=>ok()));
+      await seedIntake?.close();
       await command.query("SELECT ops.shutdown_workspace('test')");
       status("closed");
     }
   }
   try {
+    if(seeding&&!shared){
+      seedIntake=await pilotIntake(db,origin);
+      supportKeys=seedIntake.keys;
+    }
     const config=parseConfig({origin,keys,creatorClientId:"ordinary",clientId:"admin",clientSecret:"test-only",
       reader:"postgresql://ops_reader_login:demo@postgres:5432/fixture",
       command:"postgresql://ops_command_login:distinct@postgres:5432/fixture",
@@ -139,20 +150,22 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
       res.set({"Cache-Control":"private, no-store","Referrer-Policy":"same-origin","X-Content-Type-Options":"nosniff",
         "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "+
         "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; "+
-        (req.path==="/walkthrough"?"script-src 'unsafe-inline'":"script-src 'self'")});
+        (req.path===walkthrough?"script-src 'unsafe-inline'":"script-src 'self'")});
       if(req.get("host")!==host||!req.headers.cookie?.split(";").some(part=>part.trim()===gate)||
         req.get("sec-fetch-site")==="cross-site"||(req.method==="POST"&&req.get("origin")!==origin))return res.status(404).end();
       next();
     });
-    app.get("/walkthrough",(_req,res)=>res.type("html").send(welcome));
+    app.get(walkthrough,(_req,res)=>res.type("html").send(welcome));
     app.get("/favicon.ico",(_req,res)=>res.status(204).end());
     app.use("/super-admin/assets",express.static(resolve(bundle,"assets"),{
       redirect:false,etag:false,lastModified:false,cacheControl:false,index:false,
     }),(_req,res)=>res.status(404).end());
     app.use("/super-admin",(req,res)=>req.method==="GET"?res.type("html").send(html):res.status(404).end());
-    const testProvider=simulatedProvider(app,origin,subject,email);
+    const testProvider=simulatedProvider(app,origin,subject,email,seeding?"/hub/pilot-identity":"/pilot-identity");
     const service=createAdminApp({config,command,reader,aggregate:reader,ready:async()=>true,
       endpoints:[...workspaceEndpoints(config,command),...(seeding?seedAdmin(db).endpoints:[])],testProvider});
+    const intake=shared?.forOrigin(origin)??seedIntake?.support;
+    if(intake)app.use(seedGuestRouter(db,origin,intake));
     app.use((req,res,next)=>req.path.startsWith(adminApi+"/")?service(req,res,next):res.status(404).end());
     app.use((_err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(400).end());
 
@@ -193,7 +206,7 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
     }
     trackDownloads(guide);
     context.on("page",trackDownloads);
-    const opened=await guide.goto(origin+"/walkthrough");
+    const opened=await guide.goto(origin+walkthrough);
     if(!opened?.ok())throw Error("Guide unavailable");
     await guide.getByRole("link",{name:"Open dashboard",exact:true}).first().waitFor({timeout:8000});
     const waitForFounder=async()=>{

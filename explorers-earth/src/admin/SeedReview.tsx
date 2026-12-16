@@ -72,6 +72,7 @@ export function GuestPreview() {
   if (!resource.data) return <Waiting resource={resource} />;
   const { edition, claimed } = resource.data;
   return edition ? <><div className="badge">{claimed ? "Claimed" : "Unclaimed"} · Test preview</div>
+    <a href={'/' + encodeURIComponent(username)} target="_blank" rel="noreferrer">Open visitor view</a>
     <Snapshot edition={edition} username={username} /></> : <Notice title="Preview unavailable" />;
 }
 

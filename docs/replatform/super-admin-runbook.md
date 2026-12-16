@@ -35,19 +35,20 @@ The [browser scenarios](../../explorers-earth/e2e/admin/dashboard.pw.ts) use syn
 
 ## Combined founder review
 
-Use `npm --prefix tunes run admin:combined` from the repository root for the seven-check review. It builds the private entry and starts one local HTTPS workspace on a fresh disposable PostgreSQL 15 instance. The window closes after the rehearsal. Save the guide notes before closing. The original `admin:walkthrough` command still opens the five read-only checks. Neither launcher uses real Google credentials, sends external mail or grants production access.
+Use `npm --prefix tunes run admin:combined` from the repository root for the eight-check review. It builds the private entry and starts one local HTTPS workspace on a fresh disposable PostgreSQL 15 instance. The window closes after the rehearsal. Save the guide notes before closing. The original `admin:walkthrough` command still opens the five read-only checks. Neither launcher uses real Google credentials, sends external mail or grants production access.
 
 1. Complete the five read checks first. Use **Different account** to check denial and **Test founder** for the workspace. Check Today before working on either ticket.
 2. Open **Missing reading list**, review the account and user, then choose **Back to message**. Check the status filter. Save an internal note, preview a reply, set a follow-up, resolve and reopen. A guest report cannot authorize an account link or a private reply.
 3. Use **Mira Reads** for profile edits. Try cancel and a wrong username before confirming. Check History after applying. Change the username last. River Club already has a cooldown. If recent verification is required, lock and sign in again before starting a fresh review.
-4. Keep unsupported rows marked blocked. Record any missed result alongside its fixture, build and step. Re-run with a fresh fixture to reset all changes.
+4. Open **Seeding** and select **Ana Travels**. Inspect the seven lists and guide. Confirm rights for the synthetic example and type `ana-travels` to approve. Confirm **Publish in test** separately and select **View test publication** then **Open visitor view**. Try claim help and a correction using fictional details. Review both in Inbox. Withdraw the edition and verify the old page no longer opens. Under River Club → Account, open the read-only preview of account changes. No login or deletion operation is available.
+5. Keep unsupported rows marked blocked. Record any missed result alongside its fixture, build and step. Re-run with a fresh fixture to reset all changes.
 
 ### Operational boundaries
 
 - The test-only decisions capability requires the records and audit capabilities, a loopback origin, a test grant and a live founder session. It is absent in the default workspace. Production configuration rejects it. Every command uses a server-issued preview and the current username. Session validity suffices for display name and plain biography changes. Type, username and verification changes also require Google verification within five minutes.
 - Profile changes require a connected, complete, active, guest-visible account. Rich biographies cannot be overwritten with plain text. A username change uses the creator lock order and 30-day hold. Verification is internal. It follows a reviewed admin display-name or bio edit. Any ordinary owner save that changes the revision requires another review, even if the owner restores the prior values.
 - In an interrupted submission choose **Check status**. The UI preserves the key through in-app navigation only. After a full reload, inspect Audit and the current record before creating a new request. Never retry an unknown outcome with a new key. Frozen previews are cleared on completion, expiry or shutdown. Optional explanations use a separate encrypted field with a 30-day cleanup deadline in this rehearsal.
-- The requester service supplies synthetic tickets. The signed-in account association is a verified fixture. A guest-supplied URL cannot establish ownership. Public intake, real delivery, ownership transfers, unclaimed publishing, moderation writes and lifecycle changes remain outside this candidate.
+- The requester service supplies synthetic tickets. The signed-in account association is a verified fixture. A guest-supplied URL cannot establish ownership. The combined rehearsal alone adds a synthetic seeding queue and local visitor forms. Real public intake, mail delivery, ownership transfers, live publication, moderation writes and lifecycle changes remain outside this candidate.
 
 ### Repeat the release checks
 

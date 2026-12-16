@@ -8,9 +8,9 @@
 
 The founder requested one joint review after all three phases. Engineering runs U01–U05 during Phase 1 and continues with the applicable Phase 2 and 3 checks independently. During the joint session, revisit the core read paths alongside the supported operations and recovery checks on the same candidate. Keep unapproved live ownership changes disabled. Mark any unavailable scenario as blocked and leave the founder decision pending until reviewed.
 
-### Seven checks in one session · 15 December 2026
+### Eight checks in one session · 16 December 2026
 
-**Engineering result** — Passed on a fresh disposable PostgreSQL 15 database using the built HTTPS dashboard and simulated Google identities. The [combined browser test](../../../tunes/server/test/uat/combined.integration.test.ts) follows the same founder through all seven checks. The exported notes keep all seven founder results pending.
+**Engineering result** — Passed on a fresh disposable PostgreSQL 15 database using the built HTTPS dashboard and simulated Google identities. The [combined browser test](../../../tunes/server/test/uat/combined.integration.test.ts) follows the same founder through all eight checks. The exported notes keep all eight founder results pending.
 
 | Check | Evidence from the running application |
 |---|---|
@@ -21,6 +21,10 @@ The founder requested one joint review after all three phases. Engineering runs 
 | U05 · Analytics and health | Seven complete days showed 843 views and 178 QR views. Thirty days showed 2,223 and 470. The source filter cleared correctly. The country table included India and unknown locations. Mobile layouts and invalid audit dates were checked. |
 | U06 · Support | The test distinguished Alex Rivera from River Club and returned to the filtered message. It exercised linked guest and signed-in tickets, private notes, cancellation, reply, overdue follow-up, resolution and reopening. The test advanced the synthetic deadline. No external messages were sent. |
 | U07 · Profile changes | Cancel retained the original profile. Incorrect confirmation disabled submission. Editing Mira Reads, verifying, changing to Business and renaming produced four applied events. Changing type removed verification. The login remained linked. The Audit tab now distinguishes the operation from its outcome. |
+
+| U08 · Seeding rehearsal | The combined run opens Ana Travels and checks all eight collections. The separate seeding browser test covers founder approval, test publication, mobile guest browsing, QR decoding, source attribution, help and correction tickets, and withdrawal. The combined run also previews a 720-hour deletion delay on River Club without scheduling anything. |
+
+**16 December engineering checks** — 1,197 focused server checks, 159 web unit checks and 20 dashboard browser checks passed. The disposable PostgreSQL suite passed 18 tests across 11 files before the walkthrough extension. The updated combined test passed separately. A simulated provider cannot verify the deployed Google callback. Keep founder results pending for the joint walkthrough.
 
 **Release boundary** — These results cover the synthetic workflows only. U06 still needs public intake and delivery checks. U07 still excludes login transfers. U08–U10 and the real-host portion of U11 remain open. The walkthrough does not authorize deployment.
 
@@ -130,7 +134,8 @@ Copy this row for each case in each rehearsal. Link the automated evidence and t
 | U05 | Known analytics fixtures | 15 Dec 2026 · automated | Verified 843 views and 178 QR views for seven completed UTC days, 2,223 and 470 for thirty. Checked filters, geography, retention, job status and stale inputs. Real feed and capacity evidence outstanding. | Partial | Reconcile against qualified deployment | Pending |
 | U06 | Local HTTPS and restricted requester service | 15 Dec 2026 · automated | Guest and signed-in requests, linked navigation, private notes, replies, follow-up, resolution, reopening and separation. | Partial | Verify public intake, real delivery and retention on candidate | Pending |
 | U07 | Local HTTPS and PostgreSQL 15 | 15 Dec 2026 · automated | Five account operations exercised on synthetic records. Login and membership preserved. | Partial | Ownership changes await Identity approval | Pending |
-| U08–U10 | Post-pilot gates | — | Unclaimed publishing, moderation writes and lifecycle operations remain disabled. | Blocked | See implementation dependencies | Pending |
+| U08 | Synthetic publication | — | Guest review passed. Live claim and ownership integration remain blocked. | Partial | Seeding browser test | Pending |
+| U09–U10 | Post-pilot gates | — | Live moderation and account changes remain disabled. | Blocked | See implementation dependencies | Pending |
 | U11 · forward migration | PostgreSQL 15 and isolated release assembly | 15 Dec 2026 · automated | The synthetic image contract adds one entry after 0078. The prior verifier and migrator both refused the future journal without changing it. Public assembly excluded the private entry. | Partial | Repeat the full host script and verify the serving image digest | Pending |
 | U11 | Local PostgreSQL and nginx | 15 Dec 2026 · automated | Tested revocation, pending callbacks, clean and upgraded database paths, restoration and three routing configurations. Live host and release reversal remain outstanding. | Partial | Repeat at exact image digest and static hashes | Pending |
 
