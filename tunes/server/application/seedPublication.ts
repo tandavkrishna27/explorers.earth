@@ -36,8 +36,14 @@ export async function snapshot(db:PoolClient,id:string,revision:number){
   return {profile:{...r.payload,sources:r.sources},content:r.content,identity:r.identity};
 }
 export async function reviewRow(db:PoolClient,id:string):Promise<SeedRow>{
-  const {rows:[d]}=await db.query(`SELECT d.*,p.publication_id,p.revision AS live,p.claimed_at,p.withdrawn_at,p.username AS live_name
-    FROM ops.seed_drafts d LEFT JOIN ops.seed_publications p ON p.draft_id=d.id WHERE d.id=$1`,[id]);
+  const {rows:[d]}=await db.query(`SELECT d.*,p.publication_id,p.revision AS live,p.claimed_at,p.withdrawn_at,p.username AS live_name,
+    r.run_id,dates.first_published_at,dates.last_published_at
+    FROM ops.seed_drafts d LEFT JOIN ops.seed_publications p ON p.draft_id=d.id
+    LEFT JOIN ops.seed_receipts r ON (r.client_id,r.draft_id,r.revision)=(d.client_id,d.id,d.revision)
+    LEFT JOIN LATERAL (
+      SELECT min(occurred_at) AS first_published_at,max(occurred_at) AS last_published_at
+      FROM ops.seed_review_events WHERE client_id=d.client_id AND draft_id=d.id AND event_type='published'
+    ) dates ON p.draft_id IS NOT NULL WHERE d.id=$1`,[id]);
   if(!d)throw Error("stale_record");
   const full=await snapshot(db,id,d.revision);
   const published=!!d.live&&!d.withdrawn_at;
@@ -45,6 +51,10 @@ export async function reviewRow(db:PoolClient,id:string):Promise<SeedRow>{
   return {draftId:id,revision:d.revision,status:d.status,digest:digest([id,d.revision,full,d.publication_id]),source:full.identity.url,
     username:full.profile.username,updatedAt:d.updated_at.toISOString(),profile:full.profile,content:full.content,
     previous:live?{profile:live.profile,content:live.content,source:live.identity.url}:undefined,published,claimed:!!d.claimed_at,
+    ownership:d.claimed_at?"claimed":d.live?"unclaimed":"unpublished",
+    publicationStatus:published?"published":d.live?"withdrawn":"unpublished",publishedRevision:d.live,
+    firstPublishedAt:d.first_published_at?.toISOString()??null,lastPublishedAt:d.last_published_at?.toISOString()??null,
+    withdrawnAt:d.withdrawn_at?.toISOString()??null,accountId:null,runId:d.run_id,
     guestPath:published?"/seeding/preview/"+d.live_name:undefined};
 }
 export async function checkEdition(db:PoolClient,id:string,rev:number){

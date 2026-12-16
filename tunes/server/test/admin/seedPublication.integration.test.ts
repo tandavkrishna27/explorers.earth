@@ -119,7 +119,29 @@ describe("SEED4–7 private rehearsal",()=>{
    await admin.review(ctx(),publish);
    const page=await readSeedGuest(db,row.username);
    await admin.review(ctx(),publish);
-   await exec(id,"update_seed_profile",{...first,...meta(1),payload:{...first.payload,name:"New edition"}});
+   const update=meta(1);
+   const sharedList=first.content.lists[2];
+   await exec(id,"update_seed_profile",{...first,...update,payload:{...first.payload,name:"New edition"},
+     content:{...first.content,lists:[...first.content.lists,{...sharedList,key:"shared",slug:"shared",
+       items:sharedList.items.map(item=>({...item,key:"different-list-key",note:"A different note"}))}]}});
+   await exec(id,"submit_for_review",meta(2));
+   const filters={view:"inventory",query:"",status:"",ownership:"unclaimed",page:1};
+   const inventory=await admin.queue(ctx(),filters);
+   expect(inventory).toMatchObject({total:1,seeded:1,claimed:0,published:1});
+   const summary=inventory.rows[0];
+   expect([summary.publishedRevision,summary.reviewRevision]).toEqual([1,2]);
+   expect(summary).toMatchObject({
+     accountId:null,publicationStatus:"published",ownership:"unclaimed",
+     firstPublishedAt:expect.any(String),lastPublishedAt:expect.any(String),
+     reviewEdition:{listCount:8,guideCount:1,recommendationCount:7,runId:update.runId,
+       categories:{books:{lists:2,recommendations:1},guides:{guides:1}}},
+     publishedEdition:{listCount:7,guideCount:1,recommendationCount:7,runId:first.runId},
+   });
+   expect(summary.firstPublishedAt).toBe(summary.lastPublishedAt);
+   expect(summary).not.toHaveProperty("content");
+   expect(summary).not.toHaveProperty("profile");
+   expect(await admin.review(ctx(),request)).toMatchObject({approval:{revision:1}});
+   await expect(admin.review(ctx(),{...publish,requestKey:randomUUID()})).rejects.toMatchObject({status:409});
    expect(await readSeedGuest(db,row.username)).toEqual(page);
    const next=await selected();
    expect((await admin.preview(ctx(),row.username)).edition?.profile.name).toBe(first.payload.name);
@@ -128,6 +150,9 @@ describe("SEED4–7 private rehearsal",()=>{
    expect(await readSeedGuest(db,row.username)).toBeNull();
    expect(await admin.preview(ctx(),row.username)).toEqual({edition:null});
    await expect(claimFixture(db,row.draftId,1,page!.publicationId)).rejects.toThrow("stale_record");
+   expect((await admin.queue(ctx(),filters)).rows[0]).toMatchObject({publicationStatus:"withdrawn",
+     publishedRevision:1,withdrawnAt:expect.any(String),guestPath:null});
+   expect((await admin.queue(ctx(),{...filters,ownership:"claimed"})).total).toBe(0);
  });
  it("serializes competing claims and a replacement publication without exposing a private edit",async()=>{
    const {db,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db);
@@ -179,8 +204,10 @@ describe("SEED4–7 private rehearsal",()=>{
    expect(JSON.stringify(page)).not.toContain("example.org/post");
    const last=await admin.queue(ctx(),{...filters,page:2});
    expect(last.rows.map(r=>r.username)).toEqual(["travel0"]);
-   const found=await admin.queue(ctx(),{...filters,query:"@TRAVEL0",ownership:"unclaimed",status:"draft"});
+   const found=await admin.queue(ctx(),{...filters,query:"@TRAVEL0",ownership:"unpublished",status:"draft"});
    expect(found.rows).toEqual(last.rows);
+   expect((await admin.queue(ctx(),{...filters,ownership:"unclaimed"})).total).toBe(0);
+   expect((await admin.queue(ctx(),{...filters,view:"inventory"})).total).toBe(0);
    expect((await admin.detail(ctx(),last.rows[0].draftId)).content.guides).toHaveLength(1);
    await expect(admin.queue(ctx(),{...filters,page:0})).rejects.toMatchObject({status:422});
    expect((await admin.queue(ctx(),{...filters,ownership:"claimed"})).total).toBe(0);

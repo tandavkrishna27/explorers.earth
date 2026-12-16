@@ -179,7 +179,12 @@ async function reviewSeedPublication(page:Page){
   await button("Publish in test").click();
   await page.getByLabel("Confirmation").fill(username);
   await button("Confirm publication").click();
-  await page.getByRole("link",{name:"View test publication"}).click();
+  await page.getByRole("link",{name:"View test publication"}).waitFor();
+  await page.goto(new URL("/super-admin/seeding/accounts",review).href);
+  const inventoryRow = page.getByRole("region",{name:"Ana Travels",exact:true});
+  await inventoryRow.getByText(/Published revision/).waitFor();
+  await inventoryRow.getByText("Unclaimed",{exact:true}).waitFor();
+  await inventoryRow.getByRole("link",{name:"View test publication"}).click();
   const [guest]=await Promise.all([
     page.context().waitForEvent("page",{timeout:8000}),
     page.getByRole("link",{name:"Open visitor view"}).click(),
@@ -198,7 +203,10 @@ async function reviewSeedPublication(page:Page){
   await button("Withdraw from test").click();
   await page.getByLabel("Confirmation").fill(username);
   await button("Confirm withdrawal").click();
-  await page.getByText(/Withdrawn · Revision/).waitFor();
+  await page.getByText(/^Withdrawn revision [0-9]+$/).waitFor();
   expect((await guest.goto(new URL("/"+username,review).href))?.status()).toBe(404);
   await guest.close();
+  await page.goto(new URL("/super-admin/seeding/accounts",review).href);
+  await inventoryRow.getByText(/Withdrawn revision/).waitFor();
+  expect(await inventoryRow.getByRole("link",{name:"View test publication"}).count()).toBe(0);
 }

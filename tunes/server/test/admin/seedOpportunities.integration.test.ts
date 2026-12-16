@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { workspaceDatabase } from "./workspaceDatabase";
 import {
-  dismissSeedOpportunity, linkSeedLocation, listSeedOpportunities, refreshOpportunities, unlinkSeedLocation,
+  dismissSeedOpportunity, linkSeedLocation, listSeedOpportunities, listSeedSuggestions, refreshOpportunities, unlinkSeedLocation,
 } from "../../application/seedOpportunities";
 
 describe("SEED6 guest eligibility", () => {
@@ -54,12 +54,16 @@ describe("SEED6 guest eligibility", () => {
       await recommend("second-creator",first);
       await recommend("other-creator",second);
       const list = await recommend("third-creator",first,"private");
-      expect(await listSeedOpportunities(client,{})).toEqual([]);
+      // Two recommenders for one branch and one for another do not qualify.
+      const suggestions=await listSeedOpportunities(client,{});
+      expect(suggestions).toHaveLength(0);
       await client.query("UPDATE collections SET visibility='public' WHERE id=$1",[list]);
       expect(await refreshOpportunities(client,{})).toEqual({created:1,updated:0,paused:0});
       await linkSeedLocation(client,{accountId:fixture.linked,placeId:"Indiranagar",operatorReviewed:true,
         label:"Indiranagar",address:"Synthetic street",mapsUrl:"https://maps.google.com/?q=Indiranagar",primary:true});
       expect(await listSeedOpportunities(client,{})).toMatchObject([{count:3,status:"account_review",subject:"Indiranagar"}]);
+      expect(await listSeedSuggestions(client,{})).toMatchObject([{displayName:"Indiranagar",subject:"Indiranagar",
+        threshold:3,count:3,status:"account_review",evidence:["/first-creator","/second-creator","/third-creator"]}]);
       await unlinkSeedLocation(client,"Indiranagar",fixture.linked);
       expect(await listSeedOpportunities(client,{})).toMatchObject([{count:3,status:"research"}]);
       await client.query("UPDATE collections SET visibility='private' WHERE id=$1",[list]);

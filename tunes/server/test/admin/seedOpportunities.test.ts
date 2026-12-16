@@ -9,7 +9,7 @@ it("counts branches separately despite repeats and different links", () => {
   const rows = [signal("a"), signal("a"), signal("b"), signal("c", "Koramangala")];
   expect(aggregateOpportunities(rows, {}, [])).toEqual([]);
   expect(aggregateOpportunities([...rows,signal("c")], {}, [])).toEqual([
-    {category:"places",subject:"Indiranagar",count:3,status:"research",evidence:["/a","/b","/c"]},
+    {category:"places",subject:"Indiranagar",count:3,status:"research",evidence:["/a","/b","/c"],displayName:null,threshold:3,existingMatches:[],privateMatchCount:0},
   ]);
 });
 it("excludes seeded, known self and withdrawn signals and preserves dismissals", () => {
@@ -29,6 +29,16 @@ it("groups Play listings by package independently of developer and tracking", ()
   const rows = ["one","two","one"].map((id,i)=>({...signal(String(i)),category:"apps",
     appUrl:"https://play.google.com/store/apps/details?id="+id+"&hl="+i}));
   expect(aggregateOpportunities(rows,{apps:2},[])).toMatchObject([{count:2,subject:"play:one"}]);
+});
+it("retains a reviewed branch name and exact profile matches alongside the threshold", () => {
+  const rows = [
+    {...signal("one"),title:"Same store",branchLabel:"North storefront",match:"public",matchHandle:"north-market"},
+    {...signal("two"),title:"Same store",branchLabel:"North storefront",match:"hidden"},
+  ];
+  expect(aggregateOpportunities(rows,{places:2},[])).toMatchObject([{
+    subject:"Indiranagar",displayName:"North storefront",threshold:2,count:2,
+    existingMatches:["north-market"],privateMatchCount:1,status:"account_review",
+  }]);
 });
 it("requires explicit review before linking a branch",async()=>{
   const query=vi.fn();

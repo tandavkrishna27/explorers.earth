@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Laptop, ShieldCheck, Smartphone } from 'lucide-react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { post } from './api';
 import { Facts, Header, Modal, Waiting } from './Common';
-import { SeedSettings } from './Seeding';
+import type { SeedWorkspace } from '../../../tunes/shared/admin/seedWorkspace';
+import { useSeedWorkspace, type Controls } from './seedWorkspace';
 import { canSeed, useAdmin } from './session';
 import { label, useRead, utc } from './ui';
 
@@ -16,8 +17,10 @@ export type AccessDetails = {
 export function Settings() {
   const { session, lock } = useAdmin();
   const { pathname } = useLocation();
-  const seeding = canSeed(session) && pathname === '/settings/seeding';
-  const access = useRead<AccessDetails>(seeding ? null : '/access');
+  const seedingEnabled = canSeed(session);
+  const seeding = seedingEnabled && pathname === '/settings/seeding';
+  const integrations = pathname === '/settings/integrations';
+  const access = useRead<AccessDetails>(seeding || integrations ? null : '/access');
   const [targets, setTargets] = useState<AccessDetails['sessions']>([]);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState(false);
@@ -40,12 +43,10 @@ export function Settings() {
   }
 
   if (seeding) return <SeedSettings />;
+  if (integrations) return <SettingsIntegrations seedingEnabled={seedingEnabled} />;
   return <div className="stack">
     <Header title="Settings" resource={access} />
-    <nav className="tabs" aria-label="Settings sections">
-      <NavLink end to="/settings">Access</NavLink><NavLink to="/settings/sessions">Sessions</NavLink>
-      {canSeed(session) && <NavLink to="/settings/seeding">Seeding</NavLink>}
-    </nav>
+    <SettingsTabs seedingEnabled={seedingEnabled} />
     {failure && <div role="alert" className="callout">Could not confirm every sign-out. Review the active sessions before retrying.</div>}
     {!data ? <Waiting resource={access} /> : pathname.endsWith('/sessions') ? <>
       <div className="between"><h2>Active admin sessions</h2>
@@ -86,4 +87,127 @@ export function Settings() {
       </div>
     </Modal>}
   </div>;
+}
+
+function SettingsTabs({ seedingEnabled }: { seedingEnabled: boolean }) {
+  return <nav className="tabs" aria-label="Settings sections">
+    <NavLink end to="/settings">Access</NavLink>
+    <NavLink to="/settings/sessions">Sessions</NavLink>
+    <NavLink to="/settings/integrations">Integrations</NavLink>
+    {seedingEnabled && <NavLink to="/settings/seeding">Seeding</NavLink>}
+  </nav>;
+}
+
+function SettingsIntegrations({ seedingEnabled }: { seedingEnabled: boolean }) {
+  return <div className="stack">
+    <h1>Settings</h1>
+    <SettingsTabs seedingEnabled={seedingEnabled} />
+    <section className="panel stack">
+      <div className="between">
+        <h2>Seeding MCP</h2>
+        <span className="badge">{seedingEnabled ? 'Synthetic test only' : 'Unavailable'}</span>
+      </div>
+      <p className="muted">{seedingEnabled
+        ? 'This workspace supports synthetic seeding rehearsals. External connections are unavailable.'
+        : 'External seeding connections are unavailable for this workspace.'}</p>
+    </section>
+  </div>;
+}
+
+function SeedSettings() {
+  const { resource, pending, update, message } = useSeedWorkspace();
+  return <div className="stack">
+    <Header title="Settings" resource={resource} />
+    <SettingsTabs seedingEnabled />
+    {message && <p role="status" className="callout">{message}</p>}
+    {resource.data ? <ControlsPanel data={resource.data} pending={pending} update={update} /> : <Waiting resource={resource} />}
+  </div>;
+}
+
+function ControlsPanel({ data, pending, update }: Controls & { data: SeedWorkspace }) {
+  const [client, select] = useState('');
+  return <>
+    <section className="panel stack">
+      <div className="between">
+        <h2>Test seeding · {data.paused ? 'Paused' : 'Active'}</h2>
+        <button aria-describedby="seed-pause-effects" disabled={pending} onClick={() => update({ paused: !data.paused })}>
+          {data.paused ? 'Resume' : 'Pause'} seeding
+        </button>
+      </div>
+      <p className="muted" id="seed-pause-effects">
+        Pausing seeding blocks agent calls, approvals, and publishing. You can still review drafts,
+        request changes, and withdraw published editions. Published test pages stay available until withdrawn.
+      </p>
+      <Link to="/seeding">Open review queue</Link>
+    </section>
+    <form className="panel stack" onSubmit={event => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      update({ thresholds: Object.fromEntries(Object.keys(data.thresholds).map(key => [key, Number(fields.get(key))])) });
+    }}>
+      <h2>Suggested profile thresholds</h2>
+      <p className="muted" id="seed-threshold-rules">
+        Thresholds count eligible public accounts once per Instagram identity, Google Place ID, canonical app, or catalog product.
+        Recommendations from seeded accounts are excluded. Each business branch counts separately.
+      </p>
+      <div className="filters">
+        {Object.entries(data.thresholds).map(([key, count]) => <label key={key}>{label(key)}
+          <input name={key} type="number" required min={1} max={10000} defaultValue={count} aria-describedby="seed-threshold-rules" /></label>)}
+        <button disabled={pending}>Save thresholds</button>
+      </div>
+    </form>
+    <section className="panel stack">
+      <h2>Clients</h2>
+      {!data.clients.length && <p>No clients configured.</p>}
+      {data.clients.map(c => <div className="between rule" key={c.id}>
+        <div><strong>{c.id}</strong><small>{c.scopes.join(' · ') || 'No scopes'}</small>
+          <small>{c.lastActivity ? 'Last active ' + utc(c.lastActivity) : 'No activity'}</small></div>
+        <span className="badge">{c.revoked ? 'Revoked' : c.enabled ? 'Enabled' : 'Paused'}</span>
+        {!c.revoked && <button disabled={pending} onClick={() => select(c.id)}>Revoke access</button>}
+      </div>)}
+    </section>
+    <Branches data={data} update={update} pending={pending} />
+    {client && <Modal title="Revoke client access?" close={() => select('')}>
+      <p>{client} will lose access to seeding.</p>
+      <div className="row"><button data-initial-focus onClick={() => select('')}>Cancel</button>
+        <button disabled={pending} onClick={() => { update({ revokeClientId: client }); select(''); }}>Confirm revocation</button></div>
+    </Modal>}
+  </>;
+}
+
+function Branches({ data, update, pending }: Controls & {data:SeedWorkspace}) {
+  const [target, set] = useState<{username:string;placeId:string}>();
+  return <section className="panel stack">
+    <h2>Business locations</h2>
+    <p>Link a catalog place to its operator. This keeps recommendations and counts separate for each branch.</p>
+    {data.locations?.map(b => <div key={b.placeId} className="between rule">
+      <div><strong>{b.label} · @{b.username}{b.primary ? ' · Primary' : ''}</strong>
+        <small>{b.address} · {b.placeId}</small></div>
+      <button disabled={pending} onClick={() => set({username:b.username,placeId:b.placeId})}>Unlink</button>
+    </div>)}
+    <details><summary>Link a business location</summary>
+    <form className="stack" onSubmit={event => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      const text = (name:string) => String(fields.get(name)).trim();
+      update({link:{username:text('username').replace(/^@/, ''),placeId:text('placeId'),label:text('label'),
+        address:text('address'),mapsUrl:text('mapsUrl'),primary:fields.has('primary'),operatorReviewed:true}});
+    }}>
+      <div className="filters">
+        <label>Business username<input required name="username" /></label>
+        <label>Google Place ID<input required name="placeId" /></label>
+        <label>Branch name<input required name="label" /></label>
+        <label>Address<input required name="address" /></label>
+        <label>Google Maps URL<input required type="url" name="mapsUrl" /></label>
+      </div>
+      <label className="row"><input type="checkbox" name="primary" />Primary location</label>
+      <label className="row"><input type="checkbox" required />I verified that this business operates this location.</label>
+      <button disabled={pending}>Link location</button>
+    </form></details>
+    {target && <Modal title="Unlink location?" close={() => set(undefined)}>
+      <p>Remove {target.placeId} from @{target.username}?</p>
+      <button data-initial-focus onClick={() => set(undefined)}>Cancel</button>
+      <button disabled={pending} onClick={() => {update({unlink:target});set(undefined);}}>Confirm unlink</button>
+    </Modal>}
+  </section>;
 }

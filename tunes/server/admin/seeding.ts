@@ -4,8 +4,8 @@ import {adminAuthority,type AdminContext} from "./context";
 import {AdminError,type AdminEndpoint} from "./endpoints";
 import {snapshot,rehearsal,reviewRow,publishFixture,checkEdition} from "../application/seedPublication";
 import {commandReceipt} from "../mcp/seedTools";
-import {linkSeedLocation,unlinkSeedLocation,dismissSeedOpportunity,listSeedOpportunities} from "../application/seedOpportunities";
-import {seedPageSize,seedStatuses,type SeedPage,type SeedWorkspace,type SeedOpportunity} from "../../shared/admin/seedWorkspace";
+import {linkSeedLocation,unlinkSeedLocation,dismissSeedOpportunity,listSeedSuggestions} from "../application/seedOpportunities";
+import {seedPageSize,seedStatuses,type SeedPage,type SeedWorkspace} from "../../shared/admin/seedWorkspace";
 
 const uuid=z.string().uuid();
 const revision=z.number().int().positive().max(2147483647);
@@ -47,24 +47,72 @@ export function seedAdmin(pool:Pool){
     });
   }
   const queue=(ctx:AdminContext,raw:unknown)=>guarded<SeedPage>(ctx,false,async db=>{
-    const parsed=z.object({page:revision,query:z.string().trim().max(160),ownership:z.enum(["","claimed","unclaimed"]),
-      status:z.enum(["",...seedStatuses])}).strict().safeParse(raw);
+    const parsed=z.object({page:revision,query:z.string().trim().max(160),
+      ownership:z.enum(["","claimed","unclaimed","unpublished"]),
+      status:z.enum(["",...seedStatuses]),view:z.enum(["queue","inventory"]).optional()}).strict().safeParse(raw);
     if(!parsed.success)throw new AdminError(422,"invalid_input");
-    const {query,page,status,ownership}=parsed.data;
-    // Compute totals and the requested slice from a single snapshot, including empty pages.
-    const {rows:[result]}=await db.query(`WITH filtered AS (
-      SELECT d.id AS "draftId",d.revision,d.status,d.updated_at AS "updatedAt",
+    const {query,page,status,ownership,view}=parsed.data;
+    // Page before projecting edition content and keep totals in the same statement snapshot.
+    const {rows:[result]}=await db.query<SeedPage>(`WITH filtered AS (
+      SELECT d.client_id,d.id AS "draftId",d.revision,d.status,d.updated_at AS "updatedAt",
         e.payload->>'name' AS name,e.payload->>'username' AS username,e.payload->>'accountType' AS "accountType",
-        p.claimed_at IS NOT NULL AS claimed,p.draft_id IS NOT NULL AND p.withdrawn_at IS NULL AS published
-      FROM ops.seed_drafts d JOIN ops.seed_editions e ON e.draft_id=d.id AND e.revision=d.revision
+        p.username AS public_name,p.revision AS "publishedRevision",p.withdrawn_at AS "withdrawnAt",
+        p.claimed_at IS NOT NULL AS claimed,p.draft_id IS NOT NULL AND p.withdrawn_at IS NULL AS published,
+        CASE WHEN p.draft_id IS NULL THEN 'unpublished'
+          WHEN p.claimed_at IS NOT NULL THEN 'claimed' ELSE 'unclaimed' END AS ownership,
+        CASE WHEN p.draft_id IS NULL THEN 'unpublished'
+          WHEN p.withdrawn_at IS NOT NULL THEN 'withdrawn' ELSE 'published' END AS "publicationStatus"
+      FROM ops.seed_drafts d JOIN ops.seed_editions e ON e.client_id=d.client_id AND e.draft_id=d.id AND e.revision=d.revision
       LEFT JOIN ops.seed_publications p ON p.draft_id=d.id
-      WHERE ($1='' OR position(lower($1) in lower(concat(e.payload->>'name',' @',e.payload->>'username')))>0)
-        AND ($2='' OR d.status=$2) AND ($3='' OR (p.claimed_at IS NOT NULL)=($3='claimed'))
-    ), slice AS (SELECT * FROM filtered ORDER BY "updatedAt" DESC,"draftId" LIMIT $4 OFFSET $5)
+      WHERE ($1='' OR position(lower($1) in lower(concat(e.payload->>'name',' @',e.payload->>'username',' @',p.username)))>0)
+        AND ($2='' OR d.status=$2)
+        AND ($3='' OR $3=CASE WHEN p.draft_id IS NULL THEN 'unpublished'
+          WHEN p.claimed_at IS NOT NULL THEN 'claimed' ELSE 'unclaimed' END)
+        AND ($6<>'inventory' OR p.draft_id IS NOT NULL)
+        AND ($6<>'queue' OR $1<>'' OR $2<>'' OR $3<>'' OR d.status IN ('draft','submitted','changes_requested','approved'))
+    ), slice AS MATERIALIZED (
+      SELECT * FROM filtered ORDER BY "updatedAt" DESC,"draftId" LIMIT $4 OFFSET $5
+    ), summaries AS (
+      SELECT to_jsonb(s)-'client_id'-'public_name' || jsonb_build_object(
+        'reviewRevision',s.revision,'reviewEdition',editions.review,'publishedEdition',
+        CASE WHEN s."publishedRevision"=s.revision THEN editions.review ELSE editions.published END,
+        'guestPath',CASE WHEN s.published THEN '/seeding/preview/'||s.public_name END,
+        'firstPublishedAt',dates.first,'lastPublishedAt',dates.last,'accountId',NULL::uuid
+      ) AS summary,s."updatedAt",s."draftId"
+      FROM slice s
+      LEFT JOIN LATERAL (
+        SELECT min(occurred_at) AS first,max(occurred_at) AS last FROM ops.seed_review_events
+        WHERE client_id=s.client_id AND draft_id=s."draftId" AND event_type='published'
+      ) dates ON s."publishedRevision" IS NOT NULL
+      CROSS JOIN LATERAL (
+        SELECT (jsonb_agg(edition) FILTER(WHERE v.revision=s.revision))->0 AS review,
+          (jsonb_agg(edition) FILTER(WHERE v.revision<>s.revision))->0 AS published
+        FROM (SELECT DISTINCT revision FROM (VALUES (s.revision),(s."publishedRevision")) v(revision)
+              WHERE revision IS NOT NULL) v
+        LEFT JOIN ops.seed_receipts r ON (r.client_id,r.draft_id,r.revision)=(s.client_id,s."draftId",v.revision)
+        LEFT JOIN ops.seed_content c ON (c.client_id,c.draft_id,c.revision)=(s.client_id,s."draftId",v.revision)
+        CROSS JOIN LATERAL (
+          WITH lists AS (SELECT value FROM jsonb_array_elements(c.document->'lists')),
+            guide_count AS (SELECT coalesce(jsonb_array_length(c.document->'guides'),0) AS total),
+            categories AS (
+              SELECT l.value->>'category' AS category,count(DISTINCT l.value->>'key')::int AS lists,
+                0 AS guides,count(DISTINCT i.value->'entity')::int AS recommendations
+              FROM lists l LEFT JOIN LATERAL jsonb_array_elements(l.value->'items') i ON true GROUP BY 1
+              UNION ALL SELECT 'guides',0,total,0 FROM guide_count WHERE total>0
+            )
+          SELECT jsonb_build_object('revision',v.revision,'runId',r.run_id,
+            'listCount',coalesce(sum(lists),0),'guideCount',coalesce(sum(guides),0),
+            'recommendationCount',coalesce(sum(recommendations),0),'categories',
+            coalesce(jsonb_object_agg(category,jsonb_build_object('lists',lists,'guides',guides,
+              'recommendations',recommendations)),'{}')) AS edition FROM categories
+        ) counts
+      ) editions
+    )
     SELECT count(*)::int AS total,count(*) FILTER(WHERE claimed)::int AS claimed,
       count(*) FILTER(WHERE published)::int AS published,
-      coalesce((SELECT jsonb_agg(slice ORDER BY "updatedAt" DESC,"draftId") FROM slice),'[]') AS rows FROM filtered`,
-      [query,status,ownership,seedPageSize,(page-1)*seedPageSize]);
+      count(*) FILTER(WHERE "publishedRevision" IS NOT NULL)::int AS seeded,
+      coalesce((SELECT jsonb_agg(summary ORDER BY "updatedAt" DESC,"draftId") FROM summaries),'[]') AS rows FROM filtered`,
+      [query,status,ownership,seedPageSize,(page-1)*seedPageSize,view??""]);
     await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,'queue','read')",[ctx.grantId]);
     return result;
   });
@@ -98,7 +146,7 @@ export function seedAdmin(pool:Pool){
       UNION ALL SELECT client_id,run_id,observed_at,false,request_key,outcome FROM ops.seed_match_conflicts
       UNION ALL SELECT principal,run_id,occurred_at,false,id,operation FROM ops.seed_audit WHERE run_id IS NOT NULL AND outcome='error'
       ) events GROUP BY run_id,client_id ORDER BY min(at) DESC LIMIT 100`);
-    const opportunities=await listSeedOpportunities(db,prefs.thresholds) as SeedOpportunity[];
+    const opportunities=await listSeedSuggestions(db,prefs.thresholds);
     await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,'workspace','read')",[ctx.grantId]);
     return {locations:locations.rows,clients:clients.rows,runs:runs.rows,opportunities,thresholds:prefs.thresholds,paused:prefs.paused,version:prefs.version};
   });

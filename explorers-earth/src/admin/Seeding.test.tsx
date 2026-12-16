@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { at, openApp, river, session, status } from './__tests__/fixtures';
 
@@ -53,14 +53,18 @@ it('pauses the test workspace against the displayed version', async () => {
 
 it('shows branch evidence and run failures through the workspace links', async () => {
   openApp('/accounts', { ...api, '/seeding': { ...workspace,
-    opportunities: [{ subject: 'North branch', category: 'places', status: 'research', count: 3, updatedAt: at, evidence: ['Community list'] }],
+    opportunities: [{ subject: 'ChIJNorthBranch', displayName: 'North branch', category: 'places', status: 'account_review', count: 3,
+      threshold: 3, existingMatches: ['north-market'], privateMatchCount: 1, updatedAt: at, evidence: ['/community-list'] }],
     runs: [{ id: 'Daily run', clientId: 'test-client', startedAt: at, saved: 1, failed: 2 }],
   } });
   fireEvent.click(await screen.findByRole('link', { name: 'Seeded accounts' }));
   await screen.findByText('Alpine Club');
-  fireEvent.click(screen.getByRole('link', { name: 'Opportunities' }));
+  fireEvent.click(screen.getByRole('link', { name: 'Suggested profiles' }));
   await screen.findByText('North branch');
-  expect(screen.getByText('Community list')).toBeInTheDocument();
+  expect(screen.getByText(/3 distinct recommending accounts/)).toHaveTextContent('Threshold 3');
+  expect(screen.getByText('@north-market')).toBeInTheDocument();
+  expect(screen.getByText(/1 additional account/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '@community-list' })).toHaveAttribute('href', '/community-list');
   fireEvent.click(screen.getByRole('link', { name: 'Run history' }));
   await screen.findByText('2 failed');
 });
@@ -131,4 +135,28 @@ it('requests another page and resets to the first page when searching',async()=>
   await screen.findByText('Matched profile');
   expect(requests.filter(r=>r.route==='/seeding/query').pop()?.json).toMatchObject({page:1,query:'@alpine'});
   expect(location.search).toBe('');
+});
+
+it('shows the published version alongside a pending revision and returns to inventory', async () => {
+  const row = {
+    draftId: draft.draftId, name: draft.profile.name, accountType: draft.profile.accountType, username: draft.username,
+    revision: 2, reviewRevision: 2, publishedRevision: 1, status: 'submitted', updatedAt: at, claimed: false,
+    published: true, ownership: 'unclaimed', publicationStatus: 'published', guestPath: '/seeding/preview/alpine',
+  };
+  openApp('/seeding/accounts', { ...api,
+    '/seeding/query': { rows: [row], total: 1, claimed: 0, published: 1, seeded: 1 },
+    [detailPath]: { ...draft, ...row },
+    '/seeding/preview/alpine': { edition: { ...draft, profile: { ...draft.profile, name: 'Public Alpine Club' } } },
+  });
+  expect([row.publishedRevision, row.reviewRevision]).toEqual([1, 2]);
+  await screen.findByText('Published revision 1');
+  expect(screen.getByText('Review revision 2')).toBeVisible();
+  expect(within(screen.getByRole('region', { name: 'Alpine Club' })).getByText('Unclaimed')).toBeVisible();
+  fireEvent.click(screen.getByRole('link', { name: 'Review', exact: true }));
+  fireEvent.click(await screen.findByRole('link', { name: 'View test publication' }));
+  await screen.findByText('Public Alpine Club');
+  expect(screen.getByRole('link', { name: 'Open visitor view' })).toHaveAttribute('href', '/alpine');
+  fireEvent.click(screen.getByRole('link', { name: 'Back to draft' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Back to seeded accounts' }));
+  await screen.findByText('Published revision 1');
 });

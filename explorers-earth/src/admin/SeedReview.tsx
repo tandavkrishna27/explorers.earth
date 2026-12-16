@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import type { SeedRow } from '../../../tunes/shared/admin/seedWorkspace';
 import { AdminError, post } from './api';
 import { Avatar, Modal, Notice, Waiting } from './Common';
-import { label, useRead } from './ui';
+import { label, useRead, utc } from './ui';
+import { seedDraftPath, type DraftDestination } from './seedWorkspace';
 
 type Edition = Pick<SeedRow, 'profile' | 'content' | 'source'>;
 
@@ -68,12 +69,16 @@ function Changes({ draft }: { draft: SeedRow }) {
 
 export function GuestPreview() {
   const { username = '' } = useParams();
+  const origin = (useLocation().state as { seedReview?: DraftDestination } | null)?.seedReview;
   const resource = useRead<{edition: Edition | null; claimed?: boolean}>('/seeding/preview/' + encodeURIComponent(username));
   if (!resource.data) return <Waiting resource={resource} />;
   const { edition, claimed } = resource.data;
-  return edition ? <><div className="badge">{claimed ? "Claimed" : "Unclaimed"} · Test preview</div>
-    <a href={'/' + encodeURIComponent(username)} target="_blank" rel="noreferrer">Open visitor view</a>
-    <Snapshot edition={edition} username={username} /></> : <Notice title="Preview unavailable" />;
+  return <>
+    <Link to={origin ? seedDraftPath(origin) : '/seeding/accounts'}>{origin ? 'Back to draft' : 'Back to seeded accounts'}</Link>
+    {edition ? <><div className="badge">{claimed ? "Claimed" : "Unclaimed"} · Test preview</div>
+      <a href={'/' + encodeURIComponent(username)} target="_blank" rel="noreferrer">Open visitor view</a>
+      <Snapshot edition={edition} username={username} /></> : <Notice title="Preview unavailable" />}
+  </>;
 }
 
 const actions = {
@@ -111,7 +116,7 @@ function Confirmation({ draft, action, close, refresh }: {
     } finally { setPending(false); }
   }
   return <Modal title={actions[action][0]} close={() => { if (!pending) close(); }}>
-    <p>@{draft.username} · Revision {draft.revision} · Test only</p>
+    <p>@{draft.username} · Revision {action === 'withdraw' ? draft.publishedRevision ?? draft.revision : draft.revision} · Test only</p>
     {action === 'approve' && <label className="row">
       <input type="checkbox" checked={verified} onChange={e => verify(e.target.checked)} />
       I checked identity, public sources, attribution, endorsements, ratings, privacy and media rights.
@@ -127,27 +132,50 @@ function Confirmation({ draft, action, close, refresh }: {
   </Modal>;
 }
 
-export function SeedReview({ draft, refresh }: { draft: SeedRow; refresh: () => void }) {
+export function SeedReview({ draft, refresh, accounts, paused }: {
+  draft: SeedRow; refresh: () => void; accounts: boolean; paused: boolean;
+}) {
   const [action, choose] = useState<Action>();
-  const available: Action[] = draft.claimed ? [] : draft.status === 'submitted' ? ['approve', 'request_changes']
-    : draft.status === 'approved' ? ['publish'] : [];
-  if (draft.published && !draft.claimed) available.push('withdraw');
+  const available: Action[] = [];
+  if (!draft.claimed) {
+    if (draft.status === 'submitted') {
+      if (!paused) available.push('approve');
+      available.push('request_changes');
+    }
+    if (!paused && draft.status === 'approved' && draft.publicationStatus !== 'withdrawn') available.push('publish');
+    if (draft.published) available.push('withdraw');
+  }
+  const origin = { id: draft.draftId, revision: draft.revision, accounts };
   return <>
-    <div className="between"><Link to="/seeding">Back to queue</Link>
-      <span className="badge">{label(draft.status)} · Revision {draft.revision}</span></div>
+    <section className="panel stack tight" style={{ position: 'sticky', top: 'var(--bar)', zIndex: 2 }}>
+      <div className="between">
+        <Link to={accounts ? '/seeding/accounts' : '/seeding'}>{accounts ? 'Back to seeded accounts' : 'Back to queue'}</Link>
+        <span className="badge">{label(draft.status)} · Review revision {draft.revision}</span>
+        {draft.publishedRevision != null &&
+          <span className="badge">{draft.published ? 'Published' : 'Withdrawn'} revision {draft.publishedRevision}</span>}
+      </div>
+      {draft.claimed ? <p>Claimed. Seeding changes are frozen.</p> :
+        paused ? <p>Seeding is paused. Approval and publication are unavailable.</p> :
+        draft.publicationStatus === 'withdrawn' ? <p>This test publication was withdrawn. Republishing is unavailable.</p> : null}
+      <div className="row">{available.map((key, i) => <button key={key} className={i ? '' : 'primary'}
+        onClick={() => choose(key)}>{actions[key][0]}</button>)}
+        {draft.guestPath && <Link to={draft.guestPath} state={{ seedReview: origin }}>View test publication</Link>}
+      </div>
+    </section>
     <div className="columns">
       <Snapshot edition={draft} username={draft.username} />
-      <section className="panel stack">
+      <section className="panel stack tight">
         <h2>Founder review</h2>
-        {draft.claimed ? <p>Claimed. Seeding changes are frozen.</p> : <>
-          <p>Check identity and sources before approval. Approval and test publication are separate decisions.</p>
-          <div className="row">{available.map((key, i) => <button key={key} className={i ? '' : 'primary'}
-            onClick={() => choose(key)}>{actions[key][0]}</button>)}</div>
-        </>}
-        {draft.published && <Link to={'/seeding/preview/' + encodeURIComponent(draft.username)}>View test publication</Link>}
+        <p>Check identity and sources before approval. Approval and test publication are separate decisions.</p>
+        <small>Updated {utc(draft.updatedAt)}</small>
+        {draft.runId && <p>Review edition source run {draft.runId}</p>}
+        {draft.firstPublishedAt && <p>First published {utc(draft.firstPublishedAt)}</p>}
+        {draft.lastPublishedAt && draft.lastPublishedAt !== draft.firstPublishedAt &&
+          <p>Last published {utc(draft.lastPublishedAt)}</p>}
+        {draft.withdrawnAt && <p>Withdrawn {utc(draft.withdrawnAt)}</p>}
       </section>
     </div>
     <Changes draft={draft} />
-    {action && <Confirmation draft={draft} action={action} close={() => choose(undefined)} refresh={refresh} />}
+    {action && available.includes(action) && <Confirmation draft={draft} action={action} close={() => choose(undefined)} refresh={refresh} />}
   </>;
 }

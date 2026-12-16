@@ -1,14 +1,29 @@
 import type {SeedContent,SeedWrite} from "./seeding";
-export type SeedOpportunity={category:string;subject:string;count:number;status:"research"|"account_review"|"manual_review";updatedAt:string;evidence:string[]};
+export type SeedOpportunity={
+  category:string;subject:string;displayName:string|null;count:number;threshold:number;
+  status:"research"|"account_review"|"manual_review";updatedAt:string;evidence:string[];
+  existingMatches:string[];privateMatchCount:number;
+};
+export const seedCategories=["places","guides","movies","books","games","apps","products","people"] as const;
+export type SeedEditionSummary={
+  revision:number;runId:string|null;listCount:number;guideCount:number;recommendationCount:number;
+  categories:Partial<Record<typeof seedCategories[number],{lists:number;guides:number;recommendations:number}>>;
+};
+export type SeedPublicationState={
+  ownership:"claimed"|"unclaimed"|"unpublished";publicationStatus:"published"|"withdrawn"|"unpublished";
+  publishedRevision:number|null;firstPublishedAt:string|null;lastPublishedAt:string|null;withdrawnAt:string|null;
+  accountId:string|null;
+};
 type Snapshot={source?:string;profile:SeedWrite["payload"];content:SeedContent};
-export type SeedRow=Snapshot & {draftId:string;revision:number;status:string;digest:string;username:string;updatedAt:string;
- previous?:Snapshot;published:boolean;claimed:boolean;guestPath?:string};
+export type SeedRow=Snapshot & SeedPublicationState & {draftId:string;revision:number;status:string;digest:string;username:string;updatedAt:string;
+ runId:string|null;previous?:Snapshot;published:boolean;claimed:boolean;guestPath?:string|null};
 export type SeedLocation={placeId:string;username:string;label:string;address:string;mapsUrl:string;primary:boolean};
 export const seedPageSize=25;
 export const seedStatuses=["draft","submitted","changes_requested","approved","published","withdrawn","frozen"] as const;
-export type SeedSummary=Pick<SeedRow,"draftId"|"revision"|"status"|"username"|"updatedAt"|"claimed"|"published"> &
+export type SeedSummary=Pick<SeedRow,"draftId"|"revision"|"status"|"username"|"updatedAt"|"claimed"|"published"|"guestPath"> & SeedPublicationState &
+  {reviewRevision:number;reviewEdition:SeedEditionSummary;publishedEdition:SeedEditionSummary|null} &
   Pick<SeedWrite["payload"],"name"|"accountType">;
-export type SeedPage={total:number;claimed:number;published:number;rows:SeedSummary[]};
+export type SeedPage={total:number;claimed:number;published:number;seeded:number;rows:SeedSummary[]};
 export type SeedWorkspace={locations:SeedLocation[];opportunities:SeedOpportunity[];
  runs:{id:string;clientId:string;saved:number;failed:number;errors?:{request:string;outcome:string}[];startedAt:string}[];
  clients:{id:string;enabled:boolean;revoked:boolean;scopes:string[];lastActivity:string|null}[];
