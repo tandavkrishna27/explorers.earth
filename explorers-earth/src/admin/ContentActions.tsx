@@ -7,11 +7,11 @@ import { useRead, utc } from './ui';
 type Target = { accountId: string; id: string; type: 'list' | 'guide' | 'recommendation' };
 type HistoryStatus = {
   id: string; version: string; archived: boolean; canPublish?: boolean; canUnpublish?: boolean; rating?: number | null;
-  undo: null | { revisionId: string; expiresAt: string };
+  undo: null | { revisionId: string; expiresAt: string; creation?: true };
 };
 type Change = { type: 'edit'; title: string; description: string | null } | { type: 'archive' } |
   { type: 'publish' } | { type: 'unpublish' } | { type: 'undo'; revisionId: string } |
-  { type: 'edit_rating'; rating: number | null };
+  { type: 'edit_rating'; rating: number | null } | { type: 'undo_create'; revisionId: string };
 type PreviewInput = Target & { requestKey: string; version: string; change: Change; reason: string };
 type Preview = {
   requestKey: string; previewId: string; expiresAt: string; confirmation: string; summary: string;
@@ -21,12 +21,13 @@ type CommitInput = PreviewInput & { previewId: string; confirmation: string };
 type Receipt = { requestKey: string; actionId: string; state: 'applied'; version: string; archived: boolean };
 type Props = Target & { version?: string; record?: ContentDetail; showVersion: (version: string) => void };
 
-const verbs = { edit: 'Edit', archive: 'Archive', publish: 'Publish', unpublish: 'Unpublish', undo: 'Undo', edit_rating: 'Edit rating' };
+const verbs = { edit: 'Edit', archive: 'Archive', publish: 'Publish', unpublish: 'Unpublish', undo: 'Undo', undo_create: 'Undo', edit_rating: 'Edit rating' };
 const feedbackByChange: Partial<Record<Change['type'], string>> = {
   edit_rating: 'Rating updated.',
   publish: 'Content published.',
   unpublish: 'Content unpublished.',
   undo: 'Change undone.',
+  undo_create: 'Draft archived.',
 };
 const descriptionLimit = 5_000;
 const historyPath = '/content/history/';
@@ -87,6 +88,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
       case 'edit_rating': return gameRating !== undefined && isRating(change.rating) && change.rating !== gameRating;
       case 'publish': return canPublish;
       case 'unpublish': return canUnpublish;
+      case 'undo_create':
       case 'undo': return change.revisionId === undo?.revisionId && undoEnds > Date.now();
       default: return canEdit;
     }
@@ -217,9 +219,10 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
         {gameRating !== undefined && <button onClick={() => select({ type: 'edit_rating', rating: gameRating })}>Edit rating</button>}
         {canUnpublish && <button onClick={() => select({ type: 'unpublish' })}>Unpublish {type}</button>}
         {canPublish && <button onClick={() => select({ type: 'publish' })}>Publish {type}</button>}
-        {undo && <button onClick={() => select({ type: 'undo', revisionId: undo.revisionId })}>Undo last change</button>}
+        {undo && <button onClick={() => select({ type: undo.creation ? 'undo_create' : 'undo', revisionId: undo.revisionId })}>
+          {undo.creation ? 'Undo draft creation' : 'Undo last change'}</button>}
       </div> : <div className="stack rule">
-        <h3>{choice.type === 'edit_rating' ? verbs.edit_rating : verbs[choice.type] + ' ' + (choice.type === 'undo' ? 'last change' : type)}</h3>
+        <h3>{choice.type === 'edit_rating' ? verbs.edit_rating : verbs[choice.type] + ' ' + (choice.type === 'undo_create' ? 'draft creation' : choice.type === 'undo' ? 'last change' : type)}</h3>
         {preview ? <>
           <p>{preview.result.summary}</p>
           {preview.input.change.type === 'edit' && <div className="stack tight">
@@ -230,7 +233,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
             <p>Previous rating · <strong>{ratingText(preview.result.rating)}</strong></p>
             <p>New rating · <strong>{ratingText(preview.input.change.rating)}</strong></p>
           </div>}
-          {previewEnds > now && (choice.type !== 'undo' || undo) ? <>
+          {previewEnds > now && (!['undo', 'undo_create'].includes(choice.type) || undo) ? <>
             {preview.result.targetTitle && <strong>{preview.result.targetTitle}</strong>}
             {preview.result.targetSlug && <small>URL slug {preview.result.targetSlug}</small>}
             <small>Preview expires {utc(preview.result.expiresAt)}</small>

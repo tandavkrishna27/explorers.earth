@@ -2,6 +2,8 @@ import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { BookOpen, List, Star } from 'lucide-react';
 import type { AccountRecord, Category, ContentKind, ContentPage } from '../../../../tunes/shared/admin/records';
+import { CreateContent } from '../CreateContent';
+import { useAdmin } from '../session';
 import { Coverage, Pages, ResultLink, Waiting } from '../Common';
 import { categories, itemPath, usePages, useRead, utc } from '../ui';
 
@@ -16,6 +18,7 @@ export function ContentCategories({ record, path, category, inspectionId }: {
   record: AccountRecord; path: string; category?: Category; inspectionId?: string;
 }) {
   const heading = useId();
+  const { session } = useAdmin();
   const countsRead = useRead<ContentPage>(inspectionId ? '/content/query' : null, { accountId: record.id, inspectionId });
   const counts = inspectionId ? countsRead.data?.categoryCounts : record.categoryCounts;
   return <section className="panel stack tight" aria-labelledby={heading}>
@@ -25,6 +28,8 @@ export function ContentCategories({ record, path, category, inspectionId }: {
     </div>
     <small>{inspectionId ? 'Content available in this inspection' : record.guestVisible
       ? 'Content available to guests' : 'Account restricted from guest view'}</small>
+    {!inspectionId && record.status === 'active' && record.handle && session.environment === 'test' &&
+      session.capabilities.includes('contentUndo') && <CreateContent key={record.id} record={record} initialCategory={category} />}
     {inspectionId && !!countsRead.error && <Waiting resource={countsRead} />}
     <nav className="row content-categories" aria-label="Content categories">
       {categoryKeys.map(key => {
