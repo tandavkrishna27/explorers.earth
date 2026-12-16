@@ -54,7 +54,7 @@ export function Coverage({ page, retry }: { page: { coverage: string }; retry: (
   if (page.coverage === 'complete') return null;
   return <div className="between callout" role="status">
     {page.coverage === 'partial' ? 'Some records are missing from these results.' : 'Results unavailable.'}
-    <button onClick={retry}>Retry</button>
+    {page.coverage === 'unavailable' && <button onClick={retry}>Retry</button>}
   </div>;
 }
 

@@ -64,7 +64,7 @@ export const probes = ["live", "ready", "dns", "tls", "sign-in", "storage", "poo
   "errors", "deployment", "backup", "restore"] as const;
 export type Probe = {name:typeof probes[number]; at:string; state:HealthState; durationMs:number};
 export type OperationsReport = Report & {
-  environment:string; probes:Probe[]; jobs:(JobRun & {health:HealthState})[];
+  environment:string; probeSource?:"available"|"missing"|"unavailable"; probes:Probe[]; jobs:(JobRun & {health:HealthState})[];
   pending:number; overdue:number; exceptions:number; latestSnapshot:string|null;
   media:{pending:number; uploads:number; unreferenced:number; oldest:string|null; accounts:number} | null;
   lifecycle:{

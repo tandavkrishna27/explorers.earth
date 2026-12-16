@@ -59,3 +59,8 @@
 @media(max-width: 360px) {
   .metrics .panel .m-stats { grid-template-columns: 1fr; }
 }
+
+.metrics .m-check { min-width: 0; width: 100%; }
+.metrics .m-check button { width: 100%; padding: 6px 0; justify-content: space-between; text-align: left; flex-wrap: wrap; color: inherit; }
+.metrics .m-check .badge { gap: 4px; }
+.metrics .m-check [role="tooltip"] { display: block; padding: 8px; background: var(--tint); border-radius: 8px; }

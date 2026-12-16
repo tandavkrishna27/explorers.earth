@@ -123,3 +123,21 @@ it('preserves the account cursor when switching tabs and applying only a user fi
   expect(screen.getByText('Page 2')).toBeVisible();
   expect(screen.getByRole('link', { name: /Next Club/ })).toBeVisible();
 });
+
+it('shows the earliest visible River Club event without offering to retry partial history', async () => {
+  const path = '/accounts/' + river.id;
+  openApp(path, { [path]: {...river, activity:{...river.activity, coverage:'partial', items:[
+    ...river.activity.items, {...river.activity.items[0], id:'older', at:'2025-01-01T00:00:00Z'},
+  ]}} });
+  expect(await screen.findByText(river.bio!)).toBeVisible();
+  expect(screen.getByText(/Earliest record shown.*2025/)).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+  expect(screen.queryByText(/Reliable coverage from/i)).toBeNull();
+});
+
+it('uses the earliest available River Club record even when it predates the page', async () => {
+  const path = '/accounts/' + river.id;
+  openApp(path, { [path]: {...river, activity:{...river.activity, coverage:'partial', coverageStart:'2024-01-01T00:00:00Z'}} });
+  expect(await screen.findByText(/Earliest available record.*2024/)).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+});

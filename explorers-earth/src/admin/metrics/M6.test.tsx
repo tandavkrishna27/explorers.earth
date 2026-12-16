@@ -1,3 +1,4 @@
+import { OperationsPage } from './Operations';
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { GeoReport } from "../../../../tunes/shared/admin/metrics";
@@ -129,4 +130,36 @@ it('shows the direction only on the sorted column and supports both country and 
   expectOrder(count,'descending','India');
   fireEvent.click(count);
   expectOrder(count,'ascending','Canada');
+});
+
+it('No observation is unknown', async () => {
+  vi.mocked(adminFetch).mockResolvedValue({
+    asOf:'2026-12-15T12:00:00Z', pending:0, overdue:0, exceptions:0, lifecycle:[],
+    probes:[{name:'tls', state:'Unknown', at:'2026-12-15T11:30:00Z', durationMs:1}, {name:'dns', state:'Critical', at:'2026-12-15T11:59:00Z', durationMs:5}],
+    media:null, latestSnapshot:null, jobs:[{
+      key:'analytics', health:'Warning', state:'succeeded', reference:'run-1',
+      startedAt:'2026-12-15T11:50:00Z', finishedAt:'2026-12-15T11:51:00Z',
+      processed:5, skipped:0, failed:0,
+    }],
+  });
+  render(<MemoryRouter><OperationsPage/></MemoryRouter>);
+  await screen.findByText('Service checks');
+  expect(screen.getByText(/Stale observation.*11:30/)).toBeVisible();
+  expect(screen.getByText(/No recent report/)).toBeVisible();
+  expect(screen.getByText(/Media counts unavailable/)).toBeVisible();
+  expect(screen.getByText(/Stale report/)).toBeVisible();
+  expect(screen.getByText(/Last observation.*11:51/)).toBeVisible();
+  expect(screen.getByRole('button',{name:'Traffic retention · Warning'})).toBeVisible();
+  expect(screen.getByRole('button',{name:'Media cleanup · Unknown'})).toBeVisible();
+  expect(screen.getByText(/30-day grace period.*60 minutes.*25 pending/)).toBeVisible();
+  const check = screen.getByRole('button',{name:'DNS · Critical'});
+  fireEvent.focus(check);
+  expect(screen.getByRole('tooltip')).toHaveTextContent(/domain.*failed/i);
+  fireEvent.keyDown(check,{key:'Escape'});
+  expect(screen.queryByRole('tooltip')).toBeNull();
+  fireEvent.mouseEnter(check);
+  expect(screen.getByRole('tooltip')).toBeVisible();
+  fireEvent.mouseLeave(check);
+  fireEvent.click(check);
+  expect(screen.getByRole('tooltip')).toBeVisible();
 });

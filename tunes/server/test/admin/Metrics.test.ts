@@ -46,6 +46,9 @@ describe("M3 worker and external observations", () => {
   it("accepts only allowlisted, recent probes without copying payloads", () => {
     const probe = {version:1, name:"dns", at:now.toISOString(), ok:true, durationMs:4, description:"private"};
     expect(readProbe(probe,now)).toEqual({name:"dns", at:probe.at, state:"Healthy", durationMs:4});
+    const expired = new Date(now.valueOf() + 300001);
+    expect(readProbe(probe,expired)).toBeNull();
+    expect(readProbe(probe,expired,true)).toEqual({name:"dns", at:probe.at, state:"Unknown", durationMs:4});
     for (const bad of [{name:"https://private"}, {version:2}, {at:"2037-01-01"}, {at:"2000-01-01"}, {durationMs:-1}, {ok:"yes"}]) {
       expect(readProbe({...probe,...bad},now)).toBeNull();
     }

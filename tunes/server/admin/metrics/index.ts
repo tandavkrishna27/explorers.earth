@@ -25,7 +25,7 @@ export function today(ctx:AdminContext):Promise<TodayReport> {
 export async function operations(ctx:AdminContext):Promise<OperationsReport> {
   const data = await read(ctx,"operations",periodFor({},ctx.now));
   const asOf = new Date(data.asOf);
-  return {...data,environment:ctx.environment,probes:await externalProbes(asOf,ctx.environment),
+  return {...data,environment:ctx.environment,...await externalProbes(asOf,ctx.environment),
     jobs:data.jobs.map(job => ({...job,health:jobState(job,asOf)}))};
 }
 
