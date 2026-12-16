@@ -7,7 +7,7 @@ import {createCanonicalApp} from "../../auth/canonicalApp";
 import {resolveExplorersAuthConfig} from "../../auth/betterAuth";
 import {sharingKeys} from "../../application/phase1/invitations";
 
-const config=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:"http://127.0.0.1:51474",
+export const attendanceAuthConfig=resolveExplorersAuthConfig({EXPLORERS_PUBLIC_ORIGIN:"http://127.0.0.1:51474",
   EXPLORERS_AUTH_SECRET:"local-attendance-test-".repeat(4),GOOGLE_CLIENT_ID:"fixture",GOOGLE_CLIENT_SECRET:"fixture"});
 const base="/api/explorers/v1/";
 type Login=Awaited<ReturnType<typeof createOwnerFixture>>;
@@ -17,11 +17,11 @@ export function attendanceSuite(){
   let host:Login,a:Login,b:Login,c:Login,offeringId:string;
   const sharing=sharingKeys(randomBytes(32));
   const post=(path:string,actor:Login,key:string=randomUUID())=>request(server.app).post(base+path)
-    .set("Cookie",actor.cookie).set("Origin",config.baseURL).set("Idempotency-Key",key);
+    .set("Cookie",actor.cookie).set("Origin",attendanceAuthConfig.baseURL).set("Idempotency-Key",key);
 
   const patch=(path:string,actor:Login)=>request(server.app).patch(base+path)
-    .set("Cookie",actor.cookie).set("Origin",config.baseURL).set("Idempotency-Key",randomUUID());
-  const login=()=>createOwnerFixture(db.owner,server,config.secret,"attendee");
+    .set("Cookie",actor.cookie).set("Origin",attendanceAuthConfig.baseURL).set("Idempotency-Key",randomUUID());
+  const login=()=>createOwnerFixture(db.owner,server,attendanceAuthConfig.secret,"attendee");
   const viewerLogin=async():Promise<Login>=>{
     const userId=randomUUID();
     await db.owner.query("INSERT INTO auth_user(id,name,email,email_verified) VALUES($1,'Viewer',$2,true)",
@@ -30,7 +30,7 @@ export function attendanceSuite(){
       [randomUUID(),userId]);
     const auth=await server.auth.$context;
     const session=await auth.internalAdapter.createSession(userId,false);
-    const signature=createHmac("sha256",config.secret).update(session.token).digest("base64");
+    const signature=createHmac("sha256",attendanceAuthConfig.secret).update(session.token).digest("base64");
     const cookie=auth.authCookies.sessionToken.name+"="+session.token+"."+signature;
     return {userId,accountId:"",revision:0,cookie,sessionId:session.id};
   };
@@ -39,7 +39,7 @@ export function attendanceSuite(){
     await db.owner.query("UPDATE phase1_policy_state SET mode='enforce'");
     await db.owner.query("UPDATE phase1_subject_state SET mode='mirror'");
     await db.owner.query("UPDATE phase1_subject_state SET mode='enforce'");
-    server=createCanonicalApp(db.runtime,config,{accessRehearsal:true,experienceCatalog:true,hosting:true,
+    server=createCanonicalApp(db.runtime,attendanceAuthConfig,{accessRehearsal:true,experienceCatalog:true,hosting:true,
       participation:true,guidePlanWriter:true,trips:true,explore:true,sharing,logisticsKeys:{version:1,keys:new Map([[1,randomBytes(32)]])}});
     host=await login(); a=await login(); b=await login(); c=await login();
     await db.owner.query("UPDATE auth_user SET email_verified=true");

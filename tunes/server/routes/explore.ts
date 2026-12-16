@@ -3,6 +3,7 @@ import {rateLimit} from "express-rate-limit";
 import type {Pool} from "pg";
 import {z} from "zod";
 import {exploreBounds,exploreCategory,exploreQuery} from "../../shared/phase1/explore";
+import {readExploreHostedDates} from "../publicProfile/publicHostingProjection";
 import {requestIdFor} from "../http/requestId";
 import {ExploreCursorChanged,readExploreDetail,readExploreItems,readExplorePlaceGroups,readExploreProfileById,readExploreProfiles} from "../repositories/phase1ExploreRepository";
 
@@ -24,7 +25,7 @@ async function isAvailable(pool:Pool){
   return !row.occupied;
 }
 
-export function setupExplore(app:Express,pool:Pool,enabled:boolean){
+export function setupExplore(app:Express,pool:Pool,enabled:boolean,participation=false){
   const limit=rateLimit({windowMs:60000,limit:60,standardHeaders:"draft-7",legacyHeaders:false});
   app.get("/api/explorers/v1/public/explore/availability",limit,async(_req,res)=>{
     res.set("Cache-Control","no-store");
@@ -87,7 +88,9 @@ export function setupExplore(app:Express,pool:Pool,enabled:boolean){
       const {mode,...options}=query.data;
       const detail=await readExploreDetail(pool,id.data,mode,options);
       if(!detail)return void res.sendStatus(404);
-      res.json(detail);
+      const hostedDates=participation&&mode==="items"&&detail.category==="experiences"
+        ?await readExploreHostedDates(pool,id.data):undefined;
+      res.json({...detail,...(hostedDates&&{hostedDates})});
     }catch{res.sendStatus(503);}
   });
 }

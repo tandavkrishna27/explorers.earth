@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { z } from "zod";
 import { authClient } from "../../lib/authClient";
 import useAuthStore from "../../store/store";
+import type { ExploreHistory } from "../Explore/exploreHistory";
 import { request } from "../Phase1/shareEntry";
 import { Roster } from "./Roster";
 import { CommitmentControls } from "./CommitmentControls";
@@ -31,17 +32,25 @@ const statusText: Partial<Record<Status["status"], string>> = {
   cancelled: "This date has been cancelled.", unavailable: "Registration is unavailable.",
 };
 const button = "min-h-11 rounded-xl border border-dashboard px-4 py-2 text-sm font-medium hover:bg-dashboard-muted disabled:opacity-50";
-type Props = { targetId: string; publicAction?: "join" | "request"; preview?: boolean; trip?: boolean };
+export type ParticipationContinuation = { targetId: string; action: "join" | "request"; scheduleRevision: number };
+type ExploreDate = {
+  returnTo: string;
+  scheduleRevision: number;
+  resume?: ParticipationContinuation;
+  context?: ExploreHistory;
+  onScheduleChanged: () => void;
+};
+type Props = { targetId: string; publicAction?: "join" | "request"; preview?: boolean; trip?: boolean; exploreDate?: ExploreDate };
 
-export function ParticipationPanel({ targetId, publicAction, preview, trip }: Props) {
+export function ParticipationPanel({ targetId, publicAction, preview, trip, exploreDate }: Props) {
   const generation = useAuthStore(state => state.generation);
   const signedIn = useAuthStore(state => state.isAuthenticated);
   const loading = useAuthStore(state => state.status === "loading");
   if (preview || !timelineEnabled() || loading) return null;
-  return <Panel key={targetId + ":" + generation + ":" + signedIn} targetId={targetId} publicAction={publicAction} trip={trip} signedIn={signedIn} />;
+  return <Panel key={targetId + ":" + generation + ":" + signedIn} targetId={targetId} publicAction={publicAction} trip={trip} signedIn={signedIn} exploreDate={exploreDate} />;
 }
 
-function Panel({ targetId, publicAction, signedIn, trip }: Props & { signedIn: boolean }) {
+function Panel({ targetId, publicAction, signedIn, trip, exploreDate }: Props & { signedIn: boolean }) {
   const [status, setStatus] = useState<Status>();
   const [logistics, setLogistics] = useState<z.infer<typeof logisticsSchema>["logistics"]>();
   const [pending, setPending] = useState<{ action: Action; snapshot: Status; key: string }>();
@@ -50,6 +59,9 @@ function Panel({ targetId, publicAction, signedIn, trip }: Props & { signedIn: b
   const [refresh, setRefresh] = useState(0);
   const lifecycle = useRef(0);
   const submitting = useRef(false);
+  const resumed = useRef(false);
+  const scheduleRevision = exploreDate?.scheduleRevision;
+  const resume = exploreDate?.resume;
   const path = "participation/" + targetId;
 
   useEffect(() => {
@@ -70,7 +82,19 @@ function Panel({ targetId, publicAction, signedIn, trip }: Props & { signedIn: b
     window.addEventListener("pagehide", recheck);
     request(path + "/status").then(statusSchema.parse).then(async result => {
       if (current !== lifecycle.current || result.targetId !== targetId) return;
+      if (scheduleRevision !== undefined && scheduleRevision !== result.scheduleRevision) {
+        setError("The schedule changed. Refresh this date to review the new time.");
+        return;
+      }
       setStatus(result);
+      if (!resumed.current && resume?.targetId === targetId) {
+        resumed.current = true;
+        if (resume.scheduleRevision !== result.scheduleRevision) {
+          setError("The schedule changed. Review the new time before continuing.");
+        } else if (result.nextActions.includes(resume.action)) {
+          setPending({action: resume.action, snapshot: result, key: crypto.randomUUID()});
+        }
+      }
       if (result.status !== "confirmed" && result.status !== "manage") return;
       const details = logisticsSchema.parse(await request(path + "/logistics"));
       if (current === lifecycle.current && details.targetId === targetId) setLogistics(details.logistics);
@@ -82,12 +106,14 @@ function Panel({ targetId, publicAction, signedIn, trip }: Props & { signedIn: b
       window.removeEventListener("focus", recheck);
       window.removeEventListener("pagehide", recheck);
     };
-  }, [path, targetId, refresh, signedIn]);
+  }, [path, targetId, refresh, signedIn, scheduleRevision, resume]);
 
   async function signIn() {
     setBusy(true);
     try {
-      await authClient.startGoogleSignIn(false, { route: window.location.pathname + window.location.search, action: "visit", target: targetId });
+      await authClient.startGoogleSignIn(false, exploreDate && publicAction ? {
+        route: exploreDate.returnTo, action: publicAction, target: targetId, scheduleRevision: exploreDate.scheduleRevision, exploreContext: exploreDate.context,
+      } : { route: window.location.pathname + window.location.search, action: "visit", target: targetId });
     } catch {
       setError("Could not start Google sign-in. Try again.");
     } finally {
@@ -129,12 +155,14 @@ function Panel({ targetId, publicAction, signedIn, trip }: Props & { signedIn: b
   }
 
   if (!signedIn) return publicAction ? <div className="grid gap-2">
-    <button type="button" className={button} disabled={busy} onClick={signIn}>Sign in to {labels[publicAction].toLowerCase()}</button>
+    <button type="button" className={button} disabled={busy} onClick={signIn}>{exploreDate ? (publicAction === "join" ? "Join free" : labels.request) : "Sign in to " + labels[publicAction].toLowerCase()}</button>
     {error && <p role="alert">{error}</p>}
   </div> : null;
 
   return <section aria-label="Participation" className="grid gap-3">
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{error}{exploreDate&&!status&&<>
+      {" "}<button type="button" className="underline" onClick={exploreDate.onScheduleChanged}>Refresh date</button>
+    </>}</p>}
     {status && statusText[status.status] && <p role="status">{statusText[status.status]}</p>}
     {status?.status === "manage" && <>
       <Roster targetId={targetId} accessRevision={status.accessRevision} />
@@ -145,7 +173,7 @@ function Panel({ targetId, publicAction, signedIn, trip }: Props & { signedIn: b
       <button type="button" className={button} disabled={busy} onClick={submit}>Confirm {labels[pending.action].toLowerCase()}</button>
       <button type="button" className={button} disabled={busy} onClick={() => setPending(undefined)}>Back</button>
     </div> : status?.nextActions.map(action => <button type="button" key={action} className={button}
-      disabled={busy} onClick={() => setPending({ action, snapshot: status, key: crypto.randomUUID() })}>{labels[action]}</button>)}
+      disabled={busy} onClick={() => setPending({ action, snapshot: status, key: crypto.randomUUID() })}>{exploreDate && action === "join" ? "Join free" : labels[action]}</button>)}
     {logistics && <dl className="grid gap-2">
       {(["meeting", "pickup", "joining"] as const).map((key, index) => logistics[key] && <div key={key}>
         <dt className="text-sm font-medium">{["Meeting point", "Pickup", "Joining instructions"][index]}</dt>

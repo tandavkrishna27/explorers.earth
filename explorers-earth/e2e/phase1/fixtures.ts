@@ -13,7 +13,7 @@ export function command(request:APIRequestContext, method:'post'|'put'|'patch'|'
 
 type Account = { userId:string; accountId:string; handle:string };
 type Role = 'owner'|'other'|'guest';
-type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string; visitorId?:string;secondCode?:string;lessonTargetId?:string;
+type Accounts = Record<Exclude<Role,'guest'>,Account & {cookie:string}> & {callbackCode?:string; visitorId?:string;secondCode?:string;lessonTargetId?:string;secondLessonTargetId?:string;requestTargetId?:string;
   school?:{accountId:string;publicationId:string;revision:number;handle:string};privateHandle?:string;venueHandle?:string;};
 type IdentitySnapshot = {
   loginId:string|null; sessions:number; publishers:number; memberships:number; samples:number;
@@ -67,12 +67,14 @@ export const test=playwright.extend<{
       return observe('snapshot',info.title,info.project.name);
     });
   },
-  session:async ({browser,accounts},use)=>{
+  session:async ({browser,accounts},use,info)=>{
     const contexts:BrowserContext[]=[];
     const failures:number[]=[];
     try {
       await use(async role=>{
-        const ctx=await browser.newContext({baseURL:origin,storageState:{cookies:[],origins:[]},serviceWorkers:'block'});
+        const {viewport,deviceScaleFactor,isMobile,hasTouch,userAgent}=info.project.use;
+        const ctx=await browser.newContext({viewport,deviceScaleFactor,isMobile,hasTouch,userAgent,
+          baseURL:origin,storageState:{cookies:[],origins:[]},serviceWorkers:'block'});
         contexts.push(ctx);
         ctx.on('response',response=>{
           const url=new URL(response.url());

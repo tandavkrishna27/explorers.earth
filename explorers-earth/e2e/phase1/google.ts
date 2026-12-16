@@ -3,7 +3,7 @@ import { base, expect, origin } from './fixtures';
 
 // Simulate Google's redirect locally. Browser requests to the real sign-in,
 // callback, session, viewer and publisher endpoints still go through the proxy.
-export async function signIn(page: Page, trigger: Locator, code: string | undefined, destination: string, cancel = false) {
+export async function signIn(page: Page, trigger: Locator, code: string | undefined, destination: string, cancel = false, duringRedirect?:()=>Promise<void>) {
   if (!code) throw Error('Missing owned Google scenario');
   await page.route(url => url.origin === 'https://accounts.google.com' && url.pathname === '/o/oauth2/v2/auth', async route => {
     const url = new URL(route.request().url());
@@ -14,6 +14,7 @@ export async function signIn(page: Page, trigger: Locator, code: string | undefi
     const query = new URLSearchParams({state});
     if (cancel) query.set('error', 'access_denied');
     else query.set('code', code);
+    await duringRedirect?.();
     await route.fulfill({status: 302, headers: {location: callback + '?' + query}, body: ''});
   }, {times: 1});
   const start = page.waitForRequest(origin + '/api/auth/sign-in/social');

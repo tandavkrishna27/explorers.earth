@@ -54,7 +54,7 @@ test("[X01] open the gated worldwide Explore list",async({session})=>{
   const map=await page.getByRole("region",{name:"Recommendation map"}).boundingBox();
   expect(results!.x+results!.width).toBeLessThan(map!.x);
   await page.getByRole("button",{name:"Search this area",exact:true}).click();
-  await expect(page.getByText("Showing places in the selected area.",{exact:false})).toBeVisible();
+  await expect(page.getByText("Showing recommendations in the selected area.",{exact:false})).toBeVisible();
   await expect(page.getByRole("button",{name:"Explore reading fixture",exact:true})).toHaveCount(0);
   await page.getByRole("button",{name:"Search worldwide"}).click();
   await expect(page.getByRole("button",{name:"Explore reading fixture",exact:true})).toBeVisible();
@@ -257,4 +257,26 @@ test("[X06] step through coincident Places and reach the last result",async({ses
   await page.getByRole("button",{name:"List view",exact:true}).click();
   await results.getByRole("button",{name:title,exact:true}).click();
   await expect(results.getByRole("heading",{name:title,exact:true})).toBeVisible();
+});
+
+test("[X16] map only reviewed public Experience stops",async({session})=>{
+  const owner=await session("owner");
+  const page=await owner.newPage();
+  await page.goto("/explore");
+  await page.getByRole("button",{name:"experiences",exact:true}).click();
+  await page.getByRole("button",{name:"Map view",exact:true}).click();
+  const map=page.getByRole("region",{name:"Recommendation map"});
+  const results=page.getByRole("region",{name:"Explore results"});
+  await expect(map.getByTestId("provider-map")).toBeVisible();
+  expect(await moveFixtureMap(page,[114,-1,116,1],12)).toHaveLength(1);
+  await expect(map.getByRole("button",{name:"Sunrise surf lesson",exact:true})).toBeVisible();
+  await map.getByRole("button",{name:"Search this area",exact:true}).click();
+  await expect(results.getByRole("button",{name:"Sunrise surf lesson",exact:true})).toBeVisible();
+
+  expect(await moveFixtureMap(page,[76,-1,78,1],12)).toHaveLength(0);
+  await expect(map.getByRole("button",{name:"Sunrise surf lesson",exact:true})).toHaveCount(0);
+  await map.getByRole("button",{name:"Search this area",exact:true}).click();
+  await expect(results.getByText("No recommendations match these filters.")).toBeVisible();
+  await results.getByRole("button",{name:"Search worldwide",exact:true}).click();
+  await expect(results.getByRole("button",{name:"Sunrise surf lesson",exact:true})).toBeVisible();
 });

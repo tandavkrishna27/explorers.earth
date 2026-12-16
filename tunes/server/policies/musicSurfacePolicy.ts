@@ -160,7 +160,7 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
       ((route.method==="PUT"&&route.path==="/api/explorers/v1/trips/:id/days/:dayId/blocks") ||
        (route.method==="POST"&&["/api/explorers/v1/trips","/api/explorers/v1/trips/targets/:id/cancel","/api/explorers/v1/trips/:id/days/:dayId/order","/api/explorers/v1/trips/:id/days/:dayId/recommendations"].includes(route.path)) ||
        (route.method==="PATCH"&&["/api/explorers/v1/trips/:id","/api/explorers/v1/trips/:id/days/:dayId"].includes(route.path)) ||
-       (route.method==="GET"&&["/api/explorers/v1/trips","/api/explorers/v1/trips/:id/plan","/api/explorers/v1/trips/targets/:id","/api/explorers/v1/trips/:id/recommendations"].includes(route.path))||
+       (route.method==="GET"&&["/api/explorers/v1/trips","/api/explorers/v1/trips/:id/plan","/api/explorers/v1/trips/targets/:id","/api/explorers/v1/trips/:id/recommendations","/api/explorers/v1/trips/sources/:id"].includes(route.path))||
         (route.method==="PATCH"&&route.path==="/api/explorers/v1/trips/targets/:id/participation"))) {
     return "explorers-publisher";
   }

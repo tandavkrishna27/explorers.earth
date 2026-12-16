@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { exploreHistorySchema } from "../Explore/exploreHistory";
 
 const key = "explorers-return-intent";
 const lifetime = 10 * 60_000;
@@ -22,9 +23,11 @@ function allowedRoute(route: string) {
 
 const intentSchema = z.object({
   route: z.string().max(2048).refine(allowedRoute),
-  action: z.enum(["visit", "save", "join", "accept", "claim"]),
+  action: z.enum(["visit", "save", "join", "request", "accept", "claim"]),
   target: z.string().regex(identifier).optional(),
   date: z.string().date().optional(),
+  scheduleRevision: z.int().positive().optional(),
+  exploreContext: exploreHistorySchema.optional().catch(undefined),
   createdAt: z.number().int(),
 }).strict();
 

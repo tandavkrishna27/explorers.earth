@@ -17,6 +17,7 @@ import {tripDateConflict,type TripHostedDate} from "../../../../tunes/shared/pha
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
 type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
+  sourceCredit?:{title:string;author:string;slug:string;handle:string}|null;
   hostedDates?: (TripHostedDate & {sectionId:string;localId:string})[];
   timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
 
@@ -26,11 +27,22 @@ export default function TripsPage(){
   const {t}=useTranslation();
   const navigate=useNavigate();
   const linkedGuideId=query.get("guide");
+  const publicGuideId=query.get("source");
+  const [publicGuide,setPublicGuide]=useState<{id:string;title:string;expectedRevision:number;expectedLegacyRevision:number}>();
+  const [sourceReload,setSourceReload]=useState(0);
   const [selectedGuideId,setSelectedGuideId]=useState("");
   const guideId=linkedGuideId??selectedGuideId;
   const [guideChoices,setGuideChoices]=useState<{id:string;title:string}[]>([]);
   const [guideListFailed,setGuideListFailed]=useState(false);
   const [showGuidePicker,setShowGuidePicker]=useState(false);
+  const [showSavedPicker,setShowSavedPicker]=useState(false);
+  const [savedChoices,setSavedChoices]=useState<{targetId:string;title:string;detail:string}[]>([]);
+  const [savedOffset,setSavedOffset]=useState<number|null>(null);
+  const [savedLoaded,setSavedLoaded]=useState(false);
+  const [loadingSaved,setLoadingSaved]=useState(false);
+  const [savedPageFailed,setSavedPageFailed]=useState(false);
+  const [savedSelection,setSavedSelection]=useState<string[]>([]);
+  const [sourceFailed,setSourceFailed]=useState(false);
   const [title,setTitle]=useState("");
   const [start,setStart]=useState("");
   const [end,setEnd]=useState("");
@@ -58,7 +70,7 @@ export default function TripsPage(){
   },[tripId]);
 
   useEffect(()=>{
-    if(!showGuidePicker||linkedGuideId||tripId)return;
+    if(!showGuidePicker||linkedGuideId||publicGuideId||tripId)return;
     const controller=new AbortController();
     setGuideListFailed(false);
     explorersApiClient.getAllMyCollections({category:"guides",status:"active",limit:50},controller.signal)
@@ -67,18 +79,64 @@ export default function TripsPage(){
         setGuideChoices(result.items.filter(guide=>!guide.isSample));
       },()=>{if(!controller.signal.aborted)setGuideListFailed(true);});
     return ()=>controller.abort();
-  },[showGuidePicker,linkedGuideId,tripId]);
+  },[showGuidePicker,linkedGuideId,publicGuideId,tripId]);
+
+  useEffect(()=>{
+    if(tripId||(!publicGuideId&&!showSavedPicker))return;
+    let current=true;
+    setSourceFailed(false);
+    setPublicGuide(undefined);
+    setSavedChoices([]);
+    setSavedSelection([]);
+    setSavedOffset(null);
+    setSavedLoaded(false);
+    setSavedPageFailed(false);
+    request("trips/sources/"+encodeURIComponent(publicGuideId??"saved")).then(data=>{
+      if(!current)return;
+      if(publicGuideId)setPublicGuide({...data,id:publicGuideId});
+      else{
+        setSavedChoices(data.items);
+        setSavedOffset(data.nextOffset);
+        setSavedLoaded(true);
+      }
+    },()=>{if(current)setSourceFailed(true);});
+    return ()=>{current=false;};
+  },[publicGuideId,showSavedPicker,tripId,sourceReload]);
+
+  const publicSource=publicGuide?.id===publicGuideId?publicGuide:undefined;
+  const canCreate=(!publicGuideId||!!publicSource)&&(!showSavedPicker||savedSelection.length>0);
+
+  async function moreSaved(){
+    if(savedOffset===null||loadingSaved)return;
+    setLoadingSaved(true);
+    setSavedPageFailed(false);
+    try{
+      const data=await request("trips/sources/saved?offset="+savedOffset);
+      setSavedChoices(current=>{
+        const known=new Set(current.map(choice=>choice.targetId));
+        return [...current,...data.items.filter((choice:{targetId:string})=>!known.has(choice.targetId))];
+      });
+      setSavedOffset(data.nextOffset);
+    }catch{
+      setSavedPageFailed(true);
+    }finally{
+      setLoadingSaved(false);
+    }
+  }
 
   async function create(){
-    if(busy||!title.trim())return;
+    if(busy||!title.trim()||!canCreate)return;
     setBusy(true);
     setFailed(false);
     try {
-      const form=JSON.stringify([title.trim(),start,end,zone,guideId]);
+      const form=JSON.stringify([title.trim(),start,end,zone,guideId,publicSource,savedSelection]);
       if(attempt.current?.form!==form){
         const guide=guideId?await explorersApiClient.readMyGuidePlan(guideId):null;
-        const source=guide?{kind:"guide",guideId:guide.collectionId,expectedRevision:guide.collectionRevision,
-          expectedLegacyRevision:guide.legacyRevision}:{kind:"blank"};
+        const source=publicSource?{kind:"guide",guideId:publicSource.id,expectedRevision:publicSource.expectedRevision,
+          expectedLegacyRevision:publicSource.expectedLegacyRevision}
+          :guide?{kind:"guide",guideId:guide.collectionId,expectedRevision:guide.collectionRevision,
+            expectedLegacyRevision:guide.legacyRevision}
+          :showSavedPicker?{kind:"saved",targetIds:savedSelection}:{kind:"blank"};
         const payload={title:title.trim(),source,...(start&&{startDate:start,endDate:end,timeZone:zone.trim()})};
         attempt.current={payload,key:crypto.randomUUID(),form};
       }
@@ -86,7 +144,11 @@ export default function TripsPage(){
       const result=await request("trips",payload,undefined,"POST",key);
       navigate(path+"/"+result.tripId);
     }catch(error){
-      if((error as {status?:number}).status===409)attempt.current=undefined;
+      const status=(error as {status?:number}).status;
+      if(status===409||status===404){
+        attempt.current=undefined;
+        if(publicGuideId||showSavedPicker)setSourceReload(value=>value+1);
+      }
       setFailed(true);
     }finally{setBusy(false);}
   }
@@ -158,6 +220,9 @@ export default function TripsPage(){
     {failed&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
     {tripId ? plan ? <>
       <h1 className="text-2xl font-semibold">{plan.title}</h1>
+      {plan.sourceCredit&&<Link className="underline" to={"/"+encodeURIComponent(plan.sourceCredit.handle)+"/guides/"+encodeURIComponent(plan.sourceCredit.slug)}>
+        {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",...plan.sourceCredit})}
+      </Link>}
       {plan.startDate&&<p>{plan.startDate} – {plan.endDate} · {plan.timeZone}</p>}
       {plan.startsAt&&plan.timeZone&&<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone} offset={plan.departureOffset??undefined}/>}
       {plan.canManage&&<TripAccess key={plan.targetId} targetId={plan.targetId} timed={!!plan.startsAt}
@@ -205,13 +270,21 @@ export default function TripsPage(){
         {item.startDate&&<p>{item.startDate} – {item.endDate}</p>}
       </li>)}</ul>}
       <h2 className="text-lg font-semibold">{t("trips.create","Create trip")}</h2>
-      {guideId&&<p>{t("trips.independentCopy","Start with an independent copy of this Guide.")}</p>}
+      {(guideId||publicSource)&&<p>{publicSource
+        ?t("trips.independentNamedCopy","Start with an independent copy of {{title}}.",{title:publicSource.title})
+        :t("trips.independentCopy","Start with an independent copy of this Guide.")}</p>}
+      {sourceFailed&&<div role="alert">
+        <p>{t("trips.sourceUnavailable","Couldn’t load the Trip source.")}</p>
+        <button type="button" className="underline" onClick={()=>setSourceReload(value=>value+1)}>{t("trips.retrySource","Retry")}</button>
+      </div>}
       <form className="grid gap-4" onSubmit={event=>{event.preventDefault();void create();}}>
         <label>{t("trips.title","Trip title")}<input className="block w-full rounded border border-dashboard p-2" value={title} onChange={event=>setTitle(event.target.value)} required maxLength={200}/></label>
-        {!linkedGuideId&&<div className="grid gap-2">
+        {!linkedGuideId&&!publicGuideId&&<div className="grid gap-2">
           <label>
             <input type="checkbox" checked={showGuidePicker} onChange={event=>{
               setShowGuidePicker(event.target.checked);
+              setShowSavedPicker(false);
+              setSavedSelection([]);
               if(!event.target.checked)setSelectedGuideId("");
             }}/>
             {" "}{t("trips.useMyGuide","Start from one of my Guides")}
@@ -224,13 +297,36 @@ export default function TripsPage(){
             </select>
           </label>}
           {showGuidePicker&&guideListFailed&&<p role="alert">{t("trips.guideListError","Couldn’t load your Guides. Close and reopen the picker to try again.")}</p>}
+          {import.meta.env.VITE_PHASE1_SAVED==="true"&&<label>
+            <input type="checkbox" checked={showSavedPicker} disabled={loadingSaved} onChange={event=>{
+              setShowSavedPicker(event.target.checked);
+              setShowGuidePicker(false);
+              setSelectedGuideId("");
+              setSavedSelection([]);
+            }}/>
+            {" "}{t("trips.useSaved","Start from Saved")}
+          </label>}
+          {showSavedPicker&&savedChoices.length>0&&<fieldset className="grid gap-2">
+            <legend>{t("trips.selectSaved","Choose Saved items")}</legend>
+            {savedChoices.map(choice=><label key={choice.targetId}>
+              <input type="checkbox" checked={savedSelection.includes(choice.targetId)}
+                disabled={savedSelection.length>=120&&!savedSelection.includes(choice.targetId)} onChange={event=>{
+                setSavedSelection(current=>event.target.checked?[...current,choice.targetId]:current.filter(id=>id!==choice.targetId));
+              }}/>
+              {" "}{choice.title}{choice.detail&&<span className="text-sm"> · {choice.detail}</span>}
+            </label>)}
+          </fieldset>}
+          {showSavedPicker&&savedOffset!==null&&<button type="button" className="justify-self-start underline"
+            disabled={loadingSaved||busy} onClick={()=>void moreSaved()}>{t("trips.moreSaved","Load more Saved items")}</button>}
+          {showSavedPicker&&savedLoaded&&!savedChoices.length&&<p>{t("trips.noSaved","No available Saved items.")}</p>}
+          {showSavedPicker&&savedPageFailed&&<p role="alert">{t("trips.savedPageError","Couldn’t load more Saved items. Try again.")}</p>}
         </div>}
         <label>{t("trips.start","Start date")}<input className="block rounded border border-dashboard p-2" type="date" value={start} onChange={event=>setStart(event.target.value)}/></label>
         {!!start&&<>
           <label>{t("trips.end","End date")}<input className="block rounded border border-dashboard p-2" type="date" min={start} value={end} onChange={event=>setEnd(event.target.value)} required/></label>
           <label>{t("trips.zone","Time zone")}<input className="block rounded border border-dashboard p-2" value={zone} onChange={event=>setZone(event.target.value)} placeholder="Asia/Makassar" required/></label>
         </>}
-        <button disabled={busy} className="justify-self-start rounded-lg bg-blue-700 px-4 py-2 text-white" type="submit">{t("trips.create","Create trip")}</button>
+        <button disabled={busy||!canCreate} className="justify-self-start rounded-lg bg-blue-700 px-4 py-2 text-white" type="submit">{t("trips.create","Create trip")}</button>
       </form>
     </>}
   </main>;

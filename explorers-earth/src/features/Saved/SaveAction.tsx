@@ -28,7 +28,7 @@ export function pendingChoice(target?: string): Choice | undefined {
   return { kind: kind as Choice["kind"], id, collectionId: collectionId || undefined, dishId: dishId || undefined };
 }
 
-type SaveProps=Choice & {confirm?:boolean;onDone?:()=>void;returnTo?:"/explore"|"/explore?tab=lists"; list?:boolean};
+type SaveProps=Choice & {confirm?:boolean;onDone?:()=>void;returnTo?:"/explore"|"/explore?tab=lists"; list?:boolean;label?:string};
 
 export function SaveAction(props:SaveProps) {
   if (import.meta.env.VITE_PHASE1_SAVED !== "true" || !props.id) return null;
@@ -40,7 +40,7 @@ function ScopedAction(props:SaveProps) {
   return <Action key={generation + JSON.stringify(props)} {...props} />;
 }
 
-function Action({id, kind, collectionId, dishId, confirm, onDone, returnTo, list}:SaveProps) {
+function Action({id, kind, collectionId, dishId, confirm, onDone, returnTo, list,label:actionLabel}:SaveProps) {
   const { status, generation, isAuthenticated } = useAuthStore();
   useEffect(() => {
     if (status === "loading") void import("../../lib/sessionBootstrap").then(module => module.ensureSessionBootstrap());
@@ -49,7 +49,7 @@ function Action({id, kind, collectionId, dishId, confirm, onDone, returnTo, list
   const attempt = useRef<string>();
   const busy = state === "busy";
   const slow = useSlow(busy);
-  const label = dishId ? "Save dish" : kind === "recommendation" ? "Save tip" : (kind === "collection" || list) ? "Save list" : "Save item";
+  const label = actionLabel ?? (dishId ? "Save dish" : kind === "recommendation" ? "Save tip" : (kind === "collection" || list) ? "Save list" : "Save item");
   async function save() {
     set("busy");
     try {

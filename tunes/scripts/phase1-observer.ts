@@ -158,11 +158,11 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
-    const hosting=['E03','E04','E05','E06','E07','T06','T09'].includes(entry.id);
+    const hosting=['E03','E04','E05','E06','E07','T06','T09','X16','X22','X23'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
     const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
-    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X12","X18","X19","X20","X22","X25","X26","X27"].includes(entry.id);
-    const saved=["R06","R07","R08","G03","G07","X01","X18","X22"].includes(entry.id);
+    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X12","X16","X18","X19","X20","X22","X23","X25","X26","X27","D01","D03"].includes(entry.id);
+    const saved=["R06","R07","R08","G03","G07","X01","X18","X22","T05"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const accessRehearsal=subjects||['T01','T03','T04','T06','T07','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
@@ -170,7 +170,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T06","T07","T08","T09"].includes(entry.id),guideStandaloneExpenses:["T04","T06"].includes(entry.id),guidePlanWriter:["T01","T02","T03","T04","T06","T07","T08","T09"].includes(entry.id),trips:["T06","T07","T08","T09"].includes(entry.id),explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T06","T07","T08","T09","X16","X22","X23"].includes(entry.id),guideStandaloneExpenses:["T04","T06"].includes(entry.id),guidePlanWriter:["T01","T02","T03","T04","T05","T06","T07","T08","T09"].includes(entry.id),trips:["T05","T06","T07","T08","T09"].includes(entry.id),explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){
@@ -183,6 +183,10 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     }
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
+    if(entry.id==="T05"){
+      await db.query("UPDATE account_category_settings SET is_public=true WHERE category='guides' AND account_id IN ($1,$2)",
+        [owner.accountId,other.accountId]);
+    }
     if(explore){
       const {rows:[entity]}=await db.query(
         "INSERT INTO entities(kind,title,origin) VALUES('book','Explore reading fixture','manual') RETURNING id");
@@ -275,8 +279,8 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
           "WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=$1 OR recommendation_id=$2)",[collection.id,rec.id]);
       }
     }
-    let lessonTargetId:string|undefined;
-    if(["T06","T09"].includes(entry.id)){
+    const hostedTargets:{lessonTargetId?:string;secondLessonTargetId?:string;requestTargetId?:string}={};
+    if(["T06","T09","X16","X22","X23"].includes(entry.id)){
       await db.query("ALTER TABLE account_category_settings DROP CONSTRAINT experience_setting_hidden");
       await db.query("UPDATE creator_accounts SET public_profile=true WHERE id=$1",[owner.accountId]);
       await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category IN ('experiences','guides')",[owner.accountId]);
@@ -286,16 +290,68 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         if(!response.ok)throw Error("Trip fixture command failed with "+response.status);
         return response.json();
       };
-      const {offeringId}=await create("offerings",{title:"Sunrise surf lesson",family:"outdoor"});
-      await db.query("UPDATE resource_access SET audience='public',published_at=now(),revision=revision+1 "+
-        "WHERE target_id IN (SELECT id FROM content_targets WHERE profile_id=$1 OR offering_id=$2)",[owner.accountId,offeringId]);
-      const at=(time:string)=>({date:"2035-01-10",time,zone:"Asia/Makassar"});
-      const {targetId}=await create("offerings/"+offeringId+"/runs",{
-        mode:"cohort",start:at("06:00"),end:at("10:00"),logistics:{meeting:"Fixture meeting"},sessions:[],
-      });
-      lessonTargetId=targetId;
-      await db.query("UPDATE resource_access SET audience='public',published_at=now(),revision=revision+1 WHERE target_id=$1",[targetId]);
-      await db.query("UPDATE participation_targets SET capacity=4,mode='instant' WHERE target_id=$1",[targetId]);
+      const exploreParticipation=["X16","X22","X23"].includes(entry.id);
+      if(exploreParticipation){
+        // Only these disposable fixtures simulate activation of published Experience recommendations.
+        await db.query("ALTER TABLE collections DROP CONSTRAINT experience_collection_disabled");
+        await db.query("ALTER TABLE recommendations DROP CONSTRAINT experience_recommendation_disabled");
+      }
+      const {rows:[featured]}=exploreParticipation?await db.query(
+        "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
+        "VALUES($1,'experiences','Surf experiences','surf-experiences','public','published',0) RETURNING id",[owner.accountId]
+      ):{rows:[]};
+      if(featured)await db.query(
+        "UPDATE resource_access SET audience='public',published_at=now() "+
+        "WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[featured.id]);
+      const publishOffering=async(title:string,index:number)=>{
+        let base:undefined|{targetId:string;expectedRevision:number};
+        if(featured){
+          const {rows:[entity]}=await db.query(
+            "INSERT INTO entities(kind,title,origin) VALUES('experience',$1,'manual') RETURNING id",[title]);
+          const {rows:[reviewed]}=await db.query(
+            "INSERT INTO experience_entity_details(entity_id,reviewed_title,family,form,reusable,approved_at,source_ref,delivery) "+
+            "VALUES($1,$2,'outdoor','shared',true,now(),'browser-test','in_person') RETURNING target_id,revision::int",
+            [entity.id,title]);
+          base={targetId:reviewed.target_id,expectedRevision:reviewed.revision};
+          const {rows:[rec]}=await db.query(
+            "INSERT INTO recommendations(account_id,category,entity_id,publication_state) VALUES($1,'experiences',$2,'published') RETURNING id",
+            [owner.accountId,entity.id]);
+          await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
+            "VALUES($1,$2,$3,'experiences',$4)",[featured.id,rec.id,owner.accountId,index]);
+          await db.query("INSERT INTO recommendation_subjects(recommendation_id,entity_id,target_id) VALUES($1,$2,$3) "+
+            "ON CONFLICT (recommendation_id) DO NOTHING",[rec.id,entity.id,base.targetId]);
+          await db.query("INSERT INTO live_endorsements(collection_id,recommendation_id,target_id) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+            [featured.id,rec.id,base.targetId]);
+          await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
+            "WHERE target_id IN ($1,(SELECT id FROM content_targets WHERE recommendation_id=$2))",[base.targetId,rec.id]);
+        }
+        const {offeringId}=await create("offerings",{title,family:"outdoor",...(base?{base}:{})});
+        await db.query("UPDATE resource_access SET audience='public',published_at=now(),revision=revision+1 "+
+          "WHERE target_id IN (SELECT id FROM content_targets WHERE profile_id=$1 OR offering_id=$2)",[owner.accountId,offeringId]);
+        return offeringId;
+      };
+      const publishDate=async(offeringId:string,date:string,start:string,end:string,mode:"instant"|"request",capacity:number)=>{
+        const at=(time:string)=>({date,time,zone:"Asia/Makassar"});
+        const {targetId}=await create("offerings/"+offeringId+"/runs",{
+          mode:"cohort",start:at(start),end:at(end),logistics:{meeting:"Fixture meeting"},sessions:[],
+        });
+        await db.query("UPDATE resource_access SET audience='public',published_at=now(),revision=revision+1 WHERE target_id=$1",[targetId]);
+        await db.query("UPDATE participation_targets SET capacity=$2,mode=$3 WHERE target_id=$1",[targetId,capacity,mode]);
+        return targetId as string;
+      };
+      const sunrise=await publishOffering("Sunrise surf lesson",0);
+      if(entry.id==="X16")await db.query(
+        "INSERT INTO experience_locations(hosted,parent_id,position,role,label,lat,lng,source_ref,expires_at) "+
+        "SELECT true,target_id,point.position,point.role,point.label,0,point.lng,point.source_ref,now()+interval '1 day' "+
+        "FROM experience_offerings CROSS JOIN (VALUES "+
+        "(0,'venue','Reviewed surf venue',115,'explore-approved:browser-public'),"+
+        "(1,'stop','Unreviewed surf stop',77,NULL)) point(position,role,label,lng,source_ref) WHERE id=$1",[sunrise]);
+      hostedTargets.lessonTargetId=await publishDate(sunrise,"2035-01-10","06:00","10:00","instant",exploreParticipation?1:4);
+      if(exploreParticipation){
+        hostedTargets.secondLessonTargetId=await publishDate(sunrise,"2035-01-11","06:00","10:00","instant",4);
+        const sunset=await publishOffering("Sunset surf request",1);
+        hostedTargets.requestTargetId=await publishDate(sunset,"2035-01-11","17:00","19:00","request",4);
+      }
     }
     if(entry.id==="T08"){
       const {rows:[list]}=await db.query(
@@ -357,13 +413,13 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         const changed=await db.query("UPDATE invitations SET issued_at=now()-interval '336 hours', expires_at=now()");
         if (changed.rowCount!==2) throw Error('Expected one pending and one accepted invitation');
       };
-    } else if (entry.id==='A01' || entry.id==='A02' || entry.id==='R06' || entry.id==='X22') {
+    } else if (entry.id==='A01' || entry.id==='A02' || entry.id==='R06' || entry.id==='X22' || entry.id==='X23') {
       const visitor=await freshGoogleLogin(db,composed);
       read=visitor.read;
-      return {owner,other,callbackCode:visitor.code};
+      return {owner,other,callbackCode:visitor.code,visitorId:visitor.subject,...hostedTargets};
     }
     if (!sharing) read=()=>snapshot(db,owner.accountId,entry.id);
-    return {owner,other,lessonTargetId};
+    return {owner,other,...hostedTargets};
   }
 
   // This private socket is never proxied or reachable through the product API.

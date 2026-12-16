@@ -1,7 +1,7 @@
 import { SaveAction } from "../../Saved/SaveAction";
 import { convertPublicGuideSection } from "../utils/publicGuidePhotoViewModel";
 import { memo, useState, useMemo, useEffect, useRef, useCallback, type CSSProperties } from "react";
-import { useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
+import { Link, useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import JourneyIcon from "../../../assets/icons/JourneyIcon";
@@ -803,7 +803,12 @@ const PublicGuideDetailPage = memo(() => {
                       href={"/"+encodeURIComponent(guide.Source_Credit.handle)+"/guides/"+encodeURIComponent(guide.Source_Credit.slug)}>
                       {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",title:guide.Source_Credit.title,author:guide.Source_Credit.author})}
                     </a>}
-                    <SaveAction kind="collection" id={guide.documentId} />
+                    <SaveAction kind="collection" id={guide.documentId} label={t("guides.saveGuide","Save Guide")} />
+                    {import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link
+                      className="inline-flex min-h-11 items-center rounded-xl border border-current px-4 text-sm font-medium text-white"
+                      to={"/recommendations/guides/trips?source="+encodeURIComponent(guide.documentId)}>
+                      {t("trips.createFromGuide","Create Trip from Guide")}
+                    </Link>}
                     {/* Total Days Badge - Immediately Right of Title - Smaller */}
                     {guide.Number_Of_Days && (
                       <motion.div

@@ -19,7 +19,8 @@ type PublicDay={id:string;title:string;displayOrder:number;description:string|nu
   budget:{localId:string;name:string;budgetAmount:string|null;budgetCurrency:string|null}[];
   packingList:string[];preTasks:string[];
 };
-type PublicPlan={sections:PublicDay[];nextOrder:number|null;tripRevision:number;collectionRevision:number};
+type PublicPlan={sections:PublicDay[];nextOrder:number|null;tripRevision:number;collectionRevision:number;
+  sourceCredit?:{title:string;author:string;slug:string;handle:string}|null};
 
 function PublicItinerary({targetId}:{targetId:string}){
   const [plan,setPlan]=useState<PublicPlan>();
@@ -46,6 +47,9 @@ function PublicItinerary({targetId}:{targetId:string}){
   }
   return <section className="grid gap-3" aria-label="Itinerary">
     <h2 className="text-xl font-medium">Itinerary</h2>
+    {plan?.sourceCredit&&<Link className="underline" to={"/"+encodeURIComponent(plan.sourceCredit.handle)+"/guides/"+encodeURIComponent(plan.sourceCredit.slug)}>
+      Based on {plan.sourceCredit.title} by {plan.sourceCredit.author}
+    </Link>}
     {!plan&&!error&&<p role="status">Loading itinerary…</p>}
     {error&&<p role="alert">Couldn’t load the itinerary. Refresh the Trip to try again.</p>}
     <ol className="grid gap-3">{plan?.sections.map(day=>{

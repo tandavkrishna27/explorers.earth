@@ -1,4 +1,5 @@
-import {base,test,expect,origin} from "./fixtures";
+import type {APIRequestContext,Page} from "@playwright/test";
+import {base,command,test,expect,origin} from "./fixtures";
 import {signIn} from "./google";
 
 test("[X18] expand public opinions without duplicating authors or changing Saved",async({session})=>{
@@ -204,4 +205,109 @@ test("[X22] resume an Explore save after Google sign-in and require confirmation
   await page.getByRole("button",{name:"Confirm save",exact:true}).click();
   await expect(page.getByRole("link",{name:"View saved"})).toBeVisible();
   expect(await saved()).toEqual([expect.objectContaining({title:"Explore reading fixture"})]);
+});
+
+async function openHostedDate(page:Page,title:string,targetId:string){
+  const response=await page.request.get(base+"/public/hosted/"+targetId);
+  expect(response.ok()).toBe(true);
+  const {start}=await response.json();
+  await page.goto("/explore");
+  await page.getByRole("button",{name:"experiences",exact:true}).click();
+  await page.getByRole("button",{name:title,exact:true}).click();
+  const choices=page.getByRole("region",{name:"Hosted dates"});
+  const date=choices.getByRole("button").filter({has:page.locator('time[datetime="'+start.instant+'"]')});
+  await date.click();
+  expect(new URL(page.url()).searchParams.get("date")).toBe(targetId);
+  return {date:page.getByRole("region",{name:"Hosted date"}),instant:start.instant};
+}
+
+async function roster(request:APIRequestContext,targetId:string){
+  const response=await request.get(base+"/participation/"+targetId+"/roster");
+  expect(response.ok()).toBe(true);
+  return (await response.json()).items;
+}
+
+async function timeline(request:APIRequestContext){
+  const response=await request.get(base+"/viewer/timeline");
+  expect(response.ok()).toBe(true);
+  return (await response.json()).items;
+}
+
+test("[X22] recheck the selected hosted date after Google sign-in in the visitor zone",async({session,accounts})=>{
+  const {lessonTargetId,secondLessonTargetId,requestTargetId}=accounts;
+  if(!lessonTargetId||!secondLessonTargetId||!requestTargetId)throw Error("Missing hosted dates");
+  const owner=await session("owner");
+  const guest=await session("guest");
+  const page=await guest.newPage();
+  const devtools=await guest.newCDPSession(page);
+  await devtools.send("Emulation.setTimezoneOverride",{timezoneId:"UTC"});
+  const {date,instant}=await openHostedDate(page,"Sunrise surf lesson",lessonTargetId);
+  await expect(date.getByText("Hosted by Maya Explorer")).toBeVisible();
+  await expect(date.getByText("Asia/Makassar · UTC+08:00")).toBeVisible();
+  await expect(date.locator("time").first()).toContainText("6:00 AM");
+  await expect(date.locator("time").last()).toContainText("10:00 PM");
+  const destination=page.url();
+  // The current document has already rendered in UTC. The next document
+  // observes a changed browser zone before any application code starts.
+  await page.addInitScript(zone=>{
+    const resolve=Intl.DateTimeFormat.prototype.resolvedOptions;
+    Object.defineProperty(Intl.DateTimeFormat.prototype,"resolvedOptions",{value:function(this:Intl.DateTimeFormat){
+      const options=resolve.call(this);
+      return options.timeZone==="UTC"?{...options,timeZone:zone}:options;
+    }});
+  },"America/New_York");
+  await signIn(page,date.getByRole("button",{name:"Join free",exact:true}),accounts.callbackCode,destination);
+  expect(await page.evaluate(()=>Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe("America/New_York");
+  await expect(date.getByText("Hosted by Maya Explorer")).toBeVisible();
+  await expect(date.locator("time").first()).toHaveAttribute("datetime",instant);
+  await expect(date.locator("time").first()).toContainText("6:00 AM");
+  await expect(date.locator("time").last()).toHaveAttribute("datetime",instant);
+  await expect(date.locator("time").last()).toContainText("5:00 PM");
+  await expect(date.getByRole("button",{name:"Confirm join",exact:true})).toBeVisible();
+  expect(await roster(owner.request,lessonTargetId)).toEqual([]);
+  expect(await timeline(page.request)).toEqual([]);
+  await date.getByRole("button",{name:"Confirm join",exact:true}).click();
+  await expect(date.getByText("You’re going.")).toBeVisible();
+  expect(await roster(owner.request,lessonTargetId)).toEqual([expect.objectContaining({status:"confirmed"})]);
+  expect(await roster(owner.request,secondLessonTargetId)).toEqual([]);
+  expect(await timeline(page.request)).toEqual([expect.objectContaining({
+    targetId:lessonTargetId,status:"confirmed",startsAt:new Date(instant).toISOString(),timeZone:"Asia/Makassar",
+  })]);
+
+  await date.getByRole("button",{name:"Back to recommendation"}).click();
+  await expect(page.getByRole("button",{name:"experiences",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("region",{name:"Hosted dates"}).getByRole("button")).toHaveCount(2);
+  const request=await openHostedDate(page,"Sunset surf request",requestTargetId);
+  await request.date.getByRole("button",{name:"Request to join",exact:true}).click();
+  expect(await roster(owner.request,requestTargetId)).toEqual([]);
+  await request.date.getByRole("button",{name:"Confirm request to join",exact:true}).click();
+  await expect(request.date.getByText("Your request is pending.")).toBeVisible();
+  expect(await roster(owner.request,requestTargetId)).toEqual([expect.objectContaining({status:"requested"})]);
+  expect(await timeline(page.request)).toContainEqual(expect.objectContaining({targetId:requestTargetId,status:"requested"}));
+});
+
+test("[X23] recheck a hosted date filled during Google sign-in",async({session,accounts})=>{
+  const {lessonTargetId,secondLessonTargetId}=accounts;
+  if(!lessonTargetId||!secondLessonTargetId)throw Error("Missing hosted dates");
+  const owner=await session("owner");
+  const other=await session("other");
+  const guest=await session("guest");
+  const page=await guest.newPage();
+  const {date}=await openHostedDate(page,"Sunrise surf lesson",lessonTargetId);
+  const path="/participation/"+lessonTargetId;
+  const status=await other.request.get(base+path+"/status");
+  expect(status.ok()).toBe(true);
+  const {scheduleRevision,accessRevision}=await status.json();
+  await signIn(page,date.getByRole("button",{name:"Join free",exact:true}),accounts.callbackCode,page.url(),false,async()=>{
+    const filled=await command(other.request,"post",path+"/decision",{
+      action:"join",expectedScheduleRevision:scheduleRevision,expectedAccessRevision:accessRevision,
+    });
+    expect(filled.ok()).toBe(true);
+  });
+  await expect(date.getByText("Registration is unavailable.")).toBeVisible();
+  await expect(date.getByRole("button",{name:/Join free|Confirm join/})).toHaveCount(0);
+  expect(await roster(owner.request,lessonTargetId)).toEqual([expect.objectContaining({status:"confirmed"})]);
+  expect(await roster(owner.request,secondLessonTargetId)).toEqual([]);
+  expect(await timeline(page.request)).toEqual([]);
+  expect(await timeline(other.request)).toEqual([expect.objectContaining({targetId:lessonTargetId,status:"confirmed"})]);
 });

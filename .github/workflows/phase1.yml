@@ -263,12 +263,15 @@ jobs:
           server/test/phase1/trips.integration.test.ts
           server/test/phase1/tripCopy.integration.test.ts
           server/test/phase1/exploreRoutes.integration.test.ts
+          server/test/phase1/exploreGeography.integration.test.ts
+          server/test/phase1/resilience.integration.test.ts
       - name: Verify Guide advice, itinerary changes, and expenses
         run: |
           npm --prefix tunes run test:phase1:e2e -- --case T03
           npm --prefix tunes run test:phase1:e2e -- --case T04
       - name: Verify Trip copies, collaborator scope and separate Experience attendance
         run: |
+          npm --prefix tunes run test:phase1:e2e -- --case T05
           npm --prefix tunes run test:phase1:e2e -- --case T06
           npm --prefix tunes run test:phase1:e2e -- --case T07
           npm --prefix tunes run test:phase1:e2e -- --case T09
@@ -276,9 +279,16 @@ jobs:
         run: |
           npm --prefix tunes run test:phase1:e2e -- --case X11
           npm --prefix tunes run test:phase1:e2e -- --case X12
+          npm --prefix tunes run test:phase1:e2e -- --case X16
           npm --prefix tunes run test:phase1:e2e -- --case X18
           npm --prefix tunes run test:phase1:e2e -- --case X19
           npm --prefix tunes run test:phase1:e2e -- --case X20
+          npm --prefix tunes run test:phase1:e2e -- --case X22
+          npm --prefix tunes run test:phase1:e2e -- --case X23
+      - name: Verify Explore keyboard access and viewport fit
+        run: |
+          npm --prefix tunes run test:phase1:e2e -- --case D01
+          npm --prefix tunes run test:phase1:e2e -- --case D03
       - name: Retain redacted case outcomes
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

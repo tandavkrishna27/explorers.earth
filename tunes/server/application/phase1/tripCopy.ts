@@ -3,7 +3,7 @@ import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared
 import {tripReceipt,tripDateConflict,type TripInput,type TripPlanContinuation} from "../../../shared/phase1/trips";
 import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "./tripPlanCopy";
 import {amountText,readGuideDetails} from "../../repositories/guideRepository";
-import {entryVisibility,publicGuideEndorsement} from "../../publicProfile/publicGuidesProjection";
+import {entryVisibility,publicGuideCredit,publicGuideEndorsement} from "../../publicProfile/publicGuidesProjection";
 import {readHosted,readTripHostedDates} from "../../publicProfile/publicHostingProjection";
 import {authorize} from "./access";
 import {CommandError,runCommand,type CommandActor} from "./command";
@@ -32,18 +32,48 @@ async function selection(client:PoolClient,actor:CommandActor,targetId:string){
 }
 
 type Resolved=Awaited<ReturnType<typeof selection>>;
+
+async function guideSource(db:Pick<Pool,"query">,actor:CommandActor,accountId:string,guideId:string,lock=false){
+  const {rows:[guide]}=await db.query<{id:string;account_id:string;title:string;revision:number;legacy:number}>(
+    "SELECT c.id,c.account_id,c.title,c.revision::float8,coalesce(state.revision,0)::float8 AS legacy "+
+    "FROM collections c LEFT JOIN account_category_content_state state ON state.account_id=c.account_id AND state.category='guides' "+
+    "WHERE c.id=$1 AND c.category='guides' AND c.trip_copy IS NULL AND NOT c.is_sample AND c.archived_at IS NULL "+
+    "AND (c.account_id=$2 OR (public.phase1_policy('collection',c.id,$3,$4,NULL)->>'publiclyVisible')::boolean)"+
+    (lock?" FOR SHARE OF c":""),[guideId,accountId,actor.userId,actor.sessionId]);
+  if(!guide)throw new CommandError("NOT_FOUND");
+  return guide;
+}
+
+export async function tripGuideSource(pool:Pool,actor:CommandActor,guideId:string){
+  const guide=await guideSource(pool,actor,await account(pool,actor),guideId);
+  return {title:guide.title,expectedRevision:guide.revision,expectedLegacyRevision:guide.legacy};
+}
+
+export async function tripSavedSources(pool:Pool,actor:CommandActor,offset:number){
+  await account(pool,actor);
+  const pageSize=24;
+  const {rows}=await pool.query(
+    'SELECT choice.title,choice.detail,b.target_id AS "targetId" FROM saved b '+
+    'CROSS JOIN LATERAL public.phase1_trip_link_choice(b.target_id,$1,$2,true) choice '+
+    'WHERE b.user_id=$1 AND b.direct_target AND b.target_id IS NOT NULL ORDER BY choice.title,b.target_id LIMIT $3 OFFSET $4',
+    [actor.userId,actor.sessionId,pageSize+1,offset]);
+  return {items:rows.slice(0,pageSize),nextOffset:rows.length>pageSize?offset+pageSize:null};
+}
+
 export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:string,input:TripInput,copyOwnGuide=false){
   const source=input.source;
   if(source.kind==="blank") return {sections:blankTripPlan()};
   if(source.kind==="saved"){
     const {rows}=await client.query(
-      "SELECT target_id FROM saved WHERE user_id=$1 AND target_id=ANY($2::uuid[])",
+      "SELECT target_id FROM saved WHERE user_id=$1 AND direct_target AND target_id=ANY($2::uuid[]) ORDER BY target_id FOR SHARE",
       [actor.userId,source.targetIds]);
     if(rows.length!==source.targetIds.length) throw new CommandError("NOT_FOUND");
     const items=[];
     const references=[];
     for(const targetId of source.targetIds){
-      const selected=await selection(client,actor,targetId);
+      const {rows:[selected]}=await client.query<{kind:Resolved["kind"];title:string}>(
+        "SELECT kind,title FROM public.phase1_trip_link_choice($1,$2,$3,true)",[targetId,actor.userId,actor.sessionId]);
+      if(!selected)throw new CommandError("NOT_FOUND");
       const localId=globalThis.crypto.randomUUID();
       items.push({kind:selected.kind,targetId,localId,timeLabel:null,snapshot:{title:selected.title}});
       references.push({localId,targetId,sourceListId:null,sourceRecommendationId:null,sourceRequired:false});
@@ -53,16 +83,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     const blocks=parsed.data;
     return {sections:[{id:globalThis.crypto.randomUUID(),title:"",description:null,blocks,references}]};
   }
-  const {rows:[guide]}=await client.query(
-    "SELECT c.id,c.account_id,c.title,c.revision::float8,coalesce(state.revision,0)::float8 AS legacy "+
-    "FROM collections c LEFT JOIN account_category_content_state state ON state.account_id=c.account_id AND state.category='guides' "+
-    "WHERE c.id=$1 AND c.category='guides' AND NOT c.is_sample AND c.archived_at IS NULL FOR SHARE OF c",[source.guideId]);
-  if(!guide) throw new CommandError("NOT_FOUND");
-  if(guide.account_id!==accountId){
-    const {rows:[row]}=await client.query("SELECT public.phase1_policy('collection',$1,$2,$3,NULL) AS access",
-      [guide.id,actor.userId,actor.sessionId]);
-    if(!row?.access?.publiclyVisible) throw new CommandError("NOT_FOUND");
-  }
+  const guide=await guideSource(client,actor,accountId,source.guideId,true);
   if(guide.revision!==source.expectedRevision||guide.legacy!==source.expectedLegacyRevision) throw new CommandError("CONFLICT");
   const {rows}=await client.query(
     "SELECT id,title,description,blocks FROM guide_sections WHERE collection_id=$1 AND archived_at IS NULL ORDER BY display_order,id LIMIT 201",
@@ -165,6 +186,7 @@ async function itineraryHostedDates(pool:Pick<Pool,"query">,sections:TripDateSec
 
 export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor,id:string,page?:TripPlanContinuation){
   const trip=await readTrip(pool,actor,id,page);
+  trip.sourceCredit=trip.sourceGuideId?await publicGuideCredit(pool,trip.sourceGuideId):null;
   trip.hostedDates=await itineraryHostedDates(pool,trip.sections);
   for(const day of trip.sections){
     const bindings:Record<string,TripReferenceBinding>=day.referenceBindings??{};
@@ -240,7 +262,8 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
   if(!current?.plan)throw new CommandError("NOT_FOUND");
   if(JSON.stringify(current.plan)!==JSON.stringify(row.plan))throw new CommandError("CONFLICT");
   for(const item of linked)if(!await publicTripLink(pool,item.binding,item.targetId))throw new CommandError("CONFLICT");
-  return {sections,nextOrder:row.plan.nextOrder,sectionCount:row.plan.sectionCount,
+  const sourceCredit=row.plan.sourceGuideId?await publicGuideCredit(pool,row.plan.sourceGuideId):null;
+  return {sections,nextOrder:row.plan.nextOrder,sectionCount:row.plan.sectionCount,sourceCredit,
     tripRevision:row.plan.tripRevision,collectionRevision:row.plan.collectionRevision};
 }
 

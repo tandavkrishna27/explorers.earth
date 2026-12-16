@@ -6,7 +6,7 @@ import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
 import {tripBlocksInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripUpdate} from "../../shared/phase1/trips";
-import {createTrip,listTrips,presentTripPlan,publicTripPlan} from "../application/phase1/tripCopy";
+import {createTrip,listTrips,presentTripPlan,publicTripPlan,tripGuideSource,tripSavedSources} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
 import {phase1Command} from "../http/phase1Command";
@@ -22,6 +22,29 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     pool,auth,config,enabled,params:z.strictObject({}),body:tripInput,
     execute:({actor,body,requestId})=>createTrip(pool,actor,body,requestId)
   }));
+  app.get("/api/explorers/v1/trips/sources/:id",readLimit,async(req,res)=>{
+    const requestId=requestIdFor(req);
+    res.set("Cache-Control","private, no-store").set("X-Request-Id",requestId);
+    try{
+      if(!enabled)throw new CommandError("NOT_FOUND");
+      const query=z.strictObject({offset:z.coerce.number().int().min(0).max(100_000).default(0)}).safeParse(req.query);
+      if(!query.success)throw new CommandError("INVALID_INPUT");
+      const actor=await requireViewer(req,auth,pool,req.query.offset===undefined?undefined:{offset:String(query.data.offset)});
+      if(actor.viewer.state!=="publisher")throw new CommandError("NOT_FOUND");
+      if(req.params.id==="saved"){
+        res.json(await tripSavedSources(pool,actor,query.data.offset));
+        return;
+      }
+      const parsed=params.safeParse(req.params);
+      if(!parsed.success)throw new CommandError("NOT_FOUND");
+      res.json(await tripGuideSource(pool,actor,parsed.data.id));
+    }catch(error){
+      if(error instanceof CommandError){
+        return void res.status(error.status).json({error:{code:error.code,message:error.message,requestId}});
+      }
+      sendActorError(req,res,error);
+    }
+  });
   const read=async(req:import("express").Request,res:import("express").Response)=>{
     const requestId=requestIdFor(req);
     res.set("Cache-Control","private, no-store").set("X-Request-Id",requestId);

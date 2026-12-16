@@ -1,5 +1,6 @@
 import {normalizeRichNote} from "../application/richNote";
 import {RecommendationFailure} from "./explorersRecommendationRepository";
+import {occurrenceCategories,occurrenceInBounds,occurrencePoints} from "./phase1ExploreGeography";
 import {groupExploreAnchors} from "../../shared/phase1/exploreGroups";
 import type {ExploreBounds} from "../../shared/phase1/explore";
 import {createHash} from "node:crypto";
@@ -47,8 +48,6 @@ const checkedPaths=[
   "AND (public.phase1_policy('recommendation',r.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",
 ].join(" ");
 
-/** Anonymous list-only qualification. Map coordinates require a qualified geographic source. */
-
 function exploreFactsSql(entity:string,category:string){
   return [
     "LEFT JOIN public.place_entity_details place ON place.entity_id="+entity+" AND "+category+"='places'",
@@ -92,19 +91,17 @@ export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
     const target=byList?"list_target":"target_id";
     const title=byList?"list_title":"title";
 
-    const textMatch=byList?"(strpos(lower(list_title),lower($3))>0 OR strpos(lower(paths.title),lower($3))>0)":
-      "strpos(lower(paths.title),lower($3))>0";
-    const exactMatch=byList?"(lower(list_title)=lower($3) OR lower(paths.title)=lower($3))":
-      "lower(paths.title)=lower($3)";
+    const textMatch=byList?"(strpos(lower(list_title),lower($3))>0 OR strpos(lower(p.title),lower($3))>0)":
+      "strpos(lower(p.title),lower($3))>0";
+    const exactMatch=byList?"(lower(list_title)=lower($3) OR lower(p.title)=lower($3))":
+      "lower(p.title)=lower($3)";
     const bounds=query.bounds;
-    const geo=bounds?" AND category='places' AND EXISTS(SELECT FROM public.place_entity_details pt "+
-      "WHERE pt.entity_id=paths.entity_id AND pt.latitude BETWEEN $8 AND $10 "+
-      "AND CASE WHEN $7::numeric<=$9::numeric THEN pt.longitude BETWEEN $7 AND $9 ELSE pt.longitude>=$7 OR pt.longitude<=$9 END)":"";
+    const geo=bounds?` AND EXISTS(SELECT FROM (${occurrencePoints}) point WHERE ${occurrenceInBounds(7,8,9,10)})`:"";
     const {rows:[result]}=await client.query([
       "WITH paths AS MATERIALIZED ("+checkedPaths+"),",
       "matches AS MATERIALIZED (SELECT "+target+" id,category,min("+title+") title,",
       "(min(entity_id::text))::uuid metadata_entity,count(DISTINCT account_id)::int author_count,max(published_at) latest,",
-      "bool_or("+exactMatch+") exact FROM paths",
+      "bool_or("+exactMatch+") exact FROM paths p",
       "WHERE ("+target+" IS NOT NULL) AND ($3='' OR "+textMatch+")"+geo+" GROUP BY "+target+",category),",
       "bounded AS (SELECT * FROM matches ORDER BY "+order+" LIMIT $4 OFFSET $6)",
       "SELECT count(*)::int AS total, md5(coalesce(string_agg(jsonb_build_array(id,category,title,author_count,latest,exact)::text,'|' ORDER BY "+order+"),'')) snapshot,",
@@ -227,17 +224,19 @@ export async function searchTripRecommendations(pool:Pick<Pool,"query">,query:st
 }
 
 export async function readExplorePlaceGroups(pool:Pick<Pool,"query">,query:Query,bounds:ExploreBounds,zoom:number){
-  if(query.mode!=="items"||(query.categories.length>0&&!query.categories.includes("places")))return {groups:[],truncated:false};
+  const categories=query.categories.length?occurrenceCategories.filter(category=>query.categories.includes(category)):occurrenceCategories;
+  if(query.mode!=="items"||!categories.length)return {groups:[],truncated:false};
   const [west,south,east,north]=bounds;
   const {rows}=await pool.query<{targetId:string;latitude:number;longitude:number;title:string}>(
-    "WITH paths AS ("+checkedPaths+") "+
-    'SELECT DISTINCT p.target_id AS "targetId",d.latitude::float8 latitude,d.longitude::float8 longitude,p.title '+
-    "FROM paths p JOIN public.place_entity_details d ON d.entity_id=p.entity_id "+
-    "WHERE p.category='places' AND ($3='' OR strpos(lower(p.title),lower($3))>0) "+
-    "AND d.latitude BETWEEN $5 AND $7 AND CASE WHEN $4::numeric<=$6::numeric "+
-    "THEN d.longitude BETWEEN $4 AND $6 ELSE d.longitude>=$4 OR d.longitude<=$6 END "+
-    'ORDER BY latitude,longitude,"targetId" LIMIT 1001',
-    [["places"],query.author??null,query.query,west,south,east,north]);
+    "WITH paths AS ("+checkedPaths+"), points AS ("+
+    'SELECT DISTINCT p.target_id AS "targetId",point.latitude::float8 latitude,'+
+    'CASE WHEN point.longitude=180 THEN -180 ELSE point.longitude::float8 END longitude,p.title '+
+    `FROM paths p CROSS JOIN LATERAL (${occurrencePoints}) point `+
+    "WHERE ($3='' OR strpos(lower(p.title),lower($3))>0) "+
+    `AND ${occurrenceInBounds(4,5,6,7)}) `+
+    'SELECT * FROM points ORDER BY row_number() OVER (PARTITION BY "targetId" ORDER BY latitude,longitude),'+
+    'latitude,longitude,"targetId" LIMIT 1001',
+    [categories,query.author??null,query.query,west,south,east,north]);
   const visible=rows.slice(0,1000);
   const titles=new Map(visible.map(row=>[row.targetId,row.title]));
   return {groups:groupExploreAnchors(visible,bounds,zoom).map(group=>({...group,

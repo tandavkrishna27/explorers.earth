@@ -2,6 +2,137 @@ import {base,test,expect,command} from "./fixtures";
 import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
 import type {TripReceipt} from "../../../tunes/shared/phase1/trips";
 
+test("[T05] create private Trips from blank, Guides and Saved",async({accounts,session})=>{
+  const curator=await session("owner");
+  const traveler=await session("other");
+  const guest=await session("guest");
+  const page=await traveler.newPage();
+  const tripsPath="/recommendations/guides/trips";
+  const publicTitle="Bali coastal itinerary";
+  const privateNote="Source-only planning notes";
+  const stop={kind:"place",localId:"reef",timeLabel:null,place:{
+    localId:"reef",placeId:"reef",name:"Coral reef lookout",formattedAddress:null,
+    geometry:{location:{lat:-8.65,lng:115.2}},types:[],tips:null,photos:[],
+    priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:"manual",verified:false,
+  }};
+  async function guide(ctx:typeof curator,title:string,guideType:"itinerary"|"collection"){
+    const response=await command(ctx.request,"post","/guides",{
+      title,description:null,details:{guideType,multiCity:false,numberOfDays:guideType==="itinerary"?1:null,
+        estimatedBudget:"75.00",budgetCurrency:"USD",budgetType:null,budgetTier:null,
+        startDate:null,bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null},
+      sections:[{title:"Reef ideas",description:privateNote,blocks:{...guideEmptySectionBlocks,
+        items:[stop,{kind:"note",localId:"private-note",timeLabel:null,text:privateNote}],
+        packingList:{items:[{localId:"packing-hat",label:"Pack a hat",done:true}]}}}],
+    });
+    expect(response.ok(),await response.text()).toBe(true);
+    return response.json();
+  }
+  const original=await guide(curator,publicTitle,"itinerary");
+  const theme=await guide(traveler,"My reef Theme","collection");
+  const readSource=async()=>{
+    const response=await curator.request.get(base+"/collections/"+original.collectionId+"/guide/plan");
+    expect(response.ok()).toBe(true);
+    return (await response.json()).plan;
+  };
+  const before=await readSource();
+  const copiedSource=()=>({kind:"guide",guideId:original.collectionId,
+    expectedRevision:before.collectionRevision,expectedLegacyRevision:before.legacyRevision});
+  const directCopy=()=>command(traveler.request,"post","/trips",{title:"Must stay unavailable",source:copiedSource()});
+  expect((await directCopy()).status()).toBe(404);
+  expect((await traveler.request.get(base+"/trips/sources/"+original.collectionId)).status()).toBe(404);
+  const published=await command(curator.request,"patch","/collections/"+original.collectionId,{
+    expectedRevision:before.collectionRevision,visibility:"public",publicationState:"published",
+  });
+  expect(published.ok(),await published.text()).toBe(true);
+  const slug=(await published.json()).collection.slug;
+  const publicPath="/"+accounts.owner.handle+"/guides/"+slug;
+
+  async function create(title:string,date?:string){
+    await page.getByLabel("Trip title").fill(title);
+    if(date){
+      await page.getByLabel("Start date").fill(date);
+      await page.getByLabel("End date").fill(date);
+      await page.getByLabel("Time zone").fill("Asia/Makassar");
+    }
+    const pending=page.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips"&&
+      response.request().method()==="POST");
+    await page.getByRole("button",{name:"Create trip",exact:true}).click();
+    const response=await pending;
+    expect(response.ok(),await response.text()).toBe(true);
+    const receipt:TripReceipt=await response.json();
+    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    const stored=await traveler.request.get(base+"/trips/"+receipt.tripId+"/plan");
+    expect(stored.ok()).toBe(true);
+    const plan=await stored.json();
+    expect((await guest.request.get(base+"/public/trips/"+receipt.targetId+"/plan")).status()).toBe(404);
+    expect((await curator.request.get(base+"/trips/"+receipt.tripId+"/plan")).status()).toBe(404);
+    expect((await traveler.request.get(base+"/collections/"+receipt.itineraryId+"/guide/plan")).status()).toBe(404);
+    return {receipt,plan};
+  }
+
+  await page.goto(tripsPath);
+  const blank=await create("From scratch");
+  expect(blank.plan.sections[0].blocks.items).toEqual([]);
+  const copies=[];
+  for(const [month,date] of [["January","2035-01-15"],["February","2035-02-15"]]){
+    await page.goto(publicPath);
+    await page.getByRole("link",{name:"Create Trip from Guide"}).click();
+    await expect(page.getByText("Start with an independent copy of "+publicTitle+".")).toBeVisible();
+    const copy=await create(month+" coastal departure",date);
+    await expect(page.getByRole("link",{name:/Based on Bali coastal itinerary by/})).toHaveAttribute("href",publicPath);
+    expect(copy.plan).toMatchObject({sourceGuideId:original.collectionId,estimatedBudgetText:"75.000",
+      sections:[{description:null,blocks:{items:[expect.objectContaining({kind:"place",place:expect.objectContaining({name:stop.place.name})})],
+        packingList:{items:[expect.objectContaining({label:"Pack a hat",done:false})]}}}]});
+    expect(JSON.stringify(copy.plan)).not.toContain(privateNote);
+    expect(copy.plan.sections[0].blocks.items[0].localId).not.toBe(stop.localId);
+    copies.push(copy);
+  }
+  expect(new Set([original.collectionId,...copies.map(copy=>copy.receipt.itineraryId)]).size).toBe(3);
+  expect((await readSource()).sections).toEqual(before.sections);
+
+  await page.goto(tripsPath);
+  await page.getByLabel("Start from one of my Guides").check();
+  await page.getByLabel("Choose a Guide").selectOption(theme.collectionId);
+  const themeCopy=await create("Reef Theme departure");
+  expect(themeCopy.plan).toMatchObject({sourceGuideId:theme.collectionId,startDate:null,
+    sections:[{blocks:{items:[expect.objectContaining({kind:"place"})]}}]});
+  const otherGuide=await guide(traveler,"My itinerary","itinerary");
+  await page.goto(tripsPath);
+  await page.getByLabel("Start from one of my Guides").check();
+  await page.getByLabel("Choose a Guide").selectOption(otherGuide.collectionId);
+  expect((await create("My itinerary departure")).plan.sourceGuideId).toBe(otherGuide.collectionId);
+
+  await page.goto(publicPath);
+  await page.getByRole("button",{name:"Save Guide",exact:true}).click();
+  await expect(page.getByRole("link",{name:"View saved"})).toBeVisible();
+  await page.goto(tripsPath);
+  await page.getByLabel("Start from Saved").check();
+  await page.getByRole("checkbox",{name:new RegExp(publicTitle)}).check();
+  const saved=await create("From my Saved shelf");
+  expect(saved.plan.sections[0].blocks.items).toEqual([
+    expect.objectContaining({kind:"list",snapshot:{title:publicTitle}}),
+  ]);
+
+  const latest=await readSource();
+  const unavailable=await command(curator.request,"patch","/collections/"+original.collectionId,{
+    expectedRevision:latest.collectionRevision,visibility:"private",publicationState:"draft",
+  });
+  expect(unavailable.ok(),await unavailable.text()).toBe(true);
+  expect((await directCopy()).status()).toBe(404);
+  const savedSources=await traveler.request.get(base+"/trips/sources/saved?offset=0");
+  expect(savedSources.ok()).toBe(true);
+  expect((await savedSources.json()).items).toEqual([]);
+  const inaccessibleSaved=await command(traveler.request,"post","/trips",{
+    title:"Unavailable Saved source",source:{kind:"saved",targetIds:[saved.plan.sections[0].blocks.items[0].targetId]},
+  });
+  expect(inaccessibleSaved.status()).toBe(404);
+  const retained=await traveler.request.get(base+"/trips/"+copies[0].receipt.tripId+"/plan");
+  expect(retained.ok()).toBe(true);
+  expect(await retained.json()).toMatchObject({sourceCredit:null,sections:[{blocks:{items:[
+    expect.objectContaining({kind:"place",place:expect.objectContaining({name:stop.place.name})}),
+  ]}}]});
+});
+
 test("[T06] keep January and February Trip copies independent", async ({ accounts, session }) => {
   const lessonId = accounts.lessonTargetId;
   expect(lessonId, "Published hosted lesson fixture").toBeTruthy();

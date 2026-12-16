@@ -155,13 +155,17 @@ async function sections(db: PoolClient, accountId: string, collectionId: string,
  return {sections: projected,ids,visibility,nextCursor: hasMore ? `o${offset + limit}` : null};
 }
 
-async function guideSourceCredit(db:Pick<Pool,"query">,guideId:string){
+function guideSourceCredit(db:Pick<Pool,"query">,guideId:string){
+ return publicGuideCredit(db,guideId,true);
+}
+
+export async function publicGuideCredit(db:Pick<Pool,"query">,guideId:string,isCopyId=false){
  const {rows:[row]}=await db.query<{title:string;slug:string;handle:string;display_name:string}>(
-  "SELECT c.title,c.slug,a.handle,a.display_name FROM collections copy "+
-  "JOIN collections c ON c.id=copy.guide_copy_source_id AND c.category='guides' "+
+  "SELECT c.title,c.slug,a.handle,a.display_name FROM collections c "+
   "JOIN creator_accounts a ON a.id=c.account_id "+
   "JOIN account_category_settings s ON s.account_id=a.id AND s.category='guides' "+
-  "WHERE copy.id=$1 AND "+gate+" AND "+guideGate,[guideId]);
+  "WHERE c.id="+(isCopyId?"(SELECT guide_copy_source_id FROM collections WHERE id=$1)":"$1")+
+  " AND c.category='guides' AND c.trip_copy IS NULL AND "+gate+" AND "+guideGate,[guideId]);
  return row?{title:row.title,slug:row.slug,handle:row.handle,author:row.display_name}:null;
 }
 
