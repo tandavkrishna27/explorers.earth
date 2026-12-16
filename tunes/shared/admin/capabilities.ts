@@ -12,6 +12,7 @@ export const workspaceRoutes = {
   "POST /inspections/profile":"privateInspection","POST /inspections/media":"privateInspection",
   "POST /actions/preview":"decisions","POST /actions/commit":"decisions","GET /actions/:requestKey":"decisions",
   "POST /moderation/verify":"moderation","POST /holds/:id/review":"moderation",
+  "POST /seeding/query":"seeding","GET /seeding/drafts/:id":"seeding","GET /seeding/preview/:username":"seeding",
   "GET /seeding":"seeding","POST /seeding/review":"seeding","POST /seeding/settings":"seeding",
   "POST /holds/query":"records",
   "POST /content/query":"records","POST /content/detail":"records","POST /content/visibility":"records","POST /public-view":"records",

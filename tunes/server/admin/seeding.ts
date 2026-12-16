@@ -2,10 +2,10 @@ import {z} from "zod/v3";
 import type {Pool,PoolClient} from "pg";
 import {adminAuthority,type AdminContext} from "./context";
 import {AdminError,type AdminEndpoint} from "./endpoints";
-import {rehearsal,reviewRow,publishFixture,checkEdition} from "../application/seedPublication";
+import {snapshot,rehearsal,reviewRow,publishFixture,checkEdition} from "../application/seedPublication";
 import {commandReceipt} from "../mcp/seedTools";
 import {linkSeedLocation,unlinkSeedLocation,dismissSeedOpportunity,listSeedOpportunities} from "../application/seedOpportunities";
-import type {SeedWorkspace,SeedOpportunity} from "../../shared/admin/seedWorkspace";
+import {seedPageSize,seedStatuses,type SeedPage,type SeedWorkspace,type SeedOpportunity} from "../../shared/admin/seedWorkspace";
 
 const uuid=z.string().uuid();
 const revision=z.number().int().positive().max(2147483647);
@@ -44,11 +44,45 @@ export function seedAdmin(pool:Pool){
       throw new AdminError(503,"seeding_unavailable");
     });
   }
+  const queue=(ctx:AdminContext,raw:unknown)=>guarded<SeedPage>(ctx,false,async db=>{
+    const parsed=z.object({page:revision,query:z.string().trim().max(160),ownership:z.enum(["","claimed","unclaimed"]),
+      status:z.enum(["",...seedStatuses])}).strict().safeParse(raw);
+    if(!parsed.success)throw new AdminError(422,"invalid_input");
+    const {query,page,status,ownership}=parsed.data;
+    // Compute totals and the requested slice from a single snapshot, including empty pages.
+    const {rows:[result]}=await db.query(`WITH filtered AS (
+      SELECT d.id AS "draftId",d.revision,d.status,d.updated_at AS "updatedAt",
+        e.payload->>'name' AS name,e.payload->>'username' AS username,e.payload->>'accountType' AS "accountType",
+        p.claimed_at IS NOT NULL AS claimed,p.draft_id IS NOT NULL AND p.withdrawn_at IS NULL AS published
+      FROM ops.seed_drafts d JOIN ops.seed_editions e ON e.draft_id=d.id AND e.revision=d.revision
+      LEFT JOIN ops.seed_publications p ON p.draft_id=d.id
+      WHERE ($1='' OR position(lower($1) in lower(concat(e.payload->>'name',' @',e.payload->>'username')))>0)
+        AND ($2='' OR d.status=$2) AND ($3='' OR (p.claimed_at IS NOT NULL)=($3='claimed'))
+    ), slice AS (SELECT * FROM filtered ORDER BY "updatedAt" DESC,"draftId" LIMIT $4 OFFSET $5)
+    SELECT count(*)::int AS total,count(*) FILTER(WHERE claimed)::int AS claimed,
+      count(*) FILTER(WHERE published)::int AS published,
+      coalesce((SELECT jsonb_agg(slice ORDER BY "updatedAt" DESC,"draftId") FROM slice),'[]') AS rows FROM filtered`,
+      [query,status,ownership,seedPageSize,(page-1)*seedPageSize]);
+    await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,'queue','read')",[ctx.grantId]);
+    return result;
+  });
+  const detail=(ctx:AdminContext,id:string)=>guarded(ctx,false,async db=>{
+    if(!uuid.safeParse(id).success)throw new AdminError(422,"invalid_input");
+    if(!(await db.query("SELECT FROM ops.seed_drafts WHERE id=$1 FOR SHARE",[id])).rowCount)
+      throw new AdminError(404,"unavailable");
+    const row=await reviewRow(db,id);
+    await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,draft_id,revision) VALUES($1,'detail','read',$2,$3)",[ctx.grantId,id,row.revision]);
+    return row;
+  });
+  const preview=(ctx:AdminContext,username:string)=>guarded(ctx,false,async db=>{
+    const {rows:[p]}=await db.query("SELECT * FROM ops.seed_publications WHERE username=$1 AND withdrawn_at IS NULL FOR SHARE",[username]);
+    if(!p)return {edition:null};
+    const {profile,content,identity}=await snapshot(db,p.draft_id,p.revision);
+    await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,draft_id,revision) VALUES($1,'preview','read',$2,$3)",[ctx.grantId,p.draft_id,p.revision]);
+    return {edition:{profile,content,source:identity.url},claimed:!!p.claimed_at};
+  });
   const workspace=(ctx:AdminContext)=>guarded<SeedWorkspace>(ctx,false,async db=>{
     const {rows:[prefs]}=await db.query("SELECT * FROM ops.seed_settings FOR SHARE");
-    const drafts=[];
-    const ids=await db.query("SELECT id FROM ops.seed_drafts ORDER BY updated_at DESC,id FOR SHARE");
-    for(const d of ids.rows)drafts.push(await reviewRow(db,d.id));
     const clients=await db.query(`SELECT id,(write_enabled AND revoked_at IS NULL AND coalesce(expires_at>now(),false)) AS enabled,
       revoked_at IS NOT NULL AS revoked,scopes,(SELECT max(occurred_at) FROM ops.seed_audit WHERE principal=id_outer.id) AS "lastActivity"
       FROM ops.seed_clients id_outer ORDER BY created_at DESC LIMIT 100`);
@@ -64,7 +98,7 @@ export function seedAdmin(pool:Pool){
       ) events GROUP BY run_id,client_id ORDER BY min(at) DESC LIMIT 100`);
     const opportunities=await listSeedOpportunities(db,prefs.thresholds) as SeedOpportunity[];
     await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,'workspace','read')",[ctx.grantId]);
-    return {drafts,locations:locations.rows,clients:clients.rows,runs:runs.rows,opportunities,thresholds:prefs.thresholds,paused:prefs.paused,version:prefs.version};
+    return {locations:locations.rows,clients:clients.rows,runs:runs.rows,opportunities,thresholds:prefs.thresholds,paused:prefs.paused,version:prefs.version};
   });
   const settings=(ctx:AdminContext,raw:unknown)=>guarded(ctx,true,async db=>{
     const parsed=settingsInput.safeParse(raw);
@@ -122,7 +156,10 @@ export function seedAdmin(pool:Pool){
     });
   });
   const endpoints:AdminEndpoint[]=[
+    {method:"POST",path:"/seeding/query",handler:queue},
+    {method:"GET",path:"/seeding/drafts/:id",handler:(ctx,_,p)=>detail(ctx,p.id)},
+    {method:"GET",path:"/seeding/preview/:username",handler:(ctx,_,p)=>preview(ctx,p.username)},
     {method:"GET",path:"/seeding",handler:workspace},{method:"POST",path:"/seeding/review",handler:review},
     {method:"POST",path:"/seeding/settings",handler:settings}];
-  return {workspace,review,settings,endpoints};
+  return {queue,detail,preview,workspace,review,settings,endpoints};
 }

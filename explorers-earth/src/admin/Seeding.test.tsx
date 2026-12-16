@@ -8,8 +8,11 @@ const draft = {
   profile: { name: 'Alpine Club', accountType: 'business', sources: [{ field: 'name', url: 'https://example.org/club' }] },
   content: { lists: [], guides: [] }, updatedAt: at, claimed: false, published: false,
 };
-const workspace = { drafts: [draft], opportunities: [], runs: [], clients: [], thresholds: { places: 3 }, paused: false, version: 4 };
-const api = { '/session': enabled, '/seeding': workspace };
+const workspace = { opportunities: [], runs: [], clients: [], thresholds: { places: 3 }, paused: false, version: 4 };
+const detailPath = '/seeding/drafts/' + river.id;
+const api = { '/session': enabled, '/seeding': workspace, [detailPath]: draft,
+  '/seeding/preview/alpine': {edition:null},
+  '/seeding/query': {rows:[{...draft,...draft.profile}],total:1,claimed:0,published:0} };
 const review = '/seeding?draftId=' + river.id;
 const button = (name: string) => screen.getByRole('button', { name });
 afterEach(() => vi.unstubAllGlobals());
@@ -30,7 +33,7 @@ it('opens a read-only preview, requires evidence and the exact username and reje
   fireEvent.keyDown(field, { key: 'Escape' });
   expect(screen.queryByRole('dialog')).toBeNull();
   fireEvent.click(button('Approve'));
-  expect(requests.filter(r => r.route.startsWith('/seeding')).map(r => r.init.method)).toEqual(['GET']);
+  expect(requests.filter(r => r.route.startsWith('/seeding')).map(r => r.init.method)).toEqual(['GET','GET']);
   fireEvent.change(screen.getByLabelText('Confirmation'), { target: { value: 'alpine' } });
   expect(button('Confirm approval')).toBeDisabled();
   fireEvent.click(screen.getByRole('checkbox'));
@@ -63,7 +66,7 @@ it('shows branch evidence and run failures through the workspace links', async (
 });
 
 it('shows a separate synthetic publication confirmation only for an approved edition', async () => {
-  openApp(review, { ...api, '/seeding': { ...workspace, drafts: [{ ...draft, status: 'approved' }] } });
+  openApp(review, { ...api, [detailPath]: { ...draft, status: 'approved' } });
   fireEvent.click(await screen.findByRole('button', { name: 'Publish in test' }));
   expect(button('Confirm publication')).toBeDisabled();
 });
@@ -81,7 +84,7 @@ it('previews the published list and keeps the newer draft private', async () => 
       evidence: { attribution: 'Original Club', url: 'https://example.org/story' },
     }] }],
   } };
-  openApp('/seeding/preview/alpine', { ...api, '/seeding': { ...workspace, drafts: [{ ...draft, published: true, previous }] } });
+  openApp('/seeding/preview/alpine', { ...api, '/seeding/preview/alpine': {edition:previous} });
   await screen.findByText('Original Club');
   fireEvent.click(screen.getByText(/Library/));
   expect(screen.getByText('Fire and Ice')).toBeVisible();
@@ -103,7 +106,7 @@ it('prevents review through a superseded edition link', async () => {
 });
 
 it('can withdraw the published version while the next edition is being reviewed', async () => {
-  openApp(review, {...api,'/seeding':{...workspace,drafts:[{...draft,published:true}]}});
+  openApp(review, {...api,[detailPath]:{...draft,published:true}});
   await screen.findByRole('button',{name:'Withdraw from test'});
   expect(button('Approve')).toBeVisible();
 });
@@ -115,4 +118,17 @@ it('requires a confirmed branch removal and sends the business and place togethe
   fireEvent.click(button('Confirm unlink'));
   await screen.findByText('Settings updated.');
   expect(requests.find(r=>r.route==='/seeding/settings')?.json).toEqual({version:4,unlink:{placeId:'market',username:'alpine'}});
+});
+
+it('requests another page and resets to the first page when searching',async()=>{
+  const { requests }=openApp('/seeding',{...api,'/seeding/query':({page,query}:{page:number;query:string})=>({
+    total:query?1:26,claimed:0,published:0,rows:[{...draft,name:page===2?'Last profile':query?'Matched profile':'First profile',accountType:'creator'}]
+  })});
+  await screen.findByText('First profile');
+  fireEvent.click(button('Next page'));
+  await screen.findByText('Last profile');
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'@alpine'}});
+  await screen.findByText('Matched profile');
+  expect(requests.filter(r=>r.route==='/seeding/query').pop()?.json).toMatchObject({page:1,query:'@alpine'});
+  expect(location.search).toBe('');
 });

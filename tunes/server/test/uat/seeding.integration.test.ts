@@ -59,6 +59,14 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await page.getByRole("link",{name:"View test publication"}).click();
      await page.getByText(/^Weekend ·/).first().waitFor();
      expect((await readSeedGuest(db,username))?.content.lists[0].items).toHaveLength(1);
+     await page.getByRole("link",{name:"Review queue",exact:true}).click();
+     const query=page.getByRole("searchbox",{name:"Search profiles"});
+     await query.fill("@"+username);
+     await page.getByRole("link",{name:/Travel Ana/}).click();
+     await button("Withdraw from test").waitFor();
+     await page.getByRole("link",{name:"Back to queue"}).click();
+     expect(await query.inputValue()).toBe("@"+username);
+     expect(page.url()).not.toContain(username);
      await page.goto(pilot.origin+"/super-admin/settings/seeding");
      await button("Pause seeding").click();
      await button("Resume seeding").waitFor();

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, Route, Routes, useSearchParams } from 'react-router-dom';
-import type { SeedWorkspace, SeedRow, SeedLocation } from '../../../tunes/shared/admin/seedWorkspace';
+import { seedPageSize, seedStatuses, type SeedPage, type SeedWorkspace, type SeedRow, type SeedLocation } from '../../../tunes/shared/admin/seedWorkspace';
 import { AdminError, post } from './api';
 import { Avatar, Header, Modal, Notice, Select, Waiting } from './Common';
 import { label, useMemory, useRead, utc } from './ui';
@@ -124,40 +124,48 @@ function Branches({ data, update, pending }: Controls & {data:SeedWorkspace}) {
   </section>;
 }
 
-function Queue({ drafts, accounts = false, refresh }: { drafts: SeedRow[]; accounts?: boolean; refresh: () => void }) {
+function Queue({ accounts = false }: { accounts?: boolean }) {
   const [params] = useSearchParams();
   const id = params.get('draftId');
-  const [filter, set] = useMemory(accounts ? 'seed:accounts' : 'seed:queue', { query: '', status: '', ownership: '' });
+  const [filter, set] = useMemory(accounts ? 'seed:accounts' : 'seed:queue', { query: '', status: '', ownership: '', page: 1 });
+  const selected = useRead<SeedRow>(id ? '/seeding/drafts/' + encodeURIComponent(id) : null);
+  const result = useRead<SeedPage>(id === null ? '/seeding/query' : null, filter, filter.query ? 220 : 0);
   if (id !== null) {
-    const draft = drafts.find(d => d.draftId === id);
-    if (draft && params.has('revision') && params.get('revision') !== String(draft.revision))
+    if (!id) return <Notice title="Draft unavailable" />;
+    const draft = selected.data;
+    if (!draft) return <Waiting resource={selected} />;
+    if (params.has('revision') && params.get('revision') !== String(draft.revision))
       return <Notice title="This edition has changed. Open the latest draft from the review queue." />;
-    return draft ? <SeedReview key={id + draft.status + draft.digest} draft={draft} refresh={refresh} /> : <Notice title="Draft unavailable" />;
+    return <SeedReview key={id + draft.status + draft.digest} draft={draft} refresh={selected.retry} />;
   }
-  const rows = drafts.filter(d => (!filter.status || d.status === filter.status) &&
-    (!filter.ownership || (d.claimed ? 'claimed' : 'unclaimed') === filter.ownership) &&
-    (d.profile.name + ' @' + d.username).toLowerCase().includes(filter.query.trim().toLowerCase()));
+  const page = result.data;
+  const rows = page?.rows ?? [];
   return <>
     {accounts && <div className="between"><h2>Seeded accounts</h2><Link to="/accounts">All accounts</Link></div>}
     <div className="filters panel">
-      <label>Search profiles<input type="search" value={filter.query} placeholder="Name or @username"
-        onChange={e => set({ ...filter, query: e.target.value })} /></label>
-      <Select name="Status" value={filter.status} set={status => set({ ...filter, status })}
-        choices={{ '': 'All statuses', ...Object.fromEntries(drafts.map(d => [d.status, label(d.status)])) }} />
-      <Select name="Ownership" value={filter.ownership} set={ownership => set({ ...filter, ownership })}
+      <label>Search profiles<input type="search" value={filter.query} maxLength={160} placeholder="Name or @username"
+        onChange={e => set({ ...filter, page: 1, query: e.target.value })} /></label>
+      <Select name="Status" value={filter.status} set={status => set({ ...filter, page: 1, status })}
+        choices={{ '': 'All statuses', ...Object.fromEntries(seedStatuses.map(status => [status, label(status)])) }} />
+      <Select name="Ownership" value={filter.ownership} set={ownership => set({ ...filter, page: 1, ownership })}
         choices={{ '': 'Any owner', claimed: 'Claimed', unclaimed: 'Unclaimed' }} />
     </div>
-    <section className="panel stack">
-      <h2>{rows.length} profiles · {rows.filter(d => d.published).length} published in test · {rows.filter(d => d.claimed).length} claimed</h2>
+    {!page ? <Waiting resource={result} /> : <section className="panel stack">
+      <h2>{page.total} profiles · {page.published} published in test · {page.claimed} claimed</h2>
       {rows.map(d => <div className="between rule" key={d.draftId}>
         <Link className="row" to={'/seeding?draftId=' + encodeURIComponent(d.draftId)}>
-          <Avatar name={d.profile.name} /><div><strong>{d.profile.name}</strong><small>@{d.username} · {label(d.profile.accountType)}</small></div>
+          <Avatar name={d.name} /><div><strong>{d.name}</strong><small>@{d.username} · {label(d.accountType)}</small></div>
         </Link>
         <div><span className="badge">{label(d.status)}</span> {d.claimed && 'Claimed'}
           <small>Revision {d.revision} · {utc(d.updatedAt)}</small></div>
       </div>)}
       {!rows.length && <p className="muted">No matching profiles.</p>}
-    </section>
+      {(filter.page > 1 || page.total > seedPageSize) && <nav className="between" aria-label="Profile pages">
+        <button disabled={filter.page === 1} onClick={() => set({ ...filter, page: filter.page - 1 })}>Previous page</button>
+        <span>Page {filter.page} of {Math.max(1, Math.ceil(page.total / seedPageSize))}</span>
+        <button disabled={filter.page * seedPageSize >= page.total} onClick={() => set({ ...filter, page: filter.page + 1 })}>Next page</button>
+      </nav>}
+    </section>}
   </>;
 }
 
@@ -211,11 +219,11 @@ export function Seeding() {
     </nav>
     {message && <p className="callout" role="status">{message}</p>}
     {!data ? <Waiting resource={resource} /> : <Routes>
-      <Route index element={<Queue drafts={data.drafts} refresh={resource.retry} />} />
-      <Route path="accounts" element={<Queue accounts drafts={data.drafts} refresh={resource.retry} />} />
+      <Route index element={<Queue />} />
+      <Route path="accounts" element={<Queue accounts />} />
       <Route path="opportunities" element={<Opportunities items={data.opportunities} pending={pending} update={update} />} />
       <Route path="runs" element={<Runs runs={data.runs} />} />
-      <Route path="preview/:username" element={<GuestPreview drafts={data.drafts} />} />
+      <Route path="preview/:username" element={<GuestPreview />} />
       <Route path="*" element={<Notice title="Page unavailable" />} />
     </Routes>}
   </div>;

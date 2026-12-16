@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import type { SeedRow } from '../../../tunes/shared/admin/seedWorkspace';
 import { AdminError, post } from './api';
-import { Avatar, Modal, Notice } from './Common';
-import { label } from './ui';
+import { Avatar, Modal, Notice, Waiting } from './Common';
+import { label, useRead } from './ui';
 
 type Edition = Pick<SeedRow, 'profile' | 'content' | 'source'>;
 
@@ -66,11 +66,13 @@ function Changes({ draft }: { draft: SeedRow }) {
   </details>;
 }
 
-export function GuestPreview({ drafts }: { drafts: SeedRow[] }) {
-  const { username } = useParams();
-  const row = drafts.find(d => d.published && d.username === username);
-  const edition = row?.previous ?? row;
-  return row && edition ? <><div className="badge">{row.claimed ? "Claimed" : "Unclaimed"} · Test preview</div><Snapshot edition={edition} username={row.username} /></> : <Notice title="Preview unavailable" />;
+export function GuestPreview() {
+  const { username = '' } = useParams();
+  const resource = useRead<{edition: Edition | null; claimed?: boolean}>('/seeding/preview/' + encodeURIComponent(username));
+  if (!resource.data) return <Waiting resource={resource} />;
+  const { edition, claimed } = resource.data;
+  return edition ? <><div className="badge">{claimed ? "Claimed" : "Unclaimed"} · Test preview</div>
+    <Snapshot edition={edition} username={username} /></> : <Notice title="Preview unavailable" />;
 }
 
 const actions = {

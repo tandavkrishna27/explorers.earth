@@ -3019,6 +3019,27 @@
       "line": 57
     },
     {
+      "method": "POST",
+      "path": "/seeding/query",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding/drafts/:id",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding/preview/:username",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
       "method": "GET",
       "path": "/seeding",
       "classification": "private-admin-seeding",
@@ -3266,6 +3287,27 @@
     {
       "method": "ALL",
       "path": "/holds/:id/review",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/query",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/drafts/:id",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/preview/:username",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57

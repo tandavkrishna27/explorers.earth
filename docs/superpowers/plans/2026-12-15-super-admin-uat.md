@@ -171,6 +171,8 @@ Follow [SEED7](2026-12-15-super-admin-seeding.md). Automated rehearsal on 16 Dec
 - [x] Count distinct accounts per branch. Verify two plus one gives no suggestion, three plus one gives one, a private list drops eligibility and a dismissal survives refresh. Link and unlink a reviewed operator.
 - [x] Use the browser to sign in through the returned review URL. Confirm that opening the dialog leaves the edition submitted. Approve it, separately publish in test, inspect the guide, pause the client and observe denial. No external browser requests.
 - [x] Request changes, reject unchanged resubmission, review the revision, revoke permission, withdraw with a pending edit and reject the stale claim. Race two simulated claims against a replacement. Exactly one succeeds, the original path remains stable and edits stop after claim.
+- [x] Seed 26 profiles. Confirm a 25-row first page, a one-row second page, cross-page username search and totals after filtering. Check that summary responses omit content and Settings omits drafts. Verify a revoked session cannot read the selected profile.
+- [x] In Chromium, return from the published profile to the queue, search by username, open the result and return to the same search without storing it in the URL.
 - [ ] Founder walkthrough with the final enabled test configuration. Confirm wording, mobile layout, navigation, long queues and review of attribution and rights.
 - [ ] Once Identity and lifecycle gates clear, verify normal public URLs, search and discovery, QR, sitemap, dispute handling, owner editing and removal of inherited content, disconnect and unrelated accounts. Never run against real users as part of this rehearsal.
 

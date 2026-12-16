@@ -4,7 +4,12 @@ type Snapshot={source?:string;profile:SeedWrite["payload"];content:SeedContent};
 export type SeedRow=Snapshot & {draftId:string;revision:number;status:string;digest:string;username:string;updatedAt:string;
  previous?:Snapshot;published:boolean;claimed:boolean;guestPath?:string};
 export type SeedLocation={placeId:string;username:string;label:string;address:string;mapsUrl:string;primary:boolean};
-export type SeedWorkspace={locations:SeedLocation[];drafts:SeedRow[];opportunities:SeedOpportunity[];
+export const seedPageSize=25;
+export const seedStatuses=["draft","submitted","changes_requested","approved","published","withdrawn","frozen"] as const;
+export type SeedSummary=Pick<SeedRow,"draftId"|"revision"|"status"|"username"|"updatedAt"|"claimed"|"published"> &
+  Pick<SeedWrite["payload"],"name"|"accountType">;
+export type SeedPage={total:number;claimed:number;published:number;rows:SeedSummary[]};
+export type SeedWorkspace={locations:SeedLocation[];opportunities:SeedOpportunity[];
  runs:{id:string;clientId:string;saved:number;failed:number;errors?:{request:string;outcome:string}[];startedAt:string}[];
  clients:{id:string;enabled:boolean;revoked:boolean;scopes:string[];lastActivity:string|null}[];
  thresholds:Record<string,number>;paused:boolean;version:number};

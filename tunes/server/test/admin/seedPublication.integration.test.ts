@@ -11,6 +11,11 @@ export const input=()=>({...meta(),identity:source,payload:{name:"Travel Ana",ac
 describe("SEED4–7 private rehearsal",()=>{
  const state=workspaceDatabase();
  const id=randomUUID();
+ const selected=async()=>{
+   const {db,ctx}=state(),admin=seedAdmin(db);
+   const first=await admin.queue(ctx(),{query:"",status:"",ownership:"",page:1});
+   return admin.detail(ctx(),first.rows[0].draftId);
+ };
  beforeEach(async()=>{
    const {db}=state();
    await db.query("TRUNCATE ops.seed_clients CASCADE");
@@ -27,7 +32,7 @@ describe("SEED4–7 private rehearsal",()=>{
    const submit=meta(1);
    const result=await exec(id,"submit_for_review",submit);
    expect(await exec(id,"submit_for_review",submit)).toEqual(result);
-   const row=(await admin.workspace(ctx())).drafts[0];
+   const row=await selected();
    expect(row.status).toBe("submitted");
    const decision={draftId:row.draftId,revision:1,digest:row.digest,confirmation:row.username,requestKey:randomUUID(),action:"request_changes",reason:"Add a list"};
    await admin.review(ctx(),decision);
@@ -36,7 +41,7 @@ describe("SEED4–7 private rehearsal",()=>{
    expect(await exec(id,"create_list",add)).toEqual(updated);
    await exec(id,"submit_for_review",meta(2));
    await expect(admin.review(ctx(),{...decision,requestKey:randomUUID(),action:"approve"})).rejects.toMatchObject({status:409});
-   const next=(await admin.workspace(ctx())).drafts[0];
+   const next=await selected();
    expect(next.content.lists).toHaveLength(8);
    const approve={...decision,action:"approve",digest:next.digest,revision:2,requestKey:randomUUID()};
    await expect(admin.review(ctx(),{...approve,confirmation:"wrong"})).rejects.toMatchObject({status:409});
@@ -58,9 +63,10 @@ describe("SEED4–7 private rehearsal",()=>{
    const request=input();
    await exec(id,"create_seed_profile",request);
    const view=await admin.workspace(ctx());
+   const draft=await selected();
    const other=randomUUID();
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read'],now()+interval '1 hour')",[other]);
-   await expect(exec(other,"get_seed_status",{draftId:view.drafts[0].draftId})).rejects.toThrow();
+   await expect(exec(other,"get_seed_status",{draftId:draft.draftId})).rejects.toThrow();
    await expect(exec(id,"publish",{})).rejects.toThrow();
    await admin.settings(ctx(),{version:view.version,paused:true});
    await expect(exec(id,"create_seed_profile",request)).rejects.toThrow();
@@ -76,13 +82,14 @@ describe("SEED4–7 private rehearsal",()=>{
    for(let n=0;n<2;n++)await expect(exec(id,"create_seed_profile",duplicate)).rejects.toThrow();
    expect((await db.query("SELECT FROM ops.seed_match_conflicts WHERE request_key=$1",[duplicate.requestKey])).rowCount).toBe(1);
    await exec(id,"submit_for_review",meta(1));
-   const {drafts:[row],version}=await admin.workspace(ctx());
+   const {version}=await admin.workspace(ctx());
+   const row=await selected();
    const request={draftId:row.draftId,revision:1,digest:row.digest,confirmation:row.username,requestKey:randomUUID(),action:"request_changes",reason:"Review sources"};
    await admin.review(ctx(),request);
    await expect(exec(id,"submit_for_review",meta(1))).rejects.toThrow("conflict");
    await exec(id,"update_seed_profile",{...first,...meta(1)});
    await exec(id,"submit_for_review",meta(2));
-   const updated=(await admin.workspace(ctx())).drafts[0];
+   const updated=await selected();
    const approval={...request,action:"approve",revision:2,digest:updated.digest,requestKey:randomUUID()};
    await admin.review(ctx(),approval);
    const publish={...approval,action:"publish",requestKey:randomUUID()};
@@ -98,7 +105,7 @@ describe("SEED4–7 private rehearsal",()=>{
    const first=input();
    await exec(id,"create_seed_profile",first);
    await exec(id,"submit_for_review",meta(1));
-   const row=(await admin.workspace(ctx())).drafts[0];
+   const row=await selected();
    const request={draftId:row.draftId,revision:1,digest:row.digest,confirmation:row.username,requestKey:randomUUID(),action:"approve"};
    await admin.review(ctx(),request);
    const publish={...request,action:"publish",requestKey:randomUUID()};
@@ -107,10 +114,12 @@ describe("SEED4–7 private rehearsal",()=>{
    await admin.review(ctx(),publish);
    await exec(id,"update_seed_profile",{...first,...meta(1),payload:{...first.payload,name:"New edition"}});
    expect(await readSeedGuest(db,row.username)).toEqual(page);
-   const next=(await admin.workspace(ctx())).drafts[0];
+   const next=await selected();
+   expect((await admin.preview(ctx(),row.username)).edition?.profile.name).toBe(first.payload.name);
    expect(next.previous?.profile.name).toBe(first.payload.name);
    await admin.review(ctx(),{...request,action:"withdraw",revision:2,digest:next.digest,requestKey:randomUUID()});
    expect(await readSeedGuest(db,row.username)).toBeNull();
+   expect(await admin.preview(ctx(),row.username)).toEqual({edition:null});
    await expect(claimFixture(db,row.draftId,1,page!.publicationId)).rejects.toThrow("stale_record");
  });
  it("serializes competing claims and a replacement publication without exposing a private edit",async()=>{
@@ -119,7 +128,7 @@ describe("SEED4–7 private rehearsal",()=>{
    await exec(id,"create_seed_profile",first);
    const approve=async(revision:number)=>{
      await exec(id,"submit_for_review",meta(revision));
-     const row=(await admin.workspace(ctx())).drafts[0];
+     const row=await selected();
      const request={draftId:row.draftId,revision,digest:row.digest,confirmation:row.username,requestKey:randomUUID(),action:"approve"};
      await admin.review(ctx(),request);
      return {...request,action:"publish",requestKey:randomUUID()};
@@ -146,5 +155,29 @@ describe("SEED4–7 private rehearsal",()=>{
      await expect(admin.review(ctx(),replacement)).rejects.toMatchObject({status:409});
    }
    await expect(exec(id,"update_seed_profile",{...first,...meta(2)})).rejects.toThrow();
+ });
+ it("pages lightweight summaries, searches all editions and reads one selected draft",async()=>{
+   const {db,ctx}=state(),admin=seedAdmin(db),exec=createSeedExecutor(db);
+   const first=input();
+   for(let i=0;i<26;i++){
+     const handle="travel"+i,url="https://instagram.com/"+handle;
+     await exec(id,"create_seed_profile",{...meta(),externalKey:"instagram:"+handle,identity:{...source,handle,url},
+       payload:{...first.payload,name:"Travel "+i,username:handle,sources:[{field:"name",url}]},content:first.content});
+   }
+   expect(await admin.workspace(ctx())).not.toHaveProperty("drafts");
+   const filters={page:1,query:"",ownership:"",status:""};
+   const page=await admin.queue(ctx(),filters);
+   expect(page.total).toBe(26);
+   expect(page.rows).toHaveLength(25);
+   expect(JSON.stringify(page)).not.toContain("example.org/post");
+   const last=await admin.queue(ctx(),{...filters,page:2});
+   expect(last.rows.map(r=>r.username)).toEqual(["travel0"]);
+   const found=await admin.queue(ctx(),{...filters,query:"@TRAVEL0",ownership:"unclaimed",status:"draft"});
+   expect(found.rows).toEqual(last.rows);
+   expect((await admin.detail(ctx(),last.rows[0].draftId)).content.guides).toHaveLength(1);
+   await expect(admin.queue(ctx(),{...filters,page:0})).rejects.toMatchObject({status:422});
+   expect((await admin.queue(ctx(),{...filters,ownership:"claimed"})).total).toBe(0);
+   await db.query("UPDATE ops.admin_sessions SET revoked_at=now()");
+   await expect(admin.detail(ctx(),last.rows[0].draftId)).rejects.toThrow();
  });
 });
