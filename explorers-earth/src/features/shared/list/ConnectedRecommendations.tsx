@@ -83,7 +83,7 @@ export function ConnectedRecommendations({ source, place, list, draft, change }:
     let active = true;
     const timer = setTimeout(async () => {
       try {
-        const { items } = await request("connections/search?q=" + encodeURIComponent(text));
+        const { items } = await request("connections/search?q=" + encodeURIComponent(text) + (list ? "&source=list" : ""));
         if (active) {
           results(items);
           report(items.length ? "" : "No matches. You can add a reference below.");
@@ -91,7 +91,7 @@ export function ConnectedRecommendations({ source, place, list, draft, change }:
       } catch { if (active) report("Couldn’t search. Try again."); }
     }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [query]);
+  }, [query, list]);
 
   function find(value: string) {
     results([]);

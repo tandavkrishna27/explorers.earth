@@ -11,7 +11,7 @@ import {phase1Command} from "../http/phase1Command";
 import {requireActor,sendActorError} from "../middleware/explorersPrincipal";
 
 const params=z.object({id:z.uuid().toLowerCase()});
-const search=z.strictObject({q:z.string().trim().min(1).max(120).regex(/^[^\x00]*$/)});
+const search=z.strictObject({source:z.literal("list").optional(),q:z.string().trim().min(1).max(120).regex(/^[^\x00]*$/)});
 
 async function ownTarget(client:PoolClient,kind:"target"|"collection"|"recommendation",id:string,actor:ConnectionActor) {
   const {rows:[row]}=await client.query("SELECT public.phase1_policy($1,$2,$3,$4,NULL) AS policy",
@@ -53,7 +53,7 @@ async function change(pool:Pool,actor:CommandActor,requestId:string,id:string,ed
 
 // Search titles only after applying display overrides. Require both policies
 // on this exact membership, even if another path to the tip is public.
-async function searchTips(pool:Pool,actor:ConnectionActor,q:string,catalog:boolean) {
+export async function searchTips(pool:Pool,actor:ConnectionActor,q:string,catalog:boolean,source?:"list") {
   const {rows}=await pool.query(`
     WITH candidates AS (
       SELECT r.id,i.collection_id,c.title AS list_title,a.display_name AS author,e.kind::text AS kind,
@@ -79,13 +79,13 @@ async function searchTips(pool:Pool,actor:ConnectionActor,q:string,catalog:boole
     SELECT p->>'targetId',NULL,NULL,c.title,a.display_name,'collection'
     FROM collections c JOIN creator_accounts a ON a.id=c.account_id
     CROSS JOIN LATERAL (SELECT public.phase1_policy('collection',c.id,$1,$2,NULL) AS p OFFSET 0) access
-    WHERE c.account_id=$4 AND strpos(lower(c.title),lower($3))>0 AND p @> '{"owner":true}'
+    WHERE c.account_id=$4 AND (NOT $6::boolean OR c.category<>'experiences') AND strpos(lower(c.title),lower($3))>0 AND p @> '{"owner":true}'
     UNION ALL
     SELECT d.target_id::text,NULL,NULL,d.reviewed_title,NULL,'experience'
     FROM experience_entity_details d JOIN experience_families f ON f.code=d.family
     WHERE $5::boolean AND d.approved_at<=now() AND d.archived_at IS NULL AND f.active
       AND public.phase1_public('entity',d.entity_id) AND strpos(lower(d.reviewed_title),lower($3))>0
-    ORDER BY title,"targetId","collectionId" LIMIT 25`,[actor.userId,actor.sessionId,q,actor.accountId,catalog]);
+    ORDER BY title,"targetId","collectionId" LIMIT 25`,[actor.userId,actor.sessionId,q,actor.accountId,catalog,source==="list"]);
   return {items:rows};
 }
 
@@ -104,7 +104,7 @@ export function setupPhase1Connections(app:Express,pool:Pool,auth:ExplorersAuth,
       if(kind==="search") {
         const query=search.safeParse(req.query);
         if(!query.success) return void res.sendStatus(400);
-        return void res.json(await searchTips(pool,actor,query.data.q,catalog));
+        return void res.json(await searchTips(pool,actor,query.data.q,catalog,query.data.source));
       }
       const parsed=params.safeParse(req.params);
       if(!parsed.success || Object.keys(req.query).length) return void res.sendStatus(400);

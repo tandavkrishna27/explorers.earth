@@ -1,6 +1,7 @@
 import type {Pool,PoolClient} from "pg";
 import {connectionEdits,type ConnectionEdits} from "../../../shared/phase1/connections";
 import {CommandError,type CommandActor} from "./command";
+import {listLinkCategorySchema} from "../../../shared/explorersListLinkContract";
 import type {Policy} from "./access";
 
 type Db=Pick<Pool,"query">;
@@ -64,6 +65,8 @@ function owns(endpoint:Endpoint,actor:Viewer) {
 
 async function attachLists(tx:PoolClient,src:Policy,dst:Policy,role?:string) {
   if (src.ownerId!==dst.ownerId) throw new CommandError("NOT_FOUND");
+  if (!listLinkCategorySchema.safeParse(src.category).success || !listLinkCategorySchema.safeParse(dst.category).success)
+    throw new CommandError("INVALID_INPUT");
   const {rows:[link]}=await tx.query(`INSERT INTO collection_list_links(
       account_id,host_collection_id,host_category,linked_collection_id,linked_category,role,display_order)
     SELECT $1,$2,$3,$4,$5,$6,pos FROM generate_series(0,99) pos

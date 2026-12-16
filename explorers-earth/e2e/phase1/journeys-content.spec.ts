@@ -145,4 +145,15 @@ test("[R05] navigate one hop with explicit membership",async({session})=>{
   expect(detail.reverse).toHaveLength(2);
   expect(detail.edges[0]).not.toHaveProperty("edges");
   expect((await connections(ctx,"/targets/"+right)).reverse).toHaveLength(2);
+  const page=await ctx.newPage();
+  await page.goto(a.path);
+  await page.getByText("Manage",{exact:true}).click();
+  const panel=page.getByRole("group",{name:"Connected recommendations (optional)"});
+  await expect(panel.getByRole("button",{name:"Explore",exact:true})).toHaveCount(2);
+  await panel.locator("li").filter({hasText:"First"}).getByRole("button",{name:"Explore",exact:true}).click();
+  await expect(panel.getByRole("button",{name:/^Second/})).toBeVisible();
+  await panel.getByRole("button",{name:/^Second/}).click();
+  await expect(panel.getByRole("button",{name:/^First/})).toBeVisible();
+  await panel.getByRole("button",{name:"Close preview"}).click();
+  await expect(panel.getByRole("button",{name:"Close preview"})).toHaveCount(0);
 });

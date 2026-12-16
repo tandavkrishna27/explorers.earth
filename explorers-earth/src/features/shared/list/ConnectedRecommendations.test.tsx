@@ -23,6 +23,13 @@ describe("Connected recommendations", () => {
     click("Add reference");
   }
 
+  it("limits list choices only for the list editor", async () => {
+    vi.mocked(request).mockResolvedValueOnce(saved).mockResolvedValue({ items: [] });
+    render(<ListConnections collectionId="parent" />);
+    change("Find an item or list", "Plans");
+    await waitFor(() => expect(request).toHaveBeenCalledWith("connections/search?q=Plans&source=list"));
+  });
+
   it("distinguishes saved tips by author and exact list before unlinking", async () => {
     vi.mocked(request).mockResolvedValueOnce({ ...saved, edges: [
       { id: "a", title: "Tea", author: "Alex", collectionTitle: "Cafe" },

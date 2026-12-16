@@ -1,5 +1,6 @@
 import {applyConnections,readConnections,unlinkConnection} from "../application/phase1/connections";
 
+import {searchTips} from "../routes/phase1Connections";
 import {insertListLink} from "../repositories/listLinkRepository";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
@@ -119,6 +120,16 @@ it("filters one-hop tips by their original membership and keeps independent neut
         VALUES ($1,'experiences',$2) RETURNING id`,[accountId,activity])).rows[0].id;
       await owner.query("INSERT INTO collection_items VALUES ($1,$2,$3,'experiences',0)",[plans,walk,accountId]);
       const walkTarget=await target(walk);
+      const plansTarget=await target(plans);
+      expect((await searchTips(runtime,viewer,"Plans",true)).items).toContainEqual(expect.objectContaining({targetId:plansTarget}));
+      expect((await searchTips(runtime,viewer,"Plans",true,"list")).items).toEqual([]);
+      expect((await searchTips(runtime,viewer,"Walk",true,"list")).items).toContainEqual(expect.objectContaining({targetId:walkTarget}));
+      // The legacy owner editor cannot decode an Experiences list card in either direction.
+      for (const [sourceId,targetId] of [[right,plansTarget],[plansTarget,right]]) {
+        await expect(applyConnections(tx,viewer,sourceId,{links:[{targetId}]}))
+          .rejects.toMatchObject({code:"INVALID_INPUT"});
+      }
+      expect((await owner.query("SELECT FROM collection_list_links WHERE host_collection_id=$1 OR linked_collection_id=$1",[plans])).rowCount).toBe(0);
       await applyConnections(tx,viewer,src,{links:[{targetId:walkTarget,collectionId:plans}]});
       expect((await read(src)).edges.some(e=>e.targetId===walkTarget)).toBe(true);
       await owner.query("UPDATE experience_entity_details SET approved_at=NULL WHERE entity_id=$1",[activity]);
