@@ -25,6 +25,12 @@ test("[X01] open the gated worldwide Explore list",async({session})=>{
   await page.getByRole("button",{name:"Map view",exact:true}).click();
   await expect(page.getByTestId("provider-map")).toBeVisible();
   expect((await places).ok()).toBe(true);
+  await expect(page.getByRole("button",{name:"Your account"})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({width:1360,height:900});
+  const results=await page.getByRole("region",{name:"Explore results"}).boundingBox();
+  const map=await page.getByRole("region",{name:"Recommendation map"}).boundingBox();
+  expect(results!.x+results!.width).toBeLessThan(map!.x);
   const result=await owner.request.get(base+"/public/explore");
   expect((await result.json()).list.scope).toBe("worldwide");
 });

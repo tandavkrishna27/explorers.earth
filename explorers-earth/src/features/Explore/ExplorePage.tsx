@@ -4,6 +4,7 @@ import {GoogleMapsProvider} from "../../components/GoogleMapsProvider";
 import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {Link} from "react-router-dom";
 import {useTranslation} from "react-i18next";
+import VisitorMenu from "../Authentication/VisitorMenu";
 import {exploreCategories,type ExploreCategory} from "../../../../tunes/shared/phase1/explore";
 import {initialExplore,reduceExplore} from "./exploreState";
 import {request} from "../Phase1/shareEntry";
@@ -14,7 +15,7 @@ type MapGroup={id:string;latitude:number;longitude:number;targetIds:string[];ite
 
 function ExplorePlaceMap({groups,onCamera,onSelect}:{groups:MapGroup[];onCamera:(event:MapCameraChangedEvent)=>void;onSelect:(group:MapGroup)=>void}){
   const usable=useMapsUsable();
-  return <div className="relative h-[55dvh] min-h-72 w-full overflow-hidden rounded-xl border">
+  return <div className="relative h-[55dvh] min-h-72 w-full overflow-hidden rounded-2xl border lg:h-[calc(100dvh-2rem)]">
     {!usable&&<p className="p-4" role="status">Map unavailable. You can continue exploring the list.</p>}
     {usable&&<GoogleMap defaultCenter={{lat:12,lng:0}} defaultZoom={2} mapId="DEMO_MAP_ID"
       gestureHandling="cooperative" onCameraChanged={onCamera}>
@@ -131,12 +132,12 @@ export default function ExplorePage(){
     const categories=state.categories.includes(category)?state.categories.filter(item=>item!==category):[...state.categories,category];
     dispatch({type:"setCategories",categories});
   };
-  return <main className="mx-auto min-h-screen max-w-6xl px-4 py-4">
-    <div className="flex items-center justify-between gap-3">
-      <Link className="text-xl font-semibold" to="/">Explorers.earth</Link>
-      <Link className="rounded-full border px-4 py-2" to="/recommendations">{t("explore.dashboard","Dashboard")}</Link>
-    </div>
-    <h1 className="mb-5 mt-8 text-3xl font-semibold">{t("explore.title","Explore")}</h1>
+  return <main className="relative min-h-dvh bg-dashboard p-3 sm:p-4">
+    <div className="absolute right-5 top-5 z-20 sm:right-7 sm:top-7"><VisitorMenu/></div>
+    <div className={state.layout==="map"?"grid gap-3 lg:grid-cols-[minmax(19rem,25rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]":"mx-auto max-w-6xl"}>
+    <section aria-labelledby="explore-heading" className="min-w-0 rounded-2xl border bg-dashboard p-4 lg:p-5">
+    <Link className="inline-flex min-h-11 items-center pr-24 text-lg font-semibold" to="/">Explorers.earth</Link>
+    <h1 id="explore-heading" className="mb-4 mt-1 text-3xl font-semibold">{t("explore.title","Explore")}</h1>
     <form className="flex gap-2" onSubmit={event=>{event.preventDefault();dispatch({type:"submitSearch"});}}>
       <input aria-label={t("explore.search","Search recommendations")} type="search" value={state.draftSearch}
         className="min-w-0 flex-1 rounded-xl border px-3 py-2"
@@ -145,7 +146,7 @@ export default function ExplorePage(){
     </form>
     <div className="mt-4 space-y-2">
       <label className="block">{t("explore.recommendedBy","Recommended by")}
-        <input className="ml-2 rounded-lg border px-2 py-1" type="search" maxLength={80} value={profileQuery}
+        <input className="mt-1 block w-full min-w-0 rounded-lg border px-2 py-2" type="search" maxLength={80} value={profileQuery}
           onChange={event=>setProfileQuery(event.target.value)}/>
       </label>
       {selectedProfile&&<button className="rounded-full border px-3 py-1" type="button" onClick={()=>{
@@ -175,7 +176,8 @@ export default function ExplorePage(){
       <button type="button" aria-pressed={state.layout==="map"} className="min-h-11 rounded-lg border px-3"
         onClick={()=>dispatch({type:"setLayout",layout:"map"})}>Map view</button>
     </div>
-    {state.layout==="map"&&<>
+    </section>
+    {state.layout==="map"&&<section aria-label="Recommendation map" className="min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
       <GoogleMapsProvider><ExplorePlaceMap groups={groups} onCamera={mapSettled} onSelect={setSelectedGroup}/></GoogleMapsProvider>
       {mapError&&<p role="alert">Couldn’t load map markers. <button className="underline" type="button"
         onClick={()=>setRetry(value=>value+1)}>Try again</button></p>}
@@ -188,7 +190,8 @@ export default function ExplorePage(){
         <ul>{selectedGroup.items.map(item=><li key={item.targetId}>{item.title}</li>)}</ul>
         {selectedGroup.targetIds.length>selectedGroup.items.length&&<p>Zoom in to see more results.</p>}
       </section>}
-    </>}
+    </section>}
+    <section aria-label="Explore results" className="min-w-0 rounded-2xl border bg-dashboard p-4 lg:p-5">
     <label className="my-3 flex items-center gap-2">{t("explore.sort","Sort")}
       <select aria-label={t("explore.sort","Sort")} className="rounded-lg border bg-dashboard px-3 py-2" value={sort} onChange={event=>setSort(event.target.value)}>
         <option value="relevant">{t("explore.sortRelevant","Most relevant")}</option>
@@ -200,7 +203,7 @@ export default function ExplorePage(){
     {status==="error"&&<p className="mt-4" role="alert">{t("explore.error","Couldn’t load recommendations.")}{" "}
       <button type="button" className="underline" onClick={()=>setRetry(value=>value+1)}>{t("explore.retry","Try again")}</button></p>}
     {status==="ready"&&!total&&<p className="mt-4">{t("explore.noResults","No recommendations match these filters.")}</p>}
-    <ul className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <ul className="mt-5 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
       {items.map(item=><li className="rounded-2xl border p-4" key={item.targetId}>
         <h2 className="font-semibold">{item.title}</h2>
         <p className="capitalize">{t("explore.category."+item.category,item.category)}</p>
@@ -211,5 +214,7 @@ export default function ExplorePage(){
       onClick={()=>setRetry(value=>value+1)}>Reload results</button></p>}
     {nextCursor&&<button className="my-4 min-h-11 rounded-lg border px-4" type="button" disabled={loadingMore}
       onClick={()=>void loadMore()}>{loadingMore?"Loading…":"Load more results"}</button>}
+    </section>
+    </div>
   </main>;
 }
