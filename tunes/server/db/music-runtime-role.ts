@@ -44,6 +44,10 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_guide_block_entries(jsonb)",
+  "phase1_guard_guide_entry_ref()",
+  "phase1_redact_guide_entry_ref()",
+  "phase1_validate_guide_entry_refs()",
   "phase1_protect_commitment_visibility()",
   "phase1_commitment_context(uuid,text)",
   "phase1_save_run_checked_legacy(text,uuid,uuid,uuid,bigint,jsonb)",
@@ -78,6 +82,7 @@ const phase1OwnerOnlyFunctions = [
   "retire_phase1_commands(integer)",
 ];
 const phase1RuntimeFunctions = [
+  "phase1_guide_catalog_title(uuid)",
   "phase1_timeline(text,text,text,bytea,uuid,timestamp with time zone,integer,timestamp with time zone,uuid,integer)",
   "phase1_apply_commitments(uuid,text,uuid,jsonb,jsonb,jsonb)",
   "phase1_commitment_impact(uuid,text,jsonb)",
@@ -183,6 +188,7 @@ const expectedRuntimeTables = [
   "game_entity_details",
   "guest_interactions",
   "guide_collection_details",
+  "guide_entry_refs",
   "guide_section_photos",
   "guide_sections",
   "initial_account_bindings",
@@ -421,8 +427,11 @@ const expectedRuntimeFunctions = [
   "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
   "phase1_experience_asset()",
   "phase1_experience_identity()",
+  "phase1_guard_guide_entry_ref()",
   "phase1_guard_pool()",
   "phase1_guard_subject()",
+  "phase1_guide_block_entries(jsonb)",
+  "phase1_guide_catalog_title(uuid)",
   "phase1_legacy_edit(text,uuid)",
   "phase1_lock_experience(uuid)",
   "phase1_lock_participation(uuid,text)",
@@ -440,6 +449,7 @@ const expectedRuntimeFunctions = [
   "phase1_public(text,uuid)",
   "phase1_purge_attendance()",
   "phase1_recommend_context(uuid,uuid,uuid,jsonb,text,boolean)",
+  "phase1_redact_guide_entry_ref()",
   "phase1_release_publisher(uuid,uuid)",
   "phase1_retire_publisher(uuid,text,uuid)",
   "phase1_run_bounds()",
@@ -452,6 +462,7 @@ const expectedRuntimeFunctions = [
   "phase1_sync_subject(uuid)",
   "phase1_sync_subject_trigger()",
   "phase1_timeline(text,text,text,bytea,uuid,timestamp with time zone,integer,timestamp with time zone,uuid,integer)",
+  "phase1_validate_guide_entry_refs()",
   "phase1_write_participation(uuid,text,text,text,uuid)",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",
@@ -1190,7 +1201,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
         'lock_copy_member','order_copy_member','guard_copy_entry','lock_copy_reference','order_copy_reference','guard_copy_source','phase1_detach_saved',
-        'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_protect_commitment_visibility','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
+        'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_protect_commitment_visibility','phase1_guide_section_entry_registry','phase1_guide_entry_registry','phase1_guard_guide_entry_ref','phase1_redact_guide_entry_ref','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
@@ -1230,6 +1241,10 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "experience_sessions.phase1_sync_pool",
     "experience_steps.phase1_outline_day",
     "guide_collection_details.phase1_mirror_membership",
+    "guide_entry_refs.phase1_guard_guide_entry_ref",
+    "guide_entry_refs.phase1_guide_entry_registry",
+    "guide_entry_refs.phase1_redact_guide_entry_ref",
+    "guide_sections.phase1_guide_section_entry_registry",
     "guide_sections.phase1_mirror_membership",
     "live_endorsements.phase1_guard_live",
     "live_endorsements.phase1_live_guard",

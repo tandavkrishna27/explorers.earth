@@ -12,7 +12,7 @@ test('the generated local graph and restart smoke require the same candidate jou
   const reference = readFileSync(new URL('../../../../deploy/platform.compose.yml', import.meta.url), 'utf8');
   assert.deepEqual(plan.compose, JSON.parse(reference.slice(reference.indexOf('{'))));
   const currentId = plan.compose.services.migrate.environment.MUSIC_MIGRATION_MARKER;
-  assert.equal(currentId, '0091_phase1_commitments');
+  assert.equal(currentId, '0092_phase1_guide_v3');
   assert.equal(plan.schemaVersion, 90);
   const session = {status: 200, headers: {'cache-control': 'no-store', 'content-type': 'application/json'}, body: 'null'};
   const schema = {ready: true, currentId, currentChecksum: 'a'.repeat(64), schemaChecksum: 'b'.repeat(64)};

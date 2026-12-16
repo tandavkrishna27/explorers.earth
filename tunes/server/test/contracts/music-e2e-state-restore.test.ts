@@ -151,7 +151,7 @@ describe("Music E2E transactional state restore", () => {
       "activity_logs", "analytics_event_receipts", "analytics_events", "analytics_snapshots", "api_tokens", "app_enrichment_acceptances", "app_enrichment_bindings", "app_enrichment_entitlements", "app_enrichment_generation_retirements", "app_enrichment_generations", "app_enrichment_job_candidates", "app_enrichment_jobs", "app_enrichment_retention_policy", "app_enrichment_snapshots", "app_enrichment_source_approvals", "app_enrichment_worker_run_authorities", "app_enrichment_worker_runs", "app_entity_details", "application_command_receipts", "auth_account", "auth_session", "auth_user",
       "auth_verification", "binding_history", "book_entity_details", "book_recommendation_context", "canonical_music_numeric_retirements", "category_recommendation_pins", "change_events", "claim_authorities", "claim_proofs", "collection_items", "collection_list_links", "collection_location_links", "collection_media", "collection_place_pins", "collection_slug_redirects", "collections", "command_receipts", "connected_items", "content_targets", "copied_entries", "copy_sources", "creator_accounts", "deletion_feedback", "deliveries", "email_logs", "email_suppressions", "email_templates", "entities", "entity_identifiers",
       "experience_assignments", "experience_entity_details", "experience_families", "experience_locations", "experience_media", "experience_offerings", "experience_recommendation_context", "experience_runs", "experience_sessions", "experience_steps", "experience_terms",
-      "explorers_analytics_receipts", "game_entity_details", "guest_interactions", "guide_collection_details", "guide_section_photos", "guide_sections", "initial_account_bindings", "invitations", "live_endorsements", "media_assets", "media_objects",
+      "explorers_analytics_receipts", "game_entity_details", "guest_interactions", "guide_collection_details", "guide_entry_refs", "guide_section_photos", "guide_sections", "initial_account_bindings", "invitations", "live_endorsements", "media_assets", "media_objects",
       "movie_entity_details", "movie_entity_provider_genres", "movie_provider_genre_terms", "movie_recommendation_context", "music_credential_revocation_operations", "music_identity_lifecycle_operations", "music_identity_tombstones", "music_owner_operations",
       "music_publication_operation_archive", "music_publication_operations", "music_reactivation_tokens", "music_request_quota",
       "music_schema_migrations", "packing_items", "page_contents", "participation_targets", "participations", "person_entity_details", "person_profile_matches", "person_suppression_actions",
@@ -218,6 +218,7 @@ describe("Music E2E transactional state restore", () => {
       "0089_phase1_participation",
       "0090_phase1_participant_invites",
       "0091_phase1_commitments",
+      "0092_phase1_guide_v3",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },
@@ -357,6 +358,10 @@ describe("Music E2E transactional state restore", () => {
       {"table":"participation_targets","name":"phase1_guard_pool","enabled":"O","type":23},
       {"table":"participations","name":"phase1_count_seat","enabled":"O","type":29},
       {"table":"resource_access","name":"phase1_protect_commitment_visibility","enabled":"O","type":19},
+      {"table":"guide_sections","name":"phase1_guide_section_entry_registry","enabled":"O","type":21},
+      {"table":"guide_entry_refs","name":"phase1_guide_entry_registry","enabled":"O","type":29},
+      {"table":"guide_entry_refs","name":"phase1_guard_guide_entry_ref","enabled":"O","type":31},
+      {"table":"guide_entry_refs","name":"phase1_redact_guide_entry_ref","enabled":"O","type":17},
       {"table":"experience_runs","name":"phase1_date_identity","enabled":"O","type":23},
       {"table":"experience_runs","name":"phase1_run_bounds","enabled":"O","type":17},
       {"table":"experience_sessions","name":"phase1_date_identity","enabled":"O","type":23},

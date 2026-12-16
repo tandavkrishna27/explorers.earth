@@ -156,7 +156,7 @@ export function sectionPlaces(blocks:GuideSectionBlocks):GuideDayPlace[]{
  return [...blocks.items.flatMap(item=>item.kind==='place'?[item.place]:[]),...blocks.activities.activities,...blocks.stay.accommodations];
 }
 
-async function syncSectionPhotos(db:PoolClient,sectionId:string,accountId:string,blocks:GuideSectionBlocks):Promise<void>{
+export async function syncSectionPhotos(db:PoolClient,sectionId:string,accountId:string,blocks:GuideSectionBlocks):Promise<void>{
  const ids=new Set<string>();
  for(const place of sectionPlaces(blocks))
   for(const photo of place.photos)ids.add(photo.mediaId);

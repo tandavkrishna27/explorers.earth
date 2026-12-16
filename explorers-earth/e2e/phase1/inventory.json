@@ -63,5 +63,6 @@
   {"id":"A08","stage":"M2","spec":"journeys-claims.spec.ts","variant":"claim and reauthenticate","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A09","stage":"M2","spec":"journeys-claims.spec.ts","variant":"conflict and cancellation","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"G02","stage":"M2","spec":"journeys-privacy.spec.ts","variant":"revocation across accounts","project":"chromium","fixture":"guest-other-owner"},
-  {"id":"G05","stage":"M2","spec":"evidence.spec.ts","variant":"profile appearance and category visibility","project":"chromium","fixture":"guest-other-owner"}
+  {"id":"G05","stage":"M2","spec":"evidence.spec.ts","variant":"profile appearance and category visibility","project":"chromium","fixture":"guest-other-owner"},
+  {"id":"T01","stage":"M5","spec":"journeys-guides.spec.ts","variant":"atomic Guide creation and day boundaries on a phone","project":"chromium","fixture":"owner"}
 ]

@@ -394,7 +394,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 92
+      "line": 93
     },
     {
       "method": "USE",
@@ -404,7 +404,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 94
+      "line": 95
     },
     {
       "method": "ALL",
@@ -414,7 +414,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 101
+      "line": 102
     },
     {
       "method": "ALL",
@@ -424,7 +424,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 102
+      "line": 103
     },
     {
       "method": "GET",
@@ -434,7 +434,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 107
+      "line": 108
     },
     {
       "method": "GET",
@@ -444,7 +444,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 110
+      "line": 111
     },
     {
       "method": "POST",
@@ -454,7 +454,7 @@
       "policy": "trusted-origin+signed-short-lived-recovery-intent",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 144
+      "line": 145
     },
     {
       "method": "GET",
@@ -464,7 +464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 162
+      "line": 163
     },
     {
       "method": "GET",
@@ -3185,6 +3185,26 @@
       "lifecycle": "request",
       "source": "tunes/server/routes/phase1Sharing.ts",
       "line": 94
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/guides",
+      "classification": "canonical-explorers-publisher",
+      "ownerSource": "verified-google-session",
+      "policy": "active-session+trusted-origin+explicit-intent+claim-check",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/planWriter.ts",
+      "line": 13
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/explorers/v1/collections/:id/guide/plan",
+      "classification": "canonical-explorers-publisher",
+      "ownerSource": "verified-google-session",
+      "policy": "active-session+trusted-origin+explicit-intent+claim-check",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/planWriter.ts",
+      "line": 17
     },
     {
       "method": "POST",

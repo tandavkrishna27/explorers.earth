@@ -5469,6 +5469,46 @@
     },
     {
       "method": "POST",
+      "path": "/api/explorers/v1/guides",
+      "source": "tunes/server/routes/planWriter.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/explorers/v1/collections/:id/guide/plan",
+      "source": "tunes/server/routes/planWriter.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "POST",
       "path": "/api/user/request-reactivation",
       "source": "tunes/server/routes/reactivationRoutes.ts",
       "decision": "public",

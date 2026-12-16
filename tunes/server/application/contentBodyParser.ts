@@ -23,7 +23,7 @@ export function contentBodyParser(authoring: readonly AuthoringRoute[] = []): Re
   return (req, res, next) => {
     const legacy = ["POST", "PATCH", "DELETE", "PUT"].includes(req.method)
       && /^\/api\/explorers\/v1\/(recommendations|collections)(?:\/|$)/.test(req.path);
-    const large = legacy || authoring.some(route => route.method === req.method && matches(route.path,req.path));
+    const large = legacy || (req.method==="POST"&&req.path==="/api/explorers/v1/guides") || authoring.some(route => route.method === req.method && matches(route.path,req.path));
     (large ? content : standard)(req, res, error => {
       if ((large || (req.method === "PATCH" && /^\/api\/explorers\/v1\/targets\/[^/]+\/access\/?$/i.test(req.path))) && error?.type === "entity.too.large") {
         const requestId = requestIdFor(req);

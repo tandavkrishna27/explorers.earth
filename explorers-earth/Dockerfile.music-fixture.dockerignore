@@ -94,6 +94,8 @@ explorers-earth/src/features/LandingPage/*
 explorers-earth/src/features/Movies/*
 !explorers-earth/src/features/navigation/
 explorers-earth/src/features/navigation/*
+!explorers-earth/src/features/Participation/
+explorers-earth/src/features/Participation/*
 !explorers-earth/src/features/People/
 explorers-earth/src/features/People/*
 !explorers-earth/src/features/Phase1/
@@ -659,6 +661,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Experiences/HostDates.tsx
 !explorers-earth/src/features/Experiences/HostEditor.tsx
 !explorers-earth/src/features/Experiences/HostPlan.tsx
+!explorers-earth/src/features/Experiences/HostedWork.tsx
 !explorers-earth/src/features/Experiences/PlanFields.tsx
 !explorers-earth/src/features/Experiences/Recommend.tsx
 !explorers-earth/src/features/Favorites/api/explorersAdapter.ts
@@ -860,6 +863,12 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Movies/types/index.ts
 !explorers-earth/src/features/Movies/utils/movieHelpers.ts
 !explorers-earth/src/features/Movies/utils/moviePoster.ts
+!explorers-earth/src/features/Participation/CommitmentControls.tsx
+!explorers-earth/src/features/Participation/NotificationBell.tsx
+!explorers-earth/src/features/Participation/ParticipationPanel.tsx
+!explorers-earth/src/features/Participation/Roster.tsx
+!explorers-earth/src/features/Participation/Timeline.tsx
+!explorers-earth/src/features/Participation/timelineNavigation.ts
 !explorers-earth/src/features/People/api/explorersAdapter.ts
 !explorers-earth/src/features/People/api/mutation.ts
 !explorers-earth/src/features/People/api/peopleClient.ts
@@ -1016,6 +1025,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/navigation/canonicalNavigationMapping.ts
 !explorers-earth/src/features/navigation/categoryNavigationApi.ts
 !explorers-earth/src/features/navigation/categoryNavigationPolicy.ts
+!explorers-earth/src/features/shared/ScheduledStart.tsx
 !explorers-earth/src/features/shared/addItem/AddItemPage.tsx
 !explorers-earth/src/features/shared/addItem/ItemSearch.tsx
 !explorers-earth/src/features/shared/addItem/LocationSearchField.tsx

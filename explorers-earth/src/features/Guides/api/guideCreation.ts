@@ -1,3 +1,5 @@
+import {request} from "../../Phase1/shareEntry";
+import {guideEmptySectionBlocks} from "../../../../../tunes/shared/explorersGuideContract";
 import {explorersApiClient} from '../../../lib/explorersApiClient';
 import {GuidesClient, type GuideSectionDraft} from './guidesClient';
 import {toCanonicalSectionBlocks} from './guidesViewModel';
@@ -70,11 +72,23 @@ export async function createGuide(input: NewGuide, signal?: AbortSignal): Promis
  return {collectionId: collection.id};
 }
 
-export type NewTrip = {title: string; days: number; startDate: string | null; tags: string[];
+export type NewTrip = {title: string; days: number; theme?:boolean; startDate: string | null; tags: string[];
  destination: {name: string; address: string | null; placeId: string | null; lat: number | null; lng: number | null} | null};
 
 /** GD-03: collection (draft, private) → details → N empty days, each against the previous revision. */
-export async function createTripGuide(input: NewTrip, signal?: AbortSignal): Promise<CreatedGuide> {
+export async function createTripGuide(input: NewTrip, signal?: AbortSignal, commandKey:string=key()): Promise<CreatedGuide> {
+ if(import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"){
+  if(!input.theme&&(!Number.isInteger(input.days)||input.days<1||input.days>60)) throw Error("Invalid Guide length");
+  const place=input.destination ? {...input.destination,rating:null,ratingsCount:null}
+    : {name:null,address:null,placeId:null,rating:null,ratingsCount:null,lat:null,lng:null};
+  return request("guides",{
+    title:input.title,description:null,
+    details:{guideType:input.theme?"collection":"itinerary",multiCity:false,numberOfDays:input.theme?null:input.days,estimatedBudget:null,
+      budgetCurrency:null,budgetType:null,budgetTier:null,startDate:input.startDate,bestTimeToVisit:[],
+      categories:[],tags:input.tags,tipsNotes:null,place,locationEntityId:null},
+    sections:Array.from({length:input.theme?0:input.days},()=>({title:"",description:null,blocks:guideEmptySectionBlocks})),
+  },undefined,"POST",commandKey);
+ }
  const collection = await explorersApiClient.createMyCollection({category: 'guides', title: input.title, slug: guideSlug(input.title)} as never, key(), signal);
  let observation = await GuidesClient.observeWholeGuide(collection.id, signal);
  observation = await GuidesClient.writeDetails(GuidesClient.prepareIntent(observation), {

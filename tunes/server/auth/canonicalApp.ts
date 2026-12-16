@@ -1,3 +1,4 @@
+import {setupPlanWriter} from "../routes/planWriter";
 import {setupTimeline} from "../routes/timeline";
 import {setupCommitments} from "../routes/commitments";
 import {setupParticipation} from "../routes/participation";
@@ -69,7 +70,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { logisticsKeys?:import('../application/phase1/runs').LogisticsKeys; hosting?:boolean; participation?:boolean; saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { logisticsKeys?:import('../application/phase1/runs').LogisticsKeys; hosting?:boolean; participation?:boolean; guidePlanWriter?:boolean; saved?:boolean; connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -183,6 +184,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   });
 
   const participationEnabled=hostingEnabled&&options.participation===true;
+  setupPlanWriter(app,pool,auth,config,options.accessRehearsal===true&&options.guidePlanWriter===true);
   setupTimeline(app,pool,auth,participationEnabled,options.sharing);
   setupCommitments(app,pool,auth,config,participationEnabled,options.logisticsKeys);
   setupParticipation(app,pool,auth,config,participationEnabled,options.logisticsKeys);

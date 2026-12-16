@@ -19,6 +19,8 @@ export function attendanceSuite(){
   const post=(path:string,actor:Login,key:string=randomUUID())=>request(server.app).post(base+path)
     .set("Cookie",actor.cookie).set("Origin",config.baseURL).set("Idempotency-Key",key);
 
+  const patch=(path:string,actor:Login)=>request(server.app).patch(base+path)
+    .set("Cookie",actor.cookie).set("Origin",config.baseURL).set("Idempotency-Key",randomUUID());
   const login=()=>createOwnerFixture(db.owner,server,config.secret,"attendee");
   const viewerLogin=async():Promise<Login>=>{
     const userId=randomUUID();
@@ -38,7 +40,7 @@ export function attendanceSuite(){
     await db.owner.query("UPDATE phase1_subject_state SET mode='mirror'");
     await db.owner.query("UPDATE phase1_subject_state SET mode='enforce'");
     server=createCanonicalApp(db.runtime,config,{accessRehearsal:true,experienceCatalog:true,hosting:true,
-      participation:true,sharing,logisticsKeys:{version:1,keys:new Map([[1,randomBytes(32)]])}});
+      participation:true,guidePlanWriter:true,sharing,logisticsKeys:{version:1,keys:new Map([[1,randomBytes(32)]])}});
     host=await login(); a=await login(); b=await login(); c=await login();
     await db.owner.query("UPDATE auth_user SET email_verified=true");
     await db.owner.query("UPDATE creator_accounts SET display_name='Alex' WHERE id IN ($1,$2,$3)",[a.accountId,b.accountId,c.accountId]);
@@ -86,6 +88,6 @@ export function attendanceSuite(){
       const accept=(key?:string)=>post("invitations/"+id+"/decision",actor,key).send({action:"accept",token,...versions});
       return {id,accept,token};
     };
-    return {app:server.app,viewerLogin,offeringId,host,a,b,c,sql,targetId,decide,logistics,subject,confirmed,invite,setMode,post,get,versions,sharing,db,login};
+    return {app:server.app,viewerLogin,offeringId,host,a,b,c,sql,targetId,decide,logistics,subject,confirmed,invite,setMode,post,patch,get,versions,sharing,db,login};
   };
 }

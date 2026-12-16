@@ -1,0 +1,190 @@
+import type {Pool,PoolClient} from "pg";
+import type {z} from "zod";
+import type {createPlan,updatePlan} from "../../../shared/phase1/planWriter";
+import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
+import {attachGuideCover,countGuideSections,createGuideSection,syncSectionPhotos,updateGuideSection,writeGuideDetails} from "../../repositories/guideRepository";
+import {RecommendationFailure} from "../../repositories/explorersRecommendationRepository";
+import {authorize} from "./access";
+import {readHosted} from "../../publicProfile/publicHostingProjection";
+import {CommandError,commandDigest,runCommand,type CommandActor,type CommandTx} from "./command";
+
+type Create=z.output<typeof createPlan>;
+type Update=z.output<typeof updatePlan>;
+type Change=Update["changes"][number];
+
+const phase1GuideScope="a47a7a69-efe1-4c7f-a11f-ffa72fa15130";
+
+async function guideAccount(db:Pick<Pool,"query">,actor:CommandActor,collectionId?:string){
+  const {rows:[owner]}=await db.query<{account_id:string}>("SELECT b.account_id "+
+    "FROM initial_account_bindings b JOIN creator_accounts a ON a.id=b.account_id AND a.status='active' "+
+    "JOIN account_memberships m ON m.account_id=b.account_id AND m.user_id=b.user_id AND m.role='owner' "+
+    "WHERE b.user_id=$1 AND ($2::uuid IS NULL OR EXISTS(SELECT FROM collections c WHERE c.id=$2 "+
+    "AND c.account_id=b.account_id AND c.category='guides' AND c.archived_at IS NULL))",[actor.userId,collectionId??null]);
+  if(!owner) throw new CommandError("NOT_FOUND");
+  return owner.account_id;
+}
+
+async function legacyRevision(db:PoolClient,accountId:string){
+  const {rows:[row]}=await db.query(
+    "SELECT coalesce((SELECT revision FROM account_category_content_state WHERE account_id=$1 AND category='guides'),0)::float8 revision",
+    [accountId]);
+  return row.revision as number;
+}
+
+async function collectionRevision(db:PoolClient,accountId:string,collectionId:string){
+  const {rows:[row]}=await db.query(
+    "SELECT revision::float8 FROM collections WHERE id=$1 AND account_id=$2 AND category='guides' AND archived_at IS NULL FOR UPDATE",
+    [collectionId,accountId]);
+  if(!row) throw new CommandError("NOT_FOUND");
+  return row.revision as number;
+}
+
+function translate(error:unknown):never{
+  if(error instanceof RecommendationFailure){
+    const status=error.status;
+    if(status===409) throw new CommandError("CONFLICT");
+    if(status===404) throw new CommandError("NOT_FOUND");
+    throw new CommandError("INVALID_INPUT");
+  }
+  const code=(error as {code?:string}).code;
+  if(code==="23505") throw new CommandError("CONFLICT");
+  if(code==="23514"||code==="23503") throw new CommandError("INVALID_INPUT");
+  throw error;
+}
+
+type Section=Create["sections"][number];
+
+async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,section:Section,existingId?:string){
+  const {client}=tx;
+  if(section.blocks.version===GUIDE_SECTION_BLOCK_VERSION){
+    const revision=await legacyRevision(client,accountId);
+    if(existingId){
+      await updateGuideSection(client,collectionId,accountId,revision,existingId,{...section,blocks:section.blocks});
+      return existingId;
+    }
+    return createGuideSection(client,collectionId,accountId,revision,{...section,blocks:section.blocks});
+  }
+  const blocks=structuredClone(section.blocks);
+  if(await countGuideSections(client,collectionId,accountId)>=GUIDE_SECTION_LIMIT&&!existingId)
+    throw new CommandError("INVALID_INPUT");
+  const current=existingId?await client.query(
+    "SELECT local_id,target_id,target_key,source_required FROM guide_entry_refs WHERE section_id=$1 FOR UPDATE",[existingId]):null;
+  const prior=new Map(current?.rows.map(row=>[row.local_id,row]));
+  const selected=[];
+  for(const entry of blocks.items){
+    if(!("targetId" in entry)) continue;
+    const saved=prior.get(entry.localId);
+    if(saved&&saved.target_key!==entry.targetId) throw new CommandError("INVALID_INPUT");
+    if(saved&&(!saved.target_id||saved.source_required)) {
+      // Keep the tombstone or source binding and reject attempts to substitute a live snapshot.
+      const {rows:[row]}=await client.query("SELECT blocks FROM guide_sections WHERE id=$1",[existingId]);
+      const oldEntry=row?.blocks.items.find((item:{localId:string})=>item.localId===entry.localId);
+      if(!oldEntry||!commandDigest(oldEntry,{}).equals(commandDigest(entry,{})))
+        throw new CommandError("FORBIDDEN");
+      selected.push({id:entry.localId,targetId:entry.targetId});
+      continue;
+    }
+    let title:string|undefined;
+    if(entry.kind==="list"){
+      if(!(await authorize(client,actor,entry.targetId,"read")).allowed) throw new CommandError("NOT_FOUND");
+      const {rows:[row]}=await client.query(
+        "SELECT title FROM collections WHERE id=(public.phase1_policy('target',$1,$2,$3,NULL)->>'parentId')::uuid",
+        [entry.targetId,actor.userId,actor.sessionId]);
+      title=row?.title;
+    }else if(entry.kind==="experience"){
+      title=(await readHosted(client,entry.targetId))?.title;
+    }else {
+      const {rows:[row]}=await client.query("SELECT public.phase1_guide_catalog_title($1) AS title",[entry.targetId]);
+      title=row?.title;
+    }
+    if(!title) throw new CommandError("NOT_FOUND");
+    entry.snapshot={title};
+    selected.push({id:entry.localId,targetId:entry.targetId});
+  }
+  if(!guideReadableBlocksSchema.safeParse(blocks).success) throw new CommandError("INVALID_INPUT");
+  const id=existingId??(await client.query(
+    "INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,description,blocks) "+
+    "SELECT $1,$2,coalesce(max(display_order)+1,0),$3,$4,$5,$6 FROM guide_sections WHERE collection_id=$1 RETURNING id",
+    [collectionId,accountId,blocks.version,section.title,section.description,blocks])).rows[0].id as string;
+  if(existingId){
+    const updated=await client.query("UPDATE guide_sections SET block_version=$4,title=$5,description=$6,blocks=$7,updated_at=now() "+
+      "WHERE id=$1 AND collection_id=$2 AND account_id=$3",[id,collectionId,accountId,blocks.version,section.title,section.description,blocks]);
+    if(!updated.rowCount) throw new CommandError("NOT_FOUND");
+    await client.query("DELETE FROM guide_entry_refs WHERE section_id=$1 AND NOT(local_id=ANY($2::text[]))",[id,selected.map(e=>e.id)]);
+  }
+  for(const entry of selected){
+    if(!prior.has(entry.id)){
+      await client.query("INSERT INTO guide_entry_refs(section_id,local_id,target_id) VALUES($1,$2,$3)",[id,entry.id,entry.targetId]);
+    }
+  }
+  await syncSectionPhotos(client,id,accountId,{...blocks,version:GUIDE_SECTION_BLOCK_VERSION,items:blocks.items.flatMap(item=>"targetId" in item?[]:[item])});
+  return id;
+}
+
+export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,requestId:string){
+  const accountId=await guideAccount(pool,actor);
+  try {
+    return await runCommand({
+      actor,pool,requestId,payload:input,scopeId:phase1GuideScope,operation:"guide.create",
+      expectedVersions:{},
+      async authorize(client){if(await guideAccount(client,actor)!==accountId)throw new CommandError("NOT_FOUND");},
+      async readResult({client},receipt){
+        const collectionRevisionNow=await collectionRevision(client,accountId,receipt.resultRef);
+        if(collectionRevisionNow!==receipt.revision) throw new CommandError("CONFLICT");
+        const {rows}=await client.query("SELECT id FROM guide_sections WHERE collection_id=$1 ORDER BY display_order,id",[receipt.resultRef]);
+        return {collectionId:receipt.resultRef,collectionRevision:receipt.revision,affectedSectionIds:rows.map(row=>row.id as string)};
+      },
+    },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
+      const collectionId=tx.actionId;
+      const stem=input.title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,150).replace(/-$/,"")||"guide";
+      await tx.client.query("INSERT INTO collections(id,account_id,category,title,description,slug,display_order) "+
+        "SELECT $1,$2,'guides',$3,$4,$5,coalesce(max(display_order)+1,0) FROM collections WHERE account_id=$2 AND category='guides'",
+        [collectionId,accountId,input.title,input.description,stem+"-"+collectionId.slice(0,12)]);
+      const details={...input.details,numberOfDays:input.details.guideType==="itinerary"?input.sections.length:input.details.numberOfDays};
+      if(details.guideType==="itinerary"&&(input.sections.length<1||input.sections.length>60)) throw new CommandError("INVALID_INPUT");
+      await writeGuideDetails(tx.client,collectionId,accountId,await legacyRevision(tx.client,accountId),details);
+      for(const section of input.sections){
+        await storeSection(tx,actor,accountId,collectionId,section);
+      }
+      if(input.coverMediaId) await attachGuideCover(tx.client,collectionId,accountId,await legacyRevision(tx.client,accountId),input.coverMediaId);
+      return {resultRef:collectionId,revision:await collectionRevision(tx.client,accountId,collectionId)};
+    });
+  }catch(error){return translate(error);}
+}
+
+export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,expected:number,legacyExpected:number,changes:Change[]){
+  const {client}=tx;
+  if(await collectionRevision(client,accountId,collectionId)!==expected||await legacyRevision(client,accountId)!==legacyExpected)
+    throw new CommandError("CONFLICT");
+  for(const change of changes){
+    if(change.type==="title"){
+      await client.query("UPDATE collections SET title=$2,description=$3 WHERE id=$1",[collectionId,change.title,change.description]);
+    }else{
+      const {section,sectionId}=change;
+      await storeSection(tx,actor,accountId,collectionId,section,sectionId);
+    }
+  }
+  const {rows:[result]}=await client.query("UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1 RETURNING revision::float8",[collectionId]);
+  return result.revision as number;
+}
+
+export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:string,input:Update,requestId:string){
+  const accountId=await guideAccount(pool,actor,collectionId);
+  const affectedSectionIds=[...new Set(input.changes.flatMap(change=>change.type==="section"?[change.sectionId]:[]))];
+  try {
+    return await runCommand({
+      actor,pool,requestId,scopeId:collectionId,operation:"guide.plan.edit",payload:input,
+      expectedVersions:{collection:input.expectedRevision},
+      async authorize(client){
+        if(await guideAccount(client,actor,collectionId)!==accountId) throw new CommandError("NOT_FOUND");
+      },
+      async readResult({client},receipt){
+        if(await collectionRevision(client,accountId,collectionId)!==receipt.revision) throw new CommandError("CONFLICT");
+        return {collectionId,collectionRevision:receipt.revision,affectedSectionIds};
+      }
+    },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
+      const revision=await writePlan(tx,actor,accountId,collectionId,input.expectedRevision,input.expectedLegacyRevision,input.changes);
+      return {resultRef:collectionId,revision};
+    });
+  }catch(error){return translate(error);}
+}

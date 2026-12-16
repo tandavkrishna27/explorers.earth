@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {useNavigate, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
@@ -22,14 +22,20 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
  const [tags, setTags] = useState<string[]>([]);
  const [saving, setSaving] = useState(false);
  const [error, setError] = useState<string | null>(null);
+ const attempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
+ const [theme,setTheme]=useState(false);
+ const writerEnabled=import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true";
  const dayCount = Number(days);
- const valid = title.trim().length > 0 && title.trim().length <= 200 && Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 60;
+ const valid = title.trim().length > 0 && title.trim().length <= 200 && (theme||(Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 60));
  const submit = async () => {
   setSaving(true); setError(null);
   try {
    const place = destination.trim();
-   const {collectionId} = await createTripGuide({title: title.trim(), days: dayCount, startDate: startDate || null, tags,
-    destination: place ? {name: place, address: null, placeId: null, lat: null, lng: null} : null}, undefined);
+   const payload={title:title.trim(),days:dayCount,theme,startDate:theme?null:startDate||null,tags,
+    destination:place?{name:place,address:null,placeId:null,lat:null,lng:null}:null};
+   const fingerprint=JSON.stringify(payload);
+   if(attempt.current?.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
+   const {collectionId}=await createTripGuide(payload,undefined,attempt.current.key);
    onOpenChange(false);
    navigate(`/recommendations/guides/${collectionId}`, {state: {from: location}});
   } catch {
@@ -44,20 +50,20 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
     <h2 id="new-guide-title" className="text-lg font-semibold">{t('dashboard.wp9.newGuide', {defaultValue: 'New guide'})}</h2>
     <fieldset className="mt-3 flex gap-2">
      <legend className="sr-only">{t('dashboard.wp9.template', {defaultValue: 'Template'})}</legend>
-     <label className="flex items-center gap-2"><input type="radio" name="template" defaultChecked /> {t('dashboard.wp9.trip', {defaultValue: 'Trip'})}</label>
-     <label className="flex items-center gap-2 text-gray-400"><input type="radio" name="template" disabled /> {t('dashboard.wp9.topicLater', {defaultValue: 'Topic guide (Later)'})}</label>
+     <label className="flex items-center gap-2"><input type="radio" name="template" checked={!theme} onChange={()=>setTheme(false)} /> {t('guides.itinerary','Itinerary')}</label>
+     <label className="flex items-center gap-2"><input type="radio" name="template" disabled={!writerEnabled} checked={theme} onChange={()=>setTheme(true)} /> {t('guides.theme','Theme')}</label>
     </fieldset>
     <label className="mt-3 block text-sm">{t('dashboard.wp9.title', {defaultValue: 'Title'})}
      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className="mt-1 w-full rounded border px-3 py-2" /></label>
     {/* WP6 PlaceSearchField does not exist yet: Destination is plain text written to NewTrip.destination.name. */}
     <label className="mt-3 block text-sm">{t('dashboard.wp9.destination', {defaultValue: 'Destination (optional)'})}
      <input value={destination} onChange={(e) => setDestination(e.target.value)} maxLength={200} className="mt-1 w-full rounded border px-3 py-2" /></label>
-    <div className="mt-3 grid grid-cols-2 gap-3">
+    {!theme&&<div className="mt-3 grid grid-cols-2 gap-3">
      <label className="block text-sm">{t('dashboard.wp9.daysLabel', {defaultValue: 'Days'})}
       <input type="number" min={1} max={60} value={days} onChange={(e) => setDays(e.target.value)} className="mt-1 w-full rounded border px-3 py-2" /></label>
      <label className="block text-sm">{t('dashboard.wp9.startDate', {defaultValue: 'Start date (optional)'})}
       <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="mt-1 w-full rounded border px-3 py-2" /></label>
-    </div>
+    </div>}
     <label className="mt-3 block text-sm">{t('dashboard.wp9.tags', {defaultValue: 'Tags (optional)'})}
      <input value={tagDraft} onChange={(e) => setTagDraft(e.target.value)}
       onKeyDown={(e) => {if (e.key === 'Enter' && tagDraft.trim()) {e.preventDefault(); setTags((v) => [...new Set([...v, tagDraft.trim()])].slice(0, 50)); setTagDraft('');}}}
