@@ -660,7 +660,7 @@ describe("role bootstrap", () => {
   });
 
   const adminRoles = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
-  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0094_super_admin_live_support_associations" };
+  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0095_super_admin_support_history" };
   const privateGlobals = [globals, ...adminRoles.map(role =>
     `CREATE ROLE ${role};\nALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;`)].join("\n");
 
@@ -947,7 +947,7 @@ import { adminTables, expectedAdminFingerprint } from "../../../deployment/admin
 import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-drill";
 
 describe("private backup evidence", () => {
-  const marker = "0094_super_admin_live_support_associations";
+  const marker = "0095_super_admin_support_history";
   const makePrivate = () => ({
     ...manifest(), migrationMarker: marker, roles: [...PERMITTED_RESTORE_ROLES],
     privateSchema: {
@@ -1049,7 +1049,7 @@ describe("private backup evidence", () => {
     expect(evaluateGate({ ...input, receipt: makeReceipt(makeProof()) })).toEqual({ exitCode: 1, code: "DRILL_MARKER_MISMATCH" });
   });
 
-  it("preserves 0074 backup evidence but requires a fresh private proof through 0094 for an upgrade", () => {
+  it("preserves 0074 backup evidence but requires a fresh private proof through 0095 for an upgrade", () => {
     const prior = "0074_super_admin_metrics";
     const priorChecksum = "efd6f306d366aa85466aa0b6d575d87d9dca7ab85ce7cf9e0841340231da9d27";
     const source = makePrivate();

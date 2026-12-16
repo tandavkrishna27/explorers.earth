@@ -162,4 +162,120 @@ describe("E1b live support conversation references", () => {
       }
     });
   });
+
+  it("resumes bounded historical message backfill without crossing ticket or audience boundaries", async () => {
+    const {db,command,ctx,reader,guest:runtime} = state();
+    await withRequester(db,async (support,requester)=>{
+      const email = "historical-support@example.invalid";
+      const user = await signIn(db,"historical-support-user",email);
+      const associated = await openTicket(db,support,user,"Retained associated request");
+      const unassociated = await openTicket(db,support,user,"Retained unassociated request");
+      const guest = await openTicket(db,support,{guest:randomBytes(32).toString("base64url")},"Retained guest request",{email});
+      const desk = createInbox(command,keys);
+      await desk.update(ctx(),associated.id,{
+        version:"1",operation:"note",body:"Historical founder note",key:randomUUID(),
+      });
+      await desk.update(ctx(),associated.id,{
+        version:"2",operation:"reply",body:"Historical public reply",key:randomUUID(),
+      });
+      const liveRefs = await referencedMessages(db,associated.id);
+      expect(liveRefs).toMatchObject([
+        {sender:"requester",audience:"requester",sequence:1,lanes:["founder","requester"]},
+        {sender:"founder",audience:"internal",sequence:null,lanes:["founder"]},
+        {sender:"founder",audience:"requester",sequence:2,lanes:["founder","requester"]},
+      ]);
+      const [opening,note,reply] = liveRefs;
+
+      // This disposable database retains the original contacts and messages.
+      // Remove only generated data, including one association for the
+      // authenticated ticket that the independent ticket backfill has yet to reach.
+      await db.query(`DELETE FROM ops.support_conversation_message_refs
+        WHERE ticket_id=$1 AND (message_id<>$2 OR lane<>'requester')`,[associated.id,reply.id]);
+      expect((await db.query("DELETE FROM ops.support_conversation_tickets WHERE ticket_id=$1",[unassociated.id])).rowCount)
+        .toBe(1);
+      expect(await referencedMessages(db,associated.id)).toEqual([{...reply,lanes:["requester"]}]);
+      expect((await memberships(db)).map(row=>row.ticket_id)).toEqual([associated.id]);
+      expect((await support.readThread(user,unassociated.intent,unassociated.reference)).messages)
+        .toMatchObject([{sequence:1,body:"Retained unassociated request opening"}]);
+
+      type Slice = {outcome:"referenced"|"idle"|"busy"|"end";scanned:number;referenced:number;scan_through:string|null};
+      async function step(connection: pg.Pool | pg.PoolClient, cursor: string|null = null) {
+        const {rows:[slice]} = await connection.query<Slice>(
+          "SELECT * FROM ops.backfill_support_conversation_messages($1::uuid,1)",[cursor],
+        );
+        return slice;
+      }
+      const sourceIds = (await db.query<{id:string}>("SELECT id FROM ops.ticket_messages ORDER BY id")).rows.map(row=>row.id);
+      expect(sourceIds).toHaveLength(5);
+      async function finishSweep(cursor: string|null = null) {
+        const batches: Slice[] = [];
+        for (let n=0;n<=sourceIds.length;n++) {
+          const batch = await step(db,cursor);
+          if (batch.outcome==="end") {
+            expect(batch).toEqual({outcome:"end",scanned:0,referenced:0,scan_through:null});
+            return batches;
+          }
+          expect(batch.scanned).toBe(1);
+          expect(batch.scan_through).toEqual(expect.any(String));
+          expect(batch.scan_through).not.toBe(cursor);
+          cursor = batch.scan_through;
+          batches.push(batch);
+        }
+        throw new Error("Support message backfill did not finish its bounded sweep");
+      }
+      const expectedSlice = (id: string, referenced: number) => ({
+        outcome:referenced ? "referenced" : "idle",scanned:1,referenced,scan_through:id,
+      });
+      const whileLocked = sourceIds.map(id=>expectedSlice(id,id===note.id || id===reply.id ? 1 : 0));
+
+      const lock = await db.connect();
+      try {
+        await lock.query("BEGIN");
+        await lock.query("SELECT id FROM ops.ticket_messages WHERE id=$1 FOR UPDATE",[opening.id]);
+        const worker = await db.connect();
+        const contender = await db.connect();
+        let first: Slice;
+        try {
+          await worker.query("BEGIN");
+          await contender.query("BEGIN");
+          await worker.query("SET LOCAL statement_timeout='5s'");
+          await contender.query("SET LOCAL statement_timeout='5s'");
+          first = await step(worker);
+          expect(first).toEqual(whileLocked[0]);
+          expect(await step(contender,first.scan_through)).toEqual({
+            outcome:"busy",scanned:0,referenced:0,scan_through:first.scan_through,
+          });
+          await contender.query("COMMIT");
+          await worker.query("COMMIT");
+        } finally {
+          await Promise.allSettled([contender.query("ROLLBACK"),worker.query("ROLLBACK")]);
+          contender.release();
+          worker.release();
+        }
+        expect(await finishSweep(first.scan_through)).toEqual(whileLocked.slice(1));
+        expect(await referencedMessages(db,associated.id)).toEqual([note,reply]);
+      } finally {
+        await lock.query("ROLLBACK");
+        lock.release();
+      }
+
+      expect(await finishSweep()).toEqual(sourceIds.map(id=>expectedSlice(id,id===opening.id ? 2 : 0)));
+      expect(await referencedMessages(db,associated.id)).toEqual(liveRefs);
+      expect(await finishSweep()).toEqual(sourceIds.map(id=>expectedSlice(id,0)));
+      expect(await referencedMessages(db,associated.id)).toEqual(liveRefs);
+      expect(await referencedMessages(db,guest.id)).toEqual([]);
+      expect(await referencedMessages(db,unassociated.id)).toEqual([]);
+      expect((await memberships(db)).map(row=>row.ticket_id)).toEqual([associated.id]);
+
+      expect((await support.readThread(user,associated.intent,associated.reference)).messages.map(message=>message.body))
+        .toEqual(["Retained associated request opening","Historical public reply"]);
+      await expect(support.readThread(user,associated.intent,guest.reference)).rejects.toMatchObject({status:404});
+      await expect(db.query("SELECT * FROM ops.backfill_support_conversation_messages(NULL,101)"))
+        .rejects.toMatchObject({code:"22023"});
+      for (const login of [reader,command,requester,runtime]) {
+        await expect(step(login)).rejects.toMatchObject({code:"42501"});
+        await expect(login.query("SELECT * FROM ops.support_conversation_message_refs")).rejects.toMatchObject({code:"42501"});
+      }
+    });
+  });
 });

@@ -123,7 +123,8 @@
     "0091_super_admin_daily_growth",
     "0092_super_admin_support_conversations",
     "0093_super_admin_growth_series",
-    "0094_super_admin_live_support_associations"
+    "0094_super_admin_live_support_associations",
+    "0095_super_admin_support_history"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",
