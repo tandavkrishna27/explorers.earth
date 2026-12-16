@@ -441,6 +441,7 @@ export const guideAggregateDtoSchema=z.object({
 
 export const guidePlanSectionSchema=guideSectionDtoSchema.extend({blocks:guideReadableBlocksSchema});
 export const guidePlanPageSchema=z.object({
+ publication:z.object({dayCount:z.number().int().nonnegative(),stopCount:z.number().int().nonnegative(),canPublish:z.boolean(),reason:z.literal("MAPPED_STOP_REQUIRED").nullable()}).strict().optional(),
  collectionId:z.string().uuid(),collectionRevision:revision,legacyRevision:z.number().int().nonnegative().safe(),
  details:guideCollectionDetailsSchema,coverMediaId:z.string().uuid().nullable(),
  sections:z.array(guidePlanSectionSchema).max(GUIDE_SECTION_PAGE_LIMIT),

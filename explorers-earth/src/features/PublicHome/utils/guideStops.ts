@@ -1,6 +1,6 @@
 import {parseTimeline} from '../../Guides/utils/guideDataParser';
 
-type Section = {Sequence?: unknown; Timeline?: unknown};
+type Section = {Sequence?: unknown; Timeline?: unknown; Plan_Items?: unknown};
 type Point = {lat: number; lng: number};
 
 export function guidePoint(geometry: unknown): Point | null {
@@ -21,9 +21,17 @@ export function guidePoint(geometry: unknown): Point | null {
 export function guideStops(sections: readonly Section[] = []) {
  const stops: Array<Point & {day: number; id: string; place: Record<string, any>}> = [];
  const days = sections.map(section => ({section, day: Number(section?.Sequence)}))
-  .filter(({section, day}) => section?.Timeline && Number.isInteger(day) && day > 0)
+  .filter(({section, day}) => (section?.Timeline || Array.isArray(section?.Plan_Items)) && Number.isInteger(day) && day > 0)
   .sort((a, b) => a.day - b.day);
  for (const {section, day} of days) {
+  if(Array.isArray(section.Plan_Items)){
+   for(const item of section.Plan_Items){
+    if(item?.kind!=="place"||typeof item.localId!=="string") continue;
+    const point=guidePoint(item.place?.geometry);
+    if(point) stops.push({day,id:item.localId,...point,place:item.place});
+   }
+   continue;
+  }
   const timeline = parseTimeline(section.Timeline as Parameters<typeof parseTimeline>[0]);
   for (const slot of ['morning', 'afternoon', 'evening'] as const) {
    const visits = timeline[slot];

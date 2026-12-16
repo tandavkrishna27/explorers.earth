@@ -1,3 +1,4 @@
+import {guidePublication} from "../application/phase1/guidePublication";
 import {appendCollectionMember,compactCollection} from "./collectionPositions";
 import {applyParentConnections,type ConnectionActor} from "../application/phase1/connectionParent";
 import type {ConnectionEdits} from "../../shared/phase1/connections";
@@ -604,6 +605,12 @@ export class ExplorersRecommendationRepository {
       if((input.visibility!==undefined||input.publicationState!==undefined) &&
          !(await db.query("SELECT public.phase1_legacy_edit('collection',$1) AS allowed",[id])).rows[0].allowed)
         throw new RecommendationFailure(409,'Review access before changing visibility');
+      const publishingGuide=locked.category==='guides' &&
+        (input.visibility!==undefined||input.publicationState!==undefined) &&
+        (input.visibility??locked.visibility)==='public' &&
+        (input.publicationState??locked.publication_state)==='published';
+      if(publishingGuide&&!(await guidePublication(db,id)).canPublish)
+        throw new RecommendationFailure(422,'Add at least one mapped stop before publishing this itinerary.','MAPPED_STOP_REQUIRED');
       if(locked.category!=='places'&&input.placeLocation!==undefined)throw new RecommendationFailure(422,'Category context mismatch');
       // LP-09. Renaming keeps the old URL working: the old slug becomes a redirect to this
       // list. Taking a slug that is another live list's redirect is a conflict; taking a

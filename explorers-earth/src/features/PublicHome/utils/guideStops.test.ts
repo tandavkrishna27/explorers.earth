@@ -34,3 +34,13 @@ describe('UAT-001 Guide map geometry', () => {
    .toMatchObject([{day: 2, id: 'x', lat: 0, lng: 3}]);
  });
 });
+
+it("uses the ordered v3 projection and keeps each visit to the same place",()=>{
+ const place={placeId:"a-cafe",geometry:{location:{lat:1,lng:0}}};
+ const result=guideStops([{Sequence:1,Timeline:{morning:[]},Plan_Items:[
+  {kind:"note",localId:"note",text:"Travel safely"},
+  {kind:"place",localId:"late",timeLabel:"18:00",place},
+  {kind:"place",localId:"early",timeLabel:"06:15",place},
+ ]}]);
+ expect(result.map(stop=>[stop.id,stop.lng])).toEqual([["late",0],["early",0]]);
+});

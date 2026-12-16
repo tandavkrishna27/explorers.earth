@@ -1,7 +1,7 @@
 import { getBaseUrl } from "./getCurrentDomain";
 import { appendUtmParams, createUtmParams } from "./urlHelpers";
 
-export type ListQrCategory = "apps" | "products" | "people" | "movies" | "books" | "games" | "places";
+export type ListQrCategory = "apps" | "products" | "people" | "movies" | "books" | "games" | "places" | "guides";
 
 /**
  * Public URL of a curated list. The origin is resolved when called (never at module load),

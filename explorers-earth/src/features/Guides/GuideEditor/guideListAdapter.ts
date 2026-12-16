@@ -31,7 +31,7 @@ export function guideListAdapter(input: {guide: GuideRow; list: CollectionObserv
   list: {
    id: guide.documentId, title: guide.Title, description: guide.Description ?? null, slug, coverUrl: null,
    status: guide.Visibility ? 'public' : 'draft', itemCount: stopCount,
-   publicUrl: buildListPublicUrl(username, 'guides' as never, slug),
+   publicUrl: buildListPublicUrl(username, 'guides', slug),
   },
   items: [],
   addPath: `/recommendations/guides/${guide.documentId}`,

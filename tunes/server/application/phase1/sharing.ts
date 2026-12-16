@@ -32,7 +32,14 @@ export async function exchange(pool:Pool,keys:SharingKeys,id:string,token:string
 export async function sharedView(pool:Pool,id:string,actor:CommandActor|null,proof?:string){
   const {rows:[row]}=await pool.query<SharedView>(`WITH scope AS MATERIALIZED (
     SELECT public.phase1_policy('target',$1,$2,$3,$4) p
-  ) SELECT c.title,c.category,CASE WHEN (p->>'viewer')::boolean THEN public.phase1_share('mine',$2,$3,$1,'{}') ELSE '[]'::jsonb END grants,coalesce((
+  ) SELECT c.title,c.category,CASE WHEN (p->>'viewer')::boolean THEN public.phase1_share('mine',$2,$3,$1,'{}') ELSE '[]'::jsonb END grants,CASE WHEN c.category='guides' THEN coalesce((
+    SELECT jsonb_agg(jsonb_build_object('id',d.id,'title',coalesce(nullif(d.title,''),'Day '||(d.display_order+1))) ORDER BY d.display_order)
+    FROM (
+      SELECT gs.id,gs.title,gs.display_order FROM public.guide_sections gs
+      WHERE gs.collection_id=c.id AND gs.account_id=c.account_id AND gs.archived_at IS NULL
+      ORDER BY gs.display_order,gs.id LIMIT 50
+    ) d
+  ),'[]'::jsonb) ELSE coalesce((
     SELECT jsonb_agg(jsonb_build_object('id',r.id,'title',e.title) ORDER BY i.display_order)
     FROM public.collection_items i JOIN public.recommendations r ON r.id=i.recommendation_id
       AND r.account_id=c.account_id AND r.category=c.category
@@ -40,7 +47,7 @@ export async function sharedView(pool:Pool,id:string,actor:CommandActor|null,pro
     WHERE i.collection_id=c.id AND r.archived_at IS NULL AND NOT r.is_sample
       AND r.publication_state='published' AND public.phase1_public('recommendation',r.id)
       AND public.phase1_public('entity',e.id)
-  ),'[]'::jsonb) items FROM scope JOIN public.collections c ON c.id=(p->>'parentId')::uuid
+  ),'[]'::jsonb) END items FROM scope JOIN public.collections c ON c.id=(p->>'parentId')::uuid
   WHERE p->>'kind'='collection' AND ((p->>'published')::boolean OR (p->>'editor')::boolean) AND
     (CASE WHEN $4::bytea IS NOT NULL THEN (p->>'linked')::boolean
       ELSE (p->>'viewer')::boolean OR (p->>'owner')::boolean END)`,

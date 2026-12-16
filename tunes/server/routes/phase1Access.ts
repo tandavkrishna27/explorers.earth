@@ -1,3 +1,4 @@
+import {guidePublication} from "../application/phase1/guidePublication";
 import {compactCollection} from "../repositories/collectionPositions";
 import { randomUUID } from "node:crypto";
 import type { Express } from "express";
@@ -60,9 +61,13 @@ async function restricted(client:PoolClient, actor:CommandActor, list:Policy) {
   return rows;
 }
 
-async function change(tx:CommandTx,actor:CommandActor,prior:Pick<Policy,"targetId"|"audience"|"published">,
+async function change(tx:CommandTx,actor:CommandActor,prior:Pick<Policy,"targetId"|"audience"|"published">&Partial<Pick<Policy,"kind"|"category"|"parentId">>,
   expected:number,audience:Audience,published:boolean) {
   const {client} = tx;
+  if(prior.kind==="collection"&&prior.category==="guides"&&prior.parentId&&published&&(audience==="public"||audience==="link")){
+    await client.query("SELECT id FROM collections WHERE id=$1 FOR UPDATE",[prior.parentId]);
+    if(!(await guidePublication(client,prior.parentId)).canPublish)throw new CommandError("MAPPED_STOP_REQUIRED");
+  }
   const {rows:[row]}=await client.query("SELECT public.phase1_change_access($1,$2,$3,$4,$5,$6) AS changed",
     [prior.targetId,actor.userId,actor.sessionId,expected,audience,published]);
   if (!row?.changed) throw new CommandError("NOT_FOUND");

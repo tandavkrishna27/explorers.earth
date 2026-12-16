@@ -29,7 +29,8 @@ describe("ShareTab", () => {
     mockDisabledAccess("list_1");
     render(<ShareTab adapter={adapterFixture({ status: "draft" })} />);
     expect(await screen.findByText("Publish this list to share it. Only you can see drafts.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Download QR" })).toBeDisabled();
+    expect(screen.queryByTestId("list-qr-card")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download QR" })).toBeNull();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeDisabled();
   });
 

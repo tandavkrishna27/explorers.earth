@@ -1,3 +1,4 @@
+import {guidePublication} from "./guidePublication";
 import {createHmac,timingSafeEqual} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
 import {z} from "zod";
@@ -58,7 +59,8 @@ export class PlanReader {
   const sectionCount=await countGuideSections(client,collectionId,accountId);
   const details=await readGuideDetails(client,collectionId,accountId)??emptyGuideDetails;
   const coverMediaId=await readGuideCoverMediaId(client,collectionId,accountId);
-  const page:GuidePlanPage={collectionId,...observed,details,coverMediaId,sections:[],sectionCount,nextCursor:null};
+  const publication=await guidePublication(client,collectionId);
+  const page:GuidePlanPage={publication,collectionId,...observed,details,coverMediaId,sections:[],sectionCount,nextCursor:null};
   for(const [index,row] of rows.slice(0,GUIDE_SECTION_PAGE_LIMIT).entries()){
    const section=toPlanSectionDto(row);
    const nextCursor=index+1<rows.length?this.encode({accountId,collectionId,...observed,after:section.displayOrder}):null;
