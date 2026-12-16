@@ -29,8 +29,26 @@ export type GrowthCapture = {
   capturedAt: string | null;
 };
 export type GrowthDay = { day:string; users:GrowthCapture; accounts:GrowthCapture };
+export type GrowthActivation = {
+  definitionVersion: 1;
+  cohort: "retained_organic";
+  coverage: "complete" | "partial" | "unavailable";
+  rateStatus: "available" | "empty" | "only_deleted" | "source_gap" | "source_unavailable" | "before_coverage" | "awaiting_maturity";
+  sourceCoverageStart: string | null;
+  firstCoveredDay: string | null;
+  matureThroughExclusive: string;
+  observedFrom: string | null;
+  observedToExclusive: string | null;
+  starters: number | null;
+  activated: number | null;
+  excludedUncovered: number;
+  younger: number;
+  excludedDeleted: number;
+  excludedSourceGap: number;
+};
+
 export type GrowthSeriesReport = {
-  asOf: string; definitionVersion: 2; from: string; toExclusive: string; rows: GrowthDay[];
+  asOf: string; definitionVersion: 2; from: string; toExclusive: string; rows: GrowthDay[]; activation?: GrowthActivation;
 };
 
 export type GrowthReport = {

@@ -196,7 +196,7 @@ The list and guide pilot records the post-change graph and allows one successful
 
 #### D1 · Define growth and engagement facts
 
-The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. Migration 0089 records first onboarding and first original recommendation saves for ordinary creator transactions. Migration 0090 records first guest publication for owner-origin content created under its source coverage. Migration 0091 captures private daily growth summaries. The D2 chart reads those rows through an audited aggregate endpoint. Cohort-qualified activation rates remain D3 work.
+The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. Migration 0089 records first onboarding and first original recommendation saves for ordinary creator transactions. Migration 0090 records first guest publication for owner-origin content created under its source coverage. Migration 0091 captures private daily growth summaries. The D2 chart reads those rows through an audited aggregate endpoint. 0096 adds a seven-day activation rate for fully mature and covered retained organic cohorts.
 
 **Files** Existing `ops.creator_milestones` and `ops.daily_snapshots` in 0074, growth readers in 0076, activation source triggers in 0089, and the owning commands in `explorersAccountRepository.ts`, `explorersRecommendationRepository.ts` and `application/guides.ts`. Keep opt-in traffic in `explorersAnalyticsEventRepository.ts`. Introduce worker and migration changes when the owning-write and snapshot contracts are defined.
 
@@ -229,6 +229,8 @@ The daily Growth chart compares users and accounts over the selected closed UTC 
 - [ ] Review the scoped diff and commit with `git commit -m "D2 Deliver Overview, Growth, Content and Traffic"`.
 
 #### D3 · Deliver Activation & Retention, Discovery, Seeding & Claims and QR
+
+The Growth view now shows seven-day activation for retained organic first ownership from the audited series response. Fully covered and mature UTC cohorts enter the denominator. Younger and uncovered cohorts, deleted accounts and source gaps are shown separately. Cohort trends over multiple grains, retention, active users, Discovery and deeper Seeding and QR reporting remain pending.
 
 **Files** `SH/metrics.ts` · `API/metrics/worker.ts` · `UI/metrics/Analytics.tsx` · `+UI/metrics/Cohorts.tsx` · `+DB/admin_cohorts.sql`
 
@@ -504,6 +506,8 @@ The December 16 product changes authorize a gated founder content-operations wor
 
 
 ### Implementation evidence · 16 December
+
+- 0096 passed eight targeted database and browser cases, including exact seven-day eligibility, observed zero, empty cohorts, source gaps, uncovered, younger and erased cohorts, and Today. Independent backup and restore retained the audited activation result.
 
 - 0095 passed historical support backfill, locked-row retry, replay and audience isolation in PostgreSQL. Restore kept the references and redacted source state.
 

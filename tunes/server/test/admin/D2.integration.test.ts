@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { adminAuthority } from "../../admin/context";
 import { growthSeries } from "../../admin/metrics";
@@ -44,4 +45,49 @@ describe("D2 · Daily growth series",()=>{
     await expect(reader.query(call,[...authority,from,isoDay(today)])).rejects.toMatchObject({code:"28000"});
     expect((await db.query("SELECT 1 FROM ops.audit_events WHERE event_type='report_read' AND target_ref='growth_series'")).rowCount).toBe(1);
   });
+  it("reports only mature covered retained organic activation and separates uncovered, younger and erased cohorts", async () => {
+    const {db,ctx}=workspace();
+    const today=Math.floor(ctx().now.valueOf()/dayMs)*dayMs;
+    const at=(age:number,hour=0)=>new Date(today-age*dayMs+hour*3_600_000);
+    const on=(age:number)=>isoDay(at(age).valueOf());
+    await db.query(`UPDATE public.music_schema_migrations SET applied_at=$1
+      WHERE id IN ('0089_super_admin_activation_sources','0090_super_admin_first_guest_publication')`,[at(13,12)]);
+    async function organic(age:number,deleted=false) {
+      const id=randomUUID(), user="activation-owner-"+id, created=at(age,9);
+      await db.query("INSERT INTO public.auth_user(id,name,email,email_verified) VALUES($1,'Organic fixture',$1||'@example.invalid',true)",[user]);
+      await db.query(`INSERT INTO public.creator_accounts(id,created_at,status,deleted_at)
+        VALUES ($1,$2,CASE WHEN $3 THEN 'deleted' ELSE 'active' END,CASE WHEN $3 THEN now() END)`,[id,created,deleted]);
+      await db.query("INSERT INTO public.account_memberships(account_id,user_id,created_at) VALUES($1,$2,$3)",[id,user,created]);
+      await db.query("INSERT INTO public.initial_account_bindings(account_id,user_id,created_at) VALUES($1,$2,$3)",[id,user,created]);
+      return id;
+    }
+    const activated=await organic(12), late=await organic(10), gap=await organic(9);
+    await organic(14);
+    await organic(13);
+    await organic(3);
+    await organic(11,true);
+    await db.query(`INSERT INTO ops.creator_milestones(account_id,milestone,occurred_at,coverage_start,observed_at)
+      SELECT id,key,occurred,coverage,occurred FROM (VALUES
+        ($1::uuid,'onboarding_complete',$4::timestamptz,$11::timestamptz),
+        ($1,'first_original_save',$5::timestamptz,$11),
+        ($1,'first_publication',$6::timestamptz,$11),
+        ($2,'onboarding_complete',$7::timestamptz,$11),
+        ($2,'first_original_save',$8::timestamptz,$11),
+        ($2,'first_publication',$9::timestamptz,$11),
+        ($3,'onboarding_complete',$10::timestamptz,$10)
+      ) milestone(id,key,occurred,coverage)`,[activated,late,gap,at(12,10),at(11),at(5,9),at(10,10),at(9),at(2),at(8),at(13,12)]);
+    const full=(await growthSeries(ctx(),{range:"custom",from:on(14),through:on(2)})).activation;
+    expect(full).toMatchObject({
+      cohort:"retained_organic",coverage:"partial",rateStatus:"available",starters:2,activated:1,
+      excludedUncovered:2,younger:1,excludedDeleted:1,excludedSourceGap:1,
+    });
+    const query=async(age:number)=>(await growthSeries(ctx(),{range:"custom",from:on(age),through:on(age)})).activation;
+    expect(await query(14)).toMatchObject({rateStatus:"before_coverage",starters:null,activated:null});
+    expect(await query(3)).toMatchObject({rateStatus:"awaiting_maturity",starters:null,activated:null});
+    expect(await query(11)).toMatchObject({rateStatus:"only_deleted",starters:0,activated:0,excludedDeleted:1});
+    expect(await query(10)).toMatchObject({rateStatus:"available",starters:1,activated:0});
+    expect(await query(9)).toMatchObject({rateStatus:"source_gap",starters:0,activated:0,excludedSourceGap:1});
+    expect(await query(8)).toMatchObject({rateStatus:"empty",starters:0,activated:0});
+  });
+
 });

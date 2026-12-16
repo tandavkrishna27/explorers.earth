@@ -37,6 +37,11 @@
   border-top: 3px dashed var(--accent); border-radius: 0; background: transparent;
 }
 .metrics td.m-growth-capture small { display: block; }
+.metrics .m-activation-exclusions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px 12px; margin: 0; }
+.metrics .m-activation-exclusions > div { padding: 8px 12px; background: var(--bg); border-radius: 8px; }
+.metrics .m-activation-exclusions dt { color: var(--muted); font-size: 13px; }
+.metrics .m-activation-exclusions dd { margin: 0; font-weight: 600; }
 .metrics .m-table { overflow-x: auto; min-width: 0; }
 .metrics table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .metrics th, .metrics td { text-align: right; padding: 11px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }

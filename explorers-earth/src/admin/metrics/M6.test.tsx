@@ -256,3 +256,55 @@ it('clears the previous series on range changes and skips the request for Today'
   expect(vi.mocked(adminFetch).mock.calls.filter(([path])=>path==='/analytics/growth-series').map(([,request])=>JSON.parse(String(request?.body))))
     .toEqual([{range:'7'},{range:'30'}]);
 });
+
+const retainedActivation = {
+  definitionVersion:1, cohort:'retained_organic', coverage:'partial', rateStatus:'available',
+  sourceCoverageStart:'2026-12-01T12:00:00Z', firstCoveredDay:'2026-12-02',
+  matureThroughExclusive:'2026-12-09', observedFrom:'2026-12-02', observedToExclusive:'2026-12-05',
+  starters:4, activated:0, excludedUncovered:2, younger:3, excludedDeleted:1, excludedSourceGap:5,
+} as const;
+
+it.each([[0,'0%'],[2,'50%']] as const)('calculates activation from the observed retained cohort with %s completions', async (activated, rate) => {
+  vi.mocked(adminFetch).mockImplementation(async path => {
+    if (path === '/analytics/growth-series') return {...dailyGrowth,activation:{...retainedActivation,activated}};
+    if (path === '/analytics') return liveGrowth;
+    throw new Error('Unexpected report');
+  });
+  openGrowth();
+  const card = within(await screen.findByRole('region',{name:'Seven-day activation'}));
+  expect(await card.findByText(rate,{exact:true})).toBeVisible();
+  expect(card.getByText('Retained organic first ownership',{exact:true})).toBeVisible();
+  expect(card.getByText('Partial cohort coverage',{exact:true})).toBeVisible();
+  expect(card.getByText(/2026-12-02 – 2026-12-04 UTC/)).toBeVisible();
+  expect(card.getByText(activated+' of 4 mature retained starters activated.')).toBeVisible();
+  for (const [label,count] of [
+    ['Before coverage','2'],['Still within seven days','3'],['Deleted accounts','1'],['Incomplete source evidence','5'],
+  ]) {
+    expect(card.getByText(label,{exact:true}).parentElement).toHaveTextContent(count);
+  }
+  expect(vi.mocked(adminFetch).mock.calls.map(([path])=>path).sort()).toEqual(['/analytics','/analytics/growth-series']);
+});
+
+it.each([
+  ['empty','No mature retained organic starters in the observed dates.'],
+  ['only_deleted','All mature starters in this cohort were deleted.'],
+  ['source_unavailable','Activation source evidence is unavailable.'],
+  ['before_coverage','The selected dates are before activation coverage began.'],
+  ['awaiting_maturity','The selected dates have not completed seven days of observation.'],
+  ['source_gap','The mature cohort has incomplete activation source evidence.'],
+] as const)('shows %s without manufacturing an activation percentage', async (rateStatus, message) => {
+  vi.mocked(adminFetch).mockImplementation(async path => path === '/analytics/growth-series'
+    ? {...dailyGrowth,activation:{...retainedActivation,rateStatus,starters:0,activated:0}} : liveGrowth);
+  openGrowth();
+  const card = within(await screen.findByRole('region',{name:'Seven-day activation'}));
+  expect(await card.findByText(message,{exact:true})).toBeVisible();
+  expect(card.queryByText(/\d\s*%/)).toBeNull();
+});
+
+it('keeps the activation rate unavailable when a Growth report has no activation result', async () => {
+  vi.mocked(adminFetch).mockImplementation(async path => path === '/analytics/growth-series' ? dailyGrowth : liveGrowth);
+  openGrowth();
+  const card = within(await screen.findByRole('region',{name:'Seven-day activation'}));
+  expect(await card.findByText('Activation data is unavailable.')).toBeVisible();
+  expect(card.queryByText(/\d\s*%/)).toBeNull();
+});

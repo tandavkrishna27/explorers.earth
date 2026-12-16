@@ -89,9 +89,12 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   await growthTable.getByRole("cell").getByText("3",{exact:true}).waitFor();
   await growth.getByRole("combobox",{name:/^Growth metric/}).selectOption("accounts");
   await growth.getByRole("group",{name:"New accounts by UTC day"}).getByRole("button",{name:/3 new accounts/}).waitFor();
+  const activation=page.getByRole("region",{name:"Seven-day activation",exact:true});
+  await activation.getByText("The selected dates are before activation coverage began.",{exact:true}).waitFor();
   await fits("Mobile daily growth");
   await range.selectOption("today");
   await growth.getByText("Daily growth uses complete UTC days.",{exact:true}).waitFor();
+  await activation.getByText("Activation uses complete UTC days.",{exact:true}).waitFor();
   await navigate("Audit");
   await page.getByText("Filter events").click();
   await page.getByLabel("From (UTC)",{exact:true}).fill("2026-12-11T09:00");

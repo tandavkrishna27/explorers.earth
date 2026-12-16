@@ -3,6 +3,7 @@ import type { GrowthCapture as Capture, GrowthDay, GrowthSeriesReport, ReportFil
 import { Select } from '../Common';
 import { utc } from '../ui';
 import { amount, rangeText } from './format';
+import { GrowthActivationCard } from './GrowthActivation';
 import { Pending } from './parts';
 import { useReport } from './useReport';
 
@@ -77,11 +78,14 @@ export function DailyGrowth({ filter: { range, from, through } }: { filter: Repo
   const today = range === 'today';
   const resource = useReport<GrowthSeriesReport>(today ? null : '/analytics/growth-series', { range, from, through });
   const report = resource.data;
-  return <section className="panel stack" aria-labelledby={heading}>
-    <h2 id={heading}>Daily growth</h2>
-    {today ? <p>Daily growth uses complete UTC days.</p> : !report ? <Pending source="Daily growth" resource={resource}/> : <>
-      <small>{rangeText(report.from, report.toExclusive)} · Reported {utc(report.asOf)}</small>
-      <GrowthTrend rows={report.rows}/>
-    </>}
-  </section>;
+  return <>
+    <GrowthActivationCard data={report?.activation} today={today} loading={!today && !report && !resource.failed}/>
+    <section className="panel stack" aria-labelledby={heading}>
+      <h2 id={heading}>Daily growth</h2>
+      {today ? <p>Daily growth uses complete UTC days.</p> : !report ? <Pending source="Daily growth" resource={resource}/> : <>
+        <small>{rangeText(report.from, report.toExclusive)} · Reported {utc(report.asOf)}</small>
+        <GrowthTrend rows={report.rows}/>
+      </>}
+    </section>
+  </>;
 }

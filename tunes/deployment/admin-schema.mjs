@@ -43,6 +43,7 @@ const versions = new Map([
   ["0093_super_admin_growth_series", [supportConversations, "d264cf841d313eeb74e96d7bfe1a4510a72ede3789245299ff8cc2a97cf5d098"]],
   ["0094_super_admin_live_support_associations", [liveSupportAssociations, "576dd1d6f27351c2a84781c03fc4c004da33f9d41870089eebfb3a40a3adaae2"]],
   ["0095_super_admin_support_history", [liveSupportAssociations, "0c3d76a149025a6fd733aac6998a19d98554099f36af99b226a2520e7308c48e"]],
+  ["0096_super_admin_retained_activation", [liveSupportAssociations, "f7ab708fb05e90191efeb895d421f6d5d0a16bdfffb084e33e0597d1315e4b7f"]],
 ]);
 
 export function adminTables(marker) {

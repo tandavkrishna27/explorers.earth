@@ -70,11 +70,6 @@ function Growth({data,full}:{data:AnalyticsReport;full:boolean}) {
         </div>
         <p className="muted">Historical ownership evidence is partial. Claims, disputes and grant rates are unavailable.</p>
       </section>
-      <section className="panel stack tight">
-        <h2>Seven-day activation</h2>
-        <p>{amount(c.mature)} starters observed for seven days · {amount(c.firstOwned-c.mature)} younger starters</p>
-        <p className="muted">Rate unavailable. The milestone feed does not yet cover every setup, original save and first guest publication in order.</p>
-      </section>
     </>}
   </>;
 }
