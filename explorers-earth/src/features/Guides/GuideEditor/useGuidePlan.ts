@@ -3,10 +3,10 @@ import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import {explorersApiClient, ExplorersApiError} from '../../../lib/explorersApiClient';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation} from '../api/guidesClient';
-import type {GuideAggregateDto, GuideDayItem, GuideDayItemInput, GuideTimeLabel, GuideSectionBlocks, GuideCollectionDetails} from '../../../../../tunes/shared/explorersGuideContract';
+import type {GuidePlanSection, GuideDayItem, GuideDayItemInput, GuideTimeLabel, GuideSectionBlocks, GuideCollectionDetails} from '../../../../../tunes/shared/explorersGuideContract';
 
 type Call = (id: string, revision: number, key: string) => Promise<unknown>;
-type Section = GuideAggregateDto['sections'][number];
+type Section = GuidePlanSection;
 const toInput = (item: GuideDayItem): GuideDayItemInput => item.kind === 'place' ? {kind: 'place', timeLabel: item.timeLabel, place: item.place}
  : item.kind === 'note' ? {kind: 'note', timeLabel: item.timeLabel, text: item.text}
  : {kind: 'listItem', timeLabel: item.timeLabel, ref: {recommendationId: item.ref.recommendationId, collectionId: item.ref.collectionId}};
@@ -88,6 +88,7 @@ export function useGuidePlan(initial: GuideObservation) {
  const clearDay = (sectionId: string) => send((id, revision, key) => explorersApiClient.clearMyGuideDay(id, sectionId, revision, key));
  /** Undo goes through the day commands so numberOfDays stays in step: the day comes back at its index with its title, then its items. */
  const restoreDay = async (index: number, section: Section) => {
+  if (section.blocks.version !== 'guide-section-blocks/v2') return;
   if (!await send((id, revision, key) => explorersApiClient.addMyGuideDay(id, {revision, at: index, title: section.title}, key))) return;
   const restored = sections()[index];
   if (!restored) return;
@@ -139,7 +140,5 @@ export function useGuidePlan(initial: GuideObservation) {
    return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
   });
  };
- const guide: GuideAggregateDto = observation.aggregate;
-
- return {guide, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setNoteText, removeItem};
+ return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setNoteText, removeItem};
 }

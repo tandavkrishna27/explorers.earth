@@ -1,7 +1,7 @@
 import {explorersApiClient, assertCompleteMyCategoryContent, assertOwnerDetailObservation, ExplorersApiError,
  type CompleteMyCategoryContent, type CollectionObservation} from '../../../lib/explorersApiClient';
 import {guideEmptySectionBlocks, type GuideAggregateDto, type GuideCollectionDetails,
- type GuideSectionBlocks, type GuidePlanPage} from '../../../../../tunes/shared/explorersGuideContract';
+ type GuideSectionBlocks, type GuidePlanPage, type GuidePlanSection} from '../../../../../tunes/shared/explorersGuideContract';
 import useAuthStore from '../../../store/store';
 
 // Ticket 5.3. The Guides transport.
@@ -18,9 +18,10 @@ import useAuthStore from '../../../store/store';
 // form still sitting in memory.
 
 export type CompleteGuidesOwnerContent = CompleteMyCategoryContent & {readonly category: 'guides'};
+export type ReadableGuideAggregate = Omit<GuideAggregateDto, 'sections'> & {sections: GuidePlanSection[]};
 export type GuideObservation = Readonly<{
  accountId: string; generation: number; observedAt: number; collectionId: string; revision: number;
- aggregate: GuideAggregateDto;
+ aggregate: ReadableGuideAggregate;
 }>;
 export type GuideSectionDraft = {title: string; description: string | null; blocks: GuideSectionBlocks};
 
@@ -65,7 +66,7 @@ function currentIntent(scope: {accountId: string | null; generation: number; rou
   || state.generation !== scope.generation || route() !== scope.route) fail();
 }
 
-function brand(collectionId: string, aggregate: GuideAggregateDto): GuideObservation {
+function brand(collectionId: string, aggregate: ReadableGuideAggregate): GuideObservation {
  const state = useAuthStore.getState();
  if (!state.isAuthenticated || !state.accountId) throw new ExplorersApiError(401, 'UNAUTHENTICATED', 'Sign in is required');
  if (aggregate.collectionId !== collectionId) throw new ExplorersApiError(503, 'INVALID_OWNER_CONTENT', 'Invalid guide identity');
@@ -150,28 +151,40 @@ export const GuidesClient = {
  async observeWholeGuide(collectionId: string, signal?: AbortSignal): Promise<GuideObservation> {
   const origin=route();
   const state=useAuthStore.getState();
-  let page=await explorersApiClient.readMyGuide(collectionId,{},signal);
-  const first=page;
-  const sections=[...page.sections];
-  const visited=new Set<string>();
-  while(page.nextCursor!==null){
-   if(visited.has(page.nextCursor)||visited.size>=200)
-    throw new ExplorersApiError(409,'CONFLICT','Invalid Guide page sequence');
-   visited.add(page.nextCursor);
-   const next=await explorersApiClient.readMyGuide(collectionId,{after:Number(page.nextCursor)},signal);
-   if(next.revision!==first.revision||next.sectionCount!==first.sectionCount||next.sections.length===0)
-    throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
-   sections.push(...next.sections);
-   page=next;
+  const scope = {accountId:state.accountId,generation:state.generation,route:origin};
+  try {
+   let page=await explorersApiClient.readMyGuide(collectionId,{},signal);
+   const first=page;
+   const sections=[...page.sections];
+   const visited=new Set<string>();
+   while(page.nextCursor!==null){
+    if(visited.has(page.nextCursor)||visited.size>=200)
+     throw new ExplorersApiError(409,'CONFLICT','Invalid Guide page sequence');
+    visited.add(page.nextCursor);
+    const next=await explorersApiClient.readMyGuide(collectionId,{after:Number(page.nextCursor)},signal);
+    if(next.revision!==first.revision||next.sectionCount!==first.sectionCount||next.sections.length===0)
+     throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
+    sections.push(...next.sections);
+    page=next;
+   }
+   if(sections.length!==first.sectionCount) throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
+   currentIntent(scope,signal);
+   return brand(collectionId,{...first,sections,nextCursor:null});
+  } catch (error) {
+   if (import.meta.env.VITE_PHASE1_GUIDE_WRITER !== 'true' ||
+    !(error instanceof ExplorersApiError) || error.code !== 'UNSUPPORTED_GUIDE_VERSION') throw error;
+   const plan = await GuidesClient.readCompletePlan(collectionId, signal);
+   currentIntent(scope,signal);
+   return brand(collectionId,{collectionId,revision:plan.legacyRevision,details:plan.details,
+    coverMediaId:plan.coverMediaId,sections:plan.sections,sectionCount:plan.sectionCount,nextCursor:null});
   }
-  if(sections.length!==first.sectionCount) throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
-  currentIntent({accountId:state.accountId,generation:state.generation,route:origin},signal);
-  return brand(collectionId,{...first,sections,nextCursor:null});
 
  },
 
  prepareIntent(guide: GuideObservation) {
   observed(guide);
+  if (guide.aggregate.sections.some(section => section.blocks.version !== 'guide-section-blocks/v2'))
+   throw new ExplorersApiError(409, 'UNSUPPORTED_GUIDE_VERSION', 'Open this Guide with the current editor');
   const scope = {accountId: guide.accountId, generation: guide.generation, route: route()};
   const intent = freeze({collectionId: guide.collectionId, revision: guide.revision, commandKey: key()});
   intents.set(intent, scope);

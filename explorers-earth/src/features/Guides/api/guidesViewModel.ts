@@ -4,7 +4,7 @@ import {
  budgetEntriesFromLegacy, legacyBudgetFromEntries, legacyTimelineFromItems, mergeLegacyTimeline,
 } from '../../../../../tunes/shared/explorersGuideContract';
 import type {
- GuideAggregateDto, GuideBudgetPlace, GuideDayItem, GuideDayPlace, GuideSectionBlocks, GuideSectionDto, GuideTransportSegment,
+ GuideAggregateDto, GuideBudgetPlace, GuideDayItem, GuideDayPlace, GuideSectionBlocks, GuidePlanSection, GuideTransportSegment,
 } from '../../../../../tunes/shared/explorersGuideContract';
 import type {OwnerCollectionDto} from '../../../../../tunes/shared/explorersOwnerContentContract';
 import type {
@@ -143,9 +143,12 @@ export const toBudget = (blocks: GuideSectionBlocks): BudgetData => {
 };
 
 /** The section shape the details page, the section form and the six editors read. */
-export function toGuideSection(section: GuideSectionDto): GuideSection & {
+export function toGuideSection(section: GuidePlanSection): GuideSection & {
  Timeline: TimelineData; Transport: TransportData; Stay: StayData; Budget: BudgetData; Items: GuideDayItem[];
 } {
+ const blocks: GuideSectionBlocks = section.blocks.version === 'guide-section-blocks/v2'
+  ? section.blocks : {...section.blocks, version:'guide-section-blocks/v2',
+   items:section.blocks.items.filter((item): item is GuideDayItem => !('targetId' in item))};
  return {
   documentId: section.id,
   Title: section.title,
@@ -153,12 +156,12 @@ export function toGuideSection(section: GuideSectionDto): GuideSection & {
   // The mapping is the single place that difference is resolved.
   Sequence: section.displayOrder + 1,
   ...(section.description === null ? {} : {Description: section.description}),
-  Timeline: toTimeline(section.blocks),
-  Items: section.blocks.items,
-  Transport: toTransport(section.blocks),
-  Stay: toStay(section.blocks),
-  Recommendation_Activity: toActivities(section.blocks),
-  Budget: toBudget(section.blocks),
+  Timeline: toTimeline(blocks),
+  Items: blocks.items,
+  Transport: toTransport(blocks),
+  Stay: toStay(blocks),
+  Recommendation_Activity: toActivities(blocks),
+  Budget: toBudget(blocks),
   Map_Details: section.blocks.mapDetails,
   Packing_List: section.blocks.packingList.items,
   Pre_Tasks: section.blocks.preTasks.items,
@@ -197,7 +200,7 @@ export function toPlaceDetails(place: GuideAggregateDto['details']['place']): Pl
  * and the sections live on the aggregate. Keeping them separate in storage is what lets a
  * guide be pinned, ordered, published and archived by the same machinery as every list.
  */
-function toGuideBase(collection: OwnerCollectionDto, aggregate: GuideAggregateDto, pinOrder: number | null = null): Guide {
+function toGuideBase(collection: OwnerCollectionDto, aggregate: Omit<GuideAggregateDto, 'sections'> & {sections: GuidePlanSection[]}, pinOrder: number | null = null): Guide {
  const {details} = aggregate;
  return {
   documentId: collection.id,

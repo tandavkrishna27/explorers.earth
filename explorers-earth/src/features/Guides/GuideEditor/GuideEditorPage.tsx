@@ -109,7 +109,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const add = (sectionId: string) => (item: GuideDayItemInput) => void plan.addItem(sectionId, item);
  const filled = {
   stay: g.sections.some((s) => s.blocks.stay.accommodations.length > 0), transport: g.sections.some((s) => s.blocks.transport.segments.length > 0),
-  budget: g.sections.some((s) => s.blocks.budget.entries.length > 0 || !!s.blocks.budget.standalone?.length), tips: g.details.tipsNotes != null,
+  budget: g.sections.some((s) => s.blocks.budget.entries.length > 0 || !!s.blocks.budget.standalone?.length),
+  tips: g.details.tipsNotes != null || g.sections.some(day => day.blocks.items.some(item => item.kind === "place" && !!item.place.tips)),
  };
  // WP11 (mocks v3): a sample guide keeps reorder but shows no Add, day/item menus, My lists or sharing.
  const sample = useSampleState(guide);
@@ -211,7 +212,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     <div className="mt-4 flex flex-col gap-6 md:flex-row">
      <div className="min-w-0 flex-1">
       {section === 'itinerary' ? (
-       <DayList days={days} startDate={g.details.startDate} readOnly={readOnly}
+       <DayList days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder={!isVersionedPlan}
         addBox={(id) => adding === id ? <SmartAddBox dayName={dayName(days.findIndex((d) => d.id === id))} onAdd={add(id)} onClose={() => setAdding(null)} /> : null}
         onOpenAdd={setAdding} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={(...a) => void plan.removeItem(...a)} onEditNote={(...a) => void plan.setNoteText(...a)}

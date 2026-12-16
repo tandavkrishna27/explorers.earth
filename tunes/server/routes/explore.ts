@@ -76,11 +76,16 @@ export function setupExplore(app:Express,pool:Pool,enabled:boolean){
     res.set("Cache-Control","no-store");
     if(!enabled)return void res.sendStatus(404);
     const id=z.uuid().safeParse(req.params.id);
-    const query=z.strictObject({mode:z.enum(["items","lists"]).default("items"),author:z.uuid().optional()}).safeParse(req.query);
+    const query=z.strictObject({
+      mode:z.enum(["items","lists"]).default("items"),author:z.uuid().optional(),
+      query:z.string().trim().max(180).optional(),source:z.uuid().optional(),
+      offset:z.string().regex(/^(0|[1-9]\d{0,5})$/).transform(Number).optional(),
+    }).safeParse(req.query);
     if(!id.success||!query.success)return void res.sendStatus(422);
     try{
       if(!await isAvailable(pool))return void res.sendStatus(404);
-      const detail=await readExploreDetail(pool,id.data,query.data.mode,query.data.author);
+      const {mode,...options}=query.data;
+      const detail=await readExploreDetail(pool,id.data,mode,options);
       if(!detail)return void res.sendStatus(404);
       res.json(detail);
     }catch{res.sendStatus(503);}

@@ -29,7 +29,7 @@ function listCursor(query:Query){
 
 
 const checkedPaths=[
-  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,e.id entity_id,coalesce(a.display_name,a.handle) author_name,c.slug,r.note,",
+  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,e.id entity_id,coalesce(a.display_name,a.handle) author_name,c.slug,r.note,ci.display_order,",
   "(public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'targetId')::uuid list_target",
   "FROM public.live_endorsements l",
   "JOIN public.collection_items ci ON ci.collection_id=l.collection_id AND ci.recommendation_id=l.recommendation_id",
@@ -91,6 +91,11 @@ export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
     const byList=query.mode==="lists";
     const target=byList?"list_target":"target_id";
     const title=byList?"list_title":"title";
+
+    const textMatch=byList?"(strpos(lower(list_title),lower($3))>0 OR strpos(lower(paths.title),lower($3))>0)":
+      "strpos(lower(paths.title),lower($3))>0";
+    const exactMatch=byList?"(lower(list_title)=lower($3) OR lower(paths.title)=lower($3))":
+      "lower(paths.title)=lower($3)";
     const bounds=query.bounds;
     const geo=bounds?" AND category='places' AND EXISTS(SELECT FROM public.place_entity_details pt "+
       "WHERE pt.entity_id=paths.entity_id AND pt.latitude BETWEEN $8 AND $10 "+
@@ -99,8 +104,8 @@ export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
       "WITH paths AS MATERIALIZED ("+checkedPaths+"),",
       "matches AS MATERIALIZED (SELECT "+target+" id,category,min("+title+") title,",
       "(min(entity_id::text))::uuid metadata_entity,count(DISTINCT account_id)::int author_count,max(published_at) latest,",
-      "bool_or(lower("+title+")=lower($3)) exact FROM paths",
-      "WHERE ("+target+" IS NOT NULL) AND ($3='' OR strpos(lower("+title+"),lower($3))>0)"+geo+" GROUP BY "+target+",category),",
+      "bool_or("+exactMatch+") exact FROM paths",
+      "WHERE ("+target+" IS NOT NULL) AND ($3='' OR "+textMatch+")"+geo+" GROUP BY "+target+",category),",
       "bounded AS (SELECT * FROM matches ORDER BY "+order+" LIMIT $4 OFFSET $6)",
       "SELECT count(*)::int AS total, md5(coalesce(string_agg(jsonb_build_array(id,category,title,author_count,latest,exact)::text,'|' ORDER BY "+order+"),'')) snapshot,",
       "(SELECT coalesce(jsonb_agg(jsonb_build_object(",
@@ -127,30 +132,64 @@ function publicNote(input:unknown){
   catch(error){if(error instanceof RecommendationFailure)return null;throw error;}
 }
 
-export async function readExploreDetail(pool:Pick<Pool,"query">,targetId:string,mode:"items"|"lists",author?:string){
+type DetailOptions={author?:string;query?:string;source?:string;offset?:number};
+
+async function readExploreListDetail(pool:Pick<Pool,"query">,targetId:string,{author,query="",offset=0}:DetailOptions){
+  const pageSize=24;
+  const {rows:[list]}=await pool.query<{
+    category:string;title:string;handle:string;slug:string;account_id:string;author_name:string;total:number;matching:number;
+    members:{targetId:string;recommendationId:string;title:string;matches:boolean}[];
+  }>([
+    "WITH paths AS MATERIALIZED ("+checkedPaths+"),",
+    "members AS MATERIALIZED (SELECT *, ($4='' OR strpos(lower(title),lower($4))>0) AS matches",
+    "FROM paths WHERE list_target=$3),",
+    "page AS (SELECT * FROM members ORDER BY display_order,recommendation_id LIMIT $5 OFFSET $6)",
+    "SELECT category,list_title AS title,handle,slug,account_id,author_name,count(*)::int total,count(*) FILTER(WHERE matches)::int matching,",
+    "(SELECT coalesce(jsonb_agg(jsonb_build_object(",
+    "'targetId',target_id,'recommendationId',recommendation_id,'title',title,'matches',matches",
+    ") ORDER BY display_order,recommendation_id),'[]') FROM page) members",
+    "FROM members GROUP BY category,list_title,handle,slug,account_id,author_name",
+  ].join(" "),[[],author??null,targetId,query,pageSize,offset]);
+  if(!list)return null;
+  const nextOffset=offset+pageSize;
+  const publicPath=collectionPath(list.handle,list.category,list.slug);
+  return {targetId,category:list.category,title:list.title,memberCount:list.total,matchingCount:list.matching,members:list.members,
+    nextOffset:nextOffset<list.total?nextOffset:null,publicPath,authorCount:1,facts:[],
+    recommendations:[{id:list.account_id,name:list.author_name,handle:list.handle,note:null,
+      listTitle:list.title,listTarget:targetId,listPath:publicPath}]};
+}
+
+function collectionPath(handle:string,category:string,slug:string){
+  return handle&&slug&&category!=="experiences"?"/"+[handle,category,slug].map(encodeURIComponent).join("/"):null;
+}
+
+export async function readExploreDetail(pool:Pick<Pool,"query">,targetId:string,mode:"items"|"lists",input:DetailOptions|string={}){
+  const options=typeof input==="string"?{author:input}:input;
+  if(mode==="lists")return readExploreListDetail(pool,targetId,options);
+  const {author,source}=options;
   const {rows}=await pool.query<{
     title:string;category:string;account_id:string;handle:string;author_name:string;
-    recommendation_id:string;list_id:string;list_title:string;slug:string;note:unknown;author_total:number;facts:string[];
+    recommendation_id:string;list_id:string;list_target:string|null;list_title:string;slug:string;note:unknown;author_total:number;facts:string[];
   }>(
     "WITH paths AS ("+checkedPaths+"),"+
-    " matches AS (SELECT *,row_number() OVER(PARTITION BY account_id ORDER BY published_at DESC,recommendation_id,list_id) rank "+
-    " FROM paths WHERE CASE WHEN $4='lists' THEN list_target=$3 ELSE target_id=$3 END),"+
+    " matches AS (SELECT *,row_number() OVER(PARTITION BY account_id ORDER BY (list_target=$4) DESC NULLS LAST,published_at DESC,recommendation_id,list_id) rank "+
+    " FROM paths WHERE target_id=$3 AND ($4::uuid IS NULL OR EXISTS (SELECT FROM paths source WHERE "+
+    " source.list_target=$4 AND source.target_id=$3 AND ($5::uuid IS NULL OR source.account_id=$5)))), "+
     " authors AS (SELECT *,count(*) OVER()::int author_total FROM matches WHERE rank=1) "+
     "SELECT authors.*,"+exploreFacts+" AS facts FROM authors "+
-    exploreFactsSql(mode==="items"?"authors.entity_id":"NULL::uuid","authors.category")+
-    " ORDER BY (account_id=$5) DESC NULLS LAST,published_at DESC,account_id LIMIT 25",
-    [[],null,targetId,mode,author??null]);
+    exploreFactsSql("authors.entity_id","authors.category")+
+    " ORDER BY (account_id=$5) DESC NULLS LAST,(list_target=$4) DESC NULLS LAST,published_at DESC,account_id LIMIT 25",
+    [[],null,targetId,source??null,author??null]);
   if(!rows.length||(author&&rows[0].account_id!==author))return null;
   const primary=rows[0];
   return {
-    targetId,category:primary.category,title:mode==="lists"?primary.list_title:primary.title,
+    targetId,category:primary.category,title:primary.title,
     authorCount:primary.author_total,facts:primary.facts,
     recommendations:rows.map(row=>({
       id:row.account_id,name:row.author_name,handle:row.handle,
-      note:mode==="items"?publicNote(row.note):null,
-      listTitle:row.list_title,
-      listPath:row.handle&&row.slug&&row.category!=="experiences"?
-        "/"+[row.handle,row.category,row.slug].map(encodeURIComponent).join("/"):null,
+      note:publicNote(row.note),
+      listTitle:row.list_title,listTarget:row.list_target,
+      listPath:collectionPath(row.handle,row.category,row.slug),
     })),
   };
 }

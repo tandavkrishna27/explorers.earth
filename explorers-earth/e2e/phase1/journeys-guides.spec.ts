@@ -1,6 +1,7 @@
 import {readFile} from "node:fs/promises";
 import jsQR from "jsqr";
 import {base,test,expect,command} from "./fixtures";
+import {itinerary,visit} from "./guide-seed";
 
 test("[T01] atomic Guide creation and day boundaries on a phone",async({session})=>{
   const context=await session("owner");
@@ -92,6 +93,112 @@ test("[T02] copy a Guide and revoke its scanned restricted link",async({session}
   await afterRevocation.goto(url);
   await expect(afterRevocation.getByText(/unavailable/i).first()).toBeVisible();
   await expect(afterRevocation.getByRole("heading",{name:"Bali ideas",exact:true})).toHaveCount(0);
+});
+
+test("[T03] save separate Guide advice and update travel after moving a visit", async ({session}) => {
+  const owner = await session("owner");
+  const guide = await itinerary(owner);
+  await guide.add(1, visit("Lodge", 1));
+  const cafe = visit("corner-cafe", 2);
+  await guide.add(1, {...cafe, place: {...cafe.place, name: "Corner Café"}});
+  await guide.add(1, {kind: "note", text: "Meet the group at 08:00", timeLabel: "morning"});
+  await guide.add(1, visit("Park", 3));
+  const page = await owner.newPage();
+  await page.goto(guide.path);
+
+  async function openSection(name: "Tips" | "Stay" | "Budget" | "Transport") {
+    await page.getByRole("tab", {name: new RegExp("^(\\+ )?" + name + "$")}).click();
+    const panel = page.getByRole("region", {name, exact: true});
+    await expect(panel).toBeVisible();
+    return panel;
+  }
+
+  async function save(button: ReturnType<typeof page.getByRole>, method: string, path: RegExp) {
+    const pending = page.waitForResponse(response =>
+      response.request().method() === method && path.test(new URL(response.url()).pathname));
+    await button.click();
+    const response = await pending;
+    expect(response.ok(), await response.text()).toBe(true);
+  }
+
+  const sectionWrite = /\/guide\/sections\/[^/]+$/;
+  const tips = await openSection("Tips");
+  await tips.getByLabel("Corner Café visit tip").fill("Ask for the house-roasted coffee.");
+  // The visit tip and the Guide-wide advice use separate writes.
+  await save(tips.locator("form").filter({has: page.getByLabel("Corner Café visit tip")})
+    .getByRole("button", {name: "Save visit tip"}), "PATCH", sectionWrite);
+  await expect(page.getByRole("tab", {name: "Tips", exact: true})).toBeVisible();
+  await tips.getByLabel("Guide advice").fill("Pack a rain jacket.");
+  await save(tips.getByRole("button", {name: "Save advice"}), "PUT", /\/guide$/);
+  await expect(tips).not.toContainText("Meet the group at 08:00");
+
+  const stay = await openSection("Stay");
+  await stay.getByLabel("Place for this stay").selectOption({label: "Lodge"});
+  await stay.getByLabel("Notes", {exact: true}).fill("One overnight booking");
+  await save(stay.getByRole("button", {name: "Add stay"}), "PATCH", sectionWrite);
+  await expect(stay.getByLabel("Stay notes")).toHaveValue("One overnight booking");
+
+  const budget = await openSection("Budget");
+  const lodgeStay = budget.locator("form").filter({has: page.getByLabel("Lodge stay amount", {exact: true})});
+  await lodgeStay.getByLabel("Lodge stay amount", {exact: true}).fill("90");
+  await lodgeStay.getByLabel("Lodge stay currency", {exact: true}).fill("USD");
+  await save(lodgeStay.getByRole("button", {name: "Save cost"}), "PATCH", sectionWrite);
+  await expect(budget.getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
+  await expect(budget.getByLabel("Lodge visit amount", {exact: true})).toHaveValue("");
+
+  const transport = await openSection("Transport");
+  async function saveLeg(from: string, to: string, minutes: string) {
+    await transport.getByRole("combobox", {name: /^From\b/}).selectOption({label: from});
+    await transport.getByRole("combobox", {name: /^To\b/}).selectOption({label: to});
+    await transport.getByLabel("Minutes", {exact: true}).fill(minutes);
+    await save(transport.getByRole("button", {name: "Save leg"}), "PATCH", sectionWrite);
+    await expect(transport.getByText(from + " → " + to, {exact: false})).toBeVisible();
+  }
+  await saveLeg("Lodge", "Corner Café", "12");
+  await saveLeg("Corner Café", "Park", "8");
+
+  await page.reload();
+  await openSection("Tips");
+  await expect(tips.getByLabel("Guide advice")).toHaveValue("Pack a rain jacket.");
+  await expect(tips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
+  const dayOne = page.getByRole("region", {name: "Day 1", exact: true});
+  await dayOne.getByRole("button", {name: "Actions for Corner Café"}).click();
+  await dayOne.getByRole("menuitem", {name: "Move to day…"}).click();
+  await save(dayOne.getByRole("menuitem", {name: "Day 2"}), "PATCH", /\/guide\/days\/[^/]+\/items\/[^/]+\/position$/);
+  await expect(dayOne.getByText("Corner Café", {exact: true})).toHaveCount(0);
+
+  await page.getByRole("tab", {name: "Day 1", exact: true}).click();
+  await openSection("Transport");
+  await expect(transport.getByRole("button", {name: "Remove leg"})).toHaveCount(0);
+  await saveLeg("Lodge", "Park", "16");
+  await openSection("Budget");
+  await expect(budget.getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
+
+  await page.getByRole("tab", {name: "Day 2", exact: true}).click();
+  await expect(budget.getByText("Day subtotal", {exact: false})).toHaveCount(0);
+  await openSection("Tips");
+  await expect(tips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
+  const dayTwo = page.getByRole("region", {name: "Day 2", exact: true});
+  await dayTwo.getByRole("button", {name: "Actions for Corner Café"}).click();
+  await save(dayTwo.getByRole("menuitem", {name: "Remove from guide"}), "DELETE", /\/guide\/days\/[^/]+\/items\/[^/]+$/);
+
+  const reader = await session("owner");
+  const planResponse = await reader.request.get(base + "/collections/" + guide.id + "/guide");
+  expect(planResponse.ok()).toBe(true);
+  const {guide: saved} = await planResponse.json();
+  const [first, second] = saved.sections;
+  expect(saved.details.tipsNotes).toEqual([{type: "paragraph", children: [{type: "text", text: "Pack a rain jacket."}]}]);
+  expect(first.blocks.items.map((item: {kind: string; localId: string}) => item.kind)).toEqual(["place", "note", "place"]);
+  expect(first.blocks.transport.segments).toMatchObject([{
+    fromLocalId: first.blocks.items[0].localId, toLocalId: first.blocks.items[2].localId, estimatedMinutes: 16,
+  }]);
+  expect(first.blocks.stay.accommodations).toMatchObject([{name: "Lodge", tips: "One overnight booking"}]);
+  expect(first.blocks.budget.entries).toMatchObject([{
+    localId: first.blocks.stay.accommodations[0].localId, budgetAmount: "90", budgetCurrency: "USD",
+  }]);
+  expect(second.blocks.items).toEqual([]);
 });
 
 test("[T04] save a Guide estimate and standalone charges by currency",async({session})=>{

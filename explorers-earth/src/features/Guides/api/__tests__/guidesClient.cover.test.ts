@@ -2,13 +2,13 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {explorersApiClient, ExplorersApiError} from '../../../../lib/explorersApiClient';
 import useAuthStore from '../../../../store/store';
 import {GuidesClient} from '../guidesClient';
-import type {GuideAggregateDto} from '../../../../../../tunes/shared/explorersGuideContract';
+import {guideEmptySectionBlocks, type GuideAggregateDto, type GuidePlanPage} from '../../../../../../tunes/shared/explorersGuideContract';
 
 // Only transport is substituted. Observation/intent branding and owner generation are real.
 vi.mock('../../../../lib/explorersApiClient', async importOriginal => {
  const actual = await importOriginal<typeof import('../../../../lib/explorersApiClient')>();
  return {...actual, explorersApiClient: {...actual.explorersApiClient,
-  readMyGuide: vi.fn(), createMedia: vi.fn(), attachMyGuideCover: vi.fn(), deleteMedia: vi.fn()}};
+  readMyGuide: vi.fn(), readMyGuidePlan: vi.fn(), createMedia: vi.fn(), attachMyGuideCover: vi.fn(), deleteMedia: vi.fn()}};
 });
 const aggregate = (revision = 7, coverMediaId: string | null = 'prior-cover'): GuideAggregateDto => ({
  collectionId: 'guide-a', revision, coverMediaId, sections: [], sectionCount: 0, nextCursor: null,
@@ -73,5 +73,43 @@ describe('Guides cover upload contract', () => {
   expect(explorersApiClient.attachMyGuideCover).toHaveBeenLastCalledWith('guide-a', {revision: 9, mediaId: 'retry-cover'}, fresh.intent.commandKey, undefined);
   expect(result.aggregate.coverMediaId).toBe('retry-cover'); expect(result.revision).toBe(10);
   expect(observation.aggregate.coverMediaId).toBe('prior-cover'); expect(explorersApiClient.deleteMedia).not.toHaveBeenCalled();
+ });
+});
+
+
+describe('Guide version compatibility', () => {
+ beforeEach(() => {vi.resetAllMocks(); owner();});
+ it('loads the readable plan for a legacy version refusal and keeps legacy writes disabled', async () => {
+  vi.stubEnv('VITE_PHASE1_GUIDE_WRITER', 'true');
+  try {
+   const legacy = new ExplorersApiError(422, 'UNSUPPORTED_GUIDE_VERSION', 'The legacy editor cannot read this Guide');
+   vi.mocked(explorersApiClient.readMyGuide).mockRejectedValueOnce(legacy);
+   const plan: GuidePlanPage = {
+    collectionId: 'guide-a', collectionRevision: 8, legacyRevision: 7, details: aggregate().details,
+    coverMediaId: null, sectionCount: 1, nextCursor: null, sections: [{
+     id: 'section-a', collectionId: 'guide-a', title: 'Surf day', description: null, displayOrder: 0,
+     archived: false, createdAt: '2035-01-01T00:00:00Z', updatedAt: '2035-01-01T00:00:00Z',
+     blocks: {...guideEmptySectionBlocks, version: 'guide-section-blocks/v3', items: [{
+      kind: 'experience', localId: 'surf', timeLabel: null, targetId: 'hosted-date', snapshot: {title: 'Sunrise surf'},
+     }]},
+    }],
+   };
+   vi.mocked(explorersApiClient.readMyGuidePlan).mockResolvedValueOnce(plan);
+   const observed = await GuidesClient.observeWholeGuide('guide-a');
+   expect(observed.aggregate.sections[0].blocks.items).toEqual(plan.sections[0].blocks.items);
+   expect(() => GuidesClient.prepareIntent(observed)).toThrowError(expect.objectContaining({code: 'UNSUPPORTED_GUIDE_VERSION'}));
+
+   const unrelated = new ExplorersApiError(503, 'UNAVAILABLE', 'Try again');
+   vi.mocked(explorersApiClient.readMyGuide).mockRejectedValueOnce(unrelated);
+   await expect(GuidesClient.observeWholeGuide('guide-a')).rejects.toBe(unrelated);
+   expect(explorersApiClient.readMyGuidePlan).toHaveBeenCalledTimes(1);
+
+   vi.stubEnv('VITE_PHASE1_GUIDE_WRITER', 'false');
+   vi.mocked(explorersApiClient.readMyGuide).mockRejectedValueOnce(legacy);
+   await expect(GuidesClient.observeWholeGuide('guide-a')).rejects.toBe(legacy);
+   expect(explorersApiClient.readMyGuidePlan).toHaveBeenCalledTimes(1);
+  } finally {
+   vi.unstubAllEnvs();
+  }
  });
 });

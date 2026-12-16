@@ -16,6 +16,6 @@ it("submits a search, keeps its category and switches between items and lists",a
   fireEvent.click(screen.getByRole("button",{name:"Search",exact:true}));
   fireEvent.click(screen.getByRole("button",{name:"books",exact:true}));
   fireEvent.click(screen.getByRole("button",{name:"Lists",exact:true}));
-  await waitFor(()=>expect(call).toHaveBeenLastCalledWith("public/explore?mode=lists&query=Hobbit&categories=books"));
+  await waitFor(()=>expect(call).toHaveBeenLastCalledWith("public/explore?mode=lists&query=Hobbit&categories=books&sort=relevant"));
   expect(await screen.findByText("No recommendations match these filters.")).toBeVisible();
 });

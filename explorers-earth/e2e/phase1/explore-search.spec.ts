@@ -84,3 +84,72 @@ test("[X11] keep the latest public profile suggestions after a delayed response"
     await expect(page.getByRole("button",{name:"Alex Explorer · @"+otherHandle})).toHaveCount(0);
   }finally{release();}
 });
+
+test("[X12] restore the Books list and author filter after viewing a book",async({session,accounts})=>{
+  const guest=await session("guest");
+  const page=await guest.newPage();
+  await page.goto("/explore");
+  const books=page.getByRole("button",{name:"books",exact:true});
+  const lists=page.getByRole("button",{name:"Lists",exact:true});
+  const items=page.getByRole("button",{name:"Items",exact:true});
+  const search=page.getByRole("searchbox",{name:"Search recommendations"});
+  await books.click();
+  await page.getByRole("searchbox",{name:"Recommended by"}).fill("Maya Explorer");
+  await page.getByRole("button",{name:/Maya Explorer · @/}).click();
+  await search.fill("the");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await lists.click();
+
+  const result=page.getByRole("button",{name:"Weekend reads",exact:true});
+  const author=page.getByRole("button",{name:"Clear Maya Explorer",exact:true});
+  const entries=page.getByRole("list",{name:"Published list entries"}).getByRole("listitem");
+  const expected=["The Hobbit","Dune","The Fellowship of the Ring"];
+  const expectList=async()=>{
+    await expect(entries.getByRole("button")).toHaveText(expected);
+    await expect(entries.filter({hasText:"Matches search"}).getByRole("button")).toHaveText([expected[0],expected[2]]);
+    await expect(page.getByText("3 visible entries · 2 matching",{exact:true})).toBeVisible();
+    await expect(page.getByText("The Secret Book",{exact:true})).toHaveCount(0);
+    await expect(author).toBeVisible();
+  };
+  await expect(result).toHaveCount(1);
+  await result.click();
+  await expectList();
+  await entries.getByRole("button",{name:"The Hobbit",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"The Hobbit",exact:true})).toBeVisible();
+  await expect(author).toBeVisible();
+  await page.getByRole("button",{name:"Back to list",exact:true}).click();
+  await expectList();
+  await page.getByRole("button",{name:"Back to results",exact:true}).click();
+  await expect(result).toHaveCount(1);
+  await expect(lists).toHaveAttribute("aria-pressed","true");
+  await expect(books).toHaveAttribute("aria-pressed","true");
+  await expect(search).toHaveValue("the");
+  await expect(author).toBeVisible();
+
+  await items.click();
+  await page.getByRole("button",{name:"The Hobbit",exact:true}).click();
+  await page.getByRole("button",{name:"Source list: Weekend reads",exact:true}).click();
+  await expectList();
+  await page.getByRole("button",{name:"Back to recommendation",exact:true}).click();
+  await page.getByRole("link",{name:"Weekend reads",exact:true}).click();
+  await expect(page).toHaveURL("/"+accounts.owner.handle+"/books/weekend-reads");
+  await expect(page.getByRole("heading",{name:"Weekend reads",exact:true})).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading",{name:"The Hobbit",exact:true})).toBeVisible();
+  await expect(author).toBeVisible();
+  await expect(search).toHaveValue("the");
+
+  await page.getByRole("button",{name:"Back to results",exact:true}).click();
+  await search.fill("Explore reading fixture");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("button",{name:"Explore reading fixture",exact:true}).click();
+  await page.getByRole("button",{name:"Also recommended by 1 other",exact:true}).click();
+  const alex=page.getByRole("listitem").filter({hasText:"Alex’s reading note"});
+  await alex.getByRole("button",{name:"Source list: Explore reading list",exact:true}).click();
+  await expect(page.getByRole("link",{name:"Open public list",exact:true}))
+    .toHaveAttribute("href","/"+accounts.other.handle+"/books/explore-reading-list");
+  await expect(author).toBeVisible();
+  await entries.getByRole("button",{name:"Explore reading fixture",exact:true}).click();
+  await expect(page.getByText("Alex’s reading note",{exact:true})).toBeVisible();
+  await expect(author).toBeVisible();
+});

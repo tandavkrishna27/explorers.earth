@@ -279,6 +279,12 @@ export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:str
   }
   const details=trip.details;
   try{
+    const copied = sections.length
+      ? copyTripPlan(sections,{selectReference:(sectionId,localId)=>references.get(sectionId+"/"+localId),omitSourceDetails:true})
+      : blankTripPlan();
+    // An itinerary with linked entries needs the v3 writer for every day, including any
+    // v2 days following the linked entries in the exported order.
+    const versioned = copied.some(day => day.blocks.version === "guide-section-blocks/v3");
     return {
       title:trip.title as string,
       details:{
@@ -293,7 +299,7 @@ export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:str
         tags:details?.tags??[],
         place:details?.place_snapshot??null,
       },
-      sections:sections.length?copyTripPlan(sections,{selectReference:(sectionId,localId)=>references.get(sectionId+"/"+localId),omitSourceDetails:true}):blankTripPlan(),
+      sections:versioned?copied.map(day=>({...day,blocks:{...day.blocks,version:"guide-section-blocks/v3" as const}})):copied,
     };
   }catch(error){
     if(error instanceof TripCopyNeedsReview)throw new CommandError("CONFLICT");

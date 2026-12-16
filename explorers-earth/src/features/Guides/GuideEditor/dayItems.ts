@@ -1,12 +1,14 @@
 import {guidePoint} from '../../PublicHome/utils/guideStops';
-import type {GuideDayItem, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
+import type {GuidePlanSection, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
+
+export type ReadableGuideItem = GuidePlanSection['blocks']['items'][number];
 
 const WORDS: Record<string, string> = {morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night'};
 /** 'night' → 'Night'; '09:30' → '9:30' (as the mock shows). */
 export function timeLabelText(label: GuideTimeLabel): string {
  return WORDS[label] ?? label.replace(/^0(\d):/, '$1:');
 }
-export type DayGroup = {heading: string | null; items: GuideDayItem[]};
+export type DayGroup = {heading: string | null; items: ReadableGuideItem[]};
 const PART_RANK: Record<string, number> = {morning: 0, afternoon: 1, evening: 2, night: 3};
 /** Morning < Afternoon < Evening < Night; a clock time sits just after its part of day; unlabelled ("Any time") last. */
 function timeRank(label: GuideTimeLabel | null): number {
@@ -18,7 +20,7 @@ function timeRank(label: GuideTimeLabel | null): number {
  return part + 0.5 + (h * 60 + (m || 0)) / 10000;
 }
 /** GD-23: headings only when any item is labelled; items ordered by time of day, a heading before each label change. */
-export function groupByTimeLabel(items: readonly GuideDayItem[]): {headed: boolean; groups: DayGroup[]} {
+export function groupByTimeLabel(items: readonly ReadableGuideItem[]): {headed: boolean; groups: DayGroup[]} {
  if (!items.some((i) => i.timeLabel !== null)) return {headed: false, groups: [{heading: null, items: [...items]}]};
  const groups: DayGroup[] = [];
  const ordered = items.map((item, at) => ({item, at})).sort((x, y) => timeRank(x.item.timeLabel) - timeRank(y.item.timeLabel) || x.at - y.at).map((e) => e.item);
@@ -39,15 +41,15 @@ export function dayChipLabel(index: number, startDate: string | null, locale?: s
  const month = date.toLocaleDateString(locale, {month: 'short', timeZone: 'UTC'});
  return `${weekday} ${day} ${month}`;
 }
-export function itemTitle(item: GuideDayItem): string {
- return item.kind === 'place' ? item.place.name : item.kind === 'listItem' ? item.snapshot.title : item.text;
+export function itemTitle(item: ReadableGuideItem): string {
+ return item.kind === 'place' ? item.place.name : item.kind === 'note' ? item.text : item.snapshot.title;
 }
-export function itemSourceText(item: GuideDayItem): string {
- return item.kind === 'listItem' ? `from ${item.snapshot.collectionTitle ?? 'my lists'}` : item.kind === 'place' ? 'search' : 'note';
+export function itemSourceText(item: ReadableGuideItem): string {
+ return item.kind === 'listItem' ? `from ${item.snapshot.collectionTitle ?? 'my lists'}` : item.kind === 'place' ? 'search' : item.kind;
 }
 
 /** Counts are based on loaded entries. Eligibility stays independent of the mapped-stop policy planned for M5. */
-export function guideContent(days: readonly (readonly GuideDayItem[])[] | undefined) {
+export function guideContent(days: readonly (readonly ReadableGuideItem[])[] | undefined) {
  if (!days) return null;
  let stops = 0;
  for (const items of days) for (const item of items) {

@@ -1,5 +1,289 @@
 import {base,test,expect,command} from "./fixtures";
 import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
+import type {TripReceipt} from "../../../tunes/shared/phase1/trips";
+
+test("[T06] keep January and February Trip copies independent", async ({ accounts, session }) => {
+  const lessonId = accounts.lessonTargetId;
+  expect(lessonId, "Published hosted lesson fixture").toBeTruthy();
+  const owner = await session("owner");
+  const other = await session("other");
+  const guest = await session("guest");
+  const january = await owner.newPage();
+  const february = await owner.newPage();
+  const lessonPage = await other.newPage();
+  const tripsPath = "/recommendations/guides/trips";
+  const lessonTitle = "Sunrise surf lesson";
+  const expense = "Surf equipment";
+  const privateNote = "Private pickup and contact instructions";
+
+  await lessonPage.goto("/" + accounts.owner.handle + "/experiences/hosted/" + lessonId);
+  const attendance = lessonPage.getByRole("region", { name: "Participation" });
+  await attendance.getByRole("button", { name: "Join", exact: true }).click();
+  await attendance.getByRole("button", { name: "Confirm join" }).click();
+  await expect(attendance.getByRole("status")).toHaveText("You’re going.");
+
+  const created = await command(owner.request, "post", "/guides", {
+    title: "Bali surf template",
+    description: null,
+    details: { guideType: "itinerary", multiCity: false, numberOfDays: 2, estimatedBudget: "125", budgetCurrency: "USD",
+      budgetType: null, budgetTier: null, startDate: null, bestTimeToVisit: [], categories: [], tags: [],
+      tipsNotes: null, place: {}, locationEntityId: null },
+    sections: [
+      { title: "Reef scouting", description: null, blocks: guideEmptySectionBlocks },
+      { title: "Surf day", description: privateNote, blocks: {
+        ...guideEmptySectionBlocks, version: "guide-section-blocks/v3",
+        items: [
+          { kind: "note", localId: "personal-note", text: privateNote, timeLabel: null },
+          { kind: "experience", localId: "source-lesson", targetId: lessonId, timeLabel: null, snapshot: { title: lessonTitle } },
+        ],
+        packingList: { items: [{ localId: "source-wetsuit", label: "Pack wetsuit", done: true }] },
+        budget: { entries: [], standalone: [{ localId: "source-expense", name: expense, budgetAmount: "25", budgetCurrency: "USD" }] },
+      } },
+    ],
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { collectionId, affectedSectionIds } = await created.json();
+  const sourcePath = "/recommendations/guides/" + collectionId;
+
+  async function copy(page: typeof january, title: string, month: string): Promise<TripReceipt> {
+    await page.getByLabel("Trip title").fill(title);
+    await page.getByLabel("Start date").fill("2035-" + month + "-10");
+    await page.getByLabel("End date").fill("2035-" + month + "-11");
+    await page.getByLabel("Time zone").fill("Asia/Makassar");
+    const posted = page.waitForResponse(response =>
+      new URL(response.url()).pathname === base + "/trips" && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Create trip", exact: true }).click();
+    const response = await posted;
+    expect(response.ok(), await response.text()).toBe(true);
+    const receipt = await response.json();
+    await expect(page).toHaveURL(new RegExp(tripsPath + "/" + receipt.tripId + "$"));
+    await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await expect(page.getByText("2035-" + month + "-10 – 2035-" + month + "-11 · Asia/Makassar")).toBeVisible();
+    return receipt;
+  }
+
+  await january.goto(sourcePath);
+  await january.getByRole("link", { name: "Create trip", exact: true }).click();
+  const jan = await copy(january, "January Bali surf copy", "01");
+  await february.goto(tripsPath);
+  await february.getByLabel("Start from one of my Guides").check();
+  const picker = february.getByLabel("Choose a Guide");
+  await expect(picker.locator("option", { hasText: "Bali surf template" })).toHaveCount(1);
+  await picker.selectOption(collectionId);
+  const feb = await copy(february, "February Bali surf copy", "02");
+
+  async function tripPlan(trip: TripReceipt) {
+    const response = await owner.request.get(base + "/trips/" + trip.tripId + "/plan");
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+
+  expect(new Set([jan.itineraryId, feb.itineraryId, collectionId]).size).toBe(3);
+  const januaryBefore = await tripPlan(jan);
+  const februaryBefore = await tripPlan(feb);
+  expect(januaryBefore.sourceGuideId).toBe(collectionId);
+  expect(februaryBefore.sourceGuideId).toBe(collectionId);
+  expect(januaryBefore.sourceRevision).toBe(februaryBefore.sourceRevision);
+  expect(new Set([januaryBefore.sections[1].id, februaryBefore.sections[1].id, affectedSectionIds[1]]).size).toBe(3);
+  const januaryLesson = januaryBefore.sections[1].blocks.items[0];
+  const februaryLesson = februaryBefore.sections[1].blocks.items[0];
+  expect(januaryLesson).toMatchObject({ kind: "experience", targetId: lessonId });
+  expect(februaryLesson).toMatchObject({ kind: "experience", targetId: lessonId });
+  expect(new Set([januaryLesson.localId, februaryLesson.localId, "source-lesson"]).size).toBe(3);
+
+  const surfDay = january.getByRole("listitem").filter({ has: january.getByRole("heading", { name: "Surf day", exact: true }) });
+  const differentDay = january.getByText(lessonTitle + " takes place on a different itinerary day.", { exact: true });
+  await expect(differentDay).toBeVisible();
+  await surfDay.getByText("Day options", { exact: true }).click();
+  await surfDay.getByRole("button", { name: "Move day up" }).click();
+  await expect(january.getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
+  await expect(differentDay).toHaveCount(0);
+
+  await surfDay.getByText("Edit itinerary details", { exact: true }).click();
+  await surfDay.getByRole("button", { name: "checklists", exact: true }).click();
+  await expect(surfDay.getByLabel("Pack wetsuit")).not.toBeChecked();
+  await surfDay.getByRole("button", { name: "budget", exact: true }).click();
+  const budget = surfDay.getByRole("region", { name: "Budget", exact: true });
+  await expect(budget.getByLabel(expense + " amount")).toHaveValue(/^(25|25\.00)$/);
+  await budget.getByLabel(expense + " amount").fill("0");
+  await budget.getByRole("button", { name: "Save expense" }).click();
+  await expect(budget.getByText(/^Day subtotal · USD 0(?:\.00)?$/)).toBeVisible();
+
+  const sourcePlanPath = "/collections/" + collectionId + "/guide/plan";
+  const readSource = await owner.request.get(base + sourcePlanPath);
+  expect(readSource.ok()).toBe(true);
+  const { plan: original } = await readSource.json();
+  const { blocks, description } = original.sections[1];
+  const sourceSaved = await command(owner.request, "patch", sourcePlanPath, {
+    expectedRevision: original.collectionRevision, expectedLegacyRevision: original.legacyRevision,
+    changes: [{ type: "section", sectionId: affectedSectionIds[1], section: { title: "Revised surf day", blocks, description } }],
+  });
+  expect(sourceSaved.ok(), await sourceSaved.text()).toBe(true);
+
+  await january.reload();
+  await expect(january.getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
+  await expect(january.getByText(privateNote, { exact: true })).toHaveCount(0);
+  await january.getByRole("button", { name: "Edit schedule" }).click();
+  await january.getByLabel("Departure time (optional)").fill("06:00");
+  await january.getByRole("button", { name: "Save schedule" }).click();
+  await expect(january.locator("time").first()).toHaveAttribute("datetime", /^2035-01-09T22:00:00/);
+  await january.getByRole("button", { name: "Manage people" }).click();
+  await expect(january.getByRole("region", { name: "Participant roster" }).getByText("No participants yet.")).toBeVisible();
+  await january.getByRole("button", { name: "Share", exact: true }).click();
+  await expect(january.getByLabel("Audience", { exact: true })).toHaveValue("private");
+
+  await february.reload();
+  await expect(february.getByRole("heading", { level: 3 }).first()).toHaveText("Reef scouting");
+  await expect(february.getByText(lessonTitle + " falls outside the Trip dates.", { exact: true })).toBeVisible();
+  expect((await tripPlan(feb)).sections).toEqual(februaryBefore.sections);
+  expect((await tripPlan(jan)).sourceRevision).toBe(januaryBefore.sourceRevision);
+
+  const exportPending = january.waitForResponse(response => new URL(response.url()).pathname === base + "/copies" &&
+    response.request().method() === "POST");
+  await january.getByRole("button", { name: "Save itinerary as a new Guide" }).click();
+  const exportResponse = await exportPending;
+  expect(exportResponse.ok(), await exportResponse.text()).toBe(true);
+  await expect(january).toHaveURL(/\/recommendations\/guides\/[0-9a-f-]+$/);
+  await expect(january.getByRole("heading", { name: "January Bali surf copy", exact: true })).toBeVisible();
+  await expect(january.getByText(lessonTitle, { exact: true })).toBeVisible();
+  const exportedId = new URL(january.url()).pathname.split("/").pop();
+  expect([collectionId, jan.itineraryId, feb.itineraryId]).not.toContain(exportedId);
+  const exportedResponse = await owner.request.get(base + "/collections/" + exportedId + "/guide/plan");
+  expect(exportedResponse.ok()).toBe(true);
+  const { plan: exported } = await exportedResponse.json();
+  expect(exported.details).toMatchObject({ startDate: null, estimatedBudget: "125.00", budgetCurrency: "USD" });
+  expect(exported.sections.map((day: { title: string }) => day.title)).toEqual(["Surf day", "Reef scouting"]);
+  expect(exported.sections.map((day: { blocks: { version: string } }) => day.blocks.version))
+    .toEqual(["guide-section-blocks/v3", "guide-section-blocks/v3"]);
+  expect(exported.sections[0].id).not.toBe(januaryBefore.sections[1].id);
+  expect(exported.sections[0]).toMatchObject({ title: "Surf day", description: null, blocks: {
+    items: [expect.objectContaining({ targetId: lessonId })],
+    budget: { standalone: [expect.objectContaining({ name: expense, budgetAmount: "0", budgetCurrency: "USD" })] },
+  } });
+  const sourceResponse = await owner.request.get(base + sourcePlanPath);
+  expect(sourceResponse.ok()).toBe(true);
+  const { plan: source } = await sourceResponse.json();
+  expect(source.sections[1]).toMatchObject({ title: "Revised surf day", description: privateNote, blocks: {
+    packingList: { items: [{ localId: "source-wetsuit", label: "Pack wetsuit", done: true }] },
+    budget: { standalone: [expect.objectContaining({ name: expense, budgetAmount: "25" })] },
+  } });
+
+  for (const trip of [jan, feb]) {
+    expect((await guest.request.get(base + "/public/trips/" + trip.targetId)).status()).toBe(404);
+    expect((await guest.request.get(base + "/public/trips/" + trip.targetId + "/plan")).status()).toBe(404);
+    expect((await other.request.get(base + "/trips/" + trip.tripId + "/plan")).status()).toBe(404);
+  }
+  expect((await other.request.get(base + "/collections/" + exportedId + "/guide/plan")).status()).toBe(404);
+  await lessonPage.reload();
+  await expect(attendance.getByRole("status")).toHaveText("You’re going.");
+});
+
+test("[T07] recover a 25-day Trip copy after source and page changes", async ({ session }) => {
+  const owner = await session("owner");
+  const guest = await session("guest");
+  const page = await owner.newPage();
+  const title = "Twenty-five days in Bali";
+  const days = Array.from({ length: 25 }, (_, index) => ({
+    title: "Bali stage " + (index + 1), description: null, blocks: guideEmptySectionBlocks,
+  }));
+  const created = await command(owner.request, "post", "/guides", {
+    title, description: null,
+    details: { guideType: "itinerary", multiCity: false, numberOfDays: 25, estimatedBudget: null, budgetCurrency: null,
+      budgetType: null, budgetTier: null, startDate: null, bestTimeToVisit: [], categories: [], tags: [],
+      tipsNotes: null, place: {}, locationEntityId: null },
+    sections: days,
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { collectionId, affectedSectionIds } = await created.json();
+  const sourcePath = "/collections/" + collectionId + "/guide/plan";
+  const tripPath = "/recommendations/guides/trips";
+  const tripCreate = "**" + base + "/trips";
+  const postTrip = (response: { url(): string; request(): { method(): string } }) =>
+    new URL(response.url()).pathname === base + "/trips" && response.request().method() === "POST";
+
+  await page.goto(tripPath + "?guide=" + collectionId);
+  const create = page.getByRole("button", { name: "Create trip", exact: true });
+  const failure = page.getByRole("alert").filter({ hasText: "Couldn’t load or save this trip." });
+  await page.getByLabel("Trip title").fill(title);
+  await page.route(tripCreate, async route => {
+    const { source } = route.request().postDataJSON();
+    const edited = await command(owner.request, "patch", sourcePath, {
+      expectedRevision: source.expectedRevision, expectedLegacyRevision: source.expectedLegacyRevision,
+      changes: [{ type: "section", sectionId: affectedSectionIds[24], section: { ...days[24], title: "Bali stage 25 revised" } }],
+    });
+    expect(edited.ok(), await edited.text()).toBe(true);
+    await route.continue();
+  }, { times: 1 });
+  const stale = page.waitForResponse(postTrip);
+  await create.click();
+  expect((await stale).status()).toBe(409);
+  await expect(failure).toBeVisible();
+  const empty = await owner.request.get(base + "/trips");
+  expect(empty.ok()).toBe(true);
+  expect((await empty.json()).items).toEqual([]);
+
+  let committed: TripReceipt | undefined;
+  let commitKey: string | undefined;
+  await page.route(tripCreate, async route => {
+    const response = await route.fetch();
+    expect(response.ok(), await response.text()).toBe(true);
+    committed = await response.json();
+    commitKey = route.request().headers()["idempotency-key"];
+    await route.abort();
+  }, { times: 1 });
+  await create.click();
+  await expect(failure).toBeVisible();
+  expect(committed).toBeDefined();
+  expect(commitKey).toBeTruthy();
+  const replay = page.waitForResponse(postTrip);
+  await create.click();
+  const replayed = await replay;
+  expect(replayed.ok(), await replayed.text()).toBe(true);
+  expect(replayed.request().headers()["idempotency-key"]).toBe(commitKey);
+  expect(await replayed.json()).toEqual(committed);
+  const trip = committed!;
+  await expect(page).toHaveURL(new RegExp(tripPath + "/" + trip.tripId + "$"));
+  const showing = page.getByRole("status").filter({ hasText: "Showing 15 of 25 days" });
+  const loadMore = page.getByRole("button", { name: "Load more days" });
+  await expect(showing).toBeVisible();
+
+  const planPath = "/trips/" + trip.tripId + "/plan";
+  await page.route(url => url.pathname === base + planPath && url.searchParams.has("afterOrder"),
+    route => route.abort(), { times: 1 });
+  await loadMore.click();
+  await expect(page.getByRole("alert").filter({ hasText: "Couldn’t load more days. Try again." })).toBeVisible();
+  await expect(showing).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bali stage 25 revised" })).toHaveCount(0);
+
+  const editor = await owner.newPage();
+  await editor.goto(tripPath + "/" + trip.tripId);
+  const firstDay = editor.getByRole("listitem").filter({ has: editor.getByRole("heading", { name: days[0].title, exact: true }) });
+  await firstDay.getByRole("button", { name: "Edit day", exact: true }).click();
+  await firstDay.getByLabel("Day title").fill("Bali stage 1 revised");
+  await firstDay.getByRole("button", { name: "Save day", exact: true }).click();
+  await expect(editor.getByRole("heading", { name: "Bali stage 1 revised" })).toBeVisible();
+
+  const conflict = page.waitForResponse(response => new URL(response.url()).pathname === base + planPath &&
+    new URL(response.url()).searchParams.has("afterOrder"));
+  await loadMore.click();
+  expect((await conflict).status()).toBe(409);
+  await expect(page.getByText("This itinerary changed. The first page has been reloaded.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bali stage 1 revised" })).toBeVisible();
+  await loadMore.click();
+  await expect(page.getByRole("heading", { name: "Bali stage 25 revised" })).toBeVisible();
+  const expected = days.map(day => day.title);
+  expected[0] = "Bali stage 1 revised";
+  expected[24] = "Bali stage 25 revised";
+  await expect(page.getByRole("heading", { level: 3 })).toHaveText(expected);
+
+  const listed = await owner.request.get(base + "/trips");
+  expect(listed.ok()).toBe(true);
+  expect((await listed.json()).items).toEqual([expect.objectContaining({ title, tripId: trip.tripId })]);
+  const saved = await owner.request.get(base + planPath);
+  expect(saved.ok()).toBe(true);
+  expect(await saved.json()).toMatchObject({ sourceGuideId: collectionId, sectionCount: 25 });
+  expect((await guest.request.get(base + "/public/trips/" + trip.targetId + "/plan")).status()).toBe(404);
+});
 
 test("[T08] create and time a private Trip departure",async({session})=>{
   const owner=await session("owner");

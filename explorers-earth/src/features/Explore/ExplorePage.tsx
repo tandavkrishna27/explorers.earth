@@ -14,8 +14,11 @@ import {request} from "../Phase1/shareEntry";
 type Profile={id:string;handle:string;name:string};
 type Result={targetId:string;title:string;category:ExploreCategory;authorCount:number;facts?:string[]};
 const categoryIcon={places:MapPin,movies:Film,books:BookOpen,games:Gamepad2,guides:Route,apps:Smartphone,products:ShoppingBag,people:Users,experiences:Compass};
-type Opinion={id:string;name:string;handle:string;note:string|null;listTitle:string;listPath:string|null};
+type Opinion={id:string;name:string;handle:string;note:string|null;listTitle:string;listPath:string|null;listTarget:string|null};
 type Detail={title:string;category:ExploreCategory;authorCount:number;facts:string[];recommendations:Opinion[]};
+type Panel={target:string;mode:"items"|"lists";source?:string;author?:string;offset?:number};
+type ListDetail={title:string;category:ExploreCategory;memberCount:number;matchingCount:number;publicPath:string|null;nextOffset:number|null;
+  members:{targetId:string;recommendationId:string;title:string;matches:boolean}[]};
 type MapGroup={id:string;latitude:number;longitude:number;targetIds:string[];items:{targetId:string;title:string}[]};
 
 type Camera={center:{lat:number;lng:number};zoom:number};
@@ -41,7 +44,50 @@ function ExplorePlaceMap({groups,camera,onCamera,onSelect}:{groups:MapGroup[];ca
     </GoogleMap>}
   </div>;
 }
-function ExploreDetail({target,mode,author,confirmSave,onBack,onProfile}:{target:string;mode:"items"|"lists";author:string|null;confirmSave:boolean;onBack:()=>void;onProfile:(profile:Profile)=>void}){
+function ExploreList({panel,author,search,nested,confirmSave,onBack,onOpen,onPage}:{panel:Panel;author:string|null;search:string;
+  nested:boolean;confirmSave:boolean;onBack:()=>void;onOpen:(target:string,trigger:HTMLButtonElement)=>void;onPage:(offset:number)=>void}){
+  const [detail,setDetail]=useState<ListDetail>();
+  const [error,setError]=useState(false);
+  const [retry,setRetry]=useState(0);
+  const heading=useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{
+    let active=true;
+    const query=new URLSearchParams({mode:"lists",query:search});
+    if(author)query.set("author",author);
+    if(panel.offset)query.set("offset",String(panel.offset));
+    request("public/explore/targets/"+panel.target+"?"+query).then(value=>{
+      if(active)setDetail(value);
+    },()=>{if(active)setError(true);});
+    return ()=>{active=false;};
+  },[author,panel.offset,panel.target,retry,search]);
+  useEffect(()=>heading.current?.focus(),[detail]);
+  return <div className="grid gap-3 py-3">
+    <button type="button" className="justify-self-start underline" onClick={onBack}>{nested?"Back to recommendation":"Back to results"}</button>
+    {!detail&&!error&&<p role="status">Loading list…</p>}
+    {error&&<div role="alert">This list is unavailable.{" "}
+      <button type="button" className="underline" onClick={()=>{setError(false);setRetry(value=>value+1);}}>Try again</button>
+    </div>}
+    {detail&&<>
+      <h2 ref={heading} tabIndex={-1} className="break-words text-xl font-semibold">{detail.title}</h2>
+      <p>{detail.memberCount} {detail.memberCount===1?"visible entry":"visible entries"}{search&&" · "+detail.matchingCount+" matching"}</p>
+      <div><SaveAction id={panel.target} kind="target" confirm={confirmSave} list returnTo="/explore?tab=lists"/></div>
+      {detail.publicPath&&<Link className="justify-self-start underline" to={detail.publicPath}>Open public list</Link>}
+      <ol aria-label="Published list entries" className="grid gap-2">
+        {detail.members.map(member=><li key={member.recommendationId} className="rounded-xl border p-3">
+          <button type="button" className="underline" onClick={event=>onOpen(member.targetId,event.currentTarget)}>{member.title}</button>
+          {search&&member.matches&&<span className="ml-2 text-sm text-dashboard-muted">Matches search</span>}
+        </li>)}
+      </ol>
+      <div className="flex gap-3">
+        {!!panel.offset&&<button type="button" className="underline" onClick={()=>onPage(Math.max(0,panel.offset!-24))}>Previous entries</button>}
+        {detail.nextOffset!==null&&<button type="button" className="underline" onClick={()=>onPage(detail.nextOffset!)}>More entries</button>}
+      </div>
+    </>}
+  </div>;
+}
+
+function ExploreDetail({target,source,author,confirmSave,onBack,onProfile,onList}:{target:string;source?:string;author:string|null;confirmSave:boolean;
+  onBack:()=>void;onProfile:(profile:Profile)=>void;onList:(target:string,author:string,trigger:HTMLButtonElement)=>void}){
   const [detail,setDetail]=useState<Detail>();
   const [error,setError]=useState(false);
   const [expanded,setExpanded]=useState(!author);
@@ -53,16 +99,17 @@ function ExploreDetail({target,mode,author,confirmSave,onBack,onProfile}:{target
     let active=true;
     setDetail(undefined);
     setError(false);
-    const query=new URLSearchParams({mode});
+    const query=new URLSearchParams({mode:"items"});
     if(author)query.set("author",author);
+    if(source)query.set("source",source);
     request("public/explore/targets/"+target+"?"+query).then(value=>{
       if(active)setDetail(value);
     },()=>{if(active)setError(true);});
     return ()=>{active=false;};
-  },[target,mode,author,retry]);
+  },[target,source,author,retry]);
   useEffect(()=>heading.current?.focus(),[detail]);
   return <div className="grid gap-3 py-3">
-    <button type="button" className="justify-self-start underline" onClick={onBack}>Back to results</button>
+    <button type="button" className="justify-self-start underline" onClick={onBack}>{source?"Back to list":"Back to results"}</button>
     {!detail&&!error&&<p role="status">Loading recommendation…</p>}
     {error&&<div role="alert">This recommendation is unavailable.{" "}
       <button type="button" className="underline" onClick={()=>setRetry(value=>value+1)}>Try again</button>
@@ -72,7 +119,7 @@ function ExploreDetail({target,mode,author,confirmSave,onBack,onProfile}:{target
       <h2 ref={heading} tabIndex={-1} className="break-words text-xl font-semibold">{detail.title}</h2>
       {!!detail.facts?.length&&<p className="text-dashboard-muted">{detail.facts.join(" · ")}</p>}
       <p>{detail.authorCount} {detail.authorCount===1?"recommender":"recommenders"}</p>
-      <div><SaveAction id={target} kind="target" confirm={confirmSave} list={mode==="lists"} returnTo={mode==="lists"?"/explore?tab=lists":"/explore"}/></div>
+      <div><SaveAction id={target} kind="target" confirm={confirmSave} returnTo="/explore"/></div>
       {authorIsPresent&&others.length>0&&<button type="button" className="flex min-h-11 flex-wrap items-center gap-2 justify-self-start rounded-xl border px-3"
         aria-expanded={expanded} aria-controls="explore-opinions" onClick={()=>setExpanded(value=>!value)}>
         <span aria-hidden="true" className="flex -space-x-2">{others.slice(0,4).map(row=>
@@ -89,6 +136,8 @@ function ExploreDetail({target,mode,author,confirmSave,onBack,onProfile}:{target
               onClick={()=>onProfile(row)}>Show recommendations by {row.name}</button>}
           </div>:<span>{row.name}</span>}
           {row.note&&<div className="my-2 break-words" dangerouslySetInnerHTML={{__html:row.note}}/>}
+          {row.listTarget&&row.listTarget!==source&&<button type="button" className="block underline"
+            onClick={event=>onList(row.listTarget!,row.id,event.currentTarget)}>Source list: {row.listTitle}</button>}
           {row.listPath&&<Link className="block underline" to={row.listPath}>{row.listTitle}</Link>}
         </li>)}
       </ul>
@@ -97,7 +146,7 @@ function ExploreDetail({target,mode,author,confirmSave,onBack,onProfile}:{target
   </div>;
 }
 
-type ExploreHistory={state:typeof initialExplore;profile:Profile|null;target?:string;camera:Camera;
+type ExploreHistory={state:typeof initialExplore;profile:Profile|null;target?:string;panels?:Panel[];camera:Camera;
   listViewport?:string;mapQuery:{viewport:string;zoom:number};sort:string};
 
 export default function ExplorePage(){
@@ -112,7 +161,7 @@ export default function ExplorePage(){
   const [confirmSave,setConfirmSave]=useState(false);
   useEffect(()=>{
     if(!restored)return;
-    setDetailTarget(restored.id);
+    setPanels([{target:restored.id,mode:state.mode}]);
     setConfirmSave(true);
   },[restored?.id]);
   const [items,setItems]=useState<Result[]>([]);
@@ -122,14 +171,31 @@ export default function ExplorePage(){
   const markerOrigin=useRef<HTMLButtonElement|null>(null);
   const camera=useRef(history.current?.camera??initialCamera);
   const [sheet,setSheet]=useState<SheetHeight>("half");
-  const [detailTarget,setDetailTarget]=useState(history.current?.target);
+  const [panels,setPanels]=useState<Panel[]>(()=>history.current?.panels??
+    (history.current?.target?[{target:history.current.target,mode:state.mode}]:[]));
+  const panel=panels.length?panels[panels.length-1]:undefined;
+  const detailAuthor=panel?.author??state.author;
   const detailTrigger=useRef<{target:string;button:HTMLButtonElement}|null>(null);
   const sheetDrag=useRef<number|null>(null);
-  function openDetail(target:string,trigger:HTMLButtonElement){
-    detailTrigger.current={target,button:trigger};
+  function openPanel(next:Panel,trigger:HTMLButtonElement){
+    if(!panel)detailTrigger.current={target:next.target,button:trigger};
     setConfirmSave(false);
-    setDetailTarget(target);
+    setPanels(current=>[...current,next]);
     setSheet("expanded");
+  }
+  function openDetail(target:string,trigger:HTMLButtonElement){
+    openPanel({target,mode:state.mode},trigger);
+  }
+  function backFromPanel(){
+    setPanels(current=>current.slice(0,-1));
+    setConfirmSave(false);
+    if(restored)navigate(location.pathname,{replace:true});
+    if(panels.length===1)requestAnimationFrame(()=>{
+      const trigger=detailTrigger.current;
+      if(!trigger)return;
+      if(trigger.button.isConnected){trigger.button.focus();return;}
+      document.getElementById("explore-result-"+trigger.target)?.focus();
+    });
   }
   const [mapQuery,setMapQuery]=useState(history.current?.mapQuery??{viewport:"-180,-85,180,85",zoom:2});
   const [listViewport,setListViewport]=useState(history.current?.listViewport);
@@ -245,7 +311,7 @@ export default function ExplorePage(){
     previousSearch.current=markerKey;
     setGroups([]);
     setSelectedGroup(undefined);
-    setDetailTarget(undefined);
+    setPanels([]);
     setConfirmSave(false);
   },[markerKey]);
 
@@ -301,10 +367,10 @@ export default function ExplorePage(){
   }
 
   useEffect(()=>{
-    const explore:ExploreHistory={state,profile:selectedProfile,target:detailTarget,camera:camera.current,listViewport,mapQuery,sort};
+    const explore:ExploreHistory={state,profile:selectedProfile,panels,camera:camera.current,listViewport,mapQuery,sort};
     if(JSON.stringify(location.state?.explore)===JSON.stringify(explore))return;
     navigate(location.pathname+location.search,{replace:true,state:{...location.state,explore},preventScrollReset:true});
-  },[state,selectedProfile,detailTarget,listViewport,mapQuery,sort,location.pathname,location.search,location.state,navigate]);
+  },[state,selectedProfile,panels,listViewport,mapQuery,sort,location.pathname,location.search,location.state,navigate]);
 
   const filter=(category:ExploreCategory)=>{
     const categories=state.categories.includes(category)?state.categories.filter(item=>item!==category):[...state.categories,category];
@@ -440,17 +506,14 @@ export default function ExplorePage(){
       </div>
     </div>}
     <div id="explore-result-body" className={state.layout==="map"&&sheet==="collapsed"?"hidden lg:block":undefined}>
-    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} confirmSave={confirmSave} onProfile={profile=>void openPublicProfile(profile,"filter")} onBack={()=>{
-      setDetailTarget(undefined);
-      setConfirmSave(false);
-      if(restored)navigate(location.pathname,{replace:true});
-      requestAnimationFrame(()=>{
-        const trigger=detailTrigger.current;
-        if(!trigger)return;
-        if(trigger.button.isConnected){trigger.button.focus();return;}
-        document.getElementById("explore-result-"+trigger.target)?.focus();
-      });
-    }}/>:<>
+    {panel?.mode==="lists"?<ExploreList key={JSON.stringify([panel,detailAuthor,state.search])} panel={panel}
+      author={detailAuthor} search={state.search} nested={panels.length>1} confirmSave={confirmSave}
+      onBack={backFromPanel} onOpen={(target,trigger)=>openPanel({target,mode:"items",source:panel.target,author:panel.author},trigger)}
+      onPage={offset=>setPanels(current=>[...current.slice(0,-1),{...panel,offset}])}/>
+    :panel?<ExploreDetail key={JSON.stringify([panel,detailAuthor])} target={panel.target} source={panel.source}
+      author={detailAuthor} confirmSave={confirmSave} onBack={backFromPanel}
+      onProfile={profile=>void openPublicProfile(profile,"filter")}
+      onList={(target,author,trigger)=>openPanel({target,mode:"lists",author},trigger)}/>:<>
     <label className="my-3 flex items-center gap-2">{t("explore.sort","Sort")}
       <select aria-label={t("explore.sort","Sort")} className="rounded-lg border bg-dashboard px-3 py-2" value={sort} onChange={event=>setSort(event.target.value)}>
         <option value="relevant">{t("explore.sortRelevant","Most relevant")}</option>

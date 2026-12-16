@@ -38,8 +38,10 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
  const blocks=day?.blocks;
  const items=blocks?.items.filter(item=>item.kind!=="note")??[];
  const stays=blocks?.stay.accommodations??[];
- const charges=[...items.map(item=>({localId:item.localId,name:nameOf(item),placeId:item.kind==="place"?item.place.placeId:null})),
-  ...stays.map(place=>({localId:place.localId,name:place.name,placeId:place.placeId}))].filter(item=>item.placeId);
+ const charges=[
+  ...items.flatMap(item=>item.kind==="place"?[{...item.place,kind:"visit"}]:[]),
+  ...stays.map(place=>({...place,kind:"stay"})),
+ ];
  const standalone=blocks?.budget.standalone??[];
  const entries=[...(blocks?.budget.entries??[]),...standalone].map(entry=>({amount:entry.budgetAmount,currency:entry.budgetCurrency}));
  const supported=entries.filter(entry=>{
@@ -194,9 +196,12 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
     </form>}
     {blocks&&charges.map(charge=>{
      const existing=blocks.budget.entries.find(entry=>entry.localId===charge.localId);
+     const label=charges.some(other=>other.name===charge.name&&other.kind!==charge.kind)
+      ? charge.name+" "+charge.kind
+      : charge.name;
      return <form key={charge.localId} className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>{
       const amount=read(data,"amount");
-      const cost={...emptyBudget,...existing,localId:charge.localId,placeId:charge.placeId!,name:charge.name,
+      const cost={...emptyBudget,...existing,localId:charge.localId,placeId:charge.placeId,name:charge.name,
        budgetAmount:amount||null,budgetCurrency:amount?read(data,"currency").toUpperCase()||null:null};
       if(cost.budgetCurrency&&!isKnownCurrency(cost.budgetCurrency)){
        setMessage("Enter a supported currency.");
@@ -204,8 +209,8 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
       }
       void update({...blocks,budget:{...blocks.budget,entries:[...blocks.budget.entries.filter(entry=>entry.localId!==cost.localId),cost]}});
      })}>
-      <label className="grid">{charge.name} amount <input name="amount" inputMode="decimal" defaultValue={existing?.budgetAmount??""} className={control}/></label>
-      <label className="grid">{charge.name} currency <input name="currency" maxLength={3} defaultValue={existing?.budgetCurrency??""} className={control}/></label>
+      <label className="grid">{label} amount <input name="amount" inputMode="decimal" defaultValue={existing?.budgetAmount??""} className={control}/></label>
+      <label className="grid">{label} currency <input name="currency" maxLength={3} defaultValue={existing?.budgetCurrency??""} className={control}/></label>
       <button className={button}>Save cost</button>
      </form>;
     })}

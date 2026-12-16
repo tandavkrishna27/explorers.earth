@@ -1,4 +1,4 @@
-import {render,screen} from "@testing-library/react";
+import {fireEvent,render,screen} from "@testing-library/react";
 import {expect,it,vi} from "vitest";
 import {ScheduledStart} from "./ScheduledStart";
 
@@ -18,4 +18,24 @@ it.each([()=>undefined,()=>"Asia/Makassar",()=>"Invalid/Zone"])("uses only organ
   const {container}=render(<ScheduledStart instant={instant} eventZone="Asia/Makassar" getViewerZone={getter}/>);
   expect(container.querySelectorAll("time")).toHaveLength(1);
   expect(screen.queryByText(/Your time/)).toBeNull();
+});
+
+
+it("updates viewer time after returning to the page while keeping the event time",()=>{
+  let zone="Asia/Makassar";
+  const {container}=render(<ScheduledStart instant={instant} eventZone="Asia/Makassar" getViewerZone={()=>zone}/>);
+  const organizer=container.querySelector("time")?.textContent;
+  expect(screen.queryByText(/Your time/)).toBeNull();
+
+  zone="America/Los_Angeles";
+  fireEvent(window,new Event("pageshow"));
+  const [eventTime,viewerTime]=Array.from(container.querySelectorAll("time"));
+  expect(eventTime.textContent).toBe(organizer);
+  expect(eventTime.dateTime).toBe(instant);
+  expect(viewerTime.textContent).toMatch(/Jan 9.*2:00/);
+
+  zone="Invalid/Zone";
+  fireEvent.focus(window);
+  expect(container.querySelectorAll("time")).toHaveLength(1);
+  expect(container.querySelector("time")?.textContent).toBe(organizer);
 });
