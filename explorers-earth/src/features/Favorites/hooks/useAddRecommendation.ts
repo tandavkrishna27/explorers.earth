@@ -564,6 +564,20 @@ export const useAddRecommendation = ({
         setIsLoading(false);
         return;
       }
+      const collectionId = listId || fetchedListId;
+      const facts = placeFacts({ address: values.address, geoCoords: values.geoCoords, places, provider });
+      const changed = fetchedPlace?.Recommendation_Type !== "person" && (
+        facts.formattedAddress !== (fetchedPlace?.Place_Details?.Place_Address ?? null)
+        || facts.latitude !== (fetchedPlace?.Place_Details?.Geometry?.lat ?? null)
+        || facts.longitude !== (fetchedPlace?.Place_Details?.Geometry?.lng ?? null)
+      );
+      if (changed) {
+        if (!collectionId) throw new ExplorersApiError(409, "CONFLICT", "Open the list to replace this recommendation.");
+        if (!window.confirm("Replace this recommendation with a new one for the corrected location in this list? Other lists keep the original location. Your other edits apply across lists.")) {
+          setIsLoading(false);
+          return;
+        }
+      }
       // Keep successful uploads and the exact patch across response loss or failure. Ids
       // are kept by slot, so photos upload three at a time and still save in form order.
       const current=attempt;
@@ -611,22 +625,14 @@ export const useAddRecommendation = ({
       }
       if (editAttempt.current !== attempt) throw new Error("Edit draft changed while saving");
 
-      // Correcting the place's own facts repoints this recommendation at a corrected
-      // place; it never rewrites the place everyone else recommends.
-      if (fetchedPlace?.Recommendation_Type !== "person") {
-        const facts = placeFacts({ address: values.address, geoCoords: values.geoCoords, places, provider });
-        const changed = facts.formattedAddress !== (fetchedPlace?.Place_Details?.Place_Address ?? null)
-          || facts.latitude !== (fetchedPlace?.Place_Details?.Geometry?.lat ?? null)
-          || facts.longitude !== (fetchedPlace?.Place_Details?.Geometry?.lng ?? null);
-        if (changed) {
-          await commands.correctFacts(placeId, values.title || fetchedPlace?.Place_Details?.Title || "Untitled", facts, attempt.savedRevision);
-        }
+      if (changed && collectionId) {
+        await commands.correctFacts(placeId, values.title || fetchedPlace?.Place_Details?.Title || "Untitled", facts, attempt.savedRevision, collectionId, true);
       }
 
       editAttempt.current=null;
       toast.success("Recommendation Updated Successfully!!!");
       setIsLoading(false);
-      navigate(placeListPath(fetchedListId || listId || selectedCity?.documentId));
+      navigate(placeListPath(collectionId || selectedCity?.documentId));
     } catch (error: any) {
       if(error instanceof ExplorersApiError && error.status===409)setEditConflict(true);
       console.error("Error updating place details:", error);

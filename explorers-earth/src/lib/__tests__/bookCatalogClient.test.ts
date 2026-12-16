@@ -7,12 +7,23 @@ const child={id,accountId:account,category:'books',entityId,userRating:null,publ
 const response=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status});
 beforeEach(()=>{vi.unstubAllGlobals();store.setState({accountId:account,isAuthenticated:true,generation:900});});
 it('requires issued observation for replacement, derives expected revision and consumes success',async()=>{
- expect(explorersApiClient.replaceRecommendationEntity).toBeTypeOf('function');let sent:any;
- vi.stubGlobal('fetch',async(_url:string,options:RequestInit)=>{if(!options.method)return response({recommendation:child});sent=JSON.parse(options.body as string);return response({recommendation:{id,accountId:account,category:'books',entityId:nextId,userRating:null,publicationState:'draft',revision:3,mediaIds:[]}});});
+ const listId='00000000-0000-4000-8000-000000000005',replacementId='00000000-0000-4000-8000-000000000006';
+ const collection={id:listId,accountId:account,category:'books',title:'List',slug:'list',visibility:'private',publicationState:'draft',revision:4,description:null,heading:null,coverMediaId:null,isSample:false,archived:false,displayOrder:0,pinOrder:null,categoryRevision:'9',linkedLists:[]};
+ const writes:unknown[]=[];
+ vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{
+  if(!options.method)return response(url.includes('/collections/')?{collection}:{recommendation:child});
+  writes.push([url,options.method,JSON.parse(options.body as string)]);
+  return response({recommendation:{id:replacementId,accountId:account,category:'books',entityId:nextId,userRating:null,publicationState:'draft',revision:1,mediaIds:[]}},201);
+ });
  const observation=await explorersApiClient.getMyEditableRecommendation(id);
- await expect(explorersApiClient.replaceRecommendationEntity({...observation},nextId,'replace-key')).rejects.toMatchObject({status:409});
- await explorersApiClient.replaceRecommendationEntity(observation,nextId,'replace-key');expect(sent).toEqual({expectedRevision:2,entityId:nextId});
- await expect(explorersApiClient.replaceRecommendationEntity(observation,entityId,'repeat-key')).rejects.toMatchObject({status:409});
+ const list=await explorersApiClient.getMyEditableCollection(listId);
+ const replace=explorersApiClient.replaceRecommendationEntity;
+ await expect(replace({...observation},nextId,[list],true,'replace-key')).rejects.toMatchObject({status:409});
+ await expect(replace(observation,nextId,[{...list}],true,'replace-key')).rejects.toMatchObject({status:409});
+ await expect(replace(observation,nextId,[list],false,'replace-key')).rejects.toMatchObject({status:422});
+ await expect(replace(observation,nextId,[list],true,'replace-key')).resolves.toMatchObject({id:replacementId});
+ expect(writes).toEqual([[`/api/explorers/v1/recommendations/${id}/replacement`,'POST',{version:1,confirmed:true,expectedRevision:2,entityId:nextId,paths:[{collectionId:listId,collectionRevision:4}]}]]);
+ await expect(replace(observation,entityId,[list],true,'repeat-key')).rejects.toMatchObject({status:409});
 });
 it('candidate completion is fenced through account generation and creates no category authority',async()=>{
  expect(explorersApiClient.searchBookCandidates).toBeTypeOf('function');let release!:(x:Response)=>void;

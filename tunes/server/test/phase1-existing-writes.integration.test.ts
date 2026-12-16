@@ -1,3 +1,4 @@
+import {emptyPlaceContext} from '../../shared/explorersPlaceContract';
 import { ensureInitialAccount } from "../auth/initialAccount";
 import { createHmac, randomUUID } from 'node:crypto';
 import pg from 'pg';
@@ -142,4 +143,37 @@ it('UAT-010 failed Place corrections preserve original facts and accept zero aft
   const rows=await db.query(`SELECT p.latitude::float,p.longitude::float,p.website_url FROM recommendations r
     JOIN place_entity_details p ON p.entity_id=r.entity_id WHERE r.id=$1`,[recommendation.id]);
   expect(rows.rows).toEqual([{latitude:11,longitude:0,website_url:good.websiteUrl}]);
+});
+
+it('Place corrections keep the saved owner title and details without reusing contact disclosure',async()=>{
+  const {createList,resolve,write,get}=await editor(), list=await createList('places');
+  const source=await resolve('places',{title:'First venue',latitude:0,longitude:21});
+  const corrected=await resolve('places',{title:'Second venue',latitude:10,longitude:21});
+  const {recommendation}=await write('/recommendations',{category:'places',collectionId:list.id,
+    expectedCollectionRevision:list.revision,entityId:source.id},201);
+  const path='/recommendations/'+recommendation.id;
+  const placeContext={...emptyPlaceContext(),sourceOfRecommendation:'suggestion',contactName:'Venue manager',
+    contactNumber:'5551234',contactVisibility:'public',creatorSocialUrl:'https://creator.example/source'};
+  const saved=await write(path,{expectedRevision:recommendation.revision,placeContext,displayOverrides:{title:'My venue'}},200,'patch');
+  const parent=(await get('/collections/'+list.id+'/editable')).collection;
+  const result=await write(path+'/replacement',{version:1,confirmed:true,expectedRevision:saved.recommendation.revision,
+    entityId:corrected.id,paths:[{collectionId:list.id,collectionRevision:parent.revision}]},201);
+  const fresh=(await get('/recommendations/'+result.recommendation.id+'/editable')).recommendation;
+  expect(fresh).toMatchObject({entityId:corrected.id,displayOverrides:{title:'My venue'},placeContext:{...placeContext,contactVisibility:'private'}});
+  expect((await db.query('SELECT contact_visibility FROM place_recommendation_context WHERE recommendation_id=$1',[recommendation.id])).rows)
+    .toEqual([{contact_visibility:'public'}]);
+});
+
+it.each([true,false])('Product replacement retains price and only ordinary links (affiliate %s)',async affiliateDisclosed=>{
+  const {createList,resolve,write,get}=await editor(), list=await createList('products');
+  const source=await resolve('products',{title:'First',productUrl:'https://shop.example/first'});
+  const corrected=await resolve('products',{title:'Second',productUrl:'https://shop.example/second'});
+  const productOffer={price:'12.35',currencyCode:'USD',buyUrl:'https://shop.example/buy',affiliateDisclosed};
+  const {recommendation}=await write('/recommendations',{category:'products',collectionId:list.id,
+    expectedCollectionRevision:list.revision,entityId:source.id,productOffer},201);
+  const parent=(await get('/collections/'+list.id+'/editable')).collection;
+  const result=await write('/recommendations/'+recommendation.id+'/replacement',{version:1,confirmed:true,
+    expectedRevision:recommendation.revision,entityId:corrected.id,paths:[{collectionId:list.id,collectionRevision:parent.revision}]},201);
+  const fresh=(await get('/recommendations/'+result.recommendation.id+'/editable')).recommendation;
+  expect(fresh.productOffer).toEqual({...productOffer,buyUrl:affiliateDisclosed?null:productOffer.buyUrl,affiliateDisclosed:false});
 });

@@ -74,15 +74,15 @@ export function usePlacesCommands(listId?:string) {
    let intent=creates.current.get(signature);if(!intent){intent=PlacesClient.prepareManualPersonIntent(parent,draft);creates.current.set(signature,intent);}assert();
    const result=await PlacesClient.createManual(intent,signal);assert();forget(signature);return result;
   }),
-  // Correcting the provider facts repoints this owner's recommendation at their own
-  // corrected place rather than rewriting the shared one.
-  correctFacts:(id:string,title:string,details:Partial<PlaceEntityDetails>,expectedRevision:number)=>run(async(assert,signal)=>{
-   const signature=`correct:${id}:${expectedRevision}:${title}:${JSON.stringify(details)}`;begin(`recommendation:${id}`,signature);
+  // Retain both observations with the request key if the replacement receipt is lost.
+  correctFacts:(id:string,title:string,details:Partial<PlaceEntityDetails>,expectedRevision:number,collectionId:string,confirmed:true)=>run(async(assert,signal)=>{
+   const signature=JSON.stringify(['correct',id,collectionId,expectedRevision,title,details]);begin(`recommendation:${id}`,signature);
+   const parent=await observeCollection(signature,collectionId,assert,signal);assert();
    const observed=await observeRecommendation(signature,id,assert,signal);assert();
    if (observed.resourceRevision !== expectedRevision) {
     throw new ExplorersApiError(409,'CONFLICT','Place changed while saving. Review your draft before trying again.');
    }
-   const result=await PlacesClient.correctFacts(observed,title,details,key(`${signature}:entity`),key(signature),signal);assert();forget(signature);return result;
+   const result=await PlacesClient.correctFacts(observed,parent,confirmed,title,details,key(`${signature}:entity`),key(signature),signal);assert();forget(signature);return result;
   }),
   updatePlace:(id:string,patch:Parameters<typeof PlacesClient.updateRecommendation>[1],original?:RecommendationObservation)=>run(async(assert,signal)=>{const signature=`update-place:${id}:${original ? observationKey(original) : "command"}:${JSON.stringify(patch)}`;begin(`recommendation:${id}`,signature);const observed=original??await observeRecommendation(signature,id,assert,signal);if(observed.resourceId!==id)throw new Error("Places edit observation identity changed");assert();const result=await PlacesClient.updateRecommendation(observed,patch,key(signature),signal);assert();forget(signature);return result;}),
   archivePlace:(id:string)=>run(async(assert,signal)=>{const signature=`archive-place:${id}`;begin(`recommendation:${id}`,signature);const observed=await observeRecommendation(signature,id,assert,signal);assert();const result=await PlacesClient.archiveRecommendation(observed,key(signature),signal);assert();forget(signature);return result;}),

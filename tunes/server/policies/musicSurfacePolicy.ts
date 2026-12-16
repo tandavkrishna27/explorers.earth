@@ -267,7 +267,7 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
         ["POST", "/api/explorers/v1/collections/:id/restore"],
         ["POST", "/api/explorers/v1/collections/:id/purge"],
         ["POST", "/api/explorers/v1/recommendations"],
-        ["POST", "/api/explorers/v1/recommendations/:id/movie-media/import"], ["POST", "/api/explorers/v1/recommendations/:id/entity"], ["POST", "/api/explorers/v1/recommendations/:id/book-covers"],
+        ["POST", "/api/explorers/v1/recommendations/:id/movie-media/import"], ["POST", "/api/explorers/v1/recommendations/:id/entity"], ["POST", "/api/explorers/v1/recommendations/:id/replacement"], ["POST", "/api/explorers/v1/recommendations/:id/book-covers"],
         ["PATCH", "/api/explorers/v1/recommendations/:id"],
         ["DELETE", "/api/explorers/v1/recommendations/:id"],
         // Ticket 5.3. The guide aggregate. Listed one method and path at a time because

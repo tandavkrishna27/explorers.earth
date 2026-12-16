@@ -153,6 +153,36 @@ it('replaces source atomically through HTTP, preserves snapshots and masks old p
  const read=await request(composed.app).get(`/api/explorers/v1/recommendations/${f.r.id}/editable`).set('cookie',f.a.cookie);expect(read.status).toBe(200);expect(read.body.recommendation.providerMedia).toBeNull();expect(read.body.recommendation.mediaIds).toEqual([f.mediaId]);
 });
 
+it('replaces selected film paths with a TV recommendation, preserving siblings, order and snapshots across replay',async()=>{
+ const f=await fixture(),other=await list(f.a);
+ await attach(f);
+ await pool.query('INSERT INTO recommendation_media(recommendation_id,account_id,media_id,display_order) VALUES($1,$2,$3,0)',[f.r.id,f.a.accountId,f.mediaId]);
+ await pool.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) VALUES($1,$2,$3,'movies',7)",[other.id,f.r.id,f.a.accountId]);
+ const resolved=await command(f.a,'post','/entities/resolve',{kind:'provider',category:'movies',provider:'tmdb',externalKind:'tv',externalId:f.externalId});
+ expect(resolved.status).toBe(200);
+ const path=`/recommendations/${f.r.id}/replacement`,key=randomUUID();
+ const body={version:1,confirmed:true,entityId:resolved.body.entity.id,expectedRevision:f.r.revision,paths:[{collectionId:other.id,collectionRevision:1}]};
+ expect((await command(f.a,'post',path,{...body,confirmed:false})).status).toBe(422);
+ expect((await command(f.a,'post',path,{...body,paths:[...body.paths,...body.paths]})).status).toBe(422);
+ expect((await command(f.a,'post',path,{...body,paths:[...body.paths,{collectionId:f.c.id,collectionRevision:1}]})).status).toBe(409);
+ const changed=await command(f.a,'post',path,body,key);
+ expect(changed.status).toBe(201);
+ const fresh=changed.body.recommendation;
+ expect(fresh.id).not.toBe(f.r.id);
+ expect(fresh).toMatchObject({entityId:body.entityId,revision:1,mediaIds:[f.mediaId]});
+ expect((await command(f.a,'post',path,body,key)).body.recommendation).toEqual(fresh);
+ const rows=await pool.query('SELECT collection_id,recommendation_id,display_order FROM collection_items WHERE recommendation_id IN ($1,$2) ORDER BY display_order',[f.r.id,fresh.id]);
+ expect(rows.rows).toEqual([{collection_id:f.c.id,recommendation_id:f.r.id,display_order:0},{collection_id:other.id,recommendation_id:fresh.id,display_order:7}]);
+ expect((await pool.query('SELECT recommendation_id FROM recommendation_movie_media WHERE recommendation_id IN ($1,$2)',[f.r.id,fresh.id])).rows).toEqual([{recommendation_id:f.r.id}]);
+ const final=await command(f.a,'post',path,{...body,paths:[{collectionId:f.c.id,collectionRevision:2}]});
+ expect(final.status).toBe(201);
+ expect((await pool.query('SELECT entity_id,archived_at IS NOT NULL AS archived FROM recommendations WHERE id=$1',[f.r.id])).rows[0]).toEqual({entity_id:f.entityId,archived:true});
+ expect((await pool.query('SELECT media_id FROM recommendation_movie_media WHERE recommendation_id=$1',[f.r.id])).rows).toEqual([]);
+ const read=await request(composed.app).get(`/api/explorers/v1/recommendations/${final.body.recommendation.id}/editable`).set('cookie',f.a.cookie);
+ expect(read.status).toBe(200);
+ expect(read.body.recommendation).toMatchObject({mediaIds:[f.mediaId],providerMedia:{source:{externalKind:'tv'},poster:null,backdrop:null}});
+});
+
 it('admits only authenticated strict Movie media import commands',async()=>{
  const f=await fixture(),path=`/api/explorers/v1/recommendations/${f.r.id}/movie-media/import`;
  expect((await request(composed.app).post(path).set('origin',config.baseURL).send({expectedRevision:f.r.revision})).status).toBe(401);

@@ -17,6 +17,19 @@ it('derives create identity/revision from privately issued parent and rejects co
  expect(sent).toMatchObject({category:'books',collectionId:id,expectedCollectionRevision:4,entityId,note:null});
  await expect(explorersApiClient.createMyRecommendation(observed,{entityId},'new-key-1')).rejects.toMatchObject({status:409});
 });
+it('accepts the current revision when creation returns an existing edited recommendation',async()=>{
+ const existing={id:'00000000-0000-4000-8000-000000000004',accountId:account,category:'books',entityId,userRating:4,publicationState:'published',revision:7,mediaIds:[]};
+ vi.stubGlobal('fetch',async(_url:string,options:RequestInit)=>options.method?response({recommendation:existing},201):response({collection}));
+ const parent=await explorersApiClient.getMyEditableCollection(id);
+ await expect(explorersApiClient.createMyRecommendation(parent,{entityId},'repeat-create')).resolves.toEqual(existing);
+ await expect(explorersApiClient.createMyRecommendation(parent,{entityId},'another-create')).rejects.toMatchObject({status:409});
+});
+it.each([{revision:0},{revision:1.5},{revision:7,entityId:id},{revision:7,accountId:id},{revision:7,category:'movies'}])('rejects malformed or mismatched existing receipts %o',async patch=>{
+ const receipt={id,accountId:account,category:'books',entityId,userRating:null,publicationState:'draft',mediaIds:[],...patch};
+ vi.stubGlobal('fetch',async(_url:string,options:RequestInit)=>options.method?response({recommendation:receipt},201):response({collection}));
+ const parent=await explorersApiClient.getMyEditableCollection(id);
+ await expect(explorersApiClient.createMyRecommendation(parent,{entityId},'repeat-create')).rejects.toMatchObject({status:503,code:'INVALID_OWNER_CONTENT'});
+});
 it('preserves caller note draft and stable key/body after uncertain transport, then consumes successful observation',async()=>{
  let lost=true;const attempts:any[]=[];
  vi.stubGlobal('fetch',async(_url:string,options:RequestInit)=>{if(!options.method)return response({recommendation:child});attempts.push({body:options.body,key:new Headers(options.headers).get('Idempotency-Key')});if(lost){lost=false;throw new Error('reply lost');}return response({recommendation:{id,accountId:account,category:'books',entityId,userRating:3,publicationState:'draft',revision:3,mediaIds:[]}});});

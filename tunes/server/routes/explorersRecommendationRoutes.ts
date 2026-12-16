@@ -147,6 +147,7 @@ export function setupExplorersRecommendationRoutes(app:Express,pool:Pool,auth:Ex
   routes.post('/api/explorers/v1/recommendations/:id/movie-media/import',mutation((a,id,b,c)=>movieImporter.import(a,id,b,c),'movieMediaImport'));
   routes.post('/api/explorers/v1/recommendations/:id/book-covers',mutation((a,id,b,c)=>coverImporter.import(a,id,b,c),'coverImport'));
   routes.post('/api/explorers/v1/recommendations/:id/entity',mutation(async(a,id,b,c)=>{const result=await service.replaceRecommendationEntity(a,id,b,c);if(result.category==='movies')await movieImporter.cleanupDetached(a).catch(()=>undefined);return result;},'recommendation'));
+  routes.post('/api/explorers/v1/recommendations/:id/replacement',mutation(async(a,id,b,c)=>{const result=await service.createReplacement(a,id,b,c);if(result.category==='movies')await movieImporter.cleanupDetached(a).catch(()=>undefined);return result;},'recommendation',201));
   routes.patch('/api/explorers/v1/recommendations/:id',mutation((a,id,b,c)=>service.updateRecommendation(a,id,b,c),'recommendation'));
   routes.delete('/api/explorers/v1/recommendations/:id',mutation((a,id,b,c)=>service.archiveRecommendation(a,id,b,c),'recommendation'));
   routes.all('/api/explorers/v1/entities/resolve',unsupported);
@@ -160,6 +161,7 @@ export function setupExplorersRecommendationRoutes(app:Express,pool:Pool,auth:Ex
   routes.all('/api/explorers/v1/recommendations/:id/movie-media/import',unsupported);
   routes.all('/api/explorers/v1/recommendations/:id/book-covers',unsupported);
   routes.all('/api/explorers/v1/recommendations/:id/entity',unsupported);
+  routes.all('/api/explorers/v1/recommendations/:id/replacement',unsupported);
   routes.all('/api/explorers/v1/categories/:category/content-snapshot',unsupported);
   routes.all('/api/explorers/v1/categories/:category/content-snapshot/validate',unsupported);
   routes.all('/api/explorers/v1/categories/:category/memberships',unsupported);

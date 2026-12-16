@@ -3,7 +3,9 @@ import type { Pool } from "pg";
 const capabilityRole = "music_runtime";
 const safeRoleName = /^[a-z_][a-z0-9_]{1,62}$/;
 const safePassword = /^[A-Za-z0-9_-]{43,256}$/;
+const subjectReadOnly = ["live_endorsements","phase1_subject_state","recommendation_subjects","subject_entities"];
 const phase1StagedTables = [
+  "phase1_subject_quarantine",
   "access_grants",
   "binding_history",
   "change_events",
@@ -22,6 +24,9 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_check_subject_coverage()",
+  "phase1_guard_subject()",
+  "phase1_sync_subject_trigger()",
   "guard_phase1_claim()",
   "guard_phase1_command_insert()",
   "guard_phase1_event()",
@@ -35,6 +40,7 @@ const phase1OwnerOnlyFunctions = [
   "retire_phase1_commands(integer)",
 ];
 const phase1RuntimeFunctions = [
+  "phase1_sync_subject(uuid)",
   "complete_phase1_command(uuid,uuid,bigint)",
   "phase1_bell(text,text,uuid,integer,uuid)",
   "phase1_change_access(uuid,text,text,bigint,text,boolean)",
@@ -114,6 +120,7 @@ const expectedRuntimeTables = [
   "guide_sections",
   "initial_account_bindings",
   "invitations",
+  "live_endorsements",
   "media_assets",
   "media_objects",
   "movie_entity_details",
@@ -136,6 +143,8 @@ const expectedRuntimeTables = [
   "phase1_policy_exceptions",
   "phase1_policy_progress",
   "phase1_policy_state",
+  "phase1_subject_quarantine",
+  "phase1_subject_state",
   "place_collection_details",
   "place_entity_details",
   "place_pin_draft_chunks",
@@ -161,6 +170,7 @@ const expectedRuntimeTables = [
   "recommendation_media",
   "recommendation_movie_media",
   "recommendation_place_photos",
+  "recommendation_subjects",
   "recommendation_taxonomy",
   "recommendations",
   "resource_access",
@@ -169,6 +179,7 @@ const expectedRuntimeTables = [
   "session",
   "share_links",
   "songs",
+  "subject_entities",
   "system_settings",
   "taxonomy_catalogs",
   "taxonomy_import_receipts",
@@ -311,11 +322,13 @@ const expectedRuntimeFunctions = [
   "music_lookup_publication_operation_archive(integer,text)",
   "phase1_bell(text,text,uuid,integer,uuid)",
   "phase1_change_access(uuid,text,text,bigint,text,boolean)",
+  "phase1_check_subject_coverage()",
   "phase1_claim(text,text,text,uuid,jsonb)",
   "phase1_claim_state(text,text)",
   "phase1_default_policy()",
   "phase1_dispatch(text,jsonb)",
   "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
+  "phase1_guard_subject()",
   "phase1_legacy_edit(text,uuid)",
   "phase1_membership_trigger()",
   "phase1_mirror(text,uuid)",
@@ -325,6 +338,8 @@ const expectedRuntimeFunctions = [
   "phase1_release_publisher(uuid,uuid)",
   "phase1_retire_publisher(uuid,text,uuid)",
   "phase1_share(text,text,text,uuid,jsonb)",
+  "phase1_sync_subject(uuid)",
+  "phase1_sync_subject_trigger()",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",
   "purge_expired_analytics_events(integer)",
@@ -787,6 +802,7 @@ export async function provisionMusicRuntimeLogin(
       ON canonical_music_numeric_retirements FROM ${capabilityRole}`);
     await client.query(`GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${capabilityRole}`);
     await client.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${capabilityRole}`);
+    await client.query(`REVOKE INSERT,UPDATE,DELETE ON ${subjectReadOnly.join(",")} FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON ${phase1StagedTables.join(",")} FROM ${capabilityRole}`);
     await client.query(`REVOKE EXECUTE ON FUNCTION ${phase1OwnerOnlyFunctions.join(",")} FROM ${capabilityRole}`);
     await client.query(`REVOKE UPDATE,DELETE ON command_receipts FROM ${capabilityRole}`);
@@ -1059,18 +1075,38 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
+        'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
     "change_events.change_events_immutable",
-    "collection_items.phase1_mirror_membership","collection_list_links.phase1_mirror_membership",
+    "collection_items.phase1_guard_member",
+    "collection_items.phase1_live_member",
+    "collection_items.phase1_mirror_membership",
+    "collection_items.phase1_sync_member",
+    "collection_list_links.phase1_mirror_membership",
     "collection_media.phase1_mirror_membership",
-    "collections.phase1_mirror_parent","command_receipts.command_receipts_pending",
-    "content_targets.content_targets_default_policy","content_targets.content_targets_immutable",
-    "creator_accounts.phase1_mirror_parent","entities.phase1_mirror_parent",
-    "guide_collection_details.phase1_mirror_membership","guide_sections.phase1_mirror_membership",
+    "collections.phase1_live_list",
+    "collections.phase1_mirror_parent",
+    "collections.phase1_sync_list",
+    "command_receipts.command_receipts_pending",
+    "content_targets.content_targets_default_policy",
+    "content_targets.content_targets_immutable",
+    "creator_accounts.phase1_mirror_parent",
+    "entities.phase1_mirror_parent",
+    "guide_collection_details.phase1_mirror_membership",
+    "guide_sections.phase1_mirror_membership",
+    "live_endorsements.phase1_guard_live",
+    "live_endorsements.phase1_live_guard",
+    "phase1_subject_state.phase1_guard_cutover",
     "place_collection_details.phase1_mirror_membership",
-    "profile_claims.profile_claims_approval","recommendations.phase1_mirror_parent",
+    "profile_claims.profile_claims_approval",
+    "recommendation_subjects.phase1_guard_subject",
+    "recommendation_subjects.phase1_live_subject",
+    "recommendations.phase1_guard_parent",
+    "recommendations.phase1_live_item",
+    "recommendations.phase1_mirror_parent",
+    "recommendations.phase1_sync_item",
   ])) {
     throw new Error("Phase 1 trigger checks failed");
   }
@@ -1095,7 +1131,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       || tableRows.some((row) => {
     const expected = phase1StagedTables.includes(row.object_name) || ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
       ? [false,false,false,false]
-      : row.object_name === "app_enrichment_snapshots" || row.object_name === "app_enrichment_entitlements"
+      : subjectReadOnly.includes(row.object_name) || row.object_name === "app_enrichment_snapshots" || row.object_name === "app_enrichment_entitlements"
       ? [true, false, false, false]
       : ["app_enrichment_generations","app_enrichment_generation_retirements","app_enrichment_acceptances"].includes(row.object_name)
         ? [true, true, false, false]
@@ -1199,6 +1235,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       SELECT acl.grantee,acl.is_grantable,
         class.relname=ANY($3::name[]) AND acl.grantee<>class.relowner,
         class.relname='command_receipts' AND acl.privilege_type IN ('SELECT','INSERT')
+          OR (class.relname=ANY($6::name[]) AND acl.privilege_type='SELECT')
       FROM pg_class class
         JOIN pg_namespace namespace ON namespace.oid=class.relnamespace
         CROSS JOIN LATERAL aclexplode(COALESCE(class.relacl,
@@ -1226,8 +1263,8 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         OR (grants.grantee=principals.capability_oid AND grants.is_grantable)
         OR (grants.phase1_nonowner AND (NOT grants.runtime_allowed
           OR grants.grantee IS DISTINCT FROM principals.capability_oid))`, [
-    loginRole, capabilityRole, ["command_receipts", ...phase1StagedTables],
-    [...phase1RuntimeFunctions, ...phase1OwnerOnlyFunctions], phase1RuntimeFunctions,
+    loginRole, capabilityRole, ["command_receipts", ...phase1StagedTables, ...subjectReadOnly],
+    [...phase1RuntimeFunctions, ...phase1OwnerOnlyFunctions], phase1RuntimeFunctions, subjectReadOnly,
   ])).rows[0]?.count ?? "1");
   if (unexpectedSources !== 0) throw new Error("runtime database privilege grant source is unsafe");
 

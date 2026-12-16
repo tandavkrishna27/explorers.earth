@@ -158,8 +158,13 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
-    const accessRehearsal=entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
+    const subjects=['R01','R02','R03'].includes(entry.id);
+    const accessRehearsal=subjects||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
+    if(subjects){
+      await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
+      await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
+    }
     composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims});
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');

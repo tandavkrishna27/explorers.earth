@@ -111,9 +111,22 @@ const renderMediaHook = (fetchedGoogleMedia: unknown[] = selectedMedia, instagra
 describe("useAddRecommendation selected-media persistence", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     mocks.createPlace.mockResolvedValue(created);
     mocks.updatePlace.mockResolvedValue({ id: created.id });
     mocks.upload.mockResolvedValue({ id: "media-1" });
+  });
+
+  it("cancels a place replacement before uploading or patching", async () => {
+    vi.mocked(window.confirm).mockReturnValueOnce(false);
+    const observation = { resourceRevision: 4, detail: {category: "places", placePhotos: {photoMediaIds: []}} };
+    const {result} = renderHook(() => useAddRecommendation({...defaultProps([]), type:"edit", placeId:"place-1", editObservation:observation} as never));
+    await act(async () => { await result.current.handleUpdatePlaceDetails(values as never); });
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.updatePlace).not.toHaveBeenCalled();
+    expect(mocks.correctFacts).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   it("UAT-010 retries a failed place correction without submitting the acknowledged edit a second time", async () => {
@@ -128,7 +141,7 @@ describe("useAddRecommendation selected-media persistence", () => {
     await act(async () => { await result.current.handleUpdatePlaceDetails(values as never); });
     expect(mocks.updatePlace).toHaveBeenCalledTimes(1);
     expect(mocks.correctFacts).toHaveBeenCalledTimes(2);
-    expect(mocks.correctFacts).toHaveBeenLastCalledWith("place-1", values.title, expect.anything(), 5);
+    expect(mocks.correctFacts).toHaveBeenLastCalledWith("place-1", values.title, expect.anything(), 5, "list-1", true);
     expect(mocks.navigate).toHaveBeenCalledTimes(1);
   });
 
@@ -409,6 +422,7 @@ describe("useAddRecommendation ten-photo refusal", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
     mocks.createPlace.mockResolvedValue(created);
     mocks.updatePlace.mockResolvedValue({ id: created.id });
     let next = 0;

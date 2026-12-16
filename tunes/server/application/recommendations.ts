@@ -7,7 +7,7 @@ import type { Actor } from './actor';
 import { authorizeOperation } from './authorization';
 import { ExplorersRecommendationRepository, RecommendationFailure } from '../repositories/explorersRecommendationRepository';
 import { normalizeRichNote } from './richNote';
-import {replaceRecommendationEntitySchema} from '../../shared/explorersBookContract';
+import {replaceRecommendationEntitySchema,recommendationReplacementSchema} from '../../shared/explorersBookContract';
 import {attachListLinkSchema,detachListLinkSchema,setListLinkRoleSchema,listLinkCommandResultSchema} from '../../shared/explorersListLinkContract';
 import {makeSampleMineSchema} from '../../shared/explorersSampleContract';
 import {gameMembershipCommandSchema,gameMembershipResultSchema} from '../../shared/explorersGameOwnerContract';
@@ -119,6 +119,13 @@ export class RecommendationService {
     return this.authorized(actor,'recommendations:write',async()=>{
       parseContent(contentIdSchema,id);const {expectedRevision,...editable}=parseContent(updateRecommendationSchema,this.noteInput(input));
       return recommendationCoreDtoSchema.parse(await this.repository.updateRecommendation(actor.accountId,id,expectedRevision,editable,this.key(context)));
+    });
+  }
+  async createReplacement(actor:Actor,id:string,input:unknown,context:RequestContext){
+    return this.authorized(actor,'recommendations:write',async()=>{
+      parseContent(contentIdSchema,id);
+      const parsed=parseContent(recommendationReplacementSchema,input);
+      return recommendationCoreDtoSchema.parse(await this.repository.createReplacement(actor.accountId,id,parsed,this.key(context)));
     });
   }
   async replaceRecommendationEntity(actor:Actor,id:string,input:unknown,context:RequestContext){

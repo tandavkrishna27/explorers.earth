@@ -71,11 +71,19 @@ it('assigns a reviewed books term through HTTP and refuses another category\'s t
  const entity=await command(a,'/entities/resolve',{kind:'manual',category:'books',details:{title:'Curated book'}});
  expect(entity.status,JSON.stringify(entity.body)).toBe(200);
  const c=await list(a,'books');
- const created=await command(a,'/recommendations',{category:'books',entityId:entity.body.entity.id,collectionId:c.id,expectedCollectionRevision:c.revision,userRating:null,publicationState:'draft',curatedTermId:fantasy});
+ const bookContext={buyLinks:[{name:'Owner link',url:'https://store.example/book'}]};
+ const created=await command(a,'/recommendations',{bookContext,category:'books',entityId:entity.body.entity.id,collectionId:c.id,expectedCollectionRevision:c.revision,userRating:null,publicationState:'draft',curatedTermId:fantasy});
  expect(created.status,JSON.stringify(created.body)).toBe(201);
  const read=await request(app.app).get(`/api/explorers/v1/recommendations/${created.body.recommendation.id}/editable`).set('cookie',a.cookie);
  expect(read.status,JSON.stringify(read.body)).toBe(200);
  expect(read.body.recommendation.curatedTerm.term).toMatchObject({id:fantasy,slug:'fantasy',label:'Fantasy',unavailable:false});
+ const corrected=await command(a,'/entities/resolve',{kind:'manual',category:'books',details:{title:'Corrected edition'}});
+ const replacement=await command(a,'/recommendations/'+created.body.recommendation.id+'/replacement',{
+  version:1,confirmed:true,entityId:corrected.body.entity.id,expectedRevision:created.body.recommendation.revision,
+  paths:[{collectionId:c.id,collectionRevision:c.revision+1}]});
+ expect(replacement.status,JSON.stringify(replacement.body)).toBe(201);
+ const fresh=await request(app.app).get('/api/explorers/v1/recommendations/'+replacement.body.recommendation.id+'/editable').set('cookie',a.cookie);
+ expect(fresh.body.recommendation).toMatchObject({curatedTerm:{term:{id:fantasy}},bookContext});
  const c2=await list(a,'books');
  const refused=await command(a,'/recommendations',{category:'books',entityId:entity.body.entity.id,collectionId:c2.id,expectedCollectionRevision:c2.revision,userRating:null,publicationState:'draft',curatedTermId:action});
  expect(refused.status,JSON.stringify(refused.body)).toBe(422);

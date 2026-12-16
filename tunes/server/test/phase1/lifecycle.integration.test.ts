@@ -12,6 +12,8 @@ describe.sequential("M2.7 scoped cleanup",()=>{
   beforeAll(async()=>{
     db=await phaseDatabase();
     await db.owner.query("UPDATE phase1_policy_state SET mode='enforce'");
+    await db.owner.query("UPDATE phase1_subject_state SET mode='mirror'");
+    await db.owner.query("UPDATE phase1_subject_state SET mode='enforce'");
   },60000);
   afterAll(async()=>{await db?.close()});
   async function fixture(){
@@ -21,6 +23,10 @@ describe.sequential("M2.7 scoped cleanup",()=>{
     const {accountId:a}=await ensureInitialAccount(db.owner,user);
     await db.owner.query("INSERT INTO collections(id,account_id,category,title,slug,display_order) VALUES($1,$2,'books','Reads','reads',1)",[id,a]);
     await db.owner.query("INSERT INTO collections(account_id,category,title,slug,display_order) VALUES($1,'experiences','Walks','walks',0)",[a]);
+    const book=(await db.owner.query("INSERT INTO entities(kind,title,origin) VALUES('book','Title','manual') RETURNING id")).rows[0].id;
+    const rec=(await db.owner.query("INSERT INTO recommendations(account_id,category,entity_id) VALUES($1,'books',$2) RETURNING id",[a,book])).rows[0].id;
+    await db.owner.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) VALUES($1,$2,$3,'books',0)",[id,rec,a]);
+    expect((await db.owner.query("SELECT 1 FROM live_endorsements WHERE collection_id=$1",[id])).rowCount).toBe(1);
     await db.owner.query("INSERT INTO profile_editions(account_id,publication_id,revision,status,source_ref) VALUES($1,$2,1,'published',$3)",[a,id,randomUUID()]);
     await db.owner.query("INSERT INTO claim_authorities(account_id,publication_id,issuer,subject_digest) VALUES($1,$2,'test',$3)",[a,id,Buffer.alloc(32,1)]);
     await db.owner.query("INSERT INTO profile_claims(id,user_id,account_id,publication_id,expected_revision) VALUES($1,$2,$3,$1,1)",[id,user,a]);

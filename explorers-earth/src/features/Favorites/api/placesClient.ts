@@ -112,15 +112,15 @@ export const PlacesClient={
   *
   * The facts belong to the entity, which everyone recommending that place shares, so
   * they are not overridable - one owner must not be able to move a place for everyone.
-  * Instead the owner's recommendation is repointed at their own corrected place, which
+  * Instead the selected list gets a fresh recommendation for the corrected place, which
   * leaves every other recommendation of the original untouched.
   */
- async correctFacts(observed:RecommendationObservation,title:string,details:Partial<PlaceEntityDetails>,entityKey:string,commandKey:string,signal?:AbortSignal){
-  recommendation(observed);
+ async correctFacts(observed:RecommendationObservation,parent:CollectionObservation,confirmed:true,title:string,details:Partial<PlaceEntityDetails>,entityKey:string,commandKey:string,signal?:AbortSignal){
+  recommendation(observed);collection(parent);
   const resolved=resolveManualPlaceSchema.parse({kind:'manual',category:'places',details:{...emptyPlaceDetails(),...details,title}});
   const entity=await explorersApiClient.resolvePlaceEntity(resolved,entityKey,signal);
   recommendation(observed);
-  return explorersApiClient.replaceRecommendationEntity(observed,entity.id,commandKey,signal);
+  return explorersApiClient.replaceRecommendationEntity(observed,entity.id,[parent],confirmed,commandKey,signal);
  },
  // A location list is created with its location, so the list and its location never
  // exist in two different states.

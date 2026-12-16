@@ -25,7 +25,7 @@ const { load: parseYaml } = require("js-yaml") as { load(source: string): any };
 
 describe("Music migration authority contracts", () => {
   it("retains the append-only database-owned publication clock before durable reactivation and archive authority", () => {
-    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0081_phase1_categories");
+    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0082_phase1_subjects");
     const migration = loadMusicMigrations().find(({ id }) => id === "0013_publication_operation_database_clock");
     expect(migration?.id).toBe("0013_publication_operation_database_clock");
     expect(migration?.sql).toMatch(/CREATE OR REPLACE FUNCTION enforce_music_publication_operation_immutability/i);
@@ -83,6 +83,7 @@ describe("Music migration authority contracts", () => {
       "0079_phase1_purge",
       "0080_phase1_retirement",
       "0081_phase1_categories",
+      "0082_phase1_subjects",
     ]);
     expect(EXPECTED_MUSIC_MIGRATION_ID).toBe(migrations.at(-1)?.id);
     expect(migrations.every(({ checksum }) => /^[a-f0-9]{64}$/.test(checksum))).toBe(true);
@@ -227,8 +228,9 @@ describe("Music migration authority contracts", () => {
       "0079_phase1_purge",
       "0080_phase1_retirement",
       "0081_phase1_categories",
+      "0082_phase1_subjects",
     ]);
-    expect(DEPLOYABLE_MUSIC_MIGRATION_MARKERS.map(musicMigrationMarkerRank)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80]);
+    expect(DEPLOYABLE_MUSIC_MIGRATION_MARKERS.map(musicMigrationMarkerRank)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81]);
     expect(musicMigrationMarkerRank("0053_explorers_taxonomy_catalogs")).toBe(52);
     expect(musicMigrationMarkerRank("0054_explorers_place_individual_pins")).toBe(53);
     expect(musicMigrationMarkerRank("0055_explorers_app_enrichment")).toBe(54);
@@ -258,12 +260,13 @@ describe("Music migration authority contracts", () => {
     expect(musicMigrationMarkerRank("0079_phase1_purge")).toBe(78);
     expect(musicMigrationMarkerRank("0080_phase1_retirement")).toBe(79);
     expect(musicMigrationMarkerRank("0081_phase1_categories")).toBe(80);
+    expect(musicMigrationMarkerRank("0082_phase1_subjects")).toBe(81);
     expect(musicMigrationMarkerRank("9999_unknown")).toBeUndefined();
   });
 
   it("declares every manifested runtime table and the durable identity tombstone", () => {
     const manifest = JSON.parse(read("fixtures/db/music-runtime-table-manifest.json")) as { tables: Array<{ name: string }> };
-    expect(manifest.tables).toHaveLength(120);
+    expect(manifest.tables).toHaveLength(122);
     for (const name of [
       "access_grants", "binding_history", "change_events", "claim_authorities", "claim_proofs", "content_targets",
       "deliveries", "invitations", "profile_claims", "profile_editions", "resource_access", "share_links",
@@ -277,7 +280,7 @@ describe("Music migration authority contracts", () => {
     for (const name of placesTables.slice(3)) expect(manifest.tables).toContainEqual(expect.objectContaining({ name, managedBy: "unmanaged-raw-sql" }));
     const controls = JSON.parse(read("fixtures/db/music-runtime-table-manifest.json")).migrationChain.controlTables;
     for (const name of placesTables.slice(0, 3)) expect(controls).toContain(name);
-    for (const name of ["phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state", "phase1_delivery_state"]) {
+    for (const name of ["phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state", "phase1_subject_state", "phase1_subject_quarantine", "phase1_delivery_state"]) {
       expect(controls).toContain(name);
       expect(manifest.tables.map(table => table.name)).not.toContain(name);
     }
@@ -288,6 +291,8 @@ describe("Music migration authority contracts", () => {
       { name: "phase1_policy_exceptions", managedBy: "unmanaged-raw-sql", family: "security-audit", lifecycle: "delete-with-parent" },
       { name: "phase1_policy_progress", managedBy: "unmanaged-raw-sql", family: "security-audit", lifecycle: "retain-policy" },
       { name: "phase1_policy_state", managedBy: "unmanaged-raw-sql", family: "security-audit", lifecycle: "retain-policy" },
+      { name: "phase1_subject_state", managedBy: "unmanaged-raw-sql", family: "security-audit", lifecycle: "retain-policy" },
+      { name: "phase1_subject_quarantine", managedBy: "unmanaged-raw-sql", family: "security-audit", lifecycle: "delete-with-parent" },
       { name: "phase1_delivery_state", managedBy: "unmanaged-raw-sql", family: "security-audit", lifecycle: "retain-policy" },
     ]);
     expect((JSON.parse(read("fixtures/db/music-runtime-table-manifest.json")) as { migrationChain: { controlTables: string[] } })

@@ -12,16 +12,16 @@ import { SAMPLE_PUBLISH_REFUSAL } from '../../shared/explorersSampleContract';
 // Cycle with sampleRepository (it imports RecommendationFailure); both sides use the other only at call time.
 import { claimSample } from './sampleRepository';
 import type { RichNote } from '../../shared/explorersRichNoteContract';
-import {emptyBookDetails,bookDisplayFieldsSchema,bookEntityDetailsSchema,type BookCandidate,type BookEntityDetails,type BookRecommendationContext} from '../../shared/explorersBookContract';
-import {insertBookDetails,readBookEntity,writeBookContext} from './bookCatalogRepository';
+import {emptyBookDetails,bookDisplayFieldsSchema,bookEntityDetailsSchema,type RecommendationReplacement,type BookCandidate,type BookEntityDetails,type BookRecommendationContext} from '../../shared/explorersBookContract';
+import {insertBookDetails,readBookEntity,readBookContext,writeBookContext} from './bookCatalogRepository';
 import { replaceRecommendationMedia } from './recommendationMediaWrite';
 import {insertAppDetails,readAppEntity,writeAppScreenshots} from './appCatalogRepository';
-import {insertProductDetails,readProductEntity,writeProductOffer} from './productCatalogRepository';
+import {insertProductDetails,readProductEntity,readProductOffer,writeProductOffer} from './productCatalogRepository';
 import {appDisplayFieldsSchema,appEntityDetailsSchema,type AppScreenshots} from '../../shared/explorersAppContract';
 import {productDisplayFieldsSchema,productDisplayFieldsWriteSchema,productEntityDetailsSchema,emptyProductOffer,type ProductOffer} from '../../shared/explorersProductContract';
 import {personDisplayFieldsSchema,personEntityDetailsSchema,emptyPersonDetails} from '../../shared/explorersPersonContract';
 import {insertPersonDetails,readPersonEntity} from './personCatalogRepository';
-import {insertPlaceDetails,readPlaceEntity,writePlaceContext,writePlacePhotos,writePlaceCollectionDetails} from './placeCatalogRepository';
+import {insertPlaceDetails,readPlaceEntity,readPlaceContext,writePlaceContext,writePlacePhotos,writePlaceCollectionDetails} from './placeCatalogRepository';
 import {insertListLink,deleteListLink,updateListLinkRole} from './listLinkRepository';
 import type {AttachListLinkInput,DetachListLinkInput,SetListLinkRoleInput,ListLinkDto,ListLinkCommandResult} from '../../shared/explorersListLinkContract';
 import {placeDisplayFieldsSchema,placeEntityDetailsSchema,emptyPlaceDetails,emptyPlaceContext,emptyPlaceCollectionDetails,type PlaceRecommendationContext,type PlacePhotos,type PlaceCollectionDetails} from '../../shared/explorersPlaceContract';
@@ -30,6 +30,7 @@ export type CatalogKind = 'place'|'movie'|'book'|'game'|'app'|'product'|'person'
 export type ContentCategory = 'places'|'guides'|'movies'|'books'|'games'|'apps'|'products'|'people';
 /** Categories whose owner lists add and remove items through the shared membership route.
  *  Places stay out: their memberships carry pin positions and location links. */
+const replacementKinds:Record<string,string[]>={places:['place','person'],books:['book'],movies:['movie'],games:['game'],apps:['app'],products:['product'],people:['person']};
 const MEMBERSHIP_CATEGORIES:ReadonlySet<string>=new Set(['games','apps','products','people']);
 export type CollectionRecord = CollectionCoreDto;
 export type RecommendationRecord = RecommendationCoreDto;
@@ -80,6 +81,8 @@ export class ExplorersRecommendationRepository {
       await db.query('ROLLBACK');
       // S3/0071 CHECKs are the storage backstop for sample publish refusal (SMP-03).
       const failure=e as {code?:string;constraint?:string};
+      if(failure.code==='23505' && failure.constraint==='live_endorsements_pkey')
+        throw new RecommendationFailure(409,'This list already contains that recommendation');
       if(failure.code==='23514'&&SAMPLE_CONSTRAINTS.has(failure.constraint??''))throw sampleRefusal();
       throw e;
     } finally {db.release();}
@@ -88,7 +91,7 @@ export class ExplorersRecommendationRepository {
     if(!/^[A-Za-z0-9._~-]{8,200}$/.test(key)) throw new RecommendationFailure(422,'Idempotency key required');
     return this.transaction(async db=>{
       // Catalog mutex precedes account locks, including existing assignment lifecycle commands.
-      const recommendationOperation=['updateRecommendation','archiveRecommendation','replaceRecommendationEntity'].includes(operation);
+      const recommendationOperation=['updateRecommendation','archiveRecommendation','replaceRecommendationEntity','createReplacement'].includes(operation);
       const addressed=input as {category?:ContentCategory;id?:string};
       const observed=recommendationOperation?(await db.query('SELECT category FROM recommendations WHERE id=$1 AND account_id=$2',[addressed.id,accountId])).rows[0]:undefined;
       if(recommendationOperation&&!observed)throw new RecommendationFailure(404,'Recommendation unavailable');
@@ -101,6 +104,8 @@ export class ExplorersRecommendationRepository {
         const current=(await db.query('SELECT category FROM recommendations WHERE id=$1 AND account_id=$2',[addressed.id,accountId])).rows[0];
         if(!current||current.category!==observed.category)throw new RecommendationFailure(404,'Recommendation unavailable');
       }
+      if(operation==='replaceRecommendationEntity'&&(await db.query("SELECT 1 FROM public.phase1_subject_state WHERE mode='enforce'")).rowCount)
+        throw new RecommendationFailure(409,'Refresh to confirm a replacement');
       const keyHash=hash(key),requestHash=hash(canonical(input));
       const prior=await db.query(`SELECT request_hash,response,status,replay_until>clock_timestamp() AS replayable
         FROM application_command_receipts WHERE account_id=$1 AND operation=$2 AND idempotency_key_hash=$3 FOR UPDATE`,[accountId,operation,keyHash]);
@@ -123,8 +128,7 @@ export class ExplorersRecommendationRepository {
         if(!MEMBERSHIP_CATEGORIES.has(category))throw new RecommendationFailure(422,'Membership category unsupported');
       }
       if(!category) {
-        const recommendation=operation==='updateRecommendation'||operation==='archiveRecommendation'||operation==='replaceRecommendationEntity';
-        const scope=await db.query(recommendation
+        const scope=await db.query(recommendationOperation
           ? 'SELECT category FROM recommendations WHERE id=$1 AND account_id=$2'
           : 'SELECT category FROM collections WHERE id=$1 AND account_id=$2',[commandInput.id,accountId]);
         category=scope.rows[0]?.category;
@@ -340,6 +344,16 @@ export class ExplorersRecommendationRepository {
   async createRecommendation(accountId:string,input:{category:Exclude<ContentCategory,'guides'>;entityId:string;collectionId:string;expectedCollectionRevision:number;userRating?:number|null;publicationState?:'draft'|'published';mediaIds?:string[];note?:RichNote|null;displayOverrides?:DisplayOverrides;bookContext?:BookRecommendationContext;movieContext?:MovieContext;movieTermIds?:string[];appScreenshots?:AppScreenshots;productOffer?:ProductOffer;placeContext?:PlaceRecommendationContext;placePhotos?:PlacePhotos;isSample?:true}&TaxonomyAssignmentInput,key:string):Promise<RecommendationRecord> {
     return this.command(accountId,'createRecommendation',input,key,async db=>{
       if(input.category!=='places'&&input.placesTaxonomy!==undefined||input.category!=='people'&&input.peopleSectorTermId!==undefined||!isFlatCuratedCategory(input.category)&&input.curatedTermId!==undefined)throw new RecommendationFailure(422,'Category taxonomy mismatch');
+      // The account and category locks serialize concurrent creates. Only an exact
+      // live match is a repeat. Never apply a retry's payload to the original.
+      const existing=await db.query(`SELECT r.* FROM live_endorsements l
+        JOIN recommendations r ON r.id=l.recommendation_id
+        JOIN collections c ON c.id=l.collection_id
+        WHERE l.collection_id=$1 AND r.account_id=$2 AND r.category=$3 AND r.entity_id=$4
+          AND c.archived_at IS NULL AND r.archived_at IS NULL AND r.is_sample=$5
+          AND EXISTS (SELECT FROM phase1_subject_state WHERE mode='enforce')`,
+        [input.collectionId,accountId,input.category,input.entityId,input.isSample===true]);
+      if(existing.rowCount) return this.recommendationRecord(db,existing.rows[0]);
       const list=await this.lockCollection(db,accountId,input.collectionId,input.expectedCollectionRevision);
       if(list.category!==input.category) throw new RecommendationFailure(422,'Collection category mismatch');
       if(list.is_sample&&(input.publicationState??'draft')!=='draft')throw sampleRefusal();
@@ -490,7 +504,7 @@ export class ExplorersRecommendationRepository {
   private async lockRecommendationParents(db:PoolClient,accountId:string,id:string,activeOnly=true) {
     // Scope discovery occurs under command's account/category locks. Stable UUID
     // parent order precedes every recommendation lock for cleanup-capable commands.
-    return (await db.query(`SELECT c.id,c.revision,c.category FROM collections c JOIN collection_items ci ON ci.collection_id=c.id
+    return (await db.query(`SELECT c.id,c.revision,c.category,c.is_sample FROM collections c JOIN collection_items ci ON ci.collection_id=c.id
       AND ci.account_id=c.account_id AND ci.category=c.category WHERE ci.recommendation_id=$1 AND c.account_id=$2
       ${activeOnly?'AND c.archived_at IS NULL':"AND (c.category<>'places' OR c.archived_at IS NULL)"} ORDER BY c.id FOR UPDATE OF c`,[id,accountId])).rows;
   }
@@ -660,6 +674,114 @@ export class ExplorersRecommendationRepository {
       return this.recommendationRecord(db,result.rows[0]);
     });
   }
+  private async detachMovieCopies(db:PoolClient,id:string,accountId:string){
+    const detached=await db.query<{media_id:string}>('DELETE FROM recommendation_movie_media WHERE recommendation_id=$1 AND account_id=$2 RETURNING media_id',[id,accountId]);
+    const mediaIds=Array.from(new Set(detached.rows.map(row=>row.media_id))).sort();
+    for(const mediaId of mediaIds) {
+      const media=await db.query("SELECT id FROM media_assets WHERE id=$1 AND account_id=$2 AND status='ready' FOR UPDATE",[mediaId,accountId]);
+      if(!media.rows[0])continue;
+      const refs=await db.query<{count:string}>(`SELECT ((SELECT count(*) FROM profile_media WHERE media_id=$1)
+        +(SELECT count(*) FROM profile_feed_items WHERE media_id=$1)
+        +(SELECT count(*) FROM collection_media WHERE media_id=$1)
+        +(SELECT count(*) FROM recommendation_media WHERE media_id=$1)
+        +(SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1)
+        +(SELECT count(*) FROM guide_section_photos WHERE media_id=$1)
+        +(SELECT count(*) FROM recommendation_app_screenshots WHERE media_id=$1)
+        +(SELECT count(*) FROM recommendation_place_photos WHERE media_id=$1)
+        +(SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1))::text AS count`,[mediaId]);
+      if(Number(refs.rows[0]?.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready'",[mediaId,accountId]);
+    }
+  }
+  async createReplacement(accountId:string,id:string,input:RecommendationReplacement,key:string):Promise<RecommendationRecord> {
+    return this.command(accountId,'createReplacement',{id,...input},key,async db=>{
+      const parents=await this.lockRecommendationParents(db,accountId,id);
+      const source=await this.lockRecommendation(db,accountId,id,input.expectedRevision);
+      const entityId=input.entityId.toLowerCase();
+      const selected=input.paths.map(p=>p.collectionId.toLowerCase());
+      for(const path of input.paths){
+        const parent=parents.find(row=>row.id===path.collectionId.toLowerCase());
+        if(!parent||Number(parent.revision)!==path.collectionRevision)
+          throw new RecommendationFailure(409,'List changed. Refresh before replacing.');
+        if(parent.is_sample||source.is_sample)throw sampleRefusal();
+      }
+      if(source.entity_id===entityId)throw new RecommendationFailure(422,'Entity replacement is unchanged');
+      const entity=(await db.query('SELECT kind FROM entities WHERE id=$1 FOR KEY SHARE',[entityId])).rows[0];
+      if(!entity)throw new RecommendationFailure(404,'Entity unavailable');
+      if(!replacementKinds[source.category]?.includes(entity.kind))throw new RecommendationFailure(422,'Entity category mismatch');
+      if(!(await db.query("SELECT public.phase1_legacy_edit('recommendation',$1) AS allowed",[id])).rows[0].allowed)
+        throw new RecommendationFailure(409,'Review access before replacing');
+      // Check even before the live membership index is populated at cutover.
+      const occupied=await db.query(`SELECT 1 FROM collection_items i JOIN recommendations r ON r.id=i.recommendation_id
+        WHERE i.collection_id=ANY($1::uuid[]) AND r.entity_id=$2 AND r.archived_at IS NULL LIMIT 1`,[selected,entityId]);
+      if(occupied.rowCount)throw new RecommendationFailure(409,'Recommendation already in this list');
+      // Carry owner-authored content only. New subject gets fresh provider facts,
+      // private contact defaults and no inherited grants.
+      const fresh=(await db.query(`INSERT INTO recommendations(account_id,entity_id,category,user_rating,publication_state,note)
+        SELECT account_id,$2,category,user_rating,publication_state,note FROM recommendations WHERE id=$1 RETURNING *`,[id,entityId])).rows[0];
+      if(source.category==='movies'){
+        await writeMovieContext(db,fresh.id,accountId,entityId,await readMovieContext(db,id,accountId));
+        await writeMovieTerms(db,fresh.id,accountId,entityId);
+      } else {
+        // 0067 rechecks the active catalog, hierarchy and category on INSERT.
+        // Movie genres above are derived from the new provider identity instead.
+        await db.query(`INSERT INTO recommendation_taxonomy(recommendation_id,account_id,category,term_id,position)
+          SELECT $3,account_id,category,term_id,position FROM recommendation_taxonomy
+          WHERE recommendation_id=$1 AND account_id=$2 ORDER BY position`,[id,accountId,fresh.id]);
+      }
+      if(source.category==='books')await writeBookContext(db,fresh.id,accountId,await readBookContext(db,id,accountId));
+      if(source.category==='products'){
+        const offer=await readProductOffer(db,id,accountId);
+        // Never publish an affiliate URL stripped of its declaration. Both belong
+        // to the old subject until the owner makes a new explicit declaration.
+        await writeProductOffer(db,fresh.id,accountId,offer.affiliateDisclosed
+          ?{...offer,buyUrl:null,affiliateDisclosed:false}:offer);
+      }
+      if(source.category==='places'){
+        const context=await readPlaceContext(db,id,accountId);
+        if(entity.kind!==context.recommendationType)throw new RecommendationFailure(422,'Place type mismatch');
+        await writePlaceContext(db,fresh.id,accountId,{...context,contactVisibility:'private'});
+        // The correction form saves its owner title before replacing shared facts.
+        const override=(await db.query(`SELECT display_values->>'title' AS title FROM recommendation_display_overrides
+          WHERE recommendation_id=$1 AND account_id=$2`,[id,accountId])).rows[0];
+        if(override?.title)await this.replaceOverrides(db,accountId,fresh.id,{title:override.title});
+      }
+      const gallery=await db.query(`SELECT m.id,m.status,m.purpose FROM recommendation_media g
+        JOIN media_assets m ON m.id=g.media_id AND m.account_id=g.account_id
+        WHERE g.recommendation_id=$1 AND g.account_id=$2 ORDER BY g.display_order FOR SHARE OF m`,[id,accountId]);
+      if(gallery.rows.some(m=>m.status!=='ready'||m.purpose!=='recommendation'))
+        throw new RecommendationFailure(409,'Snapshot unavailable');
+      await this.replaceMedia(db,accountId,fresh.id,gallery.rows.map(m=>m.id));
+      if(source.category==='places'||source.category==='apps'){
+        const places=source.category==='places';
+        const slots=await db.query(places
+          ?'SELECT media_id FROM recommendation_place_photos WHERE recommendation_id=$1 AND account_id=$2 ORDER BY slot_index'
+          :'SELECT media_id FROM recommendation_app_screenshots WHERE recommendation_id=$1 AND account_id=$2 ORDER BY slot_index',[id,accountId]);
+        await (places?writePlacePhotos:writeAppScreenshots)(db,fresh.id,accountId,slots.rows.map(s=>s.media_id));
+      }
+      // Both pin tables cascade on membership deletion. Restore selected pins
+      // only after the new membership exists, keeping its original position.
+      const args=[id,selected];
+      const pins=await db.query('SELECT collection_id,position FROM category_recommendation_pins WHERE recommendation_id=$1 AND collection_id=ANY($2::uuid[]) FOR UPDATE',args);
+      const places=await db.query('SELECT collection_id,position FROM collection_place_pins WHERE recommendation_id=$1 AND collection_id=ANY($2::uuid[]) FOR UPDATE',args);
+      const removed=await db.query('DELETE FROM collection_items WHERE recommendation_id=$1 AND collection_id=ANY($2::uuid[]) RETURNING collection_id,display_order',args);
+      if(removed.rowCount!==selected.length)throw new RecommendationFailure(409,'Membership changed');
+      for(const item of removed.rows){
+        await db.query(`INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order)
+          VALUES($1,$2,$3,$4,$5)`,[item.collection_id,fresh.id,accountId,source.category,item.display_order]);
+      }
+      for(const pin of pins.rows){
+        await db.query('INSERT INTO category_recommendation_pins(account_id,category,recommendation_id,collection_id,position) VALUES($1,$2,$3,$4,$5)',[accountId,source.category,fresh.id,pin.collection_id,pin.position]);
+        await db.query('UPDATE account_category_pin_state SET revision=revision+1 WHERE account_id=$1 AND category=$2',[accountId,source.category]);
+      }
+      for(const pin of places.rows)await db.query("INSERT INTO collection_place_pins(collection_id,recommendation_id,account_id,category,position) VALUES($1,$2,$3,'places',$4)",[pin.collection_id,fresh.id,accountId,pin.position]);
+      for(const path of input.paths)await db.query('UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1 AND revision=$2',[path.collectionId,path.collectionRevision]);
+      if(!(await db.query('SELECT 1 FROM collection_items WHERE recommendation_id=$1 LIMIT 1',[id])).rowCount){
+        if(source.category==='movies')await this.detachMovieCopies(db,id,accountId);
+        await db.query('UPDATE recommendations SET archived_at=now(),revision=revision+1,updated_at=now() WHERE id=$1',[id]);
+      }
+      return this.recommendationRecord(db,fresh);
+    });
+  }
   async replaceRecommendationEntity(accountId:string,id:string,expectedRevision:number,entityId:string,key:string):Promise<RecommendationRecord> {
     return this.command(accountId,'replaceRecommendationEntity',{id,expectedRevision,entityId},key,async db=>{
       const parent=await this.lockRecommendationParents(db,accountId,id);
@@ -667,24 +789,11 @@ export class ExplorersRecommendationRepository {
       if(current.entity_id===entityId)throw new RecommendationFailure(422,'Entity replacement is unchanged');
       const entity=(await db.query('SELECT kind FROM entities WHERE id=$1 FOR KEY SHARE',[entityId])).rows[0];
       if(!entity)throw new RecommendationFailure(404,'Entity unavailable');
-      const expected:Record<string,string[]>={places:['place','person'],books:['book'],movies:['movie'],games:['game'],apps:['app'],products:['product'],people:['person']};
-      if(!expected[current.category]?.includes(entity.kind))throw new RecommendationFailure(422,'Entity category mismatch');
+      if(!replacementKinds[current.category]?.includes(entity.kind))throw new RecommendationFailure(422,'Entity category mismatch');
       if(current.category==='movies'&&(await db.query('SELECT 1 FROM movie_recommendation_context WHERE recommendation_id=$1',[id])).rows[0])await checkMovieContext(db,entityId,await readMovieContext(db,id,accountId));
       if(!parent.length)throw new RecommendationFailure(404,'Recommendation aggregate unavailable');
       if(current.category==='movies') {
-        const detached=await db.query<{media_id:string}>('DELETE FROM recommendation_movie_media WHERE recommendation_id=$1 AND account_id=$2 RETURNING media_id',[id,accountId]);
-        const mediaIds=Array.from(new Set(detached.rows.map(row=>row.media_id))).sort();
-        for(const mediaId of mediaIds) {
-          const media=await db.query("SELECT id FROM media_assets WHERE id=$1 AND account_id=$2 AND status='ready' FOR UPDATE",[mediaId,accountId]);
-          if(!media.rows[0])continue;
-          const refs=await db.query<{count:string}>(`SELECT ((SELECT count(*) FROM profile_media WHERE media_id=$1)
-            +(SELECT count(*) FROM profile_feed_items WHERE media_id=$1)
-            +(SELECT count(*) FROM collection_media WHERE media_id=$1)
-            +(SELECT count(*) FROM recommendation_media WHERE media_id=$1)
-            +(SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1)
-            +(SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1))::text AS count`,[mediaId]);
-          if(Number(refs.rows[0]?.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready'",[mediaId,accountId]);
-        }
+        await this.detachMovieCopies(db,id,accountId);
       }
       const result=(await db.query('UPDATE recommendations SET entity_id=$2,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *',[id,entityId])).rows[0];
       return this.recommendationRecord(db,result);

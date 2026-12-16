@@ -50,7 +50,7 @@ describe("runtime route/event/job inventory", () => {
     // The viewer bell adds a private page and a read acknowledgement.
     // Sharing adds three owner actions, three recipient checks and three proof routes.
     // Claims add a public offer and five claimant-only operations.
-    expect(inventory.routes).toHaveLength(255);
+    expect(inventory.routes).toHaveLength(257);
     const claims = inventory.routes.filter(route=>route.source === "tunes/server/routes/phase1Claims.ts");
     const claimGet = (suffix:string)=>claims.find(route=>route.method==="GET" && route.path==="/api/explorers/v1/claims/"+suffix);
     expect(claimGet("current")!.line).toBeLessThan(claimGet(":id")!.line);
@@ -172,7 +172,7 @@ describe("runtime route/event/job inventory", () => {
       // WP11 (SMP-04). Make a sample list your own, in place.
       ['POST','/api/explorers/v1/collections/:id/make-it-mine'],
       ['PATCH','/api/explorers/v1/recommendations/:id'], ['DELETE','/api/explorers/v1/recommendations/:id'],
-      ['POST','/api/explorers/v1/recommendations/:id/entity'], ['POST','/api/explorers/v1/recommendations/:id/movie-media/import'], ['POST','/api/explorers/v1/recommendations/:id/book-covers'],
+      ['POST','/api/explorers/v1/recommendations/:id/entity'], ['POST','/api/explorers/v1/recommendations/:id/replacement'], ['POST','/api/explorers/v1/recommendations/:id/movie-media/import'], ['POST','/api/explorers/v1/recommendations/:id/book-covers'],
       ['GET','/api/explorers/v1/collections'], ['GET','/api/explorers/v1/collections/:id'],
       ['GET','/api/explorers/v1/recommendations'], ['GET','/api/explorers/v1/recommendations/:id'],
       ['GET','/api/explorers/v1/recommendations/search'],
@@ -214,7 +214,7 @@ describe("runtime route/event/job inventory", () => {
       '/api/explorers/v1/collections/:id/editable','/api/explorers/v1/recommendations/:id/editable',
       '/api/explorers/v1/recommendations','/api/explorers/v1/recommendations/:id','/api/explorers/v1/recommendations/search',
       '/api/explorers/v1/categories/:category/content-snapshot','/api/explorers/v1/categories/:category/content-snapshot/validate','/api/explorers/v1/categories/:category/memberships',
-      '/api/explorers/v1/categories/:category/top-picks','/api/explorers/v1/categories/:category/top-picks/order','/api/explorers/v1/categories/:category/lists/order','/api/explorers/v1/recommendations/:id/entity','/api/explorers/v1/recommendations/:id/book-covers','/api/explorers/v1/recommendations/:id/movie-media/import',
+      '/api/explorers/v1/categories/:category/top-picks','/api/explorers/v1/categories/:category/top-picks/order','/api/explorers/v1/categories/:category/lists/order','/api/explorers/v1/recommendations/:id/entity', '/api/explorers/v1/recommendations/:id/replacement','/api/explorers/v1/recommendations/:id/book-covers','/api/explorers/v1/recommendations/:id/movie-media/import',
       '/api/explorers/v1/collections/:id/guide','/api/explorers/v1/collections/:id/guide/sections',
       '/api/explorers/v1/collections/:id/guide/sections/order','/api/explorers/v1/collections/:id/guide/sections/:sectionId',
       '/api/explorers/v1/collections/:id/guide/cover',

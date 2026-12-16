@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0081_phase1_categories",
+    "expectedId": "0082_phase1_subjects",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -84,7 +84,8 @@
       "0078_phase1_claims.sql",
       "0079_phase1_purge.sql",
       "0080_phase1_retirement.sql",
-      "0081_phase1_categories.sql"
+      "0081_phase1_categories.sql",
+      "0082_phase1_subjects.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -107,6 +108,8 @@
       "phase1_policy_exceptions",
       "phase1_policy_progress",
       "phase1_policy_state",
+      "phase1_subject_state",
+      "phase1_subject_quarantine",
       "phase1_delivery_state"
     ]
   },
@@ -502,6 +505,12 @@
       "lifecycle": "revoke-delete"
     },
     {
+      "name": "live_endorsements",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "strip-on-deletion"
+    },
+    {
       "name": "media_assets",
       "managedBy": "drizzle",
       "family": "media",
@@ -694,6 +703,12 @@
       "lifecycle": "detach-on-deletion"
     },
     {
+      "name": "recommendation_subjects",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "strip-on-deletion"
+    },
+    {
       "name": "recommendation_taxonomy",
       "managedBy": "drizzle",
       "family": "user-content",
@@ -877,6 +892,18 @@
       "managedBy": "unmanaged-raw-sql",
       "family": "security-audit",
       "lifecycle": "retain-policy"
+    },
+    {
+      "name": "phase1_subject_state",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "retain-policy"
+    },
+    {
+      "name": "phase1_subject_quarantine",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "delete-with-parent"
     },
     {
       "name": "phase1_delivery_state",

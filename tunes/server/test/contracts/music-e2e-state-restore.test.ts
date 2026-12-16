@@ -150,13 +150,13 @@ describe("Music E2E transactional state restore", () => {
       "access_grants", "account_category_content_state", "account_category_pin_state", "account_category_settings", "account_handle_holds", "account_lifecycle_operations", "account_memberships", "account_music_identity", "account_presentation", "account_recovery_proofs",
       "activity_logs", "analytics_event_receipts", "analytics_events", "analytics_snapshots", "api_tokens", "app_enrichment_acceptances", "app_enrichment_bindings", "app_enrichment_entitlements", "app_enrichment_generation_retirements", "app_enrichment_generations", "app_enrichment_job_candidates", "app_enrichment_jobs", "app_enrichment_retention_policy", "app_enrichment_snapshots", "app_enrichment_source_approvals", "app_enrichment_worker_run_authorities", "app_enrichment_worker_runs", "app_entity_details", "application_command_receipts", "auth_account", "auth_session", "auth_user",
       "auth_verification", "binding_history", "book_entity_details", "book_recommendation_context", "canonical_music_numeric_retirements", "category_recommendation_pins", "change_events", "claim_authorities", "claim_proofs", "collection_items", "collection_list_links", "collection_location_links", "collection_media", "collection_place_pins", "collection_slug_redirects", "collections", "command_receipts", "content_targets", "creator_accounts", "deletion_feedback", "deliveries", "email_logs", "email_suppressions", "email_templates", "entities", "entity_identifiers",
-      "explorers_analytics_receipts", "game_entity_details", "guest_interactions", "guide_collection_details", "guide_section_photos", "guide_sections", "initial_account_bindings", "invitations", "media_assets", "media_objects",
+      "explorers_analytics_receipts", "game_entity_details", "guest_interactions", "guide_collection_details", "guide_section_photos", "guide_sections", "initial_account_bindings", "invitations", "live_endorsements", "media_assets", "media_objects",
       "movie_entity_details", "movie_entity_provider_genres", "movie_provider_genre_terms", "movie_recommendation_context", "music_credential_revocation_operations", "music_identity_lifecycle_operations", "music_identity_tombstones", "music_owner_operations",
       "music_publication_operation_archive", "music_publication_operations", "music_reactivation_tokens", "music_request_quota",
       "music_schema_migrations", "page_contents", "person_entity_details", "person_suppression_actions",
-      "phase1_delivery_state", "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state",
+      "phase1_delivery_state", "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state", "phase1_subject_quarantine", "phase1_subject_state",
       "place_collection_details", "place_entity_details", "place_pin_draft_chunks", "place_pin_draft_items", "place_pin_drafts", "place_recommendation_context", "places_chunk_validation_dirty", "places_collection_mutation_state", "places_pin_validation_dirty", "playback_states", "played_songs", "playlist_songs",
-      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_taxonomy", "recommendations", "resource_access", "sample_seeding_receipts", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "user_activity",
+      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_subjects", "recommendation_taxonomy", "recommendations", "resource_access", "sample_seeding_receipts", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "user_activity",
       "user_profiles", "user_security_state", "user_sessions", "users", "widgets", "youtube_api_calls", "youtube_api_usage",
       "youtube_music", "youtube_music_playlists", "youtube_playlists", "youtube_tokens",
     ]);
@@ -207,6 +207,7 @@ describe("Music E2E transactional state restore", () => {
       "0079_phase1_purge",
       "0080_phase1_retirement",
       "0081_phase1_categories",
+      "0082_phase1_subjects",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },
@@ -326,6 +327,21 @@ describe("Music E2E transactional state restore", () => {
     for (const [table, name] of policyMirrors) {
       expectedTriggers.push({table, name, enabled: "O", type: 29});
     }
+    expectedTriggers.push({table:"phase1_subject_state",name:"phase1_guard_cutover",enabled:"O",type:19});
+    expectedTriggers.push(
+      {"table":"recommendations","name":"phase1_guard_parent","enabled":"O","type":19},
+      {"table":"collection_items","name":"phase1_guard_member","enabled":"O","type":19},
+      {"table":"recommendation_subjects","name":"phase1_guard_subject","enabled":"O","type":31},
+      {"table":"live_endorsements","name":"phase1_guard_live","enabled":"O","type":19},
+      {"table":"collections","name":"phase1_sync_list","enabled":"O","type":17},
+      {"table":"recommendations","name":"phase1_sync_item","enabled":"O","type":21},
+      {"table":"collection_items","name":"phase1_sync_member","enabled":"O","type":21},
+      {"table":"collections","name":"phase1_live_list","enabled":"O","type":17},
+      {"table":"recommendations","name":"phase1_live_item","enabled":"O","type":21},
+      {"table":"collection_items","name":"phase1_live_member","enabled":"O","type":29},
+      {"table":"recommendation_subjects","name":"phase1_live_subject","enabled":"O","type":29},
+      {"table":"live_endorsements","name":"phase1_live_guard","enabled":"O","type":29}
+    );
     expect(contract.MUSIC_FIXTURE_TRIGGER_FINGERPRINTS).toEqual(expectedTriggers.sort((a,b)=>a.table.localeCompare(b.table)||a.name.localeCompare(b.name)));
     expect(Object.isFrozen(contract.MUSIC_FIXTURE_TABLES)).toBe(true);
     expect(Object.isFrozen(contract.MUSIC_FIXTURE_MIGRATION_IDS)).toBe(true);

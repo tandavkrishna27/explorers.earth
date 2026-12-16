@@ -22,7 +22,7 @@ type TaxonomyCatalogCategory=z.infer<typeof taxonomyCatalogCategorySchema>;
 import { createCollectionSchema,createCollectionResultSchema,type CreateCollectionResult,updateCollectionSchema,createRecommendationObjectSchema,createRecommendationSchema,updateRecommendationSchema,reorderCollectionSchema,collectionCoreDtoSchema,contentRevisionSchema,recommendationCoreDtoSchema,apiErrorSchema,contentIdSchema,type CreateCollectionInput,type UpdateCollectionInput,type CreateRecommendationInput,type UpdateRecommendationInput } from '../../../tunes/shared/explorersContract';
 import { editableOwnerCollectionSchema,editableOwnerRecommendationSchema,type EditableOwnerCollection,type EditableOwnerRecommendation } from '../../../tunes/shared/explorersOwnerContentContract';
 import { resolveManualEntitySchema,resolveManualGameSchema,entityCoreDtoSchema,type ResolveManualEntityInput } from '../../../tunes/shared/explorersContract';
-import {bookCandidateRequestSchema,bookCandidatesSchema,bookEntityDtoSchema,resolveProviderBookSchema,resolveManualBookSchema,replaceRecommendationEntitySchema} from '../../../tunes/shared/explorersBookContract';
+import {bookCandidateRequestSchema,bookCandidatesSchema,bookEntityDtoSchema,resolveProviderBookSchema,resolveManualBookSchema,recommendationReplacementSchema} from '../../../tunes/shared/explorersBookContract';
 import {attachListLinkSchema,detachListLinkSchema,setListLinkRoleSchema,listLinkCommandResultSchema,type ListLinkCommandResult} from '../../../tunes/shared/explorersListLinkContract';
 import {appEntityDtoSchema,resolveManualAppSchema} from '../../../tunes/shared/explorersAppContract';
 import {productEntityDtoSchema,resolveManualProductSchema} from '../../../tunes/shared/explorersProductContract';
@@ -602,9 +602,23 @@ export const explorersApiClient = {
    const body=commandInput(importBookCoversSchema,{expectedRevision:observed.resourceRevision});
    return contentCommand(`/recommendations/${observed.resourceId}/book-covers`,'POST',body,key,'coverImport',bookCoverImportResultSchema,signal,observed,observed.resourceId,observed.resourceRevision+1);
   },
-  async replaceRecommendationEntity(observed:RecommendationObservation,entityId:string,key:string,signal?:AbortSignal){
-   assertOwnerDetailObservation(observed,'recommendation');const body=commandInput(replaceRecommendationEntitySchema,{entityId,expectedRevision:observed.resourceRevision});
-   return contentCommand(`/recommendations/${observed.resourceId}/entity`,'POST',body,key,'recommendation',recommendationCoreDtoSchema,signal,observed,observed.resourceId,observed.resourceRevision+1);
+  async replaceRecommendationEntity(observed:RecommendationObservation,entityId:string,selected:readonly CollectionObservation[],confirmed:boolean,key:string,signal?:AbortSignal){
+   assertOwnerDetailObservation(observed,'recommendation');
+   const parents=[...selected];
+   const paths=parents.map(parent=>{
+    assertOwnerDetailObservation(parent,'collection');
+    if(parent.detail.category!==observed.detail.category)throw new ExplorersApiError(422,'INVALID_INPUT','Select lists in the same category');
+    return {collectionId:parent.resourceId,collectionRevision:parent.resourceRevision};
+   });
+   assertUnchangedSinceViewed(key,observed,...parents);
+   const body=commandInput(recommendationReplacementSchema,{version:1,confirmed,entityId,expectedRevision:observed.resourceRevision,paths});
+   const receipt=recommendationCoreDtoSchema.refine(value=>value.id!==observed.resourceId);
+   const result=await contentCommand(`/recommendations/${observed.resourceId}/replacement`,'POST',body,key,'recommendation',receipt,signal,observed,undefined,1);
+   for(const parent of parents){
+    issuedDetails.delete(parent);
+    settleObserved(parent,undefined);
+   }
+   return result;
   },
   async searchRecommendations(raw:SearchInput,signal?:AbortSignal) {
    const input=searchRequestSchema.parse(raw),initial=useAuthStore.getState(),controller=new AbortController();
@@ -747,7 +761,9 @@ export const explorersApiClient = {
   },
   async createMyRecommendation(parent:CollectionObservation,input:Omit<CreateRecommendationInput,'collectionId'|'expectedCollectionRevision'|'category'>,key:string,signal?:AbortSignal) {
    assertOwnerDetailObservation(parent,'collection');const editable=commandInput(createRecommendationObjectSchema.omit({collectionId:true,expectedCollectionRevision:true,category:true}).strict(),input);
-   const body=commandInput(createRecommendationSchema,{...editable,collectionId:parent.resourceId,category:parent.detail.category,expectedCollectionRevision:parent.resourceRevision});return contentCommand('/recommendations','POST',body,key,'recommendation',recommendationCoreDtoSchema,signal,parent,undefined,1);
+   const body=commandInput(createRecommendationSchema,{...editable,collectionId:parent.resourceId,category:parent.detail.category,expectedCollectionRevision:parent.resourceRevision});
+   // An existing list entry keeps its current positive revision, validated by the DTO schema.
+   return contentCommand('/recommendations','POST',body,key,'recommendation',recommendationCoreDtoSchema,signal,parent);
   },
   async updateMyRecommendation(observed:RecommendationObservation,patch:Omit<UpdateRecommendationInput,'expectedRevision'>,key:string,signal?:AbortSignal) {
    assertOwnerDetailObservation(observed,'recommendation');assertUnchangedSinceViewed(key,observed);const editable=commandInput(updateRecommendationSchema.innerType().omit({expectedRevision:true}).strict(),patch);

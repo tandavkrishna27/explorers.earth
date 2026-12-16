@@ -25,6 +25,15 @@ export const bookEntityDtoSchema=z.object({id:z.string().uuid(),kind:z.literal('
 export const resolveProviderBookSchema=z.object({kind:z.literal('provider'),category:z.literal('books'),...providerFields}).strict().refine(identityOk,'Inconsistent Book identity');
 export const resolveManualBookSchema=z.object({kind:z.literal('manual'),category:z.literal('books'),details:z.object(editable).partial().extend({title:bookTitleSchema}).strict()}).strict();
 export const replaceRecommendationEntitySchema=z.object({expectedRevision:z.number().int().positive().safe(),entityId:z.string().uuid()}).strict();
+export const recommendationReplacementSchema=replaceRecommendationEntitySchema.extend({
+  version:z.literal(1),
+  confirmed:z.literal(true),
+  paths:z.array(z.object({
+    collectionId:z.string().uuid(),
+    collectionRevision:z.number().int().positive().safe(),
+  }).strict()).min(1).max(100),
+}).strict().refine(({paths})=>new Set(paths.map(p=>p.collectionId.toLowerCase())).size===paths.length,'Duplicate collection');
+export type RecommendationReplacement=z.infer<typeof recommendationReplacementSchema>;
 export type BookEntityDetails=z.infer<typeof bookEntityDetailsSchema>;
 export type BookRecommendationContext=z.infer<typeof bookRecommendationContextSchema>;
 export type BookCandidate=z.infer<typeof bookCandidateSchema>;

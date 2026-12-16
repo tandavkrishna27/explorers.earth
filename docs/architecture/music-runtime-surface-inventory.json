@@ -1937,6 +1937,16 @@
       "line": 149
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/recommendations/:id/replacement",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 150
+    },
+    {
       "method": "PATCH",
       "path": "/api/explorers/v1/recommendations/:id",
       "classification": "canonical-explorers-owner",
@@ -1944,7 +1954,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 150
+      "line": 151
     },
     {
       "method": "DELETE",
@@ -1954,7 +1964,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 151
+      "line": 152
     },
     {
       "method": "ALL",
@@ -1964,7 +1974,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 152
+      "line": 153
     },
     {
       "method": "ALL",
@@ -1974,7 +1984,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 153
+      "line": 154
     },
     {
       "method": "ALL",
@@ -1984,7 +1994,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 154
+      "line": 155
     },
     {
       "method": "ALL",
@@ -1994,7 +2004,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 155
+      "line": 156
     },
     {
       "method": "ALL",
@@ -2004,7 +2014,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 156
+      "line": 157
     },
     {
       "method": "ALL",
@@ -2014,7 +2024,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 157
+      "line": 158
     },
     {
       "method": "ALL",
@@ -2024,7 +2034,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 158
+      "line": 159
     },
     {
       "method": "ALL",
@@ -2034,7 +2044,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 159
+      "line": 160
     },
     {
       "method": "ALL",
@@ -2044,7 +2054,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 160
+      "line": 161
     },
     {
       "method": "ALL",
@@ -2054,7 +2064,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 161
+      "line": 162
     },
     {
       "method": "ALL",
@@ -2064,21 +2074,11 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 162
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/categories/:category/content-snapshot",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 163
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/categories/:category/content-snapshot/validate",
+      "path": "/api/explorers/v1/recommendations/:id/replacement",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2088,7 +2088,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/categories/:category/memberships",
+      "path": "/api/explorers/v1/categories/:category/content-snapshot",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2098,7 +2098,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/categories/:category/top-picks",
+      "path": "/api/explorers/v1/categories/:category/content-snapshot/validate",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2108,7 +2108,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/categories/:category/top-picks/order",
+      "path": "/api/explorers/v1/categories/:category/memberships",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2118,13 +2118,33 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/categories/:category/lists/order",
+      "path": "/api/explorers/v1/categories/:category/top-picks",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 168
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/categories/:category/top-picks/order",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 169
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/categories/:category/lists/order",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 170
     },
     {
       "method": "GET",
