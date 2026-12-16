@@ -170,6 +170,8 @@ PostgreSQL verified migration from the prior head, runtime role isolation, the a
 
 #### C2 · Add founder content commands
 
+The transaction helper can now store a snapshot for a pending decision and checks both the decision version and the current item version. It derives media references from the captured graph and rolls back with the change. This helper still needs to be integrated into the existing private command dispatcher. Keep application roles away from direct access to snapshot tables.
+
 **Files** `API/decisions.ts` · `UI/DecisionReview.tsx` · `UI/accounts/ItemDetail.tsx` · `+SH/contentDecision.ts` · `+API/contentCommands.ts` · `+DB/admin_content_commands.sql`
 
 - [ ] In `TEST/admin/decisions.integration.test.ts`, add “Cannot commit a stale preview”. Assert `expect(staleCommit.status).toBe(409)`.
@@ -179,6 +181,8 @@ PostgreSQL verified migration from the prior head, runtime role isolation, the a
 - [ ] Review the scoped diff and commit with `git commit -m "C2 Add founder content commands"`.
 
 #### C3 · Implement undo and retire routine hide controls
+
+Bind undo to the versions recorded immediately after the original change. A before-state snapshot alone cannot establish whether the item or its parents changed later. Require the persisted post-change versions and a single successful reversal linked to the original action.
 
 **Files** `API/contentHistory.ts` · `API/contentCommands.ts` · `UI/ModerationPanel.tsx` · `UI/HoldReviews.tsx` · `UI/Audit.tsx` · `+DB/admin_content_undo.sql`
 

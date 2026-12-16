@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { openContentRevision, seal, type AuthKeys } from "./auth/keys";
@@ -213,4 +214,61 @@ export function readRetainedContentRevision(
     throw new AdminError(410,"revision_expired");
   }
   return data;
+}
+
+const recommendationMediaTables = [
+  "recommendation_media",
+  "recommendation_book_covers",
+  "recommendation_movie_media",
+  "recommendation_app_screenshots",
+  "recommendation_place_photos",
+] as const;
+
+type ContentRevision = RecommendationRevision | CollectionRevision;
+
+function snapshotMedia(snapshot: ContentRevision): string[] {
+  const rows = "parents" in snapshot
+    ? recommendationMediaTables.flatMap(table => snapshot.related[table])
+    : [...snapshot.related.collection_media, ...snapshot.sectionPhotos];
+  const mediaId = z.uuid();
+  return [...new Set(rows.map(row => mediaId.parse(row.media_id)))].sort();
+}
+
+// Owner-side transaction primitive. A founder route must authorize and
+// reserve the decision first. Persist before mutation and commit both together.
+export async function storeCapturedRevision(
+  tx: PoolClient, keys: AuthKeys, actionId: string, snapshot: ContentRevision,
+) {
+  const { target, revision } = snapshot;
+  const current = await tx.query(
+    target.type==="recommendation"
+      ? "SELECT id FROM public.recommendations WHERE account_id=$1 AND id=$2 AND revision=$3 FOR UPDATE"
+      : `SELECT id FROM public.collections WHERE account_id=$1 AND id=$2 AND revision=$3
+           AND (category='guides')=($4='guide') FOR UPDATE`,
+    target.type==="recommendation" ? [target.accountId,target.id,revision] : [target.accountId,target.id,revision,target.type]);
+  if (!current.rowCount) throw new AdminError(409,"revision_target_changed");
+  const action = await tx.query(
+    `SELECT a.id FROM ops.actions a
+       JOIN ops.admin_grants g ON g.id=a.actor_grant_id
+      WHERE a.id=$1 AND a.target_type=$2 AND a.target_id=$3 AND a.expected_target_version=$4
+        AND a.receipt_state='pending' AND g.environment=$5 AND g.revoked_at IS NULL
+      FOR UPDATE OF a FOR SHARE OF g`, [actionId,target.type,target.id,revision,keys.environment]);
+  if (!action.rowCount) throw new AdminError(409,"revision_action_changed");
+
+  const id = randomUUID();
+  const { rows: [clock] } = await tx.query<{ capturedAt: Date }>('SELECT clock_timestamp() AS "capturedAt"');
+  const { encrypted, expiresAt } = sealContentRevision(keys,id,snapshot,clock.capturedAt);
+  const media = snapshotMedia(snapshot);
+  await tx.query(
+    `WITH stored AS (
+      INSERT INTO ops.content_revisions
+        (id,account_id,action_id,target_type,target_id,target_version,before_ciphertext,captured_at,expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,account_id
+    )
+    INSERT INTO ops.content_revision_media(revision_id,account_id,media_id)
+    SELECT stored.id,stored.account_id,refs.media_id
+    FROM stored CROSS JOIN unnest($10::uuid[]) AS refs(media_id)
+    ORDER BY refs.media_id`,
+    [id,target.accountId,actionId,target.type,target.id,revision,encrypted,clock.capturedAt,expiresAt,media]);
+  return { id, expiresAt };
 }

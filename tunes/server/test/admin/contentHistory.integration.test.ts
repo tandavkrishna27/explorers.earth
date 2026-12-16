@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { AuthKeys } from "../../admin/auth/keys";
-import { captureRevision, readRetainedContentRevision, sealContentRevision } from "../../admin/contentHistory";
+import { captureRevision, readRetainedContentRevision, sealContentRevision, storeCapturedRevision } from "../../admin/contentHistory";
 import { MediaRepository } from "../../repositories/mediaRepository";
 import { workspaceDatabase } from "./workspaceDatabase";
 
@@ -12,8 +12,17 @@ const keys: AuthKeys = {
   pins: { 1: randomBytes(32).toString("hex") },
 };
 
+async function reserveAction(tx:import("pg").PoolClient,action:string,item:string,version:string) {
+  const {fixture} = env();
+  await tx.query(`INSERT INTO ops.actions
+    (id,actor_grant_id,grant_version,session_id,session_generation,request_key,digest_version,request_digest,
+     preview_ciphertext,action_type,reason_code,preview_id,preview_expires_at,target_type,target_id,subject_uuid,expected_target_version)
+    VALUES($1,$2,1,$3,1,gen_random_uuid(),1,sha256('fixture'),'fixture','hide','fixture',gen_random_uuid(),
+      now()+interval '5 minutes','list',$4::uuid::text,$4,$5)`, [action,fixture.founder.grantId,fixture.founder.sessionId,item,version]);
+}
+
 async function seedRevision(accountId: string, ageDays: number) {
-  const { db, fixture } = env();
+  const { db } = env();
   const item = randomUUID();
   const id = randomUUID(), action = randomUUID(), media = randomUUID();
   const tx = await db.connect();
@@ -21,11 +30,7 @@ async function seedRevision(accountId: string, ageDays: number) {
     await tx.query("BEGIN");
     await tx.query("INSERT INTO public.collections(id,account_id,category,title,slug,display_order) VALUES($1,$2,'books','Private snapshot',$3,0)",
       [item,accountId,'list-' + item]);
-    await tx.query(`INSERT INTO ops.actions
-      (id,actor_grant_id,grant_version,session_id,session_generation,request_key,digest_version,request_digest,
-       preview_ciphertext,action_type,reason_code,preview_id,preview_expires_at,target_type,target_id,subject_uuid,expected_target_version)
-      VALUES($1,$2,1,$3,1,gen_random_uuid(),1,sha256('fixture'),'fixture','hide','fixture',gen_random_uuid(),
-        now()+interval '5 minutes','list',$4::uuid::text,$4,1)`, [action,fixture.founder.grantId,fixture.founder.sessionId,item]);
+    await reserveAction(tx,action,item,"1");
     await tx.query(`INSERT INTO public.media_assets(id,account_id,purpose,status,mime_type,byte_size,ready_at,content_sha256)
       VALUES($1,$2,'collection','ready','image/png',10,now(),sha256('fixture'))`, [media,accountId]);
     await tx.query("UPDATE public.media_assets SET created_at=now()-interval '2 days' WHERE id=$1",[media]);
@@ -50,6 +55,40 @@ async function seedRevision(accountId: string, ageDays: number) {
 }
 
 describe("Encrypted content revision storage", () => {
+  it("stores media derived from the captured graph and rolls back with the command", async () => {
+    const {db,fixture}=env();
+    const original=await seedRevision(fixture.linked,0);
+    const {target,media}=original;
+    const tx=await db.connect();
+    try {
+      await tx.query("BEGIN");
+      await tx.query("DELETE FROM ops.content_revisions WHERE id=$1",[original.id]);
+      await tx.query("INSERT INTO public.collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)",
+        [target.id,target.accountId,media]);
+      const snapshot=await captureRevision(tx,target);
+      const action=randomUUID();
+      await reserveAction(tx,action,target.id,snapshot.revision);
+      await expect(storeCapturedRevision(tx,keys,action,snapshot)).rejects.toMatchObject({status:409});
+      await tx.query(`UPDATE ops.actions SET receipt_state='pending',requested_at=clock_timestamp(),verified_at=$2
+        WHERE id=$1`, [action,fixture.founder.verifiedAt]);
+      await expect(storeCapturedRevision(tx,keys,action,{...snapshot,revision:"999"})).rejects.toMatchObject({status:409});
+      await tx.query("SAVEPOINT changed_target");
+      await tx.query("UPDATE public.collections SET revision=revision+1 WHERE id=$1",[target.id]);
+      await expect(storeCapturedRevision(tx,keys,action,snapshot)).rejects.toMatchObject({code:"revision_target_changed"});
+      await tx.query("ROLLBACK TO SAVEPOINT changed_target");
+      const saved=await storeCapturedRevision(tx,keys,action,snapshot);
+      expect((await tx.query("SELECT media_id FROM ops.content_revision_media WHERE revision_id=$1",[saved.id])).rows)
+        .toEqual([{media_id:media}]);
+      await tx.query("UPDATE public.collections SET archived_at=now() WHERE id=$1",[target.id]);
+      await tx.query("ROLLBACK");
+      expect((await db.query("SELECT 1 FROM ops.content_revisions WHERE id=$1",[saved.id])).rowCount).toBe(0);
+      expect((await db.query("SELECT archived_at FROM public.collections WHERE id=$1",[target.id])).rows)
+        .toEqual([{archived_at:null}]);
+    } finally {
+      await tx.query("ROLLBACK");
+      tx.release();
+    }
+  });
   it("blocks public reads and normal media cleanup while a revision is eligible", async () => {
     const {db,fixture,guest,command,reader} = env();
     const record = await seedRevision(fixture.linked,0);
