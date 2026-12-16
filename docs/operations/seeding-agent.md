@@ -36,4 +36,16 @@ Report run ID, draft IDs and revisions, counts of new and updated profiles, dupl
 
 Use one shared `createSeedAccess` instance per test service. Bind the SHA-256 digest of a high-entropy client bearer token to a client ID, expiry in epoch milliseconds, revocation flag and least-privilege scopes (`seed:read`, `seed:write`, `seed:submit`). Supply a redacted audit sink. Quotas are per client per process. A restart resets them.
 
-`connectSeedClient` uses an in-process SDK transport. The separate `seedHttpsHandler` is an unmounted Fetch handler for test use only. Leave its gate disabled pending compatibility testing with the intended external client. Use a dedicated TLS listener with a trusted absolute request URL, no browser cookies and no forwarded scheme inference. The handler accepts stateless MCP POST requests only. Neither transport takes database credentials.
+The isolated rehearsal launches a separate Node process over MCP stdio. The child connects over HTTPS to a short-lived listener on 127.0.0.1. Only the parent has access to the disposable database. A fresh certificate and client token are generated for each run. The child accepts only the dedicated loopback endpoint and trusts the test certificate for its own process. It does not follow redirects.
+
+Run these commands from the checkout root with Node 24.22.1, OpenSSL, Chromium and Docker available.
+
+```sh
+npm --prefix tunes test -- server/test/admin/seedMcp.test.ts
+npm --prefix tunes run build:admin-uat
+npm --prefix tunes run test:admin-db -- server/test/uat/seeding.integration.test.ts
+```
+
+The first command checks restricted tool discovery, rejection of invalid credentials, revocation and denial of publication. The browser test discovers all 17 tools using a synthetic grant, stages content through the child process, signs in through the simulated founder provider, approves a test edition and pauses access. The test closes the process and listener on exit.
+
+This exercise does not register a connector in an external product. Keep the public endpoint disabled until a limited database command role, shared quotas, deployment isolation and compatibility with the intended client have been verified. Never use real creator data, a database URL or a founder cookie as an agent credential.

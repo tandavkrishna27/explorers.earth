@@ -165,11 +165,11 @@ These results cover the local fixture. Live ownership changes, production writes
 
 ## Planned seeding acceptance
 
-Follow [SEED7](2026-12-15-super-admin-seeding.md). Automated rehearsal on 16 December 2026 used fake founder sign-in, an in-process SDK client and disposable PostgreSQL. It did not exercise real Google, Instagram, a remote agent or public traffic.
+Follow [SEED7](2026-12-15-super-admin-seeding.md). Automated rehearsal on 16 December 2026 used fake founder sign-in, a separate stdio agent process connected over loopback HTTPS and disposable PostgreSQL. It did not exercise real Google, Instagram, a remote agent or public traffic.
 
 - [x] Save all eight content categories. Repeat commands with the same key, preserve earlier editions, reject duplicate identities and assign an available username for unrelated subjects.
 - [x] Count distinct accounts per branch. Verify two plus one gives no suggestion, three plus one gives one, a private list drops eligibility and a dismissal survives refresh. Link and unlink a reviewed operator.
-- [x] Use the browser to sign in through the returned review URL. Confirm that opening the dialog leaves the edition submitted. Approve it, separately publish in test, inspect the guide, pause the client and observe denial. No external browser requests.
+- [x] Discover 17 tools from the separate process. Use the browser to sign in through the returned review URL. Confirm that opening the dialog leaves the edition submitted. Approve it, separately publish in test, inspect the guide, pause the client and observe denial. No external browser requests.
 - [x] Request changes, reject unchanged resubmission, review the revision, revoke permission, withdraw with a pending edit and reject the stale claim. Race two simulated claims against a replacement. Exactly one succeeds, the original path remains stable and edits stop after claim.
 - [x] Seed 26 profiles. Confirm a 25-row first page, a one-row second page, cross-page username search and totals after filtering. Check that summary responses omit content and Settings omits drafts. Verify a revoked session cannot read the selected profile.
 - [x] In Chromium, return from the published profile to the queue, search by username, open the result and return to the same search without storing it in the URL.

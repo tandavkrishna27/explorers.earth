@@ -4,7 +4,7 @@ import {describe,it,expect} from "vitest";
 import {workspaceDatabase} from "../admin/workspaceDatabase";
 import {editionFixture} from "../admin/seedContentFixture";
 import {fixtureAccess,createSeedExecutor} from "../../mcp/seedTools";
-import {connectSeedClient} from "../../mcp/seedTransport";
+import {startSeedPilot} from "./seedPilot";
 import {readSeedGuest} from "../../application/seedPublication";
 import {launchPilot} from "./pilotHost";
 
@@ -15,7 +15,10 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
    const token=randomUUID(),id=randomUUID(),runId=randomUUID();
    await db.query("UPDATE ops.seed_settings SET paused=false");
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at,credential_digest) VALUES($1,'test',true,ARRAY['seed:read','seed:write','seed:submit'],now()+interval '1 hour',$2)",[id,createHash('sha256').update(token).digest('hex')]);
-   const client=await connectSeedClient(fixtureAccess(db),token,createSeedExecutor(db));
+   const bridge=await startSeedPilot(fixtureAccess(db),createSeedExecutor(db));
+   try{
+   const client=await bridge.connect(token);
+   expect((await client.listTools()).tools).toHaveLength(17);
    const call=async(name:string,args:Record<string,unknown>)=>{
      const result=await client.callTool({name,arguments:args});
      const response=(result.content as {text:string}[])[0].text;
@@ -73,6 +76,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      expect((await client.callTool({name:"get_seed_status",arguments:{draftId}})).isError).toBe(true);
      expect(pilot.externalRequests()).toBe(0);
      expect(errors).toEqual([]);
-   }finally{await client.close();await pilot.close();}
+   }finally{await pilot.close();}
+   }finally{await bridge.close();}
  },90000);
 });

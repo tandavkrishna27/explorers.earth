@@ -44,6 +44,8 @@ const tools = new Map(Object.entries({
   list_seed_opportunities:tool("seed:read",{},"List available research opportunities."),
 }));
 
+export const isSeedTool=(name:string)=>tools.has(name);
+
 export function seedServer(session:Awaited<ReturnType<SeedAccess>>, execute:SeedExecutor) {
   const server = new Server({name:"explorers-seed",version:"1.0.0"},{
     capabilities:{tools:{}},

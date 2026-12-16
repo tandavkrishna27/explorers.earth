@@ -132,3 +132,26 @@ describe("restricted seed MCP", () => {
     expect(await response.text()).toContain("get_profile_schema");
   });
 });
+
+describe("Local agent process over TLS",()=>{
+  it("discovers scoped tools in another process, blocks publication and honors revocation",async()=>{
+    const {access,execute,grant,events}=fixture();
+    const {startSeedPilot}=await import("../uat/seedPilot");
+    const pilot=await startSeedPilot(access,execute);
+    try {
+      await expect(pilot.connect(randomUUID())).rejects.toThrow();
+      const client=await pilot.connect(token);
+      const names=(await client.listTools()).tools.map(t=>t.name);
+      expect(names).toContain("get_profile_schema");
+      expect(names).not.toContain("create_seed_profile");
+      expect(names).not.toContain("publish");
+      const call=(name:string)=>client.callTool({name,arguments:{}});
+      expect((await call("publish")).isError).toBe(true);
+      expect((await call("get_profile_schema")).isError).toBeFalsy();
+      grant.revoked=true;
+      expect((await call("get_profile_schema")).isError).toBe(true);
+      expect(JSON.stringify(events)).not.toContain(token);
+      expect(events.filter(e=>e.outcome==="success"&&e.tool==="get_profile_schema")).toHaveLength(1);
+    }finally{await pilot.close();}
+  },30_000);
+});
