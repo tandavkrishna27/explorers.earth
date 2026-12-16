@@ -46,3 +46,11 @@ export type TicketChange = {
   resolution?: "answered" | "duplicate" | "no_action" | "completed";
   primaryId?: string;
 };
+
+export type SupportConversationPreview = {
+  tickets: { id:string; reference:string; subject:string|null; status:string; updatedAt:string }[];
+  messages: { ticketId:string; id:string; body:string|null; kind:"note"|"reply"|"requester"|"system"; at:string }[];
+  moreTickets: boolean;
+  moreMessages: boolean;
+  coverage: "partial" | "complete";
+};

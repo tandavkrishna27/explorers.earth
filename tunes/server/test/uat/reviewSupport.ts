@@ -59,6 +59,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await title(guest.subject).waitFor();
   await text(guest.email).waitFor();
   expect(await button("Reply").count()).toBe(0);
+  expect(await button("Open conversation preview").count()).toBe(0);
   expect(await link("View account").count()).toBe(0);
   await button("Link").click();
   await field("Primary ticket ID").fill(primary.id);
@@ -87,6 +88,13 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await text(reply).waitFor();
   expect((await reader()).messages.map(m => m.body)).toEqual([primary.body,reply]);
   await expect(other()).rejects.toMatchObject({status:404});
+  await button("Open conversation preview").click();
+  const preview=page.getByRole("region",{name:"Requester conversation preview",exact:true});
+  await preview.getByText(note,{exact:true}).waitFor();
+  await preview.getByText(reply,{exact:true}).waitFor();
+  expect(await preview.getByText(guest.body,{exact:true}).count()).toBe(0);
+  await button("Close conversation preview").click();
+  await preview.getByText(note,{exact:true}).waitFor({state:"detached"});
 
   await button("Waiting").click();
   await field("Private waiting reason").fill("Founder only: check progress");

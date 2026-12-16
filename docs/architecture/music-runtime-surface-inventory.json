@@ -2922,6 +2922,13 @@
     },
     {
       "method": "POST",
+      "path": "/inbox/:id/conversation-preview",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
       "path": "/avatar",
       "classification": "private-admin-records",
       "source": "tunes/server/admin/auth/requireFounder.ts",
@@ -3224,6 +3231,13 @@
     {
       "method": "ALL",
       "path": "/inbox/:id/update",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id/conversation-preview",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57

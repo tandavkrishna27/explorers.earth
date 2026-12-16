@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Inbox } from './Inbox';
@@ -75,4 +75,121 @@ it('keeps one mutation key across uncertain retries and stops on conflicting ver
   expect(calls[0].key).toBeTruthy();
   expect(calls[0]).toEqual(calls[1]);
   expect(screen.queryByRole('button',{name:'Save note'})).toBeNull();
+});
+
+const previewTicketId = '5eb870aa-991f-481b-9edc-341bca5f8bda';
+const omittedTicketId = '4dd4b06e-ba00-49d5-9b9e-47e4b923b239';
+const previewPath = '/inbox/' + id + '/conversation-preview';
+const preview = {
+  tickets:[
+    {id,reference:thread.reference,subject:thread.subject,status:'new',updatedAt:at},
+    {id:previewTicketId,reference:'f8637847-e0cc-4b21-9fcb-668b1319ad09',subject:'Earlier request',status:'resolved',updatedAt:at},
+  ],
+  messages:[
+    {ticketId:previewTicketId,id:'abf89196-e8f2-4963-a13b-108a144f8938',body:'Private investigation detail',kind:'note',at},
+    {ticketId:id,id:'631689f3-6bab-4fd2-a1c7-7753299fcdd4',body:null,kind:'reply',at},
+    {ticketId:omittedTicketId,id:'0e1abacd-c35e-4ca1-a243-7d4cd5943c62',body:'Retained from another ticket',kind:'requester',at},
+  ],
+  moreTickets:true,moreMessages:true,coverage:'partial',
+};
+
+function mountConversationPreview({
+  environment = 'test', userId = thread.userId, onPreview = () => preview,
+}: {environment?:'test'|'production';userId?:string|null;onPreview?:()=>unknown} = {}) {
+  vi.mocked(adminFetch).mockImplementation(async route => {
+    if (route === '/inbox/'+id) return {...thread,userId};
+    if (route === '/inbox/'+previewTicketId) return {...thread,id:previewTicketId,subject:'Earlier request',userId};
+    if (route === previewPath) return onPreview();
+    throw new Error('Unexpected request');
+  });
+  render(<MemoryRouter initialEntries={['/inbox/'+id+'?status=waiting']}>
+    <SessionContext.Provider value={{session:{...session,environment,capabilities:['support']},lock:vi.fn()}}>
+      <MemoryContext.Provider value={new Map()}><Inbox/></MemoryContext.Provider>
+    </SessionContext.Provider>
+  </MemoryRouter>);
+  return () => vi.mocked(adminFetch).mock.calls.filter(([route])=>route===previewPath);
+}
+
+it('opens a read-only preview on demand and links messages to their exact source ticket', async () => {
+  const calls = mountConversationPreview();
+  const region = within(await screen.findByRole('region',{name:'Requester conversation preview'}));
+  const open = region.getByRole('button',{name:'Open conversation preview'});
+  expect(open).toHaveAttribute('aria-expanded','false');
+  expect(calls()).toHaveLength(0);
+  const draft = screen.getByRole('textbox',{name:'Private note'});
+  fireEvent.change(draft,{target:{value:'Keep this legacy draft'}});
+
+  fireEvent.click(open);
+  const note = (await region.findByText('Private investigation detail')).closest('article')!;
+  expect(note).toHaveClass('note');
+  expect(within(note).getByText('Private note')).toBeVisible();
+  expect(within(note).getByText('Resolved')).toBeVisible();
+  const source = within(note).getByRole('link',{name:'Source ticket · Earlier request'});
+  expect(source).toHaveAttribute('href','/inbox/'+previewTicketId+'?status=waiting');
+  expect(region.getByRole('link',{name:'Source ticket · '+omittedTicketId}))
+    .toHaveAttribute('href','/inbox/'+omittedTicketId+'?status=waiting');
+  expect(region.getByText('Message no longer retained.')).toBeVisible();
+  expect(region.getByText('Some retained records are unavailable in this preview.')).toBeVisible();
+  expect(region.getByText('More tickets are outside this preview.')).toBeVisible();
+  expect(region.getByText('More messages are outside this preview.')).toBeVisible();
+  expect(region.queryByRole('textbox')).toBeNull();
+  expect(draft).toHaveValue('Keep this legacy draft');
+  expect(calls()).toHaveLength(1);
+  expect(calls()[0][1]).toMatchObject({method:'POST',body:'{}'});
+
+  fireEvent.click(source);
+  expect(await screen.findByRole('heading',{name:'Earlier request',level:1})).toBeVisible();
+  expect(screen.getByRole('link',{name:'Back to results'})).toHaveAttribute('href','/inbox?status=waiting');
+  expect(screen.queryByText('Private investigation detail')).toBeNull();
+  expect(screen.getByRole('button',{name:'Open conversation preview'})).toBeVisible();
+  expect(calls()).toHaveLength(1);
+});
+
+it('aborts a closed preview, ignores late private data and fetches again when reopened', async () => {
+  let openCount = 0;
+  let deliver: (value:unknown)=>void = () => undefined;
+  const delayed = new Promise(resolve => { deliver = resolve; });
+  const calls = mountConversationPreview({onPreview:()=>++openCount===1 ? delayed : {
+    ...preview,messages:[{...preview.messages[0],body:'Current private detail'}],
+  }});
+  const region = within(await screen.findByRole('region',{name:'Requester conversation preview'}));
+  fireEvent.click(region.getByRole('button',{name:'Open conversation preview'}));
+  await waitFor(()=>expect(calls()).toHaveLength(1));
+  const signal = calls()[0][1]?.signal;
+  fireEvent.click(region.getByRole('button',{name:'Close conversation preview'}));
+  expect(signal?.aborted).toBe(true);
+  expect(region.getByRole('button',{name:'Open conversation preview'})).toHaveFocus();
+  await act(async()=>deliver(preview));
+  expect(region.queryByText('Private investigation detail')).toBeNull();
+  fireEvent.click(region.getByRole('button',{name:'Open conversation preview'}));
+  expect(await region.findByText('Current private detail')).toBeVisible();
+  expect(calls()).toHaveLength(2);
+});
+
+it('keeps the original ticket usable when the preview is unavailable and refreshes only the preview', async () => {
+  let unavailable = true;
+  const calls = mountConversationPreview({onPreview:()=>{
+    if (unavailable) throw new AdminError(503);
+    return {...preview,tickets:[],messages:[],moreTickets:false,moreMessages:false,coverage:'complete'};
+  }});
+  const region = within(await screen.findByRole('region',{name:'Requester conversation preview'}));
+  fireEvent.click(region.getByRole('button',{name:'Open conversation preview'}));
+  expect(await region.findByText('Conversation preview unavailable.')).toBeVisible();
+  expect(screen.getByText('Please check')).toBeVisible();
+  expect(screen.getByRole('button',{name:'Save note'})).toBeVisible();
+  unavailable = false;
+  fireEvent.click(region.getByRole('button',{name:'Refresh conversation preview'}));
+  expect(await region.findByText('No messages are available in this preview.')).toBeVisible();
+  expect(calls()).toHaveLength(2);
+  expect(vi.mocked(adminFetch).mock.calls.filter(([path])=>path==='/inbox/'+id)).toHaveLength(1);
+});
+
+it.each([
+  {environment:'production',userId:thread.userId},
+  {environment:'test',userId:null},
+] as const)('hides the preview outside an eligible authenticated test ticket (%j)', async options => {
+  const calls = mountConversationPreview(options);
+  expect(await screen.findByText('Please check')).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Open conversation preview'})).toBeNull();
+  expect(calls()).toHaveLength(0);
 });

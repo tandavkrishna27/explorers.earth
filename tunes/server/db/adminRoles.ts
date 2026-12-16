@@ -21,6 +21,7 @@ const functions = {
   "ops.capture_creator_activation()": [],
   "ops.associate_new_support_contact()": [],
   "ops.reference_new_support_message()": [],
+  "ops.support_conversation_preview(uuid,bigint,uuid,bigint,bytea,text,uuid,uuid)": ["ops_reader"],
   "ops.snapshot_creator_publication()": [],
   "ops.record_creator_publication_origin()": [],
   "ops.finalize_creator_publication()": [],

@@ -16,3 +16,6 @@
 @media (max-width: 767px) {
   .s-inbox .columns { grid-template-columns: minmax(0,1fr); }
 }
+
+.s-inbox .s-conversation-preview { min-width: 0; overflow-wrap: anywhere; }
+.s-inbox .s-conversation-preview .between { flex-wrap: wrap; }

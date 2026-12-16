@@ -1,4 +1,3 @@
-// Install this draft as tunes/server/test/admin/E1-live.integration.test.ts.
 import { randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { describe, expect, it } from "vitest";
@@ -278,4 +277,49 @@ describe("E1b live support conversation references", () => {
       }
     });
   });
+  it("previews a bounded recent founder timeline from exact retained identity with no legacy cutover", async () => {
+    const {db,command,ctx,reader,guest:runtime}=state();
+    await withRequester(db,async (support,requester)=>{
+      const email="preview-founder@example.invalid";
+      const alice=await signIn(db,"preview-alice",email);
+      const bob=await signIn(db,"preview-bob","preview-bob@example.invalid");
+      const one=await openTicket(db,support,alice,"Alice first");
+      const two=await openTicket(db,support,alice,"Alice second");
+      const unrelated=await openTicket(db,support,bob,"Linked reporter");
+      const guest=await openTicket(db,support,{guest:randomBytes(32).toString("base64url")},"Same email guest",{email});
+      const desk=createInbox(command,keys);
+      await desk.update(ctx(),unrelated.id,{version:"1",operation:"link",primaryId:one.id,key:randomUUID()});
+      await desk.update(ctx(),one.id,{version:"1",operation:"note",body:"Founder eyes only",key:randomUUID()});
+      const preview=await desk.preview(ctx(),one.id,{});
+      expect(preview).toMatchObject({coverage:"complete",moreTickets:false,moreMessages:false});
+      expect(preview.tickets.map(row=>row.subject).sort()).toEqual(["Alice first","Alice second"]);
+      expect(preview.messages.map(({kind,body})=>[kind,body])).toEqual(expect.arrayContaining([
+        ["requester","Alice first opening"],["requester","Alice second opening"],["note","Founder eyes only"],
+      ]));
+      expect(preview.messages).toHaveLength(3);
+      expect(await support.readThread(alice,one.intent,one.reference)).toMatchObject({
+        messages:[{body:"Alice first opening"}],
+      });
+      await expect(desk.preview(ctx(),guest.id,{})).rejects.toMatchObject({status:404});
+      expect(createInbox(command,{...keys,environment:"production"}).endpoints.some(endpoint=>endpoint.path.endsWith("conversation-preview"))).toBe(false);
+
+      await db.query(`DELETE FROM ops.support_conversation_message_refs
+        WHERE ticket_id=$1 AND lane='founder'`,[two.id]);
+      expect(await desk.preview(ctx(),one.id,{})).toMatchObject({coverage:"partial",moreMessages:false});
+      for(let version=2;version<=27;version++) {
+        await desk.update(ctx(),one.id,{version:String(version),operation:"note",body:"Recent note "+version,key:randomUUID()});
+      }
+      const bounded=await desk.preview(ctx(),one.id,{});
+      expect(bounded).toMatchObject({coverage:"complete",moreMessages:true});
+      expect(bounded.messages).toHaveLength(25);
+      expect(bounded.messages.at(-1)?.body).toBe("Recent note 27");
+      expect((await db.query(`SELECT 1 FROM ops.audit_events
+        WHERE event_type='ticket_conversation_preview' AND ticket_id=$1`,[one.id])).rowCount).toBe(3);
+      for(const instance of [reader,command,requester,runtime]){
+        await expect(instance.query("SELECT 1 FROM ops.support_conversation_message_refs LIMIT 1"))
+          .rejects.toMatchObject({code:"42501"});
+      }
+    });
+  });
+
 });

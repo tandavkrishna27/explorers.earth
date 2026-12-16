@@ -7,6 +7,8 @@ import { AdminError, adminFetch } from '../api';
 import { useAdmin } from '../session';
 import { label, useMemory, useRead, utc } from '../ui';
 
+import { ConversationPreview } from "./ConversationPreview";
+
 type Change = Omit<TicketChange,'version'|'key'>;
 type Operation = Change['operation'];
 type Compose = 'note' | 'reply' | 'waiting' | 'resolved' | 'link';
@@ -219,6 +221,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
       <div className="columns">
         <div className="stack">
           <Conversation ticket={ticket}/>
+          <ConversationPreview ticket={ticket} status={status}/>
           <Composer key={ticket.version} ticket={ticket} reload={refresh}/>
         </div>
         <Details ticket={ticket} status={status}/>

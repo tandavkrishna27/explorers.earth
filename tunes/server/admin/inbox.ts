@@ -2,9 +2,10 @@ import { randomUUID,createHmac } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { openSupport,sealSupport,type SupportKeys } from "../application/supportCrypto";
-import type { Summary,FounderThread,QueuePage } from "../../shared/admin/inbox";
+import type { Summary,FounderThread,QueuePage,SupportConversationPreview } from "../../shared/admin/inbox";
 import { AdminError,type AdminEndpoint } from "./endpoints";
 import { adminAuthority,type AdminContext } from "./context";
+import { withAdminTx } from "./db";
 
 const id=z.uuid();
 const query=z.strictObject({accountId:id.optional(),userId:z.string().min(1).max(255).optional(),
@@ -73,10 +74,29 @@ export function createInbox(pool:Pool,keys:SupportKeys){
     const cipher=plain?sealSupport(keys,"ticket_messages.body_ciphertext",messageId,plain).toString("hex"):undefined;
     return run<{ok:true}>(ctx,"update",parse(id,ticket),{...fields,messageId,cipher,digest});
   }
+
+  async function preview(ctx:AdminContext,ticket:string,raw:unknown):Promise<SupportConversationPreview> {
+    if(ctx.environment!=="test"||keys.environment!=="test") throw new AdminError(404,"TICKET_UNAVAILABLE");
+    parse(z.strictObject({}),raw);
+    const anchor=parse(id,ticket);
+    const result=await withAdminTx(ctx,async tx=>{
+      const {rows:[row]}=await tx.query<{value:SupportConversationPreview|{error:404|409}}>(
+        "SELECT ops.support_conversation_preview($1,$2,$3,$4,$5,$6,$7,$8) AS value",
+        [...adminAuthority(ctx).parameters,anchor]);
+      if(!row?.value) throw new AdminError(503,"INBOX_UNAVAILABLE");
+      return row.value;
+    });
+    if("error" in result) throw new AdminError(result.error,"CONVERSATION_PREVIEW_UNAVAILABLE");
+    return {...result,
+      tickets:result.tickets.map(row=>({...row,subject:reveal("tickets.subject_ciphertext",row.id,row.subject)})),
+      messages:result.messages.map(row=>({...row,body:reveal("ticket_messages.body_ciphertext",row.id,row.body)}))};
+  }
+
   const endpoints:AdminEndpoint[]=[
     {method:"POST",path:"/inbox",handler:queue},
     {method:"GET",path:"/inbox/:id",handler:(ctx,_,p)=>detail(ctx,p.id)},
     {method:"POST",path:"/inbox/:id/update",handler:(ctx,input,p)=>update(ctx,p.id,input)}
   ];
-  return {queue,detail,update,endpoints};
+  if(keys.environment==="test")endpoints.push({method:"POST",path:"/inbox/:id/conversation-preview",handler:(ctx,input,p)=>preview(ctx,p.id,input)});
+  return {queue,detail,update,preview,endpoints};
 }

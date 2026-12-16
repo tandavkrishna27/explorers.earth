@@ -81,7 +81,7 @@ const trustedPathEntries = process.platform === "win32"
   : [resolveTrustedSystemDirectory("system tools", "/usr/bin"), resolveTrustedSystemDirectory("base system tools", "/bin")];
 const source = "https://github.com/explorers-earth/explorers.earth";
 const containment = "d226f7e4dc5a54195a59804ec729f72b5e8f10d7";
-const marker = "0096_super_admin_retained_activation";
+const marker = "0097_super_admin_support_timeline_preview";
 const resourceScope = "music-c10-release";
 let project = "";
 let registryContainer = "";
