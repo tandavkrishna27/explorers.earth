@@ -1,4 +1,4 @@
-import {ExploreCursorChanged,readExploreItems,readExploreProfiles} from "../../repositories/phase1ExploreRepository";
+import {ExploreCursorChanged,readExploreItems,readExplorePlaceGroups,readExploreProfiles} from "../../repositories/phase1ExploreRepository";
 import {exploreQuery} from "../../../shared/phase1/explore";
 import {randomUUID} from "node:crypto";
 import {afterAll,beforeAll,expect,it} from "vitest";
@@ -87,4 +87,24 @@ it("counts a book once per author and omits it after its last public list is hid
   expect(initial.list).toMatchObject({total:1,items:[{targetId:target,title:"Book",authorCount:1}]});
   await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=ANY($1::uuid[]))",[[source,second]]);
   expect((await readExploreItems(db.runtime,query)).list).toMatchObject({total:0,items:[]});
+});
+
+it("maps one public Place at zero latitude and hides it after source revocation",async()=>{
+  const sql=db.owner;
+  await sql.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'places',true,2) ON CONFLICT(account_id,category) DO UPDATE SET is_public=true",[account]);
+  const {rows:[place]}=await sql.query("INSERT INTO entities(kind,title,origin) VALUES('place','Zero Latitude Cafe','manual') RETURNING id");
+  const {rows:[recommendation]}=await sql.query("INSERT INTO recommendations(account_id,category,entity_id,publication_state) VALUES($1,'places',$2,'published') RETURNING id",[account,place.id]);
+  const {rows:[list]}=await sql.query("INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) VALUES($1,'places','Bali places','bali-places','public','published',0) RETURNING id",[account]);
+  await sql.query("INSERT INTO place_entity_details(entity_id,latitude,longitude) VALUES($1,0,115)",[place.id]);
+  await sql.query("INSERT INTO collection_items(collection_id,account_id,category,recommendation_id,display_order) VALUES($1,$2,'places',$3,0)",[list.id,account,recommendation.id]);
+  const {rows:[mapping]}=await sql.query("SELECT id FROM content_targets WHERE entity_id=$1",[place.id]);
+  await sql.query("INSERT INTO recommendation_subjects(recommendation_id,entity_id,target_id) VALUES($1,$2,$3)",[recommendation.id,place.id,mapping.id]);
+  await sql.query("INSERT INTO live_endorsements(collection_id,recommendation_id,target_id) VALUES($1,$2,$3)",[list.id,recommendation.id,mapping.id]);
+  await sql.query("UPDATE resource_access SET audience='public',published_at=now() WHERE target_id IN "+
+    "(SELECT id FROM content_targets WHERE collection_id=$1 OR recommendation_id=$2 OR entity_id=$3)",[list.id,recommendation.id,place.id]);
+  const query=exploreQuery.parse({categories:["places"],query:"cafe"});
+  const map=()=>readExplorePlaceGroups(db.runtime,query,[110,-5,120,5],9);
+  expect((await map()).groups).toMatchObject([{latitude:0,longitude:115,targetIds:[mapping.id]}]);
+  await sql.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[list.id]);
+  expect((await map()).groups).toEqual([]);
 });

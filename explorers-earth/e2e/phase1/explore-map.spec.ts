@@ -16,6 +16,15 @@ test("[X01] open the gated worldwide Explore list",async({session})=>{
   await page.getByLabel("Sort",{exact:true}).selectOption("recent");
   expect((await sorted).ok()).toBe(true);
   await expect(page.getByRole("button",{name:"books",exact:true})).toHaveAttribute("aria-pressed","true");
+  const places=page.waitForResponse(response=>{
+    const url=new URL(response.url());
+    return url.pathname===base+"/public/explore"&&url.searchParams.has("viewport");
+  });
+  await page.getByRole("button",{name:"Items",exact:true}).click();
+  await page.getByRole("button",{name:"books",exact:true}).click();
+  await page.getByRole("button",{name:"Map view",exact:true}).click();
+  await expect(page.getByTestId("provider-map")).toBeVisible();
+  expect((await places).ok()).toBe(true);
   const result=await owner.request.get(base+"/public/explore");
   expect((await result.json()).list.scope).toBe("worldwide");
 });

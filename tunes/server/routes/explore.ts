@@ -2,9 +2,9 @@ import type {Express} from "express";
 import {rateLimit} from "express-rate-limit";
 import type {Pool} from "pg";
 import {z} from "zod";
-import {exploreCategory,exploreQuery} from "../../shared/phase1/explore";
+import {exploreBounds,exploreCategory,exploreQuery} from "../../shared/phase1/explore";
 import {requestIdFor} from "../http/requestId";
-import {ExploreCursorChanged,readExploreItems,readExploreProfiles} from "../repositories/phase1ExploreRepository";
+import {ExploreCursorChanged,readExploreItems,readExplorePlaceGroups,readExploreProfiles} from "../repositories/phase1ExploreRepository";
 
 const listQuery=z.strictObject({
   mode:z.enum(["items","lists"]).optional(),
@@ -12,7 +12,9 @@ const listQuery=z.strictObject({
   author:z.uuid().optional(),
   query:z.string().max(180).optional(),
   sort:z.enum(["relevant","most-recommended","recent"]).optional(),
-  cursor:z.string().min(1).max(512).regex(/^[a-zA-Z0-9_-]+$/).optional()
+  cursor:z.string().min(1).max(512).regex(/^[a-zA-Z0-9_-]+$/).optional(),
+  viewport:z.string().max(150).optional(),
+  zoom:z.coerce.number().min(0).max(24).optional()
 });
 
 async function isAvailable(pool:Pool){
@@ -51,12 +53,16 @@ export function setupExplore(app:Express,pool:Pool,enabled:boolean){
     }
     try{
       if(!await isAvailable(pool))return void res.sendStatus(404);
-      const query=exploreQuery.parse({...raw.data,categories:[...new Set(categories.data)]});
-      res.json(await readExploreItems(pool,query));
+      const {viewport,zoom,...filters}=raw.data;
+      const bounds=viewport===undefined?undefined:exploreBounds.parse(viewport.split(",").map(value=>value.trim()?Number(value):NaN));
+      const query=exploreQuery.parse({...filters,categories:[...new Set(categories.data)]});
+      const list=await readExploreItems(pool,query);
+      const map=bounds?await readExplorePlaceGroups(pool,query,bounds,zoom??2):undefined;
+      res.json({...list,...(map?{map}:{})});
     }catch(error){
       if(error instanceof ExploreCursorChanged){
         res.status(409).json({error:{code:"CONFLICT",message:"Recommendations changed. Reload the results.",requestId}});
-      }else if(error instanceof RangeError){
+      }else if(error instanceof RangeError||error instanceof z.ZodError){
         res.status(422).json({error:{code:"INVALID_INPUT",message:"Choose valid search filters.",requestId}});
       }else res.status(503).json({error:{code:"UNAVAILABLE",message:"Explore is temporarily unavailable.",requestId}});
     }

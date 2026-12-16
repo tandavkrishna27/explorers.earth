@@ -1,3 +1,5 @@
+import {groupExploreAnchors} from "../../shared/phase1/exploreGroups";
+import type {ExploreBounds} from "../../shared/phase1/explore";
 import {createHash} from "node:crypto";
 import type {Pool} from "pg";
 import type {z} from "zod";
@@ -25,7 +27,7 @@ function listCursor(query:Query){
 
 
 const checkedPaths=[
-  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,",
+  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,e.id entity_id,",
   "(public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'targetId')::uuid list_target",
   "FROM public.live_endorsements l",
   "JOIN public.collection_items ci ON ci.collection_id=l.collection_id AND ci.recommendation_id=l.recommendation_id",
@@ -104,4 +106,23 @@ export async function searchTripRecommendations(pool:Pick<Pool,"query">,query:st
     "WHERE strpos(lower(title),lower($3))>0 ORDER BY lower(title)=lower($3) DESC,title,list_title,list_id,recommendation_id LIMIT 20",
     [[],null,query]);
   return rows;
+}
+
+export async function readExplorePlaceGroups(pool:Pick<Pool,"query">,query:Query,bounds:ExploreBounds,zoom:number){
+  if(query.mode!=="items"||(query.categories.length>0&&!query.categories.includes("places")))return {groups:[],truncated:false};
+  const [west,south,east,north]=bounds;
+  const {rows}=await pool.query<{targetId:string;latitude:number;longitude:number;title:string}>(
+    "WITH paths AS ("+checkedPaths+") "+
+    'SELECT DISTINCT p.target_id AS "targetId",d.latitude::float8 latitude,d.longitude::float8 longitude,p.title '+
+    "FROM paths p JOIN public.place_entity_details d ON d.entity_id=p.entity_id "+
+    "WHERE p.category='places' AND ($3='' OR strpos(lower(p.title),lower($3))>0) "+
+    "AND d.latitude BETWEEN $5 AND $7 AND CASE WHEN $4::numeric<=$6::numeric "+
+    "THEN d.longitude BETWEEN $4 AND $6 ELSE d.longitude>=$4 OR d.longitude<=$6 END "+
+    'ORDER BY latitude,longitude,"targetId" LIMIT 1001',
+    [["places"],query.author??null,query.query,west,south,east,north]);
+  const visible=rows.slice(0,1000);
+  const titles=new Map(visible.map(row=>[row.targetId,row.title]));
+  return {groups:groupExploreAnchors(visible,bounds,zoom).map(group=>({...group,
+    items:group.targetIds.slice(0,12).map(targetId=>({targetId,title:titles.get(targetId)!})),
+  })),truncated:rows.length>1000};
 }

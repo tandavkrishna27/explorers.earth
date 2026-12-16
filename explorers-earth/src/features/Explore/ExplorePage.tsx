@@ -1,4 +1,7 @@
 import {useEffect,useReducer,useRef,useState} from "react";
+import {AdvancedMarker,Map as GoogleMap,type MapCameraChangedEvent} from "@vis.gl/react-google-maps";
+import {GoogleMapsProvider} from "../../components/GoogleMapsProvider";
+import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {Link} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {exploreCategories,type ExploreCategory} from "../../../../tunes/shared/phase1/explore";
@@ -7,10 +10,32 @@ import {request} from "../Phase1/shareEntry";
 
 type Profile={id:string;handle:string;name:string};
 type Result={targetId:string;title:string;category:ExploreCategory;authorCount:number};
+type MapGroup={id:string;latitude:number;longitude:number;targetIds:string[];items:{targetId:string;title:string}[]};
+
+function ExplorePlaceMap({groups,onCamera,onSelect}:{groups:MapGroup[];onCamera:(event:MapCameraChangedEvent)=>void;onSelect:(group:MapGroup)=>void}){
+  const usable=useMapsUsable();
+  return <div className="relative h-[55dvh] min-h-72 w-full overflow-hidden rounded-xl border">
+    {!usable&&<p className="p-4" role="status">Map unavailable. You can continue exploring the list.</p>}
+    {usable&&<GoogleMap defaultCenter={{lat:12,lng:0}} defaultZoom={2} mapId="DEMO_MAP_ID"
+      gestureHandling="cooperative" onCameraChanged={onCamera}>
+      {groups.map(group=><AdvancedMarker key={group.id} position={{lat:group.latitude,lng:group.longitude}}
+        onClick={()=>onSelect(group)} title={group.targetIds.length+" mapped recommendations"}>
+        <span className="flex size-10 items-center justify-center rounded-full border border-white bg-blue-700 font-semibold text-white">
+          {group.targetIds.length}
+        </span>
+      </AdvancedMarker>)}
+    </GoogleMap>}
+  </div>;
+}
 export default function ExplorePage(){
   const {t}=useTranslation();
   const [state,dispatch]=useReducer(reduceExplore,{...initialExplore,layout:"list"});
   const [items,setItems]=useState<Result[]>([]);
+  const [groups,setGroups]=useState<MapGroup[]>([]);
+  const [selectedGroup,setSelectedGroup]=useState<MapGroup>();
+  const [mapQuery,setMapQuery]=useState({viewport:"-180,-85,180,85",zoom:2});
+  const [mapError,setMapError]=useState(false);
+  const [mapTruncated,setMapTruncated]=useState(false);
   const [profileQuery,setProfileQuery]=useState("");
   const [profiles,setProfiles]=useState<Profile[]>([]);
   const [selectedProfile,setSelectedProfile]=useState<Profile|null>(null);
@@ -74,6 +99,34 @@ export default function ExplorePage(){
     return ()=>{current=false;window.clearTimeout(timer);};
   },[profileQuery]);
 
+  useEffect(()=>{
+    if(state.layout!=="map")return;
+    setSelectedGroup(undefined);
+    setMapError(false);
+    setMapTruncated(false);
+    let active=true;
+    const timer=window.setTimeout(()=>{
+      const query=new URLSearchParams(searchKey);
+      query.set("viewport",mapQuery.viewport);
+      query.set("zoom",String(mapQuery.zoom));
+      request("public/explore?"+query).then(response=>{
+        if(!active)return;
+        setGroups(response.map?.groups??[]);
+        setMapError(false);
+        setMapTruncated(response.map?.truncated??false);
+      },()=>{if(active){setGroups([]);setMapError(true);}});
+    },250);
+    return ()=>{active=false;window.clearTimeout(timer);};
+  },[searchKey,state.layout,mapQuery,retry]);
+  useEffect(()=>setGroups([]),[searchKey]);
+  function mapSettled(event:MapCameraChangedEvent){
+    const {west,south,east,north}=event.detail.bounds;
+    const viewport=[west,south,east,north].map(value=>value.toFixed(4)).join(",");
+    const zoom=event.detail.zoom;
+    setMapQuery(current=>current.viewport===viewport&&current.zoom===zoom?current:{viewport,zoom});
+    setSelectedGroup(undefined);
+  }
+
   const filter=(category:ExploreCategory)=>{
     const categories=state.categories.includes(category)?state.categories.filter(item=>item!==category):[...state.categories,category];
     dispatch({type:"setCategories",categories});
@@ -116,6 +169,26 @@ export default function ExplorePage(){
         {mode==="items"?t("explore.items","Items"):t("explore.lists","Lists")}
       </button>)}
     </div>
+    <div className="my-3 flex gap-2" aria-label="Explore display">
+      <button type="button" aria-pressed={state.layout==="list"} className="min-h-11 rounded-lg border px-3"
+        onClick={()=>dispatch({type:"setLayout",layout:"list"})}>List view</button>
+      <button type="button" aria-pressed={state.layout==="map"} className="min-h-11 rounded-lg border px-3"
+        onClick={()=>dispatch({type:"setLayout",layout:"map"})}>Map view</button>
+    </div>
+    {state.layout==="map"&&<>
+      <GoogleMapsProvider><ExplorePlaceMap groups={groups} onCamera={mapSettled} onSelect={setSelectedGroup}/></GoogleMapsProvider>
+      {mapError&&<p role="alert">Couldn’t load map markers. <button className="underline" type="button"
+        onClick={()=>setRetry(value=>value+1)}>Try again</button></p>}
+      {mapTruncated&&<p role="status">Zoom in to see more mapped recommendations.</p>}
+      {selectedGroup&&<section className="my-3 rounded-xl border p-3" aria-label="Mapped recommendations">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-semibold">{selectedGroup.targetIds.length} mapped recommendations</h2>
+          <button type="button" onClick={()=>setSelectedGroup(undefined)}>Close</button>
+        </div>
+        <ul>{selectedGroup.items.map(item=><li key={item.targetId}>{item.title}</li>)}</ul>
+        {selectedGroup.targetIds.length>selectedGroup.items.length&&<p>Zoom in to see more results.</p>}
+      </section>}
+    </>}
     <label className="my-3 flex items-center gap-2">{t("explore.sort","Sort")}
       <select aria-label={t("explore.sort","Sort")} className="rounded-lg border bg-dashboard px-3 py-2" value={sort} onChange={event=>setSort(event.target.value)}>
         <option value="relevant">{t("explore.sortRelevant","Most relevant")}</option>
