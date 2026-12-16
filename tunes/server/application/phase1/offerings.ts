@@ -8,7 +8,7 @@ const binding = `FROM initial_account_bindings b
   JOIN account_memberships m USING(account_id,user_id)
   JOIN creator_accounts a ON a.id=b.account_id`;
 const active = "b.user_id=$1 AND m.role='owner' AND a.status='active'";
-const editable = `${binding}
+export const editableOffering = `${binding}
   JOIN experience_offerings o ON o.account_id=a.id
   JOIN experience_entity_details d ON d.entity_id=o.entity_id
   WHERE ${active} AND (d.form='shared' OR (d.archived_at IS NULL AND EXISTS (
@@ -23,7 +23,7 @@ const receiptFields = 'o.id AS "offeringId", o.target_id AS "targetId", o.revisi
 
 export async function listOfferings(pool:Pool, actor:CommandActor) {
   const items = await pool.query(`SELECT ${receiptFields},o.overrides->>'title' AS title,
-    o.overrides->>'family' AS family ${editable} ORDER BY title,o.id`, [actor.userId]);
+    o.overrides->>'family' AS family ${editableOffering} ORDER BY title,o.id`, [actor.userId]);
   const originals = await pool.query(`SELECT d.target_id AS "targetId",d.reviewed_title AS title,
     d.family ${managed} ORDER BY title,d.target_id`, [actor.userId]);
   return {items:items.rows,managed:originals.rows};
@@ -65,7 +65,7 @@ export async function readOffering(pool:Pool, actor:CommandActor, id:string):Pro
         AND asset.deleted_at IS NULL AND asset.delete_requested_at IS NULL AND obj.deleted_at IS NULL
         AND obj.object_key=obj.storage_environment||'/'||asset.account_id||'/'||asset.id
         AND (obj.content_sha256,obj.mime_type,obj.byte_size)=(asset.content_sha256,asset.mime_type,asset.byte_size)
-    ) AS photos ${editable} AND o.id=$2`,[actor.userId,id,catalogArtworkRegistry,actor.sessionId]);
+    ) AS photos ${editableOffering} AND o.id=$2`,[actor.userId,id,catalogArtworkRegistry,actor.sessionId]);
   if (!row) throw new CommandError("NOT_FOUND");
   const draft = offeringDraft.parse({...row.overrides,expectedRevision:row.revision});
   draft.packing?.forEach((item,index)=>{
@@ -98,11 +98,11 @@ export async function saveOffering(actor:CommandActor,input:unknown,key:string,p
       payload:draft,expectedVersions:expectedRevision ? {offering:expectedRevision} : {},
       async authorize(client) {
         if ((await client.query(owner,[actor.userId])).rows[0]?.id!==accountId) throw new CommandError("FORBIDDEN");
-        if (id && !(await client.query(`SELECT 1 ${editable} AND o.id=$2`,[actor.userId,id])).rowCount)
+        if (id && !(await client.query(`SELECT 1 ${editableOffering} AND o.id=$2`,[actor.userId,id])).rowCount)
           throw new CommandError("NOT_FOUND");
       },
       async readResult({client},{resultRef,revision}) {
-        const {rows:[row]} = await client.query(`SELECT ${receiptFields} ${editable} AND o.id=$2`,[actor.userId,resultRef]);
+        const {rows:[row]} = await client.query(`SELECT ${receiptFields} ${editableOffering} AND o.id=$2`,[actor.userId,resultRef]);
         if (!row) throw new CommandError("NOT_FOUND");
         return offeringReceipt.parse({...row,revision});
       },

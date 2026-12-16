@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0087_phase1_offerings",
+    "expectedId": "0088_phase1_runs",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -90,7 +90,8 @@
       "0084_phase1_recommend.sql",
       "0085_phase1_connections.sql",
       "0086_phase1_saved.sql",
-      "0087_phase1_offerings.sql"
+      "0087_phase1_offerings.sql",
+      "0088_phase1_runs.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -768,6 +769,12 @@
       "lifecycle": "strip-on-deletion"
     },
     {
+      "name": "restricted_logistics",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
       "name": "sample_seeding_receipts",
       "managedBy": "drizzle",
       "family": "user-content",
@@ -949,6 +956,18 @@
     },
     {
       "name": "experience_recommendation_context",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_runs",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_sessions",
       "managedBy": "unmanaged-raw-sql",
       "family": "user-content",
       "lifecycle": "delete-with-parent"

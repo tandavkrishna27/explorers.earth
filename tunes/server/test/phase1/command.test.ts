@@ -29,6 +29,8 @@ it("only admits large offering drafts on create and exact UUID edits",async()=>{
   setupCanonicalTerminator(app);
   const path="/api/explorers/v1/offerings", edit=path+"/"+randomUUID();
   const valid={summary:"a".repeat(65536)}, huge={summary:"a".repeat(1048576)};
+  await request(app).post(edit+"/runs").send(valid).expect(204);
+  await request(app).patch("/api/explorers/v1/runs/"+randomUUID()).send(valid).expect(204);
   await request(app).post(path).send(valid).expect(204);
   await request(app).patch(edit).send(valid).expect(204);
   await request(app).patch(edit+"/other").send(valid).expect(413);

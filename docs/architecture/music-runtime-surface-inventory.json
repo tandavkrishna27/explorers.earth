@@ -2227,6 +2227,46 @@
       "line": 241
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/schedule/offsets",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/hosting.ts",
+      "line": 61
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/offerings/:id/runs",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/hosting.ts",
+      "line": 66
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/offerings/:id/runs",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/hosting.ts",
+      "line": 67
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/explorers/v1/runs/:id",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/hosting.ts",
+      "line": 71
+    },
+    {
       "method": "GET",
       "path": "/api/explorers/v1/offerings",
       "classification": "canonical-explorers-owner",
@@ -2234,7 +2274,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/hosting.ts",
-      "line": 40
+      "line": 75
     },
     {
       "method": "GET",
@@ -2244,7 +2284,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/hosting.ts",
-      "line": 41
+      "line": 76
     },
     {
       "method": "POST",
@@ -2254,7 +2294,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/hosting.ts",
-      "line": 42
+      "line": 77
     },
     {
       "method": "PATCH",
@@ -2264,7 +2304,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/hosting.ts",
-      "line": 46
+      "line": 81
     },
     {
       "method": "GET",

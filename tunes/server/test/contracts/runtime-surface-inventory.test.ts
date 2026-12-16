@@ -50,7 +50,7 @@ describe("runtime route/event/job inventory", () => {
     // The viewer bell adds a private page and a read acknowledgement.
     // Sharing adds three owner actions, three recipient checks and three proof routes.
     // Claims add a public offer and five claimant-only operations.
-    expect(inventory.routes).toHaveLength(278);
+    expect(inventory.routes).toHaveLength(282);
     for(const method of ['GET','POST']){
       expect(inventory.routes).toContainEqual(expect.objectContaining({method,path:'/api/explorers/v1/experience-recommendations',classification:'canonical-explorers-owner'}));
     }

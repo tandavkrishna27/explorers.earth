@@ -7,6 +7,7 @@ import {
 import { explorersApiClient } from "../../lib/explorersApiClient";
 import { request } from "../Phase1/shareEntry";
 import { Artwork, button, CatalogSearch, familyCodes, field } from "./CatalogSearch";
+import { HostDates } from "./HostDates";
 import { HostPlan, Locations, Photo, practical, type HostFields } from "./HostPlan";
 
 type Entry = { title: string; family: string; targetId: string };
@@ -89,6 +90,8 @@ function Editor({ draft: initial, view, artwork, close }: {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(initial);
   const [receipt, setReceipt] = useState<OfferingReceipt | undefined>(view);
+  const [dateDirty, setDateDirty] = useState(false);
+  const [dateBusy, setDateBusy] = useState(false);
   const [tab, setTab] = useState("Details");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -152,9 +155,13 @@ function Editor({ draft: initial, view, artwork, close }: {
     <fieldset disabled={busy || !!retry} className="space-y-3">
       <div className="flex flex-wrap gap-2">
         {["Details", "Plan", "Dates", "Access", "Preview"].map((name, i) =>
-          <button key={name} className={button} disabled={i > 1} aria-pressed={tab === name} onClick={() => setTab(name)}>{t("hosting.tabs." + name.toLowerCase(), name)}</button>)}
+          <button key={name} className={button} disabled={i > 2 || dateBusy} aria-pressed={tab === name} onClick={() => {
+            if (name === tab || (dateDirty && !window.confirm(t("hosting.discardDates", "Discard unsaved date changes?")))) return;
+            setDateDirty(false);
+            setTab(name);
+          }}>{t("hosting.tabs." + name.toLowerCase(), name)}</button>)}
       </div>
-      <p>{t("hosting.unavailable", "Private draft · Dates, access and publishing are unavailable.")}</p>
+      <p>{t("hosting.privateDraft", "Private draft · Access and publishing are unavailable.")}</p>
       {tab === "Details" ? <>
         {view?.organizer && <p>{t("hosting.organizer", "Organizer · {{name}}", { name: view.organizer })}</p>}
         <Artwork owned key={[family, coverId, targetId].join("/")} item={{
@@ -184,14 +191,16 @@ function Editor({ draft: initial, view, artwork, close }: {
           <input className={field} placeholder={t("hosting.methodHint", "Platform only, no private links")} value={draft.onlineMethod ?? ""}
             onChange={e => edit({ onlineMethod: e.target.value || undefined })} /></label>}
         <Locations draft={draft} edit={edit} />
-      </> : <HostPlan draft={draft} edit={edit} upload={upload} />}
+      </> : tab === "Plan" ? <HostPlan draft={draft} edit={edit} upload={upload} /> :
+        dirty || !receipt ? <p>{t("hosting.saveFirst", "Save your draft before adding dates.")}</p> :
+          <HostDates offeringId={receipt.offeringId} locations={draft.locations ?? []} onDirty={setDateDirty} onBusy={setDateBusy} />}
     </fieldset>
     {error && <p role="alert">{error}</p>}
-    {saved && <p role="status">{t("hosting.draftSaved", "Draft saved")}</p>}
+    {saved && tab !== "Dates" && <p role="status">{t("hosting.draftSaved", "Draft saved")}</p>}
     <div className="flex flex-wrap gap-2">
       <button className={button} disabled={busy || !title.trim() || !family || !dirty} onClick={save}>{t("hosting.saveDraft", "Save draft")}</button>
-      <button className={button} disabled={busy} onClick={() => {
-        if (!dirty || window.confirm(t("hosting.discard", "Discard unsaved changes and return to Hosted by me?"))) close();
+      <button className={button} disabled={busy || dateBusy} onClick={() => {
+        if (!(dirty || dateDirty) || window.confirm(t("hosting.discard", "Discard unsaved changes and return to Hosted by me?"))) close();
       }}>{t("hosting.backToHostedExperiences", "Back to hosted experiences")}</button>
     </div>
   </>;

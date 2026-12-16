@@ -7,6 +7,7 @@
   {"id":"E06","stage":"M4","spec":"journeys-host.spec.ts","variant":"catalog artwork falls back to family","project":"chromium","fixture":"owner"},
   {"id":"E03","stage":"M4","spec":"journeys-host.spec.ts","variant":"edit shared defaults and reopen the private offering","project":"chromium","fixture":"owner"},
   {"id":"E04","stage":"M4","spec":"journeys-host.spec.ts","variant":"resume a timed route with a stop and photo after reordering","project":"chromium","fixture":"owner"},
+  {"id":"E07","stage":"M4","spec":"journeys-host.spec.ts","variant":"preview a calendar shift and reopen the same session","project":"chromium","fixture":"owner"},
   {"id":"E05","stage":"M4","spec":"journeys-host.spec.ts","variant":"keep public areas and venues separate from online arrangements","project":"chromium","fixture":"owner"},
   {"id":"E06","stage":"M4","spec":"journeys-host.spec.ts","variant":"replace and remove a cover across all family defaults","project":"chromium","fixture":"owner"},
   {"id":"R01","stage":"M3","spec":"journeys-content.spec.ts","variant":"edit reorder archive and restore","project":"chromium","fixture":"owner"},

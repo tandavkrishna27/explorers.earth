@@ -32,6 +32,7 @@ COPY tunes/shared/phase1/recommendExperience.ts /workspace/tunes/shared/phase1/r
 COPY tunes/shared/phase1/connections.ts /workspace/tunes/shared/phase1/connections.ts
 COPY tunes/shared/phase1/saved.ts /workspace/tunes/shared/phase1/saved.ts
 COPY tunes/shared/phase1/hosting.ts /workspace/tunes/shared/phase1/hosting.ts
+COPY tunes/shared/phase1/runs.ts /workspace/tunes/shared/phase1/runs.ts
 COPY tunes/shared/explorersContract.ts /workspace/tunes/shared/explorersContract.ts
 COPY tunes/shared/explorersOwnerContentContract.ts /workspace/tunes/shared/explorersOwnerContentContract.ts
 COPY tunes/shared/explorersSearchContract.ts /workspace/tunes/shared/explorersSearchContract.ts

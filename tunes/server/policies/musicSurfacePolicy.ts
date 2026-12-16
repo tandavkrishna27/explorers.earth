@@ -150,6 +150,9 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/hosting.ts") {
+    if (route.path === "/api/explorers/v1/offerings/:id/runs" && ["GET","POST"].includes(route.method)) return "explorers-owner";
+    if (route.path === "/api/explorers/v1/runs/:id" && route.method === "PATCH") return "explorers-owner";
+    if (route.path === "/api/explorers/v1/schedule/offsets" && route.method === "POST") return "explorers-owner";
     if (route.path === "/api/explorers/v1/offerings" && ["GET","POST"].includes(route.method)) return "explorers-owner";
     if (route.path === "/api/explorers/v1/offerings/:id" && ["GET","PATCH"].includes(route.method)) return "explorers-owner";
   }

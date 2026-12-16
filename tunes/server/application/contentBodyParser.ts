@@ -4,14 +4,15 @@ import { requestIdFor } from "../http/requestId";
 export type AuthoringRoute = { method: "POST" | "PATCH" | "PUT" | "DELETE"; path: string };
 
 export const phase1Authoring: readonly AuthoringRoute[] = [
+  {method:"POST",path:"/api/explorers/v1/offerings/:id/runs"},
+  {method:"PATCH",path:"/api/explorers/v1/runs/:id"},
   {method:"POST",path:"/api/explorers/v1/offerings"},
   {method:"PATCH",path:"/api/explorers/v1/offerings/:id"},
 ];
 const uuid = /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 function matches(template:string,path:string) {
-  if (!template.endsWith("/:id")) return template===path;
-  const prefix=template.slice(0,-3);
-  return path.startsWith(prefix) && uuid.test(path.slice(prefix.length));
+  const actual=path.split("/"), parts=template.split("/");
+  return actual.length===parts.length && parts.every((part,i)=>part===":id"?uuid.test(actual[i]):actual[i]===part);
 }
 
 /** Keep legacy content budgets. Each additional authoring route must opt in explicitly. */

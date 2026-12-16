@@ -150,14 +150,14 @@ describe("Music E2E transactional state restore", () => {
       "access_grants", "account_category_content_state", "account_category_pin_state", "account_category_settings", "account_handle_holds", "account_lifecycle_operations", "account_memberships", "account_music_identity", "account_presentation", "account_recovery_proofs",
       "activity_logs", "analytics_event_receipts", "analytics_events", "analytics_snapshots", "api_tokens", "app_enrichment_acceptances", "app_enrichment_bindings", "app_enrichment_entitlements", "app_enrichment_generation_retirements", "app_enrichment_generations", "app_enrichment_job_candidates", "app_enrichment_jobs", "app_enrichment_retention_policy", "app_enrichment_snapshots", "app_enrichment_source_approvals", "app_enrichment_worker_run_authorities", "app_enrichment_worker_runs", "app_entity_details", "application_command_receipts", "auth_account", "auth_session", "auth_user",
       "auth_verification", "binding_history", "book_entity_details", "book_recommendation_context", "canonical_music_numeric_retirements", "category_recommendation_pins", "change_events", "claim_authorities", "claim_proofs", "collection_items", "collection_list_links", "collection_location_links", "collection_media", "collection_place_pins", "collection_slug_redirects", "collections", "command_receipts", "connected_items", "content_targets", "copied_entries", "copy_sources", "creator_accounts", "deletion_feedback", "deliveries", "email_logs", "email_suppressions", "email_templates", "entities", "entity_identifiers",
-      "experience_assignments", "experience_entity_details", "experience_families", "experience_locations", "experience_media", "experience_offerings", "experience_recommendation_context", "experience_steps", "experience_terms",
+      "experience_assignments", "experience_entity_details", "experience_families", "experience_locations", "experience_media", "experience_offerings", "experience_recommendation_context", "experience_runs", "experience_sessions", "experience_steps", "experience_terms",
       "explorers_analytics_receipts", "game_entity_details", "guest_interactions", "guide_collection_details", "guide_section_photos", "guide_sections", "initial_account_bindings", "invitations", "live_endorsements", "media_assets", "media_objects",
       "movie_entity_details", "movie_entity_provider_genres", "movie_provider_genre_terms", "movie_recommendation_context", "music_credential_revocation_operations", "music_identity_lifecycle_operations", "music_identity_tombstones", "music_owner_operations",
       "music_publication_operation_archive", "music_publication_operations", "music_reactivation_tokens", "music_request_quota",
       "music_schema_migrations", "packing_items", "page_contents", "person_entity_details", "person_profile_matches", "person_suppression_actions",
       "phase1_delivery_state", "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state", "phase1_subject_quarantine", "phase1_subject_state",
       "place_collection_details", "place_entity_details", "place_menu_items", "place_pin_draft_chunks", "place_pin_draft_items", "place_pin_drafts", "place_profile_matches", "place_recommendation_context", "places_chunk_validation_dirty", "places_collection_mutation_state", "places_pin_validation_dirty", "playback_states", "played_songs", "playlist_songs",
-      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "public_credits", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_subjects", "recommendation_taxonomy", "recommendations", "resource_access", "sample_seeding_receipts", "saved", "saved_dishes", "saved_source_paths", "saved_sources", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "user_activity",
+      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "public_credits", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_subjects", "recommendation_taxonomy", "recommendations", "resource_access", "restricted_logistics", "sample_seeding_receipts", "saved", "saved_dishes", "saved_source_paths", "saved_sources", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "user_activity",
       "user_profiles", "user_security_state", "user_sessions", "users", "widgets", "youtube_api_calls", "youtube_api_usage",
       "youtube_music", "youtube_music_playlists", "youtube_playlists", "youtube_tokens",
     ]);
@@ -214,6 +214,7 @@ describe("Music E2E transactional state restore", () => {
       "0085_phase1_connections",
       "0086_phase1_saved",
       "0087_phase1_offerings",
+      "0088_phase1_runs",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },
@@ -346,6 +347,10 @@ describe("Music E2E transactional state restore", () => {
       {"table":"place_menu_items","name":"check_place_menu_item","enabled":"O","type":7},
       {"table":"experience_media","name":"experience_asset_guard","enabled":"O","type":23},
       {"table":"experience_offerings","name":"phase1_offering_identity","enabled":"O","type":23},
+      {"table":"experience_runs","name":"phase1_date_identity","enabled":"O","type":23},
+      {"table":"experience_runs","name":"phase1_run_bounds","enabled":"O","type":17},
+      {"table":"experience_sessions","name":"phase1_date_identity","enabled":"O","type":23},
+      {"table":"experience_steps","name":"phase1_outline_day","enabled":"O","type":23},
       {"table":"media_assets","name":"experience_asset_reverse","enabled":"O","type":19},
       {"table":"experience_assignments","name":"experience_provider_reverse","enabled":"O","type":27},
     );
