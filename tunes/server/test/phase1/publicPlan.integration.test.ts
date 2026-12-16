@@ -1,3 +1,5 @@
+import {readExploreItems,readExploreProfiles} from "../../repositories/phase1ExploreRepository";
+import {exploreQuery} from "../../../shared/phase1/explore";
 import {randomUUID} from "node:crypto";
 import {afterAll,beforeAll,expect,it} from "vitest";
 import {phaseDatabase} from "./database";
@@ -55,4 +57,15 @@ it("revoked_source_hides_tip_photo_fare while another path remains public",async
   expect(hidden.Plan_Budget.entries).toEqual([]);
   expect(hidden.Plan_Budget.subtotals).toEqual({});
   expect(hidden.Transport.segments).toEqual([]);
+});
+
+it("counts a book once per author and omits it after its last public list is hidden",async()=>{
+  const query=exploreQuery.parse({categories:["books"],query:"Book",sort:"relevant"});
+  expect((await readExploreProfiles(db.runtime,"Maya")).profiles).toEqual([{id:account,handle:"parity",name:"Maya"}]);
+  const initial=await readExploreItems(db.runtime,query);
+  const lists=await readExploreItems(db.runtime,exploreQuery.parse({mode:"lists",categories:["books"]}));
+  expect(lists.list).toMatchObject({total:1,items:[{title:"Second",kind:"collection"}]});
+  expect(initial.list).toMatchObject({total:1,items:[{targetId:target,title:"Book",authorCount:1}]});
+  await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=ANY($1::uuid[]))",[[source,second]]);
+  expect((await readExploreItems(db.runtime,query)).list).toMatchObject({total:0,items:[]});
 });

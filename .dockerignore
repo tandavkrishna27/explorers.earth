@@ -715,6 +715,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Guides/GuideEditor/GuideEditorPage.tsx
 !explorers-earth/src/features/Guides/GuideEditor/MyListsPanel.tsx
 !explorers-earth/src/features/Guides/GuideEditor/PlanChips.tsx
+!explorers-earth/src/features/Guides/GuideEditor/PlanDetails.tsx
 !explorers-earth/src/features/Guides/GuideEditor/SmartAddBox.tsx
 !explorers-earth/src/features/Guides/GuideEditor/TimeLabelChip.tsx
 !explorers-earth/src/features/Guides/GuideEditor/dayItems.ts
@@ -724,6 +725,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Guides/GuideEditor/myListsSearch.ts
 !explorers-earth/src/features/Guides/GuideEditor/useGuidePlan.ts
 !explorers-earth/src/features/Guides/GuidesPage.tsx
+!explorers-earth/src/features/Guides/TripsPage.tsx
 !explorers-earth/src/features/Guides/api/explorersAdapter.ts
 !explorers-earth/src/features/Guides/api/guideCreation.ts
 !explorers-earth/src/features/Guides/api/guideListWrites.ts

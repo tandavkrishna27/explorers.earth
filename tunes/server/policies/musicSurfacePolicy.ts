@@ -150,6 +150,9 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
     if (route.method === "POST" && route.path === "/api/explorers/v1/publisher") return "explorers-publisher";
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/explore.ts" && route.method==="GET" &&
+      ["/api/explorers/v1/public/explore","/api/explorers/v1/public/explore/profiles","/api/explorers/v1/public/explore/availability"].includes(route.path)) return "public";
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/trips.ts" &&
       ((route.method==="POST"&&route.path==="/api/explorers/v1/trips") ||
        (route.method==="PATCH"&&route.path==="/api/explorers/v1/trips/:id") ||

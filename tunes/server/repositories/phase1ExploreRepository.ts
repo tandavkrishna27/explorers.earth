@@ -1,0 +1,70 @@
+import type {Pool} from "pg";
+import type {z} from "zod";
+import type {exploreQuery} from "../../shared/phase1/explore";
+
+type Query=z.output<typeof exploreQuery>;
+
+const checkedPaths=[
+  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,e.title,",
+  "(public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'targetId')::uuid list_target",
+  "FROM public.live_endorsements l",
+  "JOIN public.collection_items ci ON ci.collection_id=l.collection_id AND ci.recommendation_id=l.recommendation_id",
+  "JOIN public.collections c ON c.id=ci.collection_id",
+  "JOIN public.recommendations r ON r.id=ci.recommendation_id AND r.account_id=c.account_id AND r.category=c.category",
+  "JOIN public.entities e ON e.id=r.entity_id",
+  "JOIN public.creator_accounts a ON a.id=r.account_id",
+  "JOIN public.account_category_settings s ON s.account_id=a.id AND s.category=r.category",
+  "WHERE a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public",
+  "AND c.trip_copy IS NULL AND c.visibility='public' AND c.publication_state='published' AND c.archived_at IS NULL AND NOT c.is_sample",
+  "AND r.publication_state='published' AND r.archived_at IS NULL AND NOT r.is_sample",
+  "AND ($1::text[]='{}' OR r.category=ANY($1)) AND ($2::uuid IS NULL OR a.id=$2)",
+  "AND public.phase1_public('entity',e.id)",
+  "AND (public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",
+  "AND (public.phase1_policy('recommendation',r.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",
+].join(" ");
+
+/** Anonymous list-only qualification. Map coordinates require a qualified geographic source. */
+export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
+  if(query.area||query.cursor||query.bounds||query.sort==="nearest"||query.sort==="upcoming")
+    throw new RangeError("Explore query is outside the list qualification scope");
+  const client=await pool.connect();
+  try{
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query("SET LOCAL statement_timeout='2500ms'");
+    const order=query.sort==="recent"?
+      "latest DESC NULLS LAST,author_count DESC,id":
+      query.sort==="most-recommended"?"author_count DESC,latest DESC NULLS LAST,id":
+      "exact DESC,author_count DESC,latest DESC NULLS LAST,id";
+    const byList=query.mode==="lists";
+    const target=byList?"list_target":"target_id";
+    const title=byList?"list_title":"title";
+    const {rows:[result]}=await client.query([
+      "WITH paths AS MATERIALIZED ("+checkedPaths+"),",
+      "matches AS MATERIALIZED (SELECT "+target+" id,category,min("+title+") title,",
+      "count(DISTINCT account_id)::int author_count,max(published_at) latest,",
+      "bool_or(lower("+title+")=lower($3)) exact FROM paths",
+      "WHERE ("+target+" IS NOT NULL) AND ($3='' OR strpos(lower("+title+"),lower($3))>0) GROUP BY "+target+",category),",
+      "bounded AS (SELECT * FROM matches ORDER BY "+order+" LIMIT $4)",
+      "SELECT count(*)::int AS total, (SELECT coalesce(jsonb_agg(jsonb_build_object(",
+      "'targetId',id,'kind',$5::text,'category',category,'title',title,'authorCount',author_count",
+      ") ORDER BY "+order+"),'[]') FROM bounded) items FROM matches",
+    ].join(" "),[query.categories,query.author??null,query.query,query.limit,byList?"collection":"entity"]);
+    await client.query("COMMIT");
+    return {version:"explore/v1",mode:query.mode,list:{scope:"worldwide",total:result.total,unmapped:result.total,items:result.items,nextCursor:null}};
+  }catch(error){
+    await client.query("ROLLBACK");
+    throw error;
+  }finally{
+    client.release();
+  }
+}
+
+export async function readExploreProfiles(pool:Pick<Pool,"query">,query:string){
+  const {rows}=await pool.query(
+    "SELECT a.id AS id,a.handle,coalesce(a.display_name,a.handle) AS name "+
+    "FROM creator_accounts a WHERE a.status='active' AND a.onboarding_status='complete' AND a.public_profile "+
+    "AND a.handle IS NOT NULL AND (public.phase1_policy('profile',a.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean "+
+    "AND (strpos(a.handle_key,lower($1))>0 OR strpos(lower(coalesce(a.display_name,'')),lower($1))>0) "+
+    "ORDER BY (a.handle_key=lower($1)) DESC,a.handle_key LIMIT 4",[query]);
+  return {profiles:rows};
+}

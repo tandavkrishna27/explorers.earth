@@ -1,0 +1,59 @@
+import type {Express} from "express";
+import {rateLimit} from "express-rate-limit";
+import type {Pool} from "pg";
+import {z} from "zod";
+import {exploreCategory,exploreQuery} from "../../shared/phase1/explore";
+import {requestIdFor} from "../http/requestId";
+import {readExploreItems,readExploreProfiles} from "../repositories/phase1ExploreRepository";
+
+const listQuery=z.strictObject({
+  mode:z.enum(["items","lists"]).optional(),
+  categories:z.string().max(100).optional(),
+  author:z.uuid().optional(),
+  query:z.string().max(180).optional(),
+  sort:z.enum(["relevant","most-recommended","recent"]).optional()
+});
+
+async function isAvailable(pool:Pool){
+  const {rows:[row]}=await pool.query("SELECT EXISTS(SELECT FROM creator_accounts WHERE handle_key='explore') "+
+    "OR EXISTS(SELECT FROM account_handle_holds WHERE handle_key='explore' AND held_until>clock_timestamp()) AS occupied");
+  return !row.occupied;
+}
+
+export function setupExplore(app:Express,pool:Pool,enabled:boolean){
+  const limit=rateLimit({windowMs:60000,limit:60,standardHeaders:"draft-7",legacyHeaders:false});
+  app.get("/api/explorers/v1/public/explore/availability",limit,async(_req,res)=>{
+    res.set("Cache-Control","no-store");
+    if(!enabled) return void res.sendStatus(404);
+    try{res.sendStatus(await isAvailable(pool)?204:404);}catch{res.sendStatus(503);}
+  });
+  app.get("/api/explorers/v1/public/explore/profiles",limit,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    if(!enabled)return void res.sendStatus(404);
+    const search=z.strictObject({query:z.string().trim().min(2).max(80)}).safeParse(req.query);
+    if(!search.success)return void res.sendStatus(422);
+    try{
+      if(!await isAvailable(pool))return void res.sendStatus(404);
+      res.json(await readExploreProfiles(pool,search.data.query));
+    }
+    catch{res.sendStatus(503);}
+  });
+  app.get("/api/explorers/v1/public/explore",limit,async(req,res)=>{
+    const requestId=requestIdFor(req);
+    res.set("Cache-Control","no-store").set("X-Request-Id",requestId);
+    if(!enabled) return void res.sendStatus(404);
+    const raw=listQuery.safeParse(req.query);
+    const categories=z.array(exploreCategory).safeParse(raw.success&&raw.data.categories?raw.data.categories.split(","):[]);
+    if(!raw.success||!categories.success){
+      res.status(422).json({error:{code:"INVALID_INPUT",message:"Choose valid search filters.",requestId}});
+      return;
+    }
+    try{
+      if(!await isAvailable(pool))return void res.sendStatus(404);
+      const query=exploreQuery.parse({...raw.data,categories:[...new Set(categories.data)]});
+      res.json(await readExploreItems(pool,query));
+    }catch{
+      res.status(503).json({error:{code:"UNAVAILABLE",message:"Explore is temporarily unavailable.",requestId}});
+    }
+  });
+}

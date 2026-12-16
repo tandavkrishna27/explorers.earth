@@ -1,4 +1,4 @@
-import { lazy } from "react";
+import { lazy, useEffect, useState } from "react";
 import { InvitationDecision } from "../features/Phase1/InvitationDecision";
 import { Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
@@ -15,14 +15,24 @@ import ProtectedRoute from "../components/ProtectedRoute";
 // Import NotFound page
 import NotFound from "../pages/NotFound";
 
+const ExplorePage = lazy(() => import("../features/Explore/ExplorePage"));
 const SavedPage = lazy(() => import("../features/Saved/SavedPage"));
 
 const AppRoutes = () => {
   usePageTracking();
+  const [exploreAvailable,setExploreAvailable]=useState(false);
+  useEffect(()=>{
+    if(import.meta.env.VITE_PHASE1_EXPLORE!=="true")return;
+    const controller=new AbortController();
+    fetch("/api/explorers/v1/public/explore/availability",{cache:"no-store",signal:controller.signal})
+      .then(response=>{if(response.ok)setExploreAvailable(true);}).catch(()=>{});
+    return ()=>controller.abort();
+  },[]);
 
   return (
     <Suspense fallback={<RouteFallback />}>
     <Routes>
+      {exploreAvailable && <Route path="/explore" element={<ExplorePage />} />}
       {import.meta.env.VITE_PHASE1_SAVED === "true" && <Route path="/recommendations/saved" element={<SavedPage />} />}
       <Route path="/recommendations/access/:id" element={<InvitationDecision />} />
       <Route path="/recommendations/invite" element={<InvitationDecision />} />
