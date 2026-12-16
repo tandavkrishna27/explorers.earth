@@ -1,5 +1,5 @@
-import { useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { LockKeyhole, MessageSquare } from 'lucide-react';
 import type { FounderThread, QueueStatus, TicketChange } from '../../../../tunes/shared/admin/inbox';
 import { Facts, Modal, Notice, Refresh, Select, Waiting } from '../Common';
@@ -232,6 +232,14 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
   const read = useRead<FounderThread>('/inbox/'+id);
   const [saved,confirm] = useState(false);
   const ticket = read.data;
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const focused = useRef<string>(undefined);
+  const location = useLocation();
+  useEffect(() => {
+    if (!ticket || location.hash !== '#ticket-actions' || focused.current === location.key) return;
+    focused.current = location.key;
+    actionsRef.current?.focus();
+  }, [ticket, location.hash, location.key]);
   function refresh(updated=false) {
     confirm(updated);
     read.retry();
@@ -250,7 +258,9 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
         <div className="stack">
           <Conversation ticket={ticket}/>
           <ConversationPreview ticket={ticket} status={status}/>
-          <Composer key={ticket.version} ticket={ticket} reload={refresh}/>
+          <div id="ticket-actions" tabIndex={-1} ref={actionsRef} role="region" aria-label="Actions for this ticket">
+            <Composer key={ticket.version} ticket={ticket} reload={refresh}/>
+          </div>
         </div>
         <Details ticket={ticket} status={status}/>
       </div>

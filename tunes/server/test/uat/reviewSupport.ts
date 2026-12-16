@@ -146,4 +146,34 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await update(primary.id,"Reopen","in_review");
   expect((await reader()).status).toBe("in_review");
   expect((await db.query("SELECT FROM ops.ticket_messages WHERE ticket_id=$1 AND erase_after IS NOT NULL",[primary.id])).rowCount).toBe(0);
+
+  const secondary = await scenario.submitAnotherTicket();
+  const beforeTargetedReply = await reader();
+  await page.setViewportSize({width:390,height:844});
+  await button("Open conversation preview").click();
+  const ticketIndex = preview.getByRole("navigation",{name:"Conversation tickets"});
+  await ticketIndex.getByRole("button",{name:secondary.subject,exact:true}).click();
+  const secondaryCard = preview.getByRole("article",{name:secondary.subject,exact:true});
+  await expect.poll(()=>secondaryCard.evaluate(element => document.activeElement === element)).toBe(true);
+  await preview.getByRole("article",{name:primary.subject,exact:true}).waitFor();
+  await preview.getByText(secondary.body,{exact:true}).waitFor();
+  expect(await preview.getByText(guest.body,{exact:true}).count()).toBe(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await secondaryCard.getByRole("link",{name:"Open actions for "+secondary.subject}).click();
+  await title(secondary.subject).waitFor();
+  expect(new URL(page.url()).pathname).toBe("/super-admin/inbox/"+secondary.id);
+  const actions = page.getByRole("region",{name:"Actions for this ticket"});
+  await expect.poll(()=>actions.evaluate(element => document.activeElement === element)).toBe(true);
+  await actions.getByRole("button",{name:"Reply",exact:true}).click();
+  const targetedReply = "We are checking the duplicate listing.";
+  await actions.getByRole("textbox",{name:"Reply to requester",exact:true}).fill(targetedReply);
+  await actions.getByRole("button",{name:"Preview reply",exact:true}).click();
+  await update(secondary.id,"Send reply","in_review");
+  expect((await secondary.read()).messages.map(message=>message.body)).toEqual([secondary.body,targetedReply]);
+  expect(await reader()).toEqual(beforeTargetedReply);
+  const publicTimeline = await requesterPreview();
+  expect(publicTimeline.items.map(item=>item.body)).toContain(targetedReply);
+  expect(publicTimeline.items.map(item=>item.body)).not.toContain(note);
+  expect(await otherPreview()).toMatchObject({items:[],tickets:[],unread:false});
+  if(previousViewport)await page.setViewportSize(previousViewport);
 }

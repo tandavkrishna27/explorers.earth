@@ -107,17 +107,17 @@ it('keeps one mutation key across uncertain retries and stops on conflicting ver
 });
 
 const previewTicketId = '5eb870aa-991f-481b-9edc-341bca5f8bda';
-const omittedTicketId = '4dd4b06e-ba00-49d5-9b9e-47e4b923b239';
+const unassociatedTicketId = '4dd4b06e-ba00-49d5-9b9e-47e4b923b239';
 const previewPath = '/inbox/' + id + '/conversation-preview';
 const preview = {
   tickets:[
     {id,reference:thread.reference,subject:thread.subject,status:'new',updatedAt:at},
-    {id:previewTicketId,reference:'f8637847-e0cc-4b21-9fcb-668b1319ad09',subject:'Earlier request',status:'resolved',updatedAt:at},
+    {id:previewTicketId,reference:'f8637847-e0cc-4b21-9fcb-668b1319ad09',subject:'Earlier request',status:'waiting',updatedAt:at},
   ],
   messages:[
     {ticketId:previewTicketId,id:'abf89196-e8f2-4963-a13b-108a144f8938',body:'Private investigation detail',kind:'note',at},
     {ticketId:id,id:'631689f3-6bab-4fd2-a1c7-7753299fcdd4',body:null,kind:'reply',at},
-    {ticketId:omittedTicketId,id:'0e1abacd-c35e-4ca1-a243-7d4cd5943c62',body:'Retained from another ticket',kind:'requester',at},
+
   ],
   moreTickets:true,moreMessages:true,coverage:'partial',
 };
@@ -127,7 +127,8 @@ function mountConversationPreview({
 }: {environment?:'test'|'production';userId?:string|null;onPreview?:()=>unknown} = {}) {
   vi.mocked(adminFetch).mockImplementation(async route => {
     if (route === '/inbox/'+id) return {...thread,userId};
-    if (route === '/inbox/'+previewTicketId) return {...thread,id:previewTicketId,subject:'Earlier request',userId};
+    if (route === '/inbox/'+previewTicketId) return {...thread,id:previewTicketId,subject:'Earlier request',userId,status:'waiting',version:'7'};
+    if (route === '/inbox/'+previewTicketId+'/update') return {ok:true};
     if (route === previewPath) return onPreview();
     throw new Error('Unexpected request');
   });
@@ -139,7 +140,7 @@ function mountConversationPreview({
   return () => vi.mocked(adminFetch).mock.calls.filter(([route])=>route===previewPath);
 }
 
-it('opens a read-only preview on demand and links messages to their exact source ticket', async () => {
+it('opens a bounded timeline on demand and jumps to the exact ticket and its existing actions', async () => {
   const calls = mountConversationPreview();
   const region = within(await screen.findByRole('region',{name:'Requester conversation preview'}));
   const open = region.getByRole('button',{name:'Open conversation preview'});
@@ -152,11 +153,15 @@ it('opens a read-only preview on demand and links messages to their exact source
   const note = (await region.findByText('Private investigation detail')).closest('article')!;
   expect(note).toHaveClass('note');
   expect(within(note).getByText('Private note')).toBeVisible();
-  expect(within(note).getByText('Resolved')).toBeVisible();
+  expect(within(note).getByText('Waiting')).toBeVisible();
   const source = within(note).getByRole('link',{name:'Source ticket · Earlier request'});
   expect(source).toHaveAttribute('href','/inbox/'+previewTicketId+'?status=waiting');
-  expect(region.getByRole('link',{name:'Source ticket · '+omittedTicketId}))
-    .toHaveAttribute('href','/inbox/'+omittedTicketId+'?status=waiting');
+  fireEvent.click(within(region.getByRole('navigation',{name:'Conversation tickets'})).getByRole('button',{name:'Earlier request'}));
+  const card = region.getByRole('article',{name:'Earlier request'});
+  expect(card).toHaveFocus();
+  expect(card).toHaveTextContent('Waiting');
+  const actions = within(card).getByRole('link',{name:'Open actions for Earlier request'});
+  expect(actions).toHaveAttribute('href','/inbox/'+previewTicketId+'?status=waiting#ticket-actions');
   expect(region.getByText('Message no longer retained.')).toBeVisible();
   expect(region.getByText('Some retained records are unavailable in this preview.')).toBeVisible();
   expect(region.getByText('More tickets are outside this preview.')).toBeVisible();
@@ -166,8 +171,20 @@ it('opens a read-only preview on demand and links messages to their exact source
   expect(calls()).toHaveLength(1);
   expect(calls()[0][1]).toMatchObject({method:'POST',body:'{}'});
 
-  fireEvent.click(source);
+  fireEvent.click(actions);
   expect(await screen.findByRole('heading',{name:'Earlier request',level:1})).toBeVisible();
+  const ticketActions = screen.getByRole('region',{name:'Actions for this ticket'});
+  expect(ticketActions).toHaveFocus();
+  const composer = within(ticketActions);
+  expect(composer.getByRole('textbox',{name:'Private note'})).toHaveValue('');
+  fireEvent.click(composer.getByRole('button',{name:'Reply'}));
+  fireEvent.change(composer.getByRole('textbox',{name:'Reply to requester'}),{target:{value:'Reply about this issue only'}});
+  fireEvent.click(composer.getByRole('button',{name:'Preview reply'}));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'Send reply'}));
+  await waitFor(() => expect(adminFetch).toHaveBeenCalledWith('/inbox/'+previewTicketId+'/update',expect.objectContaining({
+    body:expect.stringContaining('"version":"7"'),
+  })));
+  expect(vi.mocked(adminFetch).mock.calls.some(([route]) => route === '/inbox/'+id+'/update')).toBe(false);
   expect(screen.getByRole('link',{name:'Back to results'})).toHaveAttribute('href','/inbox?status=waiting');
   expect(screen.queryByText('Private investigation detail')).toBeNull();
   expect(screen.getByRole('button',{name:'Open conversation preview'})).toBeVisible();
@@ -199,7 +216,7 @@ it('keeps the original ticket usable when the preview is unavailable and refresh
   let unavailable = true;
   const calls = mountConversationPreview({onPreview:()=>{
     if (unavailable) throw new AdminError(503);
-    return {...preview,tickets:[],messages:[],moreTickets:false,moreMessages:false,coverage:'complete'};
+    return {...preview,tickets:[preview.tickets[0]],messages:[],moreTickets:false,moreMessages:false,coverage:'complete'};
   }});
   const region = within(await screen.findByRole('region',{name:'Requester conversation preview'}));
   fireEvent.click(region.getByRole('button',{name:'Open conversation preview'}));
@@ -221,4 +238,18 @@ it.each([
   expect(await screen.findByText('Please check')).toBeVisible();
   expect(screen.queryByRole('button',{name:'Open conversation preview'})).toBeNull();
   expect(calls()).toHaveLength(0);
+});
+
+it('withholds a response that references a ticket outside the verified timeline set', async () => {
+  mountConversationPreview({onPreview:()=>({
+    ...preview,
+    messages:[...preview.messages,{...preview.messages[0],ticketId:unassociatedTicketId,
+      id:'0e1abacd-c35e-4ca1-a243-7d4cd5943c62',body:'Outside the conversation'}],
+  })});
+  const region = within(await screen.findByRole('region',{name:'Requester conversation preview'}));
+  fireEvent.click(region.getByRole('button',{name:'Open conversation preview'}));
+  expect(await region.findByText('Conversation preview unavailable.')).toBeVisible();
+  expect(region.queryByText('Outside the conversation')).toBeNull();
+  expect(region.queryByText('Private investigation detail')).toBeNull();
+  expect(screen.getByRole('button',{name:'Save note'})).toBeVisible();
 });

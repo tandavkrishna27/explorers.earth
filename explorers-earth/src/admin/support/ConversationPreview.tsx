@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { LockKeyhole } from 'lucide-react';
 import { z } from 'zod';
@@ -11,77 +11,130 @@ const previewSchema = z.object({
   tickets: z.array(z.object({
     id: z.uuid(), reference: z.uuid(), subject: z.string().nullable(),
     status: z.enum(['new', 'in_review', 'waiting', 'resolved']), updatedAt: z.string(),
-  })),
+  })).min(1).max(20),
   messages: z.array(z.object({
     ticketId: z.uuid(), id: z.uuid(), body: z.string().nullable(),
     kind: z.enum(['note', 'reply', 'requester', 'system']), at: z.string(),
-  })),
+  })).max(25),
   moreTickets: z.boolean(),
   moreMessages: z.boolean(),
   coverage: z.enum(['partial', 'complete']),
 });
 
 const kinds = { note: 'Private note', reply: 'Founder reply', requester: 'Requester', system: 'System' };
-const unavailable = 'Conversation preview unavailable.';
 
 type PreviewProps = { ticket: Pick<FounderThread, 'id' | 'userId'>; status: QueueStatus };
+type Ticket = z.infer<typeof previewSchema>['tickets'][number];
+
+function readTimeline(value: unknown, anchor: string) {
+  const result = previewSchema.safeParse(value);
+  if (!result.success) return;
+  const preview = result.data;
+  const tickets = new Map(preview.tickets.map(ticket => [ticket.id, ticket]));
+  const messageIds = new Set(preview.messages.map(message => message.id));
+  if (!tickets.has(anchor) || tickets.size !== preview.tickets.length || messageIds.size !== preview.messages.length ||
+      preview.messages.some(message => !tickets.has(message.ticketId))) return;
+  return { preview, tickets };
+}
+
+function ticketTitle(ticket: Ticket) {
+  return ticket.subject ?? 'Subject unavailable';
+}
 
 function PreviewContents({ id, status, close }: { id: string; status: QueueStatus; close: () => void }) {
   const read = useRead<unknown>('/inbox/' + encodeURIComponent(id) + '/conversation-preview', {});
   const loading = read.data === undefined && read.error === undefined;
-  const response = previewSchema.safeParse(read.data);
-  const preview = response.success ? response.data : undefined;
-  const tickets = new Map(preview?.tickets.map(ticket => [ticket.id, ticket]));
+  const timeline = readTimeline(read.data, id);
+  const cards = useRef(new Map<string, HTMLElement>());
+  const [selection, select] = useState<string>();
+  const retry = read.retry;
+  useEffect(() => {
+    window.addEventListener('ee:inbox-updated', retry);
+    return () => window.removeEventListener('ee:inbox-updated', retry);
+  }, [retry]);
+
   function originClick(event: MouseEvent<HTMLAnchorElement>, ticketId: string) {
     if (ticketId === id && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) close();
   }
 
+  function jumpTo(ticketId: string) {
+    select(ticketId);
+    cards.current.get(ticketId)?.focus();
+  }
+
+  function card(ticket: Ticket, hasMessages: boolean) {
+    return <article className="s-timeline-ticket stack tight" tabIndex={-1} aria-label={ticketTitle(ticket)}
+      data-selected={selection === ticket.id ? '' : undefined}
+      ref={element => {
+        if (element) cards.current.set(ticket.id, element);
+        else cards.current.delete(ticket.id);
+      }}>
+      <div className="between">
+        <h4>{ticketTitle(ticket)}</h4>
+        <span className="badge">{label(ticket.status)}</span>
+      </div>
+      <small>Reference {ticket.reference} · Updated {utc(ticket.updatedAt)}</small>
+      {!hasMessages && <p className="muted">No messages from this ticket in the current window.</p>}
+      <div><Link to={threadPath(ticket.id, status) + '#ticket-actions'} onClick={event => originClick(event, ticket.id)}>
+        Open actions for {ticketTitle(ticket)}
+      </Link></div>
+    </article>;
+  }
+
+  const preview = timeline?.preview;
+  const firstMessages = new Map<string, string>();
+  for (const message of preview?.messages ?? []) {
+    if (!firstMessages.has(message.ticketId)) firstMessages.set(message.ticketId, message.id);
+  }
+
   return <div className="stack">
-    <div><button type="button" onClick={read.retry} disabled={loading}>Refresh conversation preview</button></div>
-    {loading ? <p role="status">Loading conversation preview…</p> : !preview ? <p role="status">{unavailable}</p> : <>
-      {(preview.coverage === 'partial' || preview.moreTickets || preview.moreMessages) &&
-        <ul aria-label="Conversation coverage">
-          {preview.coverage === 'partial' && <li>Some retained records are unavailable in this preview.</li>}
-          {preview.moreTickets && <li>More tickets are outside this preview.</li>}
-          {preview.moreMessages && <li>More messages are outside this preview.</li>}
-        </ul>}
-      <div className="stack tight">
-        <h3>Tickets</h3>
-        {preview.tickets.length === 0 ? <p className="muted">No tickets are available in this preview.</p> :
-          <ul className="stack tight">
-            {preview.tickets.map(ticket => <li key={ticket.id}>
-              <div className="row">
-                <Link to={threadPath(ticket.id, status)} onClick={event => originClick(event, ticket.id)}>
-                  {ticket.subject ?? 'Subject unavailable'}
-                </Link>
-                <span className="badge">{label(ticket.status)}</span>
-              </div>
-              <small>Reference {ticket.reference} · Updated {utc(ticket.updatedAt)}</small>
-            </li>)}
+    <div><button type="button" onClick={retry} disabled={loading}>Refresh conversation preview</button></div>
+    {loading ? <p role="status">Loading conversation preview…</p> :
+      !timeline || !preview ? <p role="status">Conversation preview unavailable.</p> : <>
+        {(preview.coverage === 'partial' || preview.moreTickets || preview.moreMessages) &&
+          <ul aria-label="Conversation coverage">
+            {preview.coverage === 'partial' && <li>Some retained records are unavailable in this preview.</li>}
+            {preview.moreTickets && <li>More tickets are outside this preview.</li>}
+            {preview.moreMessages && <li>More messages are outside this preview.</li>}
           </ul>}
-      </div>
-      <div className="stack tight">
-        <h3>Messages</h3>
-        {preview.messages.length === 0 && <p className="muted">No messages are available in this preview.</p>}
-        {preview.messages.map(message => {
-          const source = tickets.get(message.ticketId);
-          return <article key={message.id} className={'s-message ' + message.kind}>
-            <div className="between">
-              <strong className="row">{message.kind === 'note' && <LockKeyhole size={14} aria-hidden/>}
-                {kinds[message.kind]}</strong>
-              <small>{utc(message.at)}</small>
-            </div>
-            <div className="row">
-              <Link to={threadPath(message.ticketId, status)} onClick={event => originClick(event, message.ticketId)}>
-                <small>Source ticket · {source?.subject ?? source?.reference ?? message.ticketId}</small>
-              </Link>
-              {source && <small>{label(source.status)}</small>}
-            </div>
-            <p>{message.body ?? 'Message no longer retained.'}</p>
-          </article>;
-        })}
-      </div>
-    </>}
+        <div className="s-timeline-layout">
+          <nav className="stack tight s-timeline-index" aria-label="Conversation tickets">
+            <h3>Tickets</h3>
+            <ul className="stack tight">
+              {preview.tickets.map(ticket => <li key={ticket.id}>
+                <button type="button" aria-current={selection === ticket.id ? 'true' : undefined}
+                  onClick={() => jumpTo(ticket.id)}>{ticketTitle(ticket)}</button>
+              </li>)}
+            </ul>
+          </nav>
+          <div className="stack tight">
+            <h3>Timeline</h3>
+            {preview.messages.length === 0 && <p className="muted">No messages are available in this preview.</p>}
+            {preview.messages.map(message => {
+              const source = timeline.tickets.get(message.ticketId)!;
+              return <div key={message.id} className="stack tight">
+                {firstMessages.get(source.id) === message.id && card(source, true)}
+                <article className={'s-message ' + message.kind}>
+                  <div className="between">
+                    <strong className="row">{message.kind === 'note' && <LockKeyhole size={14} aria-hidden/>}
+                      {kinds[message.kind]}</strong>
+                    <small>{utc(message.at)}</small>
+                  </div>
+                  <div className="row">
+                    <Link to={threadPath(message.ticketId, status)} onClick={event => originClick(event, message.ticketId)}>
+                      <small>Source ticket · {ticketTitle(source)}</small>
+                    </Link>
+                    <small>{label(source.status)}</small>
+                  </div>
+                  <p>{message.body ?? 'Message no longer retained.'}</p>
+                </article>
+              </div>;
+            })}
+            {preview.tickets.filter(ticket => !firstMessages.has(ticket.id)).map(ticket =>
+              <div key={ticket.id}>{card(ticket, false)}</div>)}
+          </div>
+        </div>
+      </>}
   </div>;
 }
 
