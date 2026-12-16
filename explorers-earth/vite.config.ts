@@ -26,7 +26,7 @@ export default defineConfig(({ mode }) => {
   resolve: {
     // Shared schemas live outside this package's dependency ancestry. Bundle the
     // compatibility export from the frontend's declared Zod dependency.
-    alias: [{ find: /^zod\/v3$/, replacement: require.resolve('zod/v3') }],
+    alias: [{ find: /^zod$/, replacement: require.resolve('zod') }, { find: /^zod\/v3$/, replacement: require.resolve('zod/v3') }],
   },
   plugins: [
     react(),

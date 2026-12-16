@@ -160,14 +160,14 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
     const experienceRecommend=['E01','E02'].includes(entry.id);
     const experienceCatalog=['E01','E02','E03','E06'].includes(entry.id);
-    const subjects=experienceCatalog||['R01','R02','R03'].includes(entry.id);
+    const subjects=experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const accessRehearsal=subjects||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
     if(subjects){
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,connections:["R04","R05"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){

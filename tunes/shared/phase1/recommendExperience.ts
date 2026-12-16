@@ -1,3 +1,4 @@
+import {connectionEdits} from "./connections";
 import { z } from "zod";
 import { catalogSelection, providerSuggestion } from "./catalog";
 
@@ -14,6 +15,7 @@ export const experiencePlan = z.strictObject({
   && (p.extraMinutes === undefined || p.durationUnit === "hour"));
 
 export const recommendExperienceBody = z.strictObject({
+  connections:connectionEdits.optional(),
   subject:z.union([catalogSelection,z.strictObject({
     title:text(200), family:z.enum(["tours","outdoor","food","classes","wellness","visits","events","nature"]),
     plan:experiencePlan.optional(),

@@ -1,3 +1,4 @@
+import { useConnections } from "../../shared/list/ConnectedRecommendations";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -49,6 +50,7 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { listId, placeId } = useParams();
+  const connections = useConnections(listId ?? "", placeId, true);
   const editing = type === "edit";
   const nameSearch = usePlaceNameSearch();
   const [nearbySource, setNearbySource] = useState<NearbySource | null>(null);
@@ -203,6 +205,7 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
     const tx = editedPlace?.placesTaxonomy;
     const taxonomyChanged = (tx?.category?.id ?? null) !== taxonomy.categoryId || (tx?.subcategory?.id ?? null) !== taxonomy.subcategoryId;
     return {
+      ...connections.patch,
       title: title.trim(),
       address: address.trim(),
       geoCoords: latitude !== null && longitude !== null ? JSON.stringify({ lat: latitude, lng: longitude }) : "",
@@ -362,6 +365,7 @@ function AddPlacePage({ type }: { type?: "edit" | "default" }) {
             <input className={field} {...inputProps("website")} value={socialLink} onChange={(e) => setSocialLink(e.target.value)} /></label>
         </div>
       )}
+      {mode.mode !== "search" && connections.panel}
     </AddItemPage>
   );
 }

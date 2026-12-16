@@ -74,6 +74,8 @@ const revisionTriggers = Object.freeze([
 ]);
 export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({"table":"experience_entity_details","name":"phase1_experience_identity","enabled":"O","type":23}),
+  Object.freeze({"table":"connected_items","name":"check_connected_item","enabled":"O","type":7}),
+  Object.freeze({"table":"place_menu_items","name":"check_place_menu_item","enabled":"O","type":7}),
   Object.freeze({"table":"experience_media","name":"experience_asset_guard","enabled":"O","type":23}),
   Object.freeze({"table":"media_assets","name":"experience_asset_reverse","enabled":"O","type":19}),
   Object.freeze({"table":"experience_assignments","name":"experience_provider_reverse","enabled":"O","type":27}),

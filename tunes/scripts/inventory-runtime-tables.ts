@@ -119,6 +119,12 @@ export function inventoryRuntimeTables(repositoryRoot: string): RuntimeTableInve
     }
   }
   const systemTables = sorted([...rawSqlTables].filter((table) => table.startsWith("pg_") || table.startsWith("information_schema")));
+  // 0082 exposes only entity IDs through a read-only view. Restore operates
+  // on physical tables and must never truncate or copy the view itself.
+  if (rawSqlTables.has("subject_entities") && migrationTables.includes("content_targets")) {
+    rawSqlTables.delete("subject_entities");
+    rawSqlTables.add("content_targets");
+  }
   const applicationRawSqlTables = sorted([...rawSqlTables].filter((table) => !systemTables.includes(table)));
   return {
     drizzleTables,

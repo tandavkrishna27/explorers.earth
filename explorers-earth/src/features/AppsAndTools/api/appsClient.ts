@@ -10,7 +10,7 @@ import useAuthStore from '../../../store/store';
 // app_url NOT NULL; otherLinks (0068) carries up to four other platform links.
 
 export type CompleteAppsOwnerContent=CompleteMyCategoryContent&{readonly category:'apps'};
-export type ManualAppDraft={
+export type ManualAppDraft={connections?:UpdateRecommendationInput["connections"];
  title:string;appUrl:string;developer:string|null;logoUrl:string|null;description:string|null;
  downloadUrl:string|null;priceTier:'Free'|'Freemium'|'Paid'|'Subscription'|null;platforms:string[];
  otherLinks:AppOtherLink[];
@@ -71,7 +71,7 @@ export const AppsClient={
   const {title,appUrl,developer,logoUrl,description,downloadUrl,priceTier,platforms,otherLinks}=intent.draft;
   const entity=await explorersApiClient.resolveAppEntity({kind:'manual',category:'apps',details:{title,appUrl,developer,logoUrl,description,downloadUrl,priceTier,platforms:[...platforms],otherLinks:otherLinks.map(link=>({...link}))}},intent.entityKey,signal);
   current(scope,signal);collection(intent.parent);
-  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,note:intent.draft.note,userRating:intent.draft.userRating,mediaIds:[...intent.draft.mediaIds],publicationState:'draft',appScreenshots:{screenshotMediaIds:[...intent.draft.screenshotMediaIds]},...(intent.draft.curatedTermId===undefined?{}:{curatedTermId:intent.draft.curatedTermId})},intent.recommendationKey,signal);
+  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,...(intent.draft.connections && {connections:intent.draft.connections}),note:intent.draft.note,userRating:intent.draft.userRating,mediaIds:[...intent.draft.mediaIds],publicationState:'draft',appScreenshots:{screenshotMediaIds:[...intent.draft.screenshotMediaIds]},...(intent.draft.curatedTermId===undefined?{}:{curatedTermId:intent.draft.curatedTermId})},intent.recommendationKey,signal);
   current(scope,signal);return result;
  },
  createCollection(input:{title:string;slug:string;description?:string|null},commandKey:string,signal?:AbortSignal){return explorersApiClient.createMyCollection({...input,category:'apps',visibility:'private',publicationState:'draft'},commandKey,signal);},

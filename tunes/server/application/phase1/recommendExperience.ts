@@ -1,3 +1,4 @@
+import {applyParentConnections} from "./connectionParent";
 import type { Pool, PoolClient } from "pg";
 import { recommendExperienceCommand, recommendExperienceResult,
   type RecommendExperienceCommand, type RecommendExperienceResult } from "../../../shared/phase1/recommendExperience";
@@ -102,6 +103,7 @@ export async function recommendExperience(actor:CommandActor,command:unknown,poo
       await client.query("SELECT public.phase1_recommend_context($1,$2,$3,$4,$5,$6)",
         [accountId,actionId,place ?? null,provider ?? null,sourceUrl ?? null,selfGuided ?? null]);
       await attachPhotos(client,accountId,actionId,mediaIds ?? []);
+      await applyParentConnections(client,{...actor,accountId},"recommendation",actionId,payload.connections);
       const {rows:[result]} = await client.query("UPDATE collections SET revision=revision+1, updated_at=now() WHERE id=$1 RETURNING revision",[listId]);
       return {resultRef:listId,revision:Number(result.revision)};
     });

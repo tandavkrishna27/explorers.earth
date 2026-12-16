@@ -60,7 +60,7 @@ export async function recommendationEditor(pool:Pool,accountId:string) {
     items:(row.items??[]).map((item:{note:string|null})=>({...item,note:plainNote(item.note)}))};
 }
 
-export function setupPhase1Recommend(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean) {
+export function setupPhase1Recommend(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean,connectionsEnabled=false) {
   const guard:RequestHandler=(_req,res,next)=>{
     res.set("Cache-Control","private, no-store");
     if(!enabled) return void res.sendStatus(404);
@@ -75,7 +75,7 @@ export function setupPhase1Recommend(app:Express,pool:Pool,auth:ExplorersAuth,co
     } catch(error){sendActorError(req,res,error);}
   });
   app.post("/api/explorers/v1/experience-recommendations",guard,limit,phase1Command({
-    pool,auth,config,enabled,params:z.object({}),body:recommendExperienceBody,
+    pool,auth,config,enabled,params:z.object({}),body:connectionsEnabled ? recommendExperienceBody : recommendExperienceBody.omit({connections:true}),
     execute:({actor,requestId,body})=>recommendExperience(actor,{...body,requestId},pool)
   }));
 }

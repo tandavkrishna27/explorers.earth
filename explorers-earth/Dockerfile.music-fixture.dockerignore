@@ -1031,6 +1031,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/shared/category/useArchivedLists.ts
 !explorers-earth/src/features/shared/category/useCardReorder.ts
 !explorers-earth/src/features/shared/list/AttachListPicker.tsx
+!explorers-earth/src/features/shared/list/ConnectedRecommendations.tsx
 !explorers-earth/src/features/shared/list/LinkedListsPanel.tsx
 !explorers-earth/src/features/shared/list/LinkedListsSection.tsx
 !explorers-earth/src/features/shared/list/ListPage.tsx
@@ -1281,6 +1282,9 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !tunes/shared/explorersTaxonomyContract.ts
 !tunes/shared/musicPublicationContract.ts
 !tunes/shared/phase1/access.ts
+!tunes/shared/phase1/catalog.ts
 !tunes/shared/phase1/claims.ts
+!tunes/shared/phase1/connections.ts
 !tunes/shared/phase1/identity.ts
+!tunes/shared/phase1/recommendExperience.ts
 !tunes/shared/phase1/sharing.ts

@@ -1,3 +1,4 @@
+import { useConnections } from "../../../shared/list/ConnectedRecommendations";
 import ReorderableMediaStrip from '../../../../components/reorder/ReorderableMediaStrip';
 import { useEffect, useRef, useState } from 'react';
 import { friendlyErrorMessage, urlFieldError } from "../../../../utils/friendlyError";
@@ -63,6 +64,7 @@ export function keySocialLinks(primary: { url: string; platform: PersonPlatform 
  */
 export default function AddPersonPage() {
  const { listId, personId } = useParams<{ listId: string; personId?: string }>();
+ const connections = useConnections(listId ?? "", personId);
  const location = useLocation();
  const { t } = useTranslation();
  const back = useOriginBack({ to: listPath("people", listId!), label: t("dashboard.wp1.back.list") });
@@ -201,7 +203,7 @@ export default function AddPersonPage() {
    const facts = { usernameHandle: blank(handle), headline: blank(headline), locationText: blank(locationText),
     avatarUrl: null, primaryPlatform, socialUrls: keyed.socialUrls,
     skillsTags: tags, externalFollowerCountText: null };
-   const draft = { title: name.trim(), ...facts, note: richNoteFromEditor(noteSignature(note)), userRating: null, mediaIds: media.map(item => item.id),...sectorPatch };
+   const draft = { ...connections.patch, title: name.trim(), ...facts, note: richNoteFromEditor(noteSignature(note)), userRating: null, mediaIds: media.map(item => item.id),...sectorPatch };
    const signature = JSON.stringify(draft);
    assertCurrent(captured, operation);
    if (personId) {
@@ -212,7 +214,7 @@ export default function AddPersonPage() {
     // usernameHandle is absent here on purpose: it is not in the override vocabulary,
     // because a handle is how a person is identified on a platform.
     const {usernameHandle: _handle, ...overridable} = facts;
-    await PeopleClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...overridable }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: null, mediaIds: draft.mediaIds,...sectorPatch }, updateKey.current.key, signal);
+    await PeopleClient.updateRecommendation(observed, { ...connections.patch, displayOverrides: { title: draft.title, ...overridable }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: null, mediaIds: draft.mediaIds,...sectorPatch }, updateKey.current.key, signal);
     assertCurrent(captured, operation);
    } else {
     if (intent.current?.scope !== captured || intent.current.signature !== signature) {
@@ -304,5 +306,6 @@ export default function AddPersonPage() {
   <ReorderableMediaStrip items={media} onChange={setMedia} noun="Photo" alt="Person photo" removeLabel="Remove photo" disabled={saving} />
 
   {error && <p role="alert">{error}</p>}
+   {connections.panel}
  </AddItemPage>;
 }

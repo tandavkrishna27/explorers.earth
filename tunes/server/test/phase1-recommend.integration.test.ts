@@ -40,6 +40,16 @@ it("creates one private endorsement atomically, without hosting or joining", asy
       {subject:{...draft.subject,plan:{price:1}}}]) {
       await expect(submit({...draft,...extra})).rejects.toMatchObject({code:"INVALID_INPUT"});
     }
+    const snapshot = async () => (await owner.query(`SELECT
+      (SELECT count(*) FROM entities) entities,(SELECT count(*) FROM connected_items) edges,
+      (SELECT count(*) FROM place_menu_items) dishes,(SELECT count(*) FROM live_endorsements) endorsements,
+      (SELECT count(*) FROM command_receipts) receipts,(SELECT count(*) FROM collections) lists`)).rows[0];
+    const before = await snapshot();
+    // The first link creates a real entity and edge before the second target fails.
+    await expect(submit({...draft,connections:{links:[
+      {create:{kind:"book",title:"Rollback reference"}},{targetId:randomUUID()}
+    ]}})).rejects.toMatchObject({code:"NOT_FOUND"});
+    expect(await snapshot()).toEqual(before);
     const {rows:[placeList]} = await owner.query(`INSERT INTO collections(account_id,category,title,slug,display_order)
       VALUES ($1,'places','Weekend','weekend',0) RETURNING id`,[accountId]);
     await expect(submit({...draft,list:{listId:placeList.id,expectedRevision:1}})).rejects.toMatchObject({code:"NOT_FOUND"});

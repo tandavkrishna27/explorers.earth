@@ -1,3 +1,4 @@
+import { useConnections } from "../../../shared/list/ConnectedRecommendations";
 import ReorderableMediaStrip from '../../../../components/reorder/ReorderableMediaStrip';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { friendlyErrorMessage } from "../../../../utils/friendlyError";
@@ -43,6 +44,7 @@ export async function searchWhileBusy<T>(run: () => Promise<T>, signal: AbortSig
 
 export default function AddGamePage() {
  const { listId, gameId } = useParams<{ listId: string; gameId?: string }>();
+ const connections = useConnections(listId ?? "", gameId);
  const location = useLocation();
  const { t: tBack } = useTranslation();
  const back = useOriginBack({ to: listPath("games", listId!), label: tBack("dashboard.wp1.back.list") });
@@ -101,13 +103,13 @@ export default function AddGamePage() {
   setSaving(true); setError('');
   try {
    const category = configured && (!gameId || categoryTouched) ? { curatedTermId: categoryId } : {};
-   const draft = { title, note: richNoteFromEditor(note), userRating: rating, mediaIds: media.map(item => item.id), ...category, ...(gameId ? {} : { releaseYear: year.trim() ? Number(year) : null, platforms: platforms.slice(0, 12), genres: labels(genres), developer: developer.trim() || null }) }, signature = JSON.stringify(draft);
+   const draft = { ...connections.patch, title, note: richNoteFromEditor(note), userRating: rating, mediaIds: media.map(item => item.id), ...category, ...(gameId ? {} : { releaseYear: year.trim() ? Number(year) : null, platforms: platforms.slice(0, 12), genres: labels(genres), developer: developer.trim() || null }) }, signature = JSON.stringify(draft);
    assertCurrent(captured, operation);
    if (gameId) {
     const observed = owner.content?.details.get(gameId);
     if (!observed || draftObservation.current !== observed) throw new Error('Reload the game before saving');
     if (updateKey.current?.signature !== signature) updateKey.current = { signature, key: crypto.randomUUID() };
-    assertCurrent(captured, operation); await GamesClient.updateRecommendation(observed, { displayOverrides: { title }, note: draft.note, userRating: rating, mediaIds: draft.mediaIds, ...category }, updateKey.current.key, signal); assertCurrent(captured, operation);
+    assertCurrent(captured, operation); await GamesClient.updateRecommendation(observed, { ...connections.patch, displayOverrides: { title }, note: draft.note, userRating: rating, mediaIds: draft.mediaIds, ...category }, updateKey.current.key, signal); assertCurrent(captured, operation);
    } else {
     if (intent.current?.scope !== captured || intent.current.signature !== signature) {
      const parent = await GamesClient.observeCollection(listId, signal); assertCurrent(captured, operation);
@@ -190,6 +192,7 @@ export default function AddGamePage() {
     {pending > 0 && <p role="status">Uploading snapshots…</p>}<ReorderableMediaStrip items={media} onChange={setMedia} noun="Snapshot" alt="Game snapshot" removeLabel="Remove snapshot" disabled={saving} />
     {error && <p role="alert">{error}</p>}
    </section>}
+    {mode !== "search" && connections.panel}
   </AddItemPage>
  </div>;
 }

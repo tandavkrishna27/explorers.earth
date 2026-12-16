@@ -17,7 +17,7 @@ import {placesTaxonomyAssignmentSchema,type PlacesTaxonomyAssignment} from '../.
 // from whatever a form happened to leave set.
 
 export type CompletePlacesOwnerContent=CompleteMyCategoryContent&{readonly category:'places'};
-export type ManualPlaceDraft={
+export type ManualPlaceDraft={connections?:UpdateRecommendationInput["connections"];
  title:string;details:Partial<PlaceEntityDetails>;
  context:PlaceRecommendationContext;
  note:RichNote|null;userRating:number|null;photoMediaIds:string[];
@@ -85,7 +85,7 @@ export const PlacesClient={
    ?await explorersApiClient.resolvePersonEntity({kind:'manual',category:'people',details:{title:intent.draft.title}},intent.entityKey,signal)
    :await explorersApiClient.resolvePlaceEntity({kind:'manual',category:'places',details:{...intent.draft.details,title:intent.draft.title}},intent.entityKey,signal);
   current(scope,signal);collection(intent.parent);
-  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,note:intent.draft.note,userRating:intent.draft.userRating,
+  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,...(intent.draft.connections && {connections:intent.draft.connections}),note:intent.draft.note,userRating:intent.draft.userRating,
    publicationState:'published',placeContext:intent.draft.context,placePhotos:{photoMediaIds:[...intent.draft.photoMediaIds]},...(intent.draft.placesTaxonomy===undefined?{}:{placesTaxonomy:intent.draft.placesTaxonomy})},intent.recommendationKey,signal);
   current(scope,signal);return result;
  },

@@ -87,6 +87,7 @@ async function run(args:string[]) {
 
       const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--config','e2e/phase1/vite.config.ts'],{
         cwd:frontend,windowsHide:true,stdio:'inherit',env:{...child,NODE_ENV:'development',
+          VITE_PHASE1_CONNECTIONS:ids.some(id=>["R04","R05"].includes(id))?"true":"false",
           VITE_PHASE1_RECOMMEND:ids.some(id=>["E01","E02"].includes(id))?"true":"false",
           VITE_PHASE1_CATALOG_PREVIEW:ids.some(id=>["E03","E06"].includes(id))?"true":"false",
           VITE_PHASE1_CATALOG:ids.some(id=>["E01","E02","E03","E06"].includes(id))?"true":"false",

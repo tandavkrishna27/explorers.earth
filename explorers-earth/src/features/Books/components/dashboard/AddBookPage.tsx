@@ -1,3 +1,4 @@
+import { useConnections } from "../../../shared/list/ConnectedRecommendations";
 import ReorderableMediaStrip from '../../../../components/reorder/ReorderableMediaStrip';
 import ReorderableFileStrip from '../../../../components/reorder/ReorderableFileStrip';
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
@@ -131,6 +132,7 @@ export const InlineSearch = ({ onSelect }: InlineSearchProps) => {
 // ─────────────────────────────────────────────────────────────
 const AddBookPage = () => {
   const { listId, bookId } = useParams<{ listId: string; bookId?: string }>();
+  const connections = useConnections(listId ?? "", bookId);
   const { t } = useTranslation();
   const back = useOriginBack({ to: listPath("books", listId!), label: t("dashboard.wp1.back.list") });
   const backText = back.source === "state" && back.label ? t("dashboard.wp1.back.to", { name: back.label }) : t("dashboard.wp1.back.list");
@@ -261,7 +263,7 @@ const AddBookPage = () => {
       const snapshots=[...existingSnapshots];
       for(const file of newSnapshots){let uploaded=uploadedFiles.current.get(file);if(!uploaded){const media=await explorersApiClient.createMedia(file,"recommendation",signal);signal.throwIfAborted();if(useAuthStore.getState().generation!==generation)return;uploaded={id:media.id,url:`/api/explorers/v1/media/${media.id}/content`};uploadedFiles.current.set(file,uploaded);}snapshots.push(uploaded);}
       signal.throwIfAborted();
-      const patch={note:note?{version:1 as const,format:"quill-html" as const,html:String(note)}:null,userRating,bookContext:bookContextFromLinks(buyLinks),mediaIds:snapshots.map(media=>media.id),...(configured&&(!isEdit||categoryTouched)?{curatedTermId:categoryId}:{})};
+      const patch={...connections.patch,note:note?{version:1 as const,format:"quill-html" as const,html:String(note)}:null,userRating,bookContext:bookContextFromLinks(buyLinks),mediaIds:snapshots.map(media=>media.id),...(configured&&(!isEdit||categoryTouched)?{curatedTermId:categoryId}:{})};
       const retryCreated=!isEdit&&Boolean(createdRecommendation.current||pendingCreate.current);
       let recommendationId=bookId??createdRecommendation.current;
       if(isEdit&&bookId){if(!editedObservation.current)throw new Error("Refresh before editing this Book");await explorersApiClient.updateMyRecommendation(editedObservation.current,patch,booksCommandKey(),signal);editedObservation.current=await explorersApiClient.getMyEditableRecommendation(bookId,signal);}
@@ -449,6 +451,7 @@ const AddBookPage = () => {
           {uploadingCover && <p className="flex items-center gap-2 text-xs text-dashboard-muted"><Loader2 size={12} className="animate-spin" /> Uploading cover...</p>}
         </div>
       )}
+      {mode !== "search" && connections.panel}
     </AddItemPage>
     </div>
   );

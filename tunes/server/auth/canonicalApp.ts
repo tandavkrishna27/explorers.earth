@@ -1,3 +1,4 @@
+import {setupPhase1Connections} from "../routes/phase1Connections";
 import {setupPhase1Recommend} from "../routes/phase1Recommend";
 import {setupPhase1Claims} from "../routes/phase1Claims";
 import type {ClaimProvider} from "../application/phase1/claimProof";
@@ -63,7 +64,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { connections?:boolean; experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -119,7 +120,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   setupCanonicalAnalyticsRoutes(app,pool,auth);
   const books=options.bookCatalog??new BookCatalog({apiKey:process.env.GOOGLE_BOOKS_API_KEY,secret:config.secret});
   const movies=options.movieCatalog??new MovieCatalog({accessToken:process.env.TMDB_ACCESS_TOKEN,apiKey:process.env.TMDB_API_KEY,authorize:a=>authorizeOperation(pool,a,'entities:resolve',a.accountId)});
-  setupExplorersRecommendationRoutes(app, pool, auth, config,books,new BookCoverImportService(pool,new MediaService(pool,options.mediaStorage),options.bookCoverFetcher),movies,new MovieMediaImportService(pool,new MediaService(pool,options.mediaStorage),options.movieImageFetcher),instrument?.routerFactory);
+  const connectionsEnabled=options.accessRehearsal===true && options.connections===true;
+  setupExplorersRecommendationRoutes(app, pool, auth, config,books,new BookCoverImportService(pool,new MediaService(pool,options.mediaStorage),options.bookCoverFetcher),movies,new MovieMediaImportService(pool,new MediaService(pool,options.mediaStorage),options.movieImageFetcher),instrument?.routerFactory,connectionsEnabled);
   const appSourceChoices=appSourceChoiceSchema.array().parse(options.appEnrichmentChoices??[]);
   setupExplorersAppEnrichmentRoutes(app, pool, auth, config, appSourceChoices.map(choice=>choice.identity), instrument?.routerFactory,appSourceChoices);
   setupExplorersCatalogRoutes(app,pool,auth,config,books,movies,options.linkPreviewService??createLinkPreviewService(pool,options.mediaStorage),options.accessRehearsal===true && options.experienceCatalog===true);
@@ -174,7 +176,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
     }
   });
 
-  setupPhase1Recommend(app,pool,auth,config,!!(options.accessRehearsal && options.experienceCatalog && options.experienceRecommend));
+  setupPhase1Connections(app,pool,auth,config,connectionsEnabled,options.experienceCatalog===true);
+  setupPhase1Recommend(app,pool,auth,config,!!(options.accessRehearsal && options.experienceCatalog && options.experienceRecommend),connectionsEnabled);
   setupPhase1Claims(app,pool,auth,config,options.accessRehearsal ? options.claims : undefined);
   setupPhase1Identity(app, pool, auth, config);
   setupPhase1Access(app, pool, auth, config, options.accessRehearsal === true, !!options.sharing);

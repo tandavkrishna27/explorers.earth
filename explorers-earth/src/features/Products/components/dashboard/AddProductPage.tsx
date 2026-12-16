@@ -1,3 +1,4 @@
+import { useConnections } from "../../../shared/list/ConnectedRecommendations";
 import ReorderableMediaStrip from '../../../../components/reorder/ReorderableMediaStrip';
 import { useEffect, useRef, useState } from 'react';
 import { friendlyErrorMessage, urlFieldError } from "../../../../utils/friendlyError";
@@ -50,6 +51,7 @@ type Field = 'title' | 'brand' | 'price' | 'description';
 
 export default function AddProductPage() {
  const { listId, productId } = useParams<{ listId: string; productId?: string }>();
+ const connections = useConnections(listId ?? "", productId);
  const location = useLocation();
  const generation = useAuthStore(state => state.generation), accountId = useAuthStore(state => state.accountId);
  const scope = JSON.stringify([generation, accountId, location.pathname, listId, productId]);
@@ -178,7 +180,7 @@ export default function AddProductPage() {
    const facts = { brand: blank(brand), logoUrl: null, description: blank(description), specifications: specs, imageUrls: [] as string[] };
    const amount = blank(price);
    const offer = { price: amount, currencyCode: amount === null ? null : currency, buyUrl: link.trim(), affiliateDisclosed };
-   const draft = { title: title.trim(), productUrl: link.trim(), ...facts, offer, note: richNoteFromEditor(noteSignature(note)), userRating: rating, mediaIds: media.map(item => item.id), curatedTermId };
+   const draft = { ...connections.patch, title: title.trim(), productUrl: link.trim(), ...facts, offer, note: richNoteFromEditor(noteSignature(note)), userRating: rating, mediaIds: media.map(item => item.id), curatedTermId };
    const signature = JSON.stringify(draft);
    assertCurrent(captured, operation);
    if (productId) {
@@ -187,7 +189,7 @@ export default function AddProductPage() {
     if (updateKey.current?.signature !== signature) updateKey.current = { signature, key: crypto.randomUUID() };
     assertCurrent(captured, operation);
     // productUrl is absent here on purpose: it is the shared identity, not an override.
-    await ProductsClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...facts }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: rating, mediaIds: draft.mediaIds, productOffer: offer, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
+    await ProductsClient.updateRecommendation(observed, { ...connections.patch, displayOverrides: { title: draft.title, ...facts }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: rating, mediaIds: draft.mediaIds, productOffer: offer, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
     assertCurrent(captured, operation);
    } else {
     if (intent.current?.scope !== captured || intent.current.signature !== signature) {
@@ -283,5 +285,6 @@ export default function AddProductPage() {
   <ReorderableMediaStrip items={media} onChange={setMedia} noun="Photo" alt="Product photo" removeLabel="Remove photo" disabled={saving} />
 
   {error && <p role="alert">{error}</p>}
+   {connections.panel}
  </AddItemPage>;
 }

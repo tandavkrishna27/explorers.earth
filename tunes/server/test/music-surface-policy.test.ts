@@ -43,6 +43,12 @@ describe("Music surface authorization policy", () => {
     expect(decisionForRoute({...route,classification:'tombstone'})).toBe('tombstone');
   });
   it.each([
+    ["phase1Connections", "GET", "/api/explorers/v1/targets/:id/connections", "explorers-owner"],
+    ["phase1Connections", "GET", "/api/explorers/v1/recommendations/:id/connections", "explorers-owner"],
+    ["phase1Connections", "GET", "/api/explorers/v1/collections/:id/connections", "explorers-owner"],
+    ["phase1Connections", "GET", "/api/explorers/v1/connections/search", "explorers-owner"],
+    ["phase1Connections", "POST", "/api/explorers/v1/targets/:id/connections", "explorers-owner"],
+    ["phase1Connections", "DELETE", "/api/explorers/v1/connections/:id", "explorers-owner"],
     ["phase1Recommend", "GET", "/api/explorers/v1/experience-recommendations", "explorers-owner"],
     ["phase1Recommend", "POST", "/api/explorers/v1/experience-recommendations", "explorers-owner"],
     ["phase1Sharing", "GET", "/api/explorers/v1/targets/:id/invitations", "explorers-owner"],

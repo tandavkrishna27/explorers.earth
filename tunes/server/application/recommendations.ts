@@ -1,3 +1,4 @@
+import {CommandError} from "./phase1/command";
 import type { Pool } from 'pg';
 import { z } from 'zod/v3';
 import { collectionCoreDtoSchema, createCollectionResultSchema, recommendationCoreDtoSchema, createCollectionSchema, updateCollectionSchema,
@@ -28,11 +29,17 @@ const restoreCollectionSchema=contentRevisionSchema.extend({slug:collectionCoreD
 /** Shared application boundary for HTTP and future trusted adapters. */
 export class RecommendationService {
   private readonly repository:ExplorersRecommendationRepository;
-  constructor(private readonly db:Pool) {this.repository=new ExplorersRecommendationRepository(db);}
+  constructor(private readonly db:Pool,private readonly connectionsEnabled=false) {this.repository=new ExplorersRecommendationRepository(db);}
+  private connectionActor(actor:Actor) {
+    if(!this.connectionsEnabled || actor.credential.kind!=="web-session") return undefined;
+    const {sessionId,sessionVersion}=actor.credential;
+    return {accountId:actor.accountId,userId:actor.userId,sessionId,sessionVersion};
+  }
   private async authorized<T>(actor:Actor,operation:string,work:()=>Promise<T>):Promise<T> {
     await authorizeOperation(this.db,actor,operation,actor?.accountId);
     try {return await work();}
     catch(error) {
+      if(error instanceof CommandError && error.status<500) throw new RecommendationFailure(error.status===409?409:error.status===422?422:404,error.message);
       // Deferred FK/kind/media checks execute at COMMIT; transaction helper rolls all
       // data/revision/receipt writes back before this typed client error is returned.
       const code=(error as {code?:string}).code;
@@ -95,7 +102,7 @@ export class RecommendationService {
       // WP10. Lowercased before the receipt and storage, as attachListLink does, so a
       // mixed-case replay of the same create is the same request.
       const command=parsed.attachTo?{...parsed,attachTo:{...parsed.attachTo,hostCollectionId:parsed.attachTo.hostCollectionId.toLowerCase()}}:parsed;
-      const result=createCollectionResultSchema.parse(await this.repository.createCollection(actor.accountId,command,this.key(context)));
+      const result=createCollectionResultSchema.parse(await this.repository.createCollection(actor.accountId,command,this.key(context),this.connectionActor(actor)));
       if(result.accountId!==actor.accountId||result.category!==command.category||result.revision!==1||
         (command.attachTo===undefined?result.attachedTo!==undefined:
           result.attachedTo?.hostCollectionId.toLowerCase()!==command.attachTo.hostCollectionId.toLowerCase()))throw new RecommendationFailure(422,'Invalid create result');
@@ -105,11 +112,11 @@ export class RecommendationService {
   async updateCollection(actor:Actor,id:string,input:unknown,context:RequestContext) {
     return this.authorized(actor,'collections:write',async()=>{
       parseContent(contentIdSchema,id);const {expectedRevision,...editable}=parseContent(updateCollectionSchema,input);
-      return collectionCoreDtoSchema.parse(await this.repository.updateCollection(actor.accountId,id,expectedRevision,editable,this.key(context)));
+      return collectionCoreDtoSchema.parse(await this.repository.updateCollection(actor.accountId,id,expectedRevision,editable,this.key(context),this.connectionActor(actor)));
     });
   }
   async createRecommendation(actor:Actor,input:unknown,context:RequestContext) {
-    return this.authorized(actor,'recommendations:write',async()=>recommendationCoreDtoSchema.parse(await this.repository.createRecommendation(actor.accountId,parseContent(createRecommendationSchema,this.noteInput(input)),this.key(context))));
+    return this.authorized(actor,'recommendations:write',async()=>recommendationCoreDtoSchema.parse(await this.repository.createRecommendation(actor.accountId,parseContent(createRecommendationSchema,this.noteInput(input)),this.key(context),this.connectionActor(actor))));
   }
   private noteInput(input:unknown):unknown {
     if(input&&typeof input==='object'&&!Array.isArray(input)&&Object.hasOwn(input,'note'))return {...input,note:normalizeRichNote((input as {note:unknown}).note)};
@@ -118,7 +125,7 @@ export class RecommendationService {
   async updateRecommendation(actor:Actor,id:string,input:unknown,context:RequestContext) {
     return this.authorized(actor,'recommendations:write',async()=>{
       parseContent(contentIdSchema,id);const {expectedRevision,...editable}=parseContent(updateRecommendationSchema,this.noteInput(input));
-      return recommendationCoreDtoSchema.parse(await this.repository.updateRecommendation(actor.accountId,id,expectedRevision,editable,this.key(context)));
+      return recommendationCoreDtoSchema.parse(await this.repository.updateRecommendation(actor.accountId,id,expectedRevision,editable,this.key(context),this.connectionActor(actor)));
     });
   }
   async createReplacement(actor:Actor,id:string,input:unknown,context:RequestContext){

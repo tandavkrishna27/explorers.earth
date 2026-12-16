@@ -46,7 +46,9 @@ describe("runtime table manifest", () => {
     // Production break caught: clean cutover can omit unmanaged tables that are
     // referenced only by raw SQL in the user deletion transaction.
     const inventory = inventoryRuntimeTables(repositoryRoot);
+    expect(inventory.rawSqlTables).not.toContain("subject_entities");
     expect(inventory.rawSqlTables).toEqual(expect.arrayContaining([
+      "content_targets", "connected_items", "place_menu_items",
       "youtube_music_playlists",
       "youtube_music",
       "youtube_tokens",

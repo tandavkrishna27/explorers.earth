@@ -6,6 +6,8 @@
   {"id":"R01","stage":"M3","spec":"journeys-content.spec.ts","variant":"edit reorder archive and restore","project":"chromium","fixture":"owner"},
   {"id":"R02","stage":"M3","spec":"journeys-content.spec.ts","variant":"exact repeat and distinct manual item","project":"chromium","fixture":"owner"},
   {"id":"R03","stage":"M3","spec":"journeys-content.spec.ts","variant":"independent authors and lists","project":"chromium","fixture":"owner"},
+  {"id":"R04","stage":"M3","spec":"journeys-content.spec.ts","variant":"create a place with references and dishes","project":"chromium","fixture":"owner"},
+  {"id":"R05","stage":"M3","spec":"journeys-content.spec.ts","variant":"navigate one hop with explicit membership","project":"chromium","fixture":"owner"},
   {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"apps keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},
   {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"products keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},
   {"id":"UAT-008","stage":"M0","spec":"regression-notes.spec.ts","variant":"people keeps formatted My Thoughts until the owner clears it","project":"chromium","fixture":"owner"},

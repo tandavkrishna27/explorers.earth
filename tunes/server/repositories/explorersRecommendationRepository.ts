@@ -1,3 +1,5 @@
+import {applyParentConnections,type ConnectionActor} from "../application/phase1/connectionParent";
+import type {ConnectionEdits} from "../../shared/phase1/connections";
 import {publicAccountGate, publicCollectionGate} from '../publicProfile/publicProfilePolicy';
 import {replaceTaxonomyAssignment} from './taxonomyAssignmentRepository';
 import {isFlatCuratedCategory,type TaxonomyAssignmentInput} from '../../shared/explorersTaxonomyContract';
@@ -287,7 +289,7 @@ export class ExplorersRecommendationRepository {
       return inserted.rows[0] as {id:string;kind:CatalogKind;title:string};
     });
   }
-  async createCollection(accountId:string,input:{category:ContentCategory;title:string;slug:string;visibility?:'public'|'private';publicationState?:'draft'|'published';description?:string|null;heading?:string|null;coverMediaId?:string|null;placeLocation?:PlaceCollectionDetails;attachTo?:{hostCollectionId:string;expectedHostRevision:number;role?:string|null};isSample?:true},key:string):Promise<CreateCollectionResult> {
+  async createCollection(accountId:string,input:{connections?:ConnectionEdits;category:ContentCategory;title:string;slug:string;visibility?:'public'|'private';publicationState?:'draft'|'published';description?:string|null;heading?:string|null;coverMediaId?:string|null;placeLocation?:PlaceCollectionDetails;attachTo?:{hostCollectionId:string;expectedHostRevision:number;role?:string|null};isSample?:true},key:string,connectionActor?:ConnectionActor):Promise<CreateCollectionResult> {
     if(input.attachTo!==undefined&&(!Number.isSafeInteger(input.attachTo.expectedHostRevision)||input.attachTo.expectedHostRevision<1))throw new RecommendationFailure(422,'Invalid revision');
     const normalized={...input,visibility:input.visibility??'private',publicationState:input.publicationState??'draft',...(input.attachTo?{attachTo:{...input.attachTo,role:input.attachTo.role??null}}:{})};
     // Internal seeder flag only; the HTTP create schema is strict and has no isSample.
@@ -328,6 +330,7 @@ export class ExplorersRecommendationRepository {
         const link=await insertListLink(db,{accountId,hostCollectionId:host.id,linkedCollectionId:result.rows[0].id,role:normalized.attachTo!.role??null});
         attachedTo={hostCollectionId:host.id,linkId:link.id,hostCategoryRevision:await this.readCategoryRevision(db,accountId,host.category)};
       }
+      await applyParentConnections(db,connectionActor,"collection",result.rows[0].id,input.connections);
       const created=createCollectionResultSchema.parse({...await this.collectionRecord(db,{...result.rows[0],description:input.description??null,heading:input.heading??null}),...(attachedTo?{attachedTo}:{})});
       if(created.accountId!==accountId||created.category!==input.category||created.revision!==1||
         (host?created.attachedTo?.hostCollectionId!==host.id:created.attachedTo!==undefined))throw new RecommendationFailure(422,'Invalid create result');
@@ -341,7 +344,7 @@ export class ExplorersRecommendationRepository {
     if(Number(result.rows[0].revision)!==revision) throw new RecommendationFailure(409,'Stale collection revision');
     return result.rows[0];
   }
-  async createRecommendation(accountId:string,input:{category:Exclude<ContentCategory,'guides'>;entityId:string;collectionId:string;expectedCollectionRevision:number;userRating?:number|null;publicationState?:'draft'|'published';mediaIds?:string[];note?:RichNote|null;displayOverrides?:DisplayOverrides;bookContext?:BookRecommendationContext;movieContext?:MovieContext;movieTermIds?:string[];appScreenshots?:AppScreenshots;productOffer?:ProductOffer;placeContext?:PlaceRecommendationContext;placePhotos?:PlacePhotos;isSample?:true}&TaxonomyAssignmentInput,key:string):Promise<RecommendationRecord> {
+  async createRecommendation(accountId:string,input:{connections?:ConnectionEdits;category:Exclude<ContentCategory,'guides'>;entityId:string;collectionId:string;expectedCollectionRevision:number;userRating?:number|null;publicationState?:'draft'|'published';mediaIds?:string[];note?:RichNote|null;displayOverrides?:DisplayOverrides;bookContext?:BookRecommendationContext;movieContext?:MovieContext;movieTermIds?:string[];appScreenshots?:AppScreenshots;productOffer?:ProductOffer;placeContext?:PlaceRecommendationContext;placePhotos?:PlacePhotos;isSample?:true}&TaxonomyAssignmentInput,key:string,connectionActor?:ConnectionActor):Promise<RecommendationRecord> {
     return this.command(accountId,'createRecommendation',input,key,async db=>{
       if(input.category!=='places'&&input.placesTaxonomy!==undefined||input.category!=='people'&&input.peopleSectorTermId!==undefined||!isFlatCuratedCategory(input.category)&&input.curatedTermId!==undefined)throw new RecommendationFailure(422,'Category taxonomy mismatch');
       // The account and category locks serialize concurrent creates. Only an exact
@@ -353,6 +356,7 @@ export class ExplorersRecommendationRepository {
           AND c.archived_at IS NULL AND r.archived_at IS NULL AND r.is_sample=$5
           AND EXISTS (SELECT FROM phase1_subject_state WHERE mode='enforce')`,
         [input.collectionId,accountId,input.category,input.entityId,input.isSample===true]);
+      if(existing.rowCount && input.connections) throw new RecommendationFailure(409,"Edit the existing recommendation to add connections");
       if(existing.rowCount) return this.recommendationRecord(db,existing.rows[0]);
       const list=await this.lockCollection(db,accountId,input.collectionId,input.expectedCollectionRevision);
       if(list.category!==input.category) throw new RecommendationFailure(422,'Collection category mismatch');
@@ -384,6 +388,7 @@ export class ExplorersRecommendationRepository {
       if(input.category==='movies'&&(await db.query('SELECT 1 FROM movie_entity_details WHERE entity_id=$1',[input.entityId])).rows[0]){await writeMovieContext(db,result.rows[0].id,accountId,input.entityId,input.movieContext??{region:'US',selectedProviderIds:null});await writeMovieTerms(db,result.rows[0].id,accountId,input.entityId,input.movieTermIds);}
       await replaceTaxonomyAssignment(db,result.rows[0].id,accountId,input.category,input);
       await this.replaceMedia(db,accountId,result.rows[0].id,input.mediaIds??[]);
+      await applyParentConnections(db,connectionActor,"recommendation",result.rows[0].id,input.connections);
       return this.recommendationRecord(db,result.rows[0]);
     });
   }
@@ -593,7 +598,7 @@ export class ExplorersRecommendationRepository {
     for(const category of new Set([link.hostCategory,link.linkedCategory]))revisions[category]=await this.readCategoryRevision(db,accountId,category);
     return revisions;
   }
-  async updateCollection(accountId:string,id:string,expectedRevision:number,input:{title?:string;slug?:string;visibility?:'public'|'private';publicationState?:'draft'|'published';description?:string|null;heading?:string|null;coverMediaId?:string|null;placeLocation?:PlaceCollectionDetails;displayOrder?:number;pinOrder?:number|null},key:string):Promise<CollectionRecord> {
+  async updateCollection(accountId:string,id:string,expectedRevision:number,input:{connections?:ConnectionEdits;title?:string;slug?:string;visibility?:'public'|'private';publicationState?:'draft'|'published';description?:string|null;heading?:string|null;coverMediaId?:string|null;placeLocation?:PlaceCollectionDetails;displayOrder?:number;pinOrder?:number|null},key:string,connectionActor?:ConnectionActor):Promise<CollectionRecord> {
     return this.command(accountId,'updateCollection',{id,expectedRevision,input},key,async db=>{
       const locked=await this.lockCollection(db,accountId,id,expectedRevision);
       if(locked.is_sample&&((input.visibility??locked.visibility)!=='private'||(input.publicationState??locked.publication_state)!=='draft'||(input.pinOrder!==undefined&&input.pinOrder!==null)))
@@ -643,10 +648,11 @@ export class ExplorersRecommendationRepository {
       if(input.pinOrder!==undefined||pinOrder!==requestedPin||locked.pin_order!==null&&pinOrder===null)
         await db.query('UPDATE collections SET pin_order=$2 WHERE id=$1 AND account_id=$3',[id,pinOrder,accountId]);
       if(input.placeLocation!==undefined) await writePlaceCollectionDetails(db,id,accountId,input.placeLocation);
+      await applyParentConnections(db,connectionActor,"collection",result.rows[0].id,input.connections);
       return this.collectionRecord(db,{...result.rows[0],description:input.description===undefined?result.rows[0].description:input.description,heading:input.heading===undefined?result.rows[0].heading:input.heading});
     });
   }
-  async updateRecommendation(accountId:string,id:string,expectedRevision:number,input:{userRating?:number|null;publicationState?:'draft'|'published';mediaIds?:string[];note?:RichNote|null;displayOverrides?:DisplayOverrides;bookContext?:BookRecommendationContext;movieContext?:MovieContext;movieTermIds?:string[];appScreenshots?:AppScreenshots;productOffer?:ProductOffer;placeContext?:PlaceRecommendationContext;placePhotos?:PlacePhotos}&TaxonomyAssignmentInput,key:string):Promise<RecommendationRecord> {
+  async updateRecommendation(accountId:string,id:string,expectedRevision:number,input:{connections?:ConnectionEdits;userRating?:number|null;publicationState?:'draft'|'published';mediaIds?:string[];note?:RichNote|null;displayOverrides?:DisplayOverrides;bookContext?:BookRecommendationContext;movieContext?:MovieContext;movieTermIds?:string[];appScreenshots?:AppScreenshots;productOffer?:ProductOffer;placeContext?:PlaceRecommendationContext;placePhotos?:PlacePhotos}&TaxonomyAssignmentInput,key:string,connectionActor?:ConnectionActor):Promise<RecommendationRecord> {
     if(input.userRating!==undefined&&input.userRating!==null&&(!Number.isInteger(input.userRating)||input.userRating<1||input.userRating>10))
       throw new RecommendationFailure(422,'Invalid rating');
     return this.command(accountId,'updateRecommendation',{id,expectedRevision,input},key,async db=>{
@@ -671,6 +677,7 @@ export class ExplorersRecommendationRepository {
       if(input.placePhotos!==undefined) await writePlacePhotos(db,id,accountId,input.placePhotos.photoMediaIds);
       await replaceTaxonomyAssignment(db,id,accountId,locked.category,input);
       if(input.mediaIds!==undefined) await this.replaceMedia(db,accountId,id,input.mediaIds);
+      await applyParentConnections(db,connectionActor,"recommendation",result.rows[0].id,input.connections);
       return this.recommendationRecord(db,result.rows[0]);
     });
   }

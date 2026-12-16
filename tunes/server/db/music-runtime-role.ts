@@ -36,6 +36,7 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_check_connection()",
   "phase1_check_subject_coverage()",
   "phase1_experience_asset()",
   "phase1_experience_identity()",
@@ -120,6 +121,7 @@ const expectedRuntimeTables = [
   "collection_slug_redirects",
   "collections",
   "command_receipts",
+  "connected_items",
   "content_targets",
   "creator_accounts",
   "deletion_feedback",
@@ -174,6 +176,7 @@ const expectedRuntimeTables = [
   "phase1_subject_state",
   "place_collection_details",
   "place_entity_details",
+  "place_menu_items",
   "place_pin_draft_chunks",
   "place_pin_draft_items",
   "place_pin_drafts",
@@ -350,6 +353,7 @@ const expectedRuntimeFunctions = [
   "music_lookup_publication_operation_archive(integer,text)",
   "phase1_bell(text,text,uuid,integer,uuid)",
   "phase1_change_access(uuid,text,text,bigint,text,boolean)",
+  "phase1_check_connection()",
   "phase1_check_subject_coverage()",
   "phase1_claim(text,text,text,uuid,jsonb)",
   "phase1_claim_state(text,text)",
@@ -835,6 +839,7 @@ export async function provisionMusicRuntimeLogin(
       ON canonical_music_numeric_retirements FROM ${capabilityRole}`);
     await client.query(`GRANT USAGE,SELECT,UPDATE ON ALL SEQUENCES IN SCHEMA public TO ${capabilityRole}`);
     await client.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO ${capabilityRole}`);
+    await client.query(`REVOKE UPDATE ON connected_items,place_menu_items FROM ${capabilityRole}`);
     await client.query(`REVOKE INSERT,UPDATE,DELETE ON ${subjectReadOnly.join(",")} FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON ${phase1StagedTables.join(",")} FROM ${capabilityRole}`);
     await client.query(`REVOKE EXECUTE ON FUNCTION ${phase1OwnerOnlyFunctions.join(",")} FROM ${capabilityRole}`);
@@ -1108,7 +1113,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
-        'phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
+        'check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
@@ -1124,6 +1129,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "collections.phase1_mirror_parent",
     "collections.phase1_sync_list",
     "command_receipts.command_receipts_pending",
+    "connected_items.check_connected_item",
     "content_targets.content_targets_default_policy",
     "content_targets.content_targets_immutable",
     "creator_accounts.phase1_mirror_parent",
@@ -1138,6 +1144,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "media_assets.experience_asset_reverse",
     "phase1_subject_state.phase1_guard_cutover",
     "place_collection_details.phase1_mirror_membership",
+    "place_menu_items.check_place_menu_item",
     "profile_claims.profile_claims_approval",
     "recommendation_subjects.phase1_guard_subject",
     "recommendation_subjects.phase1_live_subject",
@@ -1169,6 +1176,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       || tableRows.some((row) => {
     const expected = phase1StagedTables.includes(row.object_name) || ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
       ? [false,false,false,false]
+      : ["connected_items","place_menu_items"].includes(row.object_name) ? [true,true,false,true]
       : subjectReadOnly.includes(row.object_name) || row.object_name === "app_enrichment_snapshots" || row.object_name === "app_enrichment_entitlements"
       ? [true, false, false, false]
       : ["app_enrichment_generations","app_enrichment_generation_retirements","app_enrichment_acceptances"].includes(row.object_name)
@@ -1273,6 +1281,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
       SELECT acl.grantee,acl.is_grantable,
         class.relname=ANY($3::name[]) AND acl.grantee<>class.relowner,
         class.relname='command_receipts' AND acl.privilege_type IN ('SELECT','INSERT')
+          OR (class.relname IN ('connected_items','place_menu_items') AND acl.privilege_type IN ('SELECT','INSERT','DELETE'))
           OR (class.relname=ANY($6::name[]) AND acl.privilege_type='SELECT')
       FROM pg_class class
         JOIN pg_namespace namespace ON namespace.oid=class.relnamespace
@@ -1301,7 +1310,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         OR (grants.grantee=principals.capability_oid AND grants.is_grantable)
         OR (grants.phase1_nonowner AND (NOT grants.runtime_allowed
           OR grants.grantee IS DISTINCT FROM principals.capability_oid))`, [
-    loginRole, capabilityRole, ["command_receipts", ...phase1StagedTables, ...subjectReadOnly],
+    loginRole, capabilityRole, ["command_receipts", "connected_items", "place_menu_items", ...phase1StagedTables, ...subjectReadOnly],
     [...phase1RuntimeFunctions, ...phase1OwnerOnlyFunctions], phase1RuntimeFunctions, subjectReadOnly,
   ])).rows[0]?.count ?? "1");
   if (unexpectedSources !== 0) throw new Error("runtime database privilege grant source is unsafe");

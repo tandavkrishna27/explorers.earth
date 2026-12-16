@@ -22,6 +22,8 @@ async function read(ctx:BrowserContext,id:string) {
 
 test("[R01] edit reorder archive and restore",async({session})=>{
   const ctx=await session("owner"), list=await listFixture(ctx,"movies");
+  // Subject access alone must not enable the new connection endpoints.
+  expect((await ctx.request.get(base+"/collections/"+list.id+"/connections")).status()).toBe(404);
   const a=await add(ctx,list.id,await movie(ctx,"First film"),"Initial");
   const b=await add(ctx,list.id,await movie(ctx,"Second film"),"Second",2);
   const page=await ctx.newPage();
@@ -76,4 +78,71 @@ test("[R03] independent authors and lists",async({session})=>{
   expect((await read(a,two.id)).note.html).toContain("Another list");
   await page.reload();
   await expect(page.locator(".bio-editor .ql-editor")).toHaveText("Other author");
+});
+
+async function connections(ctx:BrowserContext,path:string) {
+  const res=await ctx.request.get(base+path+"/connections");
+  expect(res.status()).toBe(200);
+  return res.json();
+}
+
+test("[R04] create a place with references and dishes",async({session})=>{
+  const ctx=await session("owner"), list=await listFixture(ctx,"places");
+  const products=await listFixture(ctx,"products");
+  const page=await ctx.newPage();
+  await page.goto(list.path+"/add");
+  await page.getByRole("button",{name:/add manually/i}).click();
+  await page.getByLabel("Place name").fill("Café Meridian");
+  const click=(name:string)=>page.getByRole("button",{name,exact:true}).click();
+  await click("New reference");
+  await page.getByLabel("Reference title").fill("Cancelled");
+  await click("Cancel reference");
+  for(const [type,label] of [["book","Island stories"],["experience","Coffee class"],["app","Temporary"]]){
+    await click("New reference");
+    await page.getByRole("combobox",{name:"Reference type"}).selectOption(type);
+    await page.getByLabel("Reference title").fill(label);
+    await click("Add reference");
+  }
+  await click("Unlink Temporary");
+  for(const dish of ["Soup","Cake"]){
+    await page.getByLabel("Dish name").fill(dish);
+    await click("Add dish");
+  }
+  await page.getByLabel("Find an item or list").fill(products.title);
+  await page.getByRole("button",{name:/My list of products/}).click();
+  await expect(page.getByLabel("Place name")).toHaveValue("Café Meridian");
+  const response=page.waitForResponse(r=>r.url().endsWith(base+"/recommendations") && r.request().method()==="POST");
+  await click("Save");
+  const saved=await response;
+  expect(saved.ok(),String(saved.status())).toBe(true);
+  const id=(await saved.json()).recommendation.id;
+  const path="/recommendations/"+id;
+  const detail=await connections(ctx,path);
+  expect(detail.edges.map((e:{title:string})=>e.title).sort()).toEqual(["Coffee class","Island stories",products.title]);
+  expect(detail.dishes.map((d:{label:string})=>d.label).sort()).toEqual(["Cake","Soup"]);
+  const book=detail.edges.find((e:{title:string})=>e.title==="Island stories");
+  expect((await command(ctx.request,"delete","/connections/"+book.id,{})).ok()).toBeTruthy();
+  expect((await connections(ctx,path)).edges).toHaveLength(2);
+});
+
+test("[R05] navigate one hop with explicit membership",async({session})=>{
+  const ctx=await session("owner"), other=await session("other"), guest=await session("guest");
+  const a=await listFixture(ctx,"movies"), b=await listFixture(ctx,"books");
+  const x=await add(ctx,a.id,await movie(ctx,"First"),"A");
+  const y=await add(ctx,a.id,await movie(ctx,"Second"),"B",2);
+  const target=async(path:string)=> (await connections(ctx,path)).targetId;
+  const [left,right,first,second]=await Promise.all(["/collections/"+a.id,"/collections/"+b.id,
+    "/recommendations/"+x.id,"/recommendations/"+y.id].map(target));
+  const path=(id:string)=>"/targets/"+id+"/connections";
+  const tip=(targetId:string)=>({targetId,collectionId:a.id});
+  await post(ctx,path(left),{links:[{targetId:right},tip(first)]});
+  await post(ctx,path(first),{links:[{targetId:right},tip(second)]});
+  await post(ctx,path(second),{links:[tip(first)]});
+  expect((await command(ctx.request,"post",path(first),{links:[tip(first)]})).ok()).toBe(false);
+  for(const role of [other,guest]) expect([401,403,404]).toContain((await role.request.get(base+path(first))).status());
+  const detail=await connections(ctx,"/targets/"+first);
+  expect(detail.edges).toHaveLength(2);
+  expect(detail.reverse).toHaveLength(2);
+  expect(detail.edges[0]).not.toHaveProperty("edges");
+  expect((await connections(ctx,"/targets/"+right)).reverse).toHaveLength(2);
 });

@@ -1,6 +1,6 @@
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
@@ -19,8 +19,12 @@ it('bundles sibling owner validators without sibling dependencies and executes s
     const copied=new Set<string>(),pending=['explorersOwnerContentContract.ts','explorersContract.ts'];
     while(pending.length){
       const file=pending.shift()!;if(copied.has(file))continue;copied.add(file);
-      const source=readFileSync(resolve(sharedRoot,file),'utf8');writeFileSync(resolve(shared,file),source);
-      for(const match of source.matchAll(/from\s*['"]\.\/([A-Za-z0-9_.-]+)['"]/g)){const next=match[1].endsWith('.ts')?match[1]:`${match[1]}.ts`;if(!copied.has(next))pending.push(next);}
+      const source=readFileSync(resolve(sharedRoot,file),'utf8');mkdirSync(dirname(resolve(shared,file)),{recursive:true});
+      writeFileSync(resolve(shared,file),source);
+      for(const match of source.matchAll(/from\s*['"]\.\/([A-Za-z0-9_.\/-]+)['"]/g)){const next=match[1].endsWith('.ts')?match[1]:`${match[1]}.ts`;const child=resolve(shared,dirname(file),next);
+        if(!child.startsWith(resolve(shared) + (process.platform==='win32'?'\\':'/'))) throw Error('Outside shared contracts');
+        const relative=child.slice(shared.length+1);
+        if(!copied.has(relative))pending.push(relative);}
     }
     expect(copied.size).toBeGreaterThanOrEqual(2);
     const entry=resolve(frontend,'entry.ts');writeFileSync(entry,"export {ownerCollectionsRequestSchema,ownerTopPicksRequestSchema,ownerTopPickPageSchema} from '../tunes/shared/explorersOwnerContentContract'; export {categoryTopPicksInputSchema} from '../tunes/shared/explorersContract';");

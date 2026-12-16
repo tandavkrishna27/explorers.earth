@@ -1,3 +1,4 @@
+import { useConnections } from "../../../shared/list/ConnectedRecommendations";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { friendlyErrorMessage, urlFieldError } from "../../../../utils/friendlyError";
 import { useLocation, useParams } from 'react-router-dom';
@@ -60,6 +61,7 @@ export function otherLinkLabel(raw: string): string {
  */
 export default function AddAppPage() {
  const { listId, appId } = useParams<{ listId: string; appId?: string }>();
+ const connections = useConnections(listId ?? "", appId);
  const location = useLocation();
  const { t } = useTranslation();
  const back = useOriginBack({ to: listPath("apps", listId!), label: t("dashboard.wp1.back.list") });
@@ -201,7 +203,7 @@ export default function AddAppPage() {
    const links = otherLinks.map(link => ({ label: link.label, url: link.url.trim() })).filter(link => link.url);
    const facts = { developer: blank(developer), logoUrl: blank(logoUrl), description: blank(description), downloadUrl: null, priceTier: priceTier === '' ? null : priceTier, platforms, otherLinks: links };
    const screenshotMediaIds = screenshots.map(item => item.id);
-   const draft = { title: title.trim(), appUrl: appUrl.trim(), ...facts, note: richNoteFromEditor(noteSignature(note)), userRating: rating, mediaIds: icon ? [icon.id] : [], screenshotMediaIds, curatedTermId };
+   const draft = { ...connections.patch, title: title.trim(), appUrl: appUrl.trim(), ...facts, note: richNoteFromEditor(noteSignature(note)), userRating: rating, mediaIds: icon ? [icon.id] : [], screenshotMediaIds, curatedTermId };
    const signature = JSON.stringify(draft);
    assertCurrent(captured, operation);
    if (appId) {
@@ -210,7 +212,7 @@ export default function AddAppPage() {
     if (updateKey.current?.signature !== signature) updateKey.current = { signature, key: crypto.randomUUID() };
     assertCurrent(captured, operation);
     // appUrl is absent here on purpose: it is not in the override vocabulary.
-    await AppsClient.updateRecommendation(observed, { displayOverrides: { title: draft.title, ...facts }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: rating, appScreenshots: { screenshotMediaIds }, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
+    await AppsClient.updateRecommendation(observed, { ...connections.patch, displayOverrides: { title: draft.title, ...facts }, ...(noteSignature(note) !== savedNote.current ? { note: draft.note } : {}), userRating: rating, appScreenshots: { screenshotMediaIds }, ...(curatedTouched ? { curatedTermId } : {}) }, updateKey.current.key, signal);
     assertCurrent(captured, operation);
    } else {
     if (intent.current?.scope !== captured || intent.current.signature !== signature) {
@@ -308,5 +310,6 @@ export default function AddAppPage() {
   <ReorderableMediaStrip items={screenshots} onChange={setScreenshots} noun="Screenshot" alt="App screenshot" removeLabel="Remove screenshot" disabled={saving} />
 
   {error && <p role="alert">{error}</p>}
+   {connections.panel}
  </AddItemPage>;
 }

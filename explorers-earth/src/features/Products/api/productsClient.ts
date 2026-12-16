@@ -9,7 +9,7 @@ import useAuthStore from '../../../store/store';
 // product_url NOT NULL, and the offer travels as exact decimal strings.
 
 export type CompleteProductsOwnerContent=CompleteMyCategoryContent&{readonly category:'products'};
-export type ManualProductDraft={
+export type ManualProductDraft={connections?:UpdateRecommendationInput["connections"];
  title:string;productUrl:string;brand:string|null;logoUrl:string|null;description:string|null;
  specifications:{key:string;value:string}[];imageUrls:string[];
  offer:ProductOffer;note:RichNote|null;userRating:number|null;mediaIds:string[];
@@ -69,7 +69,7 @@ export const ProductsClient={
   const {title,productUrl,brand,logoUrl,description,specifications,imageUrls}=intent.draft;
   const entity=await explorersApiClient.resolveProductEntity({kind:'manual',category:'products',details:{title,productUrl,brand,logoUrl,description,specifications:specifications.map(entry=>({key:entry.key,value:entry.value})),imageUrls:[...imageUrls]}},intent.entityKey,signal);
   current(scope,signal);collection(intent.parent);
-  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,note:intent.draft.note,userRating:intent.draft.userRating,mediaIds:[...intent.draft.mediaIds],publicationState:'draft',productOffer:intent.draft.offer,...(intent.draft.curatedTermId===undefined?{}:{curatedTermId:intent.draft.curatedTermId})},intent.recommendationKey,signal);
+  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,...(intent.draft.connections && {connections:intent.draft.connections}),note:intent.draft.note,userRating:intent.draft.userRating,mediaIds:[...intent.draft.mediaIds],publicationState:'draft',productOffer:intent.draft.offer,...(intent.draft.curatedTermId===undefined?{}:{curatedTermId:intent.draft.curatedTermId})},intent.recommendationKey,signal);
   current(scope,signal);return result;
  },
  // Ticket 5.2. A list created from a location is linked in the same command, so a

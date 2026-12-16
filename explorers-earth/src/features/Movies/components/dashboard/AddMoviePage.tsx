@@ -1,3 +1,4 @@
+import { useConnections } from "../../../shared/list/ConnectedRecommendations";
 import ReorderableMediaStrip from '../../../../components/reorder/ReorderableMediaStrip';
 import ReorderableFileStrip from '../../../../components/reorder/ReorderableFileStrip';
 import { explorersApiClient } from '../../../../lib/explorersApiClient';
@@ -62,6 +63,7 @@ interface FormState {
 // ──────────────────────────────────────────────
 const AddMoviePage = () => {
  const {listId,movieId}=useParams<{listId:string;movieId?:string}>(),isEdit=Boolean(movieId);
+ const connections = useConnections(listId ?? "", movieId);
  const { t: tBack } = useTranslation();
  const back = useOriginBack({ to: listPath("movies", listId!), label: tBack("dashboard.wp1.back.list") });
  const backText = back.source === "state" && back.label ? tBack("dashboard.wp1.back.to", { name: back.label }) : tBack("dashboard.wp1.back.list");
@@ -138,7 +140,7 @@ const AddMoviePage = () => {
     snapshots.push({id:media.id,url:`/api/explorers/v1/media/${media.id}/content`});
     setExistingSnapshots([...snapshots]); setNewSnapshots(previous=>previous.filter(value=>value!==file));
    }
-   const patch={note:richNoteFromEditor(form.note),userRating:form.userRating,mediaIds:snapshots.map(media=>media.id),movieTermIds:form.categoryIds,displayOverrides:{title:form.title,originalTitle:form.originalTitle||null,yearText:form.year||null,director:form.director||null,runtimeMinutes:form.runtime===''?null:Number(form.runtime),seasonCount:mediaType==='tv'&&form.seasonCount!==''?Number(form.seasonCount):null,overview:form.overview||null}};
+   const patch={...connections.patch,note:richNoteFromEditor(form.note),userRating:form.userRating,mediaIds:snapshots.map(media=>media.id),movieTermIds:form.categoryIds,displayOverrides:{title:form.title,originalTitle:form.originalTitle||null,yearText:form.year||null,director:form.director||null,runtimeMinutes:form.runtime===''?null:Number(form.runtime),seasonCount:mediaType==='tv'&&form.seasonCount!==''?Number(form.seasonCount):null,overview:form.overview||null}};
    if (!alive()) return;
    if (isEdit) {
     const observed = draftObservation.current;
@@ -477,6 +479,7 @@ const AddMoviePage = () => {
             </Link>
           </div>
         )}
+      {mode !== "search" && connections.panel}
     </AddItemPage>
     </div>
   );

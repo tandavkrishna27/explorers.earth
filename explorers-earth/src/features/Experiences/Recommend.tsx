@@ -1,3 +1,4 @@
+import { useConnections } from "../shared/list/ConnectedRecommendations";
 import { useRef, useState, type FormEvent } from "react";
 import type { CatalogItem } from "../../../../tunes/shared/phase1/catalog";
 import {
@@ -35,6 +36,7 @@ export function Recommend({ data, onSaved }: { data: OwnerData; onSaved: () => v
   const attempt = useRef<{ signature: string; key: string } | undefined>(undefined);
   const list = lists.find(entry => entry.id === listId);
   const item = choice?.item;
+  const connections = useConnections("experience");
 
   async function refreshLists() {
     setBusy(true);
@@ -86,6 +88,7 @@ export function Recommend({ data, onSaved }: { data: OwnerData; onSaved: () => v
     if (files.length > 20) return setError("Choose up to 20 photos.");
     const text = (key: string) => String(form.get(key) ?? "").trim() || undefined;
     const parsed = recommendExperienceBody.safeParse({
+      ...connections.patch,
       subject: item ? { targetId: item.targetId, expectedRevision: item.revision }
         : { title: text("title"), family: text("family"), plan: readPlan(form) },
       list: list ? { listId: list.id, expectedRevision: list.revision } : { title: text("list") },
@@ -165,6 +168,7 @@ export function Recommend({ data, onSaved }: { data: OwnerData; onSaved: () => v
             <option value="">No place selected</option>
             {data.places.map(place => <option key={place.id} value={place.id}>{place.title}</option>)}
           </select></label>
+          {connections.panel}
           <ProviderLookup onChange={setProvider} />
           {error && <p role="alert">{error}</p>}
           {!uncertain && (error || (listId && !list)) && <button className={button} type="button" onClick={refreshLists}>Refresh lists</button>}

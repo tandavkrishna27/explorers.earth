@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0084_phase1_recommend",
+    "expectedId": "0085_phase1_connections",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -87,7 +87,8 @@
       "0081_phase1_categories.sql",
       "0082_phase1_subjects.sql",
       "0083_phase1_catalog.sql",
-      "0084_phase1_recommend.sql"
+      "0084_phase1_recommend.sql",
+      "0085_phase1_connections.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -411,6 +412,12 @@
       "lifecycle": "retire-response"
     },
     {
+      "name": "connected_items",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
       "name": "content_targets",
       "managedBy": "unmanaged-raw-sql",
       "family": "user-content",
@@ -583,6 +590,12 @@
       "managedBy": "drizzle",
       "family": "user-content",
       "lifecycle": "retain-shared-catalog"
+    },
+    {
+      "name": "place_menu_items",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
     },
     {
       "name": "place_pin_draft_chunks",

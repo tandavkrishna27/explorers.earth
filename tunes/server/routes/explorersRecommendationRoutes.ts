@@ -21,8 +21,8 @@ import {SearchFailure} from '../application/searchQuery';
 import {BookProviderFailure,BookCatalog} from '../services/bookCatalog';
 import {authorizeOperation} from '../application/authorization';
 
-export function setupExplorersRecommendationRoutes(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,books?:BookCatalog,coverImporter=new BookCoverImportService(pool,new MediaService(pool)),movies?:MovieCatalog,movieImporter=new MovieMediaImportService(pool,new MediaService(pool)),routerFactory:typeof Router=Router) {
-  const service=new RecommendationService(pool),catalog=new CatalogService(pool,books,movies);
+export function setupExplorersRecommendationRoutes(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,books?:BookCatalog,coverImporter=new BookCoverImportService(pool,new MediaService(pool)),movies?:MovieCatalog,movieImporter=new MovieMediaImportService(pool,new MediaService(pool)),routerFactory:typeof Router=Router,connectionsEnabled=false) {
+  const service=new RecommendationService(pool,connectionsEnabled),catalog=new CatalogService(pool,books,movies);
   const ownerContent=new OwnerContentService(pool,config.secret);
   const guides=new GuideService(pool);
   const routes=routerFactory({caseSensitive:true,strict:true});

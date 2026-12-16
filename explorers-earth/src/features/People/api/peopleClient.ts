@@ -9,7 +9,7 @@ import useAuthStore from '../../../store/store';
 // but a name is a legitimate record, so only the name is mandatory here.
 
 export type CompletePeopleOwnerContent=CompleteMyCategoryContent&{readonly category:'people'};
-export type ManualPersonDraft={
+export type ManualPersonDraft={connections?:UpdateRecommendationInput["connections"];
  title:string;usernameHandle:string|null;headline:string|null;locationText:string|null;
  avatarUrl:string|null;primaryPlatform:PersonPlatform|null;socialUrls:PersonSocialUrls;
  skillsTags:string[];externalFollowerCountText:string|null;
@@ -69,7 +69,7 @@ export const PeopleClient={
   const {title,usernameHandle,headline,locationText,avatarUrl,primaryPlatform,socialUrls,skillsTags,externalFollowerCountText}=intent.draft;
   const entity=await explorersApiClient.resolvePersonEntity({kind:'manual',category:'people',details:{title,usernameHandle,headline,locationText,avatarUrl,primaryPlatform,socialUrls:{...socialUrls},skillsTags:[...skillsTags],externalFollowerCountText}},intent.entityKey,signal);
   current(scope,signal);collection(intent.parent);
-  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,note:intent.draft.note,userRating:intent.draft.userRating,mediaIds:[...intent.draft.mediaIds],publicationState:'draft',...(intent.draft.peopleSectorTermId===undefined?{}:{peopleSectorTermId:intent.draft.peopleSectorTermId})},intent.recommendationKey,signal);
+  const result=await explorersApiClient.createMyRecommendation(intent.parent,{entityId:entity.id,...(intent.draft.connections && {connections:intent.draft.connections}),note:intent.draft.note,userRating:intent.draft.userRating,mediaIds:[...intent.draft.mediaIds],publicationState:'draft',...(intent.draft.peopleSectorTermId===undefined?{}:{peopleSectorTermId:intent.draft.peopleSectorTermId})},intent.recommendationKey,signal);
   current(scope,signal);return result;
  },
  // Ticket 5.2. A list created from a location is linked in the same command, so a

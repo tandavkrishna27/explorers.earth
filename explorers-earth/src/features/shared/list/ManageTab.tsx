@@ -1,3 +1,4 @@
+import { ListConnections } from "./ConnectedRecommendations";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -68,6 +69,7 @@ function ManageForm({ adapter, list }: { adapter: ListPageAdapter; list: Managed
           className="justify-self-start min-h-11 rounded-xl border border-dashboard-border px-4 disabled:opacity-50">{t("dashboard.wp3b.saveUrl", "Save URL")}</button>
       </section>}
       {/* LNK-08: link roles are a guide feature; the guide editor's Manage tab is this tab. */}
+      <ListConnections key={list.id} collectionId={list.id} />
       <ManageLinkedLists collectionId={list.id} rolesEnabled={(adapter.category as string) === "guides"} />
       <section className="grid gap-3 rounded-2xl border border-red-400/30 p-4">
         <div className="flex flex-wrap gap-2">

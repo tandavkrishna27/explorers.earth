@@ -105,6 +105,9 @@ describe.sequential('M1 command receipts',()=>{
 
   // An unrelated capability can hold its own ACL without changing the runtime login graph.
   it.each([
+    'SELECT ON TABLE public.connected_items',
+    'SELECT ON TABLE public.place_menu_items',
+    'EXECUTE ON FUNCTION public.phase1_check_connection()',
     'SELECT ON TABLE public.command_receipts',
     'SELECT ON TABLE public.invitations',
     'SELECT ON TABLE public.phase1_delivery_state',

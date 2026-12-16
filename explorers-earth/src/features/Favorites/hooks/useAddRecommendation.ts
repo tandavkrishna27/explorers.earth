@@ -501,6 +501,7 @@ export const useAddRecommendation = ({
       const source = determineRecommendationSource(new URLSearchParams(window.location.search));
       const title = provider?.displayName?.text || values.title || "Untitled";
       const draft = {
+        ...(values.connections ? { connections: values.connections } : {}),
         ...(values.placesTaxonomy===undefined?{}:{placesTaxonomy:placesTaxonomyAssignmentSchema.parse(values.placesTaxonomy)}),
         title,
         details: placeFacts({ address: values.address, geoCoords: values.geoCoords, places, provider }),
@@ -604,6 +605,7 @@ export const useAddRecommendation = ({
 
       if(!editObservation)throw new ExplorersApiError(409,"CONFLICT","Refresh the original owner detail before saving");
       if(!attempt.patch)attempt.patch={
+        ...(values.connections ? { connections: values.connections } : {}),
         ...(values.placesTaxonomy===undefined?{}:{placesTaxonomy:placesTaxonomyAssignmentSchema.parse(values.placesTaxonomy)}),
         note: richNoteFromEditor(typeof values.reason === "string" ? values.reason : ""),
         userRating: toNumberOrNull(values.userRating),
