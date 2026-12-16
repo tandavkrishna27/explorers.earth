@@ -140,10 +140,20 @@ it("keeps public source credit and exact scoped references only while independen
   }}).expect(200);
   const tripPath="trips/"+trip.tripId+"/plan";
   const exportInput={sourceKind:"trip",sourceId:trip.tripId,revision:trip.tripRevision,planRevision:trip.collectionRevision};
+  const orderedTrip=(await get(tripPath,a).expect(200)).body;
+  const choices=(await get("trips/"+trip.tripId+"/recommendations?query=Bali",a).expect(200)).body.items;
+  expect(choices).toContainEqual(expect.objectContaining({collectionId:lists[0].id,recommendationId:rec.id,title:"Reading for Bali"}));
+  const add=(collectionId:string)=>post("trips/"+trip.tripId+"/days/"+orderedTrip.sections[0].id+"/recommendations",a).send({
+    collectionId,recommendationId:rec.id,expectedRevision:trip.tripRevision,expectedPlanRevision:orderedTrip.collectionRevision,
+  });
+  await add(source.collectionId).expect(404);
+  const added=(await add(lists[0].id).expect(200)).body;
+  await add(lists[0].id).expect(409);
+  exportInput.planRevision=added.collectionRevision;
   const {body:{draftId:exportedId}}=await post("copies",a).send(exportInput).expect(200);
   const {body:tripPlan}=await get(tripPath,a).expect(200);
   expect(tripPlan.sections[0].referenceBindings).toBeUndefined();
-  expect(tripPlan.sections[0].blocks.items[0].snapshot.title).toBe("Reading for Bali");
+  expect(tripPlan.sections[0].blocks.items.map((item:{snapshot:{title:string}})=>item.snapshot.title)).toEqual(["Reading for Bali","Reading for Bali"]);
   const copySlug=await publish(draftId);
   const view=async()=> (await publicGuidesProjection(db.runtime,"bali-copy",1,undefined,copySlug)).guides[0];
   let result=await view();
@@ -156,7 +166,7 @@ it("keeps public source credit and exact scoped references only while independen
   const {body:{plan:ownerPlan}}=await get("collections/"+draftId+"/guide/plan",a).expect(200);
   expect(ownerPlan.sections[0].blocks.items[0].snapshot.title).toBe("Unavailable item");
   const revokedTrip=(await get(tripPath,a).expect(200)).body;
-  expect(revokedTrip.sections[0].blocks.items[0].snapshot.title).toBe("Unavailable item");
+  expect(revokedTrip.sections[0].blocks.items.map((item:{snapshot:{title:string}})=>item.snapshot.title)).toEqual(["Unavailable item","Unavailable item"]);
   const exported=(await get("collections/"+exportedId+"/guide/plan",a).expect(200)).body.plan;
   expect(exported.sections[0].blocks.items[0].snapshot.title).toBe("Unavailable item");
   await post("copies",a).send(exportInput).expect(409);

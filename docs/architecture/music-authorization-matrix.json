@@ -5683,6 +5683,46 @@
       "requiresOwnGoogleSession": true
     },
     {
+      "method": "GET",
+      "path": "/api/explorers/v1/trips/:id/recommendations",
+      "source": "tunes/server/routes/trips.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/trips/:id/days/:dayId/recommendations",
+      "source": "tunes/server/routes/trips.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
       "method": "POST",
       "path": "/api/explorers/v1/trips/:id/days/:dayId/order",
       "source": "tunes/server/routes/trips.ts",

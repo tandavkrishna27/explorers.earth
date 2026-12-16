@@ -1,3 +1,5 @@
+import {searchTripRecommendations} from "../repositories/phase1ExploreRepository";
+import {readTrip} from "../application/phase1/tripCopy";
 import {configureTripParticipation,editTripDay,tripSummary,updateTrip} from "../application/phase1/trips";
 import type {Express} from "express";
 import type {Pool} from "pg";
@@ -54,6 +56,27 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:z.strictObject({
       expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),
       title:z.string().trim().max(200),description:z.string().trim().max(20000).nullable(),
+    }),
+    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+  }));
+  app.get("/api/explorers/v1/trips/:id/recommendations",readLimit,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    try{
+      if(!enabled)throw new CommandError("NOT_FOUND");
+      const id=params.safeParse(req.params);
+      const query=z.strictObject({query:z.string().trim().min(2).max(120)}).safeParse(req.query);
+      if(!id.success||!query.success)throw new CommandError("INVALID_INPUT");
+      const viewer=await requireViewer(req,auth,pool,{query:query.data.query});
+      await readTrip(pool,viewer,id.data.id);
+      res.json({items:await searchTripRecommendations(pool,query.data.query)});
+    }catch(error){
+      if(error instanceof CommandError)return void res.status(error.status).json({error:{code:error.code}});
+      sendActorError(req,res,error);
+    }
+  });
+  app.post("/api/explorers/v1/trips/:id/days/:dayId/recommendations",limit,phase1Command({
+    pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:z.strictObject({
+      expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),collectionId:z.uuid(),recommendationId:z.uuid(),
     }),
     execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
   }));

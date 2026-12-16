@@ -65,6 +65,16 @@ test("[T08] create and time a private Trip departure",async({session})=>{
   await page.reload();
   await page.getByText("Edit itinerary details",{exact:true}).click();
   await expect(page.getByText("Bring water",{exact:true})).toBeVisible();
+  await page.route("https://places.googleapis.com/v1/places:searchText",route=>route.fulfill({json:{
+    places:[{id:"uat_zero_coordinate",displayName:{text:"Bali mapped stop"},formattedAddress:"Test address",
+      location:{latitude:0,longitude:115},types:["point_of_interest"]}],
+  }}));
+  await page.getByRole("searchbox",{name:"Find a mapped place"}).fill("Bali mapped stop");
+  await page.getByRole("button",{name:"Add mapped place"}).click();
+  await expect(page.getByText("Bali mapped stop",{exact:true})).toBeVisible();
+  const mapped=(await (await owner.request.get(base+"/trips/"+tripId+"/plan")).json()).sections[0].blocks.items
+    .find((item:{kind:string})=>item.kind==="place");
+  expect(mapped.place.geometry.location).toEqual({lat:0,lng:115});
 
   const guide=await command(owner.request,"post","/guides",{
     title:"Sixty days in Bali",description:null,

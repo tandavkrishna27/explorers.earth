@@ -126,7 +126,8 @@
     "0094_phase1_trip_plan_pages",
     "0095_phase1_guide_copy_credit",
     "0096_phase1_trip_scoped_sources",
-    "0097_phase1_trip_itinerary"
+    "0097_phase1_trip_itinerary",
+    "0098_phase1_trip_recommendations"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

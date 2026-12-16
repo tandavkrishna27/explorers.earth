@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0097_phase1_trip_itinerary",
+    "expectedId": "0098_phase1_trip_recommendations",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -100,7 +100,8 @@
       "0094_phase1_trip_plan_pages.sql",
       "0095_phase1_guide_copy_credit.sql",
       "0096_phase1_trip_scoped_sources.sql",
-      "0097_phase1_trip_itinerary.sql"
+      "0097_phase1_trip_itinerary.sql",
+      "0098_phase1_trip_recommendations.sql"
     ],
     "controlTables": [
       "music_schema_migrations",

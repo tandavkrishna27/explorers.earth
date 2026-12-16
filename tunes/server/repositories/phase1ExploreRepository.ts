@@ -5,7 +5,7 @@ import type {exploreQuery} from "../../shared/phase1/explore";
 type Query=z.output<typeof exploreQuery>;
 
 const checkedPaths=[
-  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,e.title,",
+  "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,",
   "(public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'targetId')::uuid list_target",
   "FROM public.live_endorsements l",
   "JOIN public.collection_items ci ON ci.collection_id=l.collection_id AND ci.recommendation_id=l.recommendation_id",
@@ -67,4 +67,14 @@ export async function readExploreProfiles(pool:Pick<Pool,"query">,query:string){
     "AND (strpos(a.handle_key,lower($1))>0 OR strpos(lower(coalesce(a.display_name,'')),lower($1))>0) "+
     "ORDER BY (a.handle_key=lower($1)) DESC,a.handle_key LIMIT 4",[query]);
   return {profiles:rows};
+}
+
+export async function searchTripRecommendations(pool:Pick<Pool,"query">,query:string){
+  const {rows}=await pool.query(
+    "WITH public_choices AS ("+checkedPaths+") "+
+    'SELECT list_id AS "collectionId",recommendation_id AS "recommendationId",'+
+    'list_title AS "listTitle",title,category,handle FROM public_choices '+
+    "WHERE strpos(lower(title),lower($3))>0 ORDER BY lower(title)=lower($3) DESC,title,list_title,list_id,recommendation_id LIMIT 20",
+    [[],null,query]);
+  return rows;
 }

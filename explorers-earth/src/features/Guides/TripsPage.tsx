@@ -1,5 +1,6 @@
 import {guideReadableBlocksSchema,type GuidePlanSection} from "../../../../tunes/shared/explorersGuideContract";
 import PlanDetails from "./GuideEditor/PlanDetails";
+import {useGooglePlaceResults} from "./GuideEditor/GooglePlaceResults";
 import {QRCodeSVG} from "qrcode.react";
 import {SharePanel} from "../Phase1/SharePanel";
 import {ParticipationPanel} from "../Participation/ParticipationPanel";
@@ -387,6 +388,32 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
   const [panel,setPanel]=useState<"itinerary"|"stay"|"transport"|"budget"|"tips"|"checklists">("itinerary");
   const [error,setError]=useState(false);
   const [saving,setSaving]=useState(false);
+  const [search,setSearch]=useState("");
+  const [placeSearch,setPlaceSearch]=useState("");
+  const places=useGooglePlaceResults(placeSearch);
+  const [choices,setChoices]=useState<{collectionId:string;recommendationId:string;title:string;listTitle:string;handle:string;category:string}[]>();
+  async function addRecommendation(choice:{collectionId:string;recommendationId:string}){
+    if(saving)return;
+    setSaving(true);
+    setError(false);
+    const path="trips/"+trip.tripId;
+    try{
+      const receipt=await request(path+"/days/"+day.id+"/recommendations",{
+        expectedRevision:trip.tripRevision,expectedPlanRevision:trip.collectionRevision,
+        collectionId:choice.collectionId,recommendationId:choice.recommendationId,
+      });
+      const query=day.displayOrder>0?"?"+new URLSearchParams({afterOrder:String(day.displayOrder-1),
+        tripRevision:String(trip.tripRevision),collectionRevision:String(receipt.collectionRevision)}):"";
+      const updated:TripPlan=await request(path+"/plan"+query);
+      const changed=updated.sections.find(section=>section.id===day.id);
+      if(!changed)throw Error("Trip day changed");
+      onSaved({...trip,collectionRevision:updated.collectionRevision,
+        sections:trip.sections.map(section=>section.id===day.id?changed:section)});
+      setChoices(undefined);
+      setSearch("");
+    }catch{setError(true);}
+    finally{setSaving(false);}
+  }
   async function saveDay(_id:string,blocks:unknown){
     if(saving)return false;
     setSaving(true);
@@ -446,6 +473,45 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
           <label>Time <input name="time" type="time"/></label>
           <button disabled={saving} className="justify-self-start underline">Add itinerary entry</button>
         </form>
+      </>}
+      {panel==="itinerary"&&<>
+        <section aria-label="Find a mapped place">
+          <label>Find a mapped place <input type="search" value={placeSearch} maxLength={120}
+            onChange={event=>setPlaceSearch(event.target.value)}/></label>
+          <ul className="grid gap-2">{places.map(place=><li key={place.placeId} className="flex flex-wrap items-center gap-2">
+            <span>{place.name}{place.formattedAddress&&" · "+place.formattedAddress}</span>
+            <button type="button" disabled={saving} onClick={()=>{
+              const localId=crypto.randomUUID();
+              void saveDay(day.id,{...day.blocks,items:[...day.blocks.items,{kind:"place",localId,timeLabel:null,
+                place:{localId,placeId:place.placeId,name:place.name,formattedAddress:place.formattedAddress,types:place.types,
+                  geometry:place.lat!==null&&place.lng!==null?{location:{lat:place.lat,lng:place.lng}}:null,
+                  tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,
+                  source:"google",verified:true}}]}).then(saved=>{if(saved)setPlaceSearch("");});
+            }}>Add mapped place</button>
+          </li>)}</ul>
+        </section>
+        <form className="flex flex-wrap gap-3" onSubmit={async event=>{
+          event.preventDefault();
+          if(saving)return;
+          setSaving(true);
+          setError(false);
+          setChoices(undefined);
+          try{
+            const result=await request("trips/"+trip.tripId+"/recommendations?"+new URLSearchParams({query:search.trim()}));
+            setChoices(result.items);
+          }catch{setError(true);}
+          finally{setSaving(false);}
+        }}>
+          <label>Find a public recommendation <input type="search" value={search} minLength={2} maxLength={120} required
+            onChange={event=>{setSearch(event.target.value);setChoices(undefined);}}/></label>
+          <button type="submit" disabled={saving}>Search recommendations</button>
+        </form>
+        {choices?.length===0&&<p role="status">No matching recommendations.</p>}
+        {!!choices?.length&&<ul className="grid gap-2">{choices.map(choice=><li key={choice.collectionId+":"+choice.recommendationId}
+          className="flex flex-wrap items-center gap-2">
+          <span>{choice.title} <span className="text-dashboard-muted">· {choice.listTitle} by @{choice.handle}</span></span>
+          <button type="button" disabled={saving} onClick={()=>void addRecommendation(choice)}>Add to day</button>
+        </li>)}</ul>}
       </>}
       {panel==="checklists"&&(["packingList","preTasks"] as const).map(key=><section key={key}>
         <h4>{key==="packingList"?"Packing list":"Before the Trip"}</h4>

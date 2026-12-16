@@ -43,7 +43,7 @@ export async function resolveViewer(db: Pick<Pool, "query">, userId: string, ses
     viewer: { loginId: userId, publisherId: row.owner ? row.account_id : null, state } };
 }
 
-export async function requireViewer(req: Request, auth: ExplorersAuth, db: Pick<Pool, "query">, allowedQuery?:string|{cursor?:string;limit?:string;after?:string;scope?:string;afterOrder?:string;tripRevision?:string;collectionRevision?:string}): Promise<ViewerActor> {
+export async function requireViewer(req: Request, auth: ExplorersAuth, db: Pick<Pool, "query">, allowedQuery?:string|{cursor?:string;limit?:string;after?:string;scope?:string;query?:string;afterOrder?:string;tripRevision?:string;collectionRevision?:string}): Promise<ViewerActor> {
   const cookieName = (await auth.$context).authCookies.sessionToken.name;
   const cookies = req.headers.cookie?.split(";").filter(part => part.split("=",1)[0].trim() === cookieName);
   if (cookies?.length !== 1 || ["authorization", "x-account-id", "x-user-id"].some(name => req.headers[name] !== undefined))

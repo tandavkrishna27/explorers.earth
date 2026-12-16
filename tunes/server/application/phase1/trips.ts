@@ -79,11 +79,12 @@ export async function configureTripParticipation(pool:Pool,actor:CommandActor,ta
 
 export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,dayId:string,input:{
   expectedRevision:number;expectedPlanRevision:number;title:string;description:string|null;
-}|TripBlocksInput|{expectedRevision:number;expectedPlanRevision:number;change:"add"|"up"|"remove"},requestId:string){
+}|TripBlocksInput|{expectedRevision:number;expectedPlanRevision:number;collectionId:string;recommendationId:string}|{expectedRevision:number;expectedPlanRevision:number;change:"add"|"up"|"remove"},requestId:string){
   const editsBlocks="blocks" in input;
   const changesDays="change" in input;
+  const addsRecommendation="recommendationId" in input;
   return runCommand({
-    pool,actor,requestId,scopeId:tripId,operation:changesDays?"trip.days.change":editsBlocks?"trip.edit.blocks":"trip.edit.day",payload:{...input,dayId},
+    pool,actor,requestId,scopeId:tripId,operation:addsRecommendation?"trip.add.recommendation":changesDays?"trip.days.change":editsBlocks?"trip.edit.blocks":"trip.edit.day",payload:{...input,dayId},
     expectedVersions:{trip:input.expectedRevision,collection:input.expectedPlanRevision},
     async authorize(client){await readTrip(client,actor,tripId);},
     async readResult({client},receipt){
@@ -95,7 +96,10 @@ export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,day
     const args=[actor.sessionId,actor.userId,actionId,tripId,dayId,input.expectedRevision,input.expectedPlanRevision];
     const selectedDay=changesDays&&input.change==="add"?actionId:dayId;
     args[4]=selectedDay;
-    const {rows:[row]}=changesDays
+    const {rows:[row]}=addsRecommendation
+      ?await client.query("SELECT public.phase1_add_trip_recommendation($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",
+        [...args,input.collectionId,input.recommendationId])
+      :changesDays
       ?await client.query("SELECT public.phase1_change_trip_days($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[...args,input.change,guideEmptySectionBlocks])
       :editsBlocks
       ?await client.query("SELECT public.phase1_edit_trip_blocks($1,$2,$3,$4,$5,$6,$7,$8)::float8 AS revision",[...args,input.blocks])
