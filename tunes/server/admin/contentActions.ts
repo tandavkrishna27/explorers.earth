@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { contentCategorySchema, createCollectionSchema } from "../../shared/explorersContract";
+import { categoryKeys, createCollectionSchema } from "../../shared/explorersContract";
 import { seal, type AuthKeys } from "./auth/keys";
 import { readRetainedContentRevision, sealContentRevision, type CollectionRevision, type RecommendationRevision } from "./contentHistory";
 import { adminAuthority, type AdminContext } from "./context";
@@ -13,6 +13,7 @@ const version = z.string().regex(/^[1-9]\d{0,18}$/)
   .refine(value => value.length < 19 || value <= "9223372036854775807");
 const text = z.string().regex(/^[^\u0000\uD800-\uDFFF]*$/u);
 const stamp = z.iso.datetime({offset:true});
+const contentCategorySchema = z.enum(categoryKeys);
 const target = z.strictObject({ accountId:uuid, id:uuid, type:z.enum(["list","guide","recommendation"]) });
 const publication = z.enum(["draft","published"]);
 const rating = z.number().int().min(1).max(10).nullable();
