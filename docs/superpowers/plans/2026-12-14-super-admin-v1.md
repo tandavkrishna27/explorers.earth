@@ -1010,6 +1010,10 @@ npm --prefix explorers-earth run test:unit -- src/admin/H1.test.tsx
 
 ### Task H5. Separate account restrictions and owner recovery (26, 29–30, 32)
 
+**16 December 2026 · Read-only preparation.** Run [the account lifecycle inventory](../../../tunes/deployment/account-lifecycle-inventory.sql) in a read-only transaction on a restored snapshot. Run `npm --prefix tunes run test:admin-db -- server/test/admin/lifecycleInventory.integration.test.ts` for the synthetic cases. The check returns aggregate counts only. It does not stop jobs, migrate records, decide ownership or clear blocks.
+
+Counts can overlap. Review running or failed operations, missing owner evidence, unmatched pending accounts, shared logins, media deletion signals and Music links or retirements before cutover. The retirement ledger does not cover every historical release. A deleted media row can predate the operation. A blocked login may reflect an independent security decision. No count proves that an account can safely be purged. The legacy worker still changes login credentials and email. Keep founder deletion disabled.
+
 **Depends on** H2a’s approved guard, S3 and S5. Land H5 and H6 together for deployment. The independent claim UI can still be under development.
 
 **Files.** Add `tunes/migrations/NNNN_explorers_lifecycle.sql`, `tunes/server/admin/restrictions.ts` and `explorers-earth/src/admin/AccountControls.tsx`. Update `tunes/server/application/accountLifecycle.ts`, `tunes/server/auth/accountRecovery.ts`, H2 guards, `explorers-earth/src/features/Settings/Settings.tsx` and `explorers-earth/src/pages/ReactivateAccount.tsx`.
