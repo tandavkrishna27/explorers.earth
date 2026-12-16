@@ -311,3 +311,102 @@ test("[X23] recheck a hosted date filled during Google sign-in",async({session,a
   expect(await timeline(page.request)).toEqual([]);
   expect(await timeline(other.request)).toEqual([expect.objectContaining({targetId:lessonTargetId,status:"confirmed"})]);
 });
+
+
+test("[X22] retry a cancelled sign-in and explicitly request the same hosted date",async({session,accounts})=>{
+  const {lessonTargetId,requestTargetId}=accounts;
+  if(!lessonTargetId||!requestTargetId)throw Error("Missing hosted dates");
+  const owner=await session("owner");
+  const visitor=await session("guest");
+  const page=await visitor.newPage();
+  const {date,instant}=await openHostedDate(page,"Sunset surf request",requestTargetId);
+  const trigger=date.getByRole("button",{name:"Request to join",exact:true});
+  const destination=page.url();
+
+  await signIn(page,trigger,accounts.callbackCode,"/login?error=oauth_failed",true);
+  expect((await page.request.get(base+"/viewer")).status()).toBe(401);
+  expect(await roster(owner.request,requestTargetId)).toEqual([]);
+  await page.goto(destination);
+  await signIn(page,trigger,accounts.callbackCode,destination);
+
+  const confirm=date.getByRole("button",{name:"Confirm request to join",exact:true});
+  await expect(confirm).toBeVisible();
+  await expect(date.locator("time").first()).toHaveAttribute("datetime",instant);
+  expect(await roster(owner.request,requestTargetId)).toEqual([]);
+  expect(await timeline(page.request)).toEqual([]);
+  await confirm.click();
+  await expect(date.getByText("Your request is pending.")).toBeVisible();
+  expect(await roster(owner.request,requestTargetId)).toEqual([expect.objectContaining({status:"requested"})]);
+  expect(await roster(owner.request,lessonTargetId)).toEqual([]);
+  expect(await timeline(page.request)).toEqual([expect.objectContaining({
+    targetId:requestTargetId,status:"requested",startsAt:new Date(instant).toISOString(),
+  })]);
+});
+
+
+test("[X23] review a rescheduled hosted date before confirming after sign-in",async({session,accounts})=>{
+  const {lessonTargetId,secondLessonTargetId}=accounts;
+  if(!lessonTargetId||!secondLessonTargetId)throw Error("Missing hosted dates");
+  const owner=await session("owner");
+  const visitor=await session("guest");
+  const page=await visitor.newPage();
+  const {date,instant}=await openHostedDate(page,"Sunrise surf lesson",lessonTargetId);
+  const original=await owner.request.get(base+"/public/hosted/"+lessonTargetId);
+  expect(original.ok()).toBe(true);
+  const {scheduleRevision}=await original.json();
+  const path="/targets/"+lessonTargetId;
+  const at=(time:string)=>({date:"2035-01-12",time,zone:"Asia/Makassar"});
+  const change={action:"move",schedule:{expectedRevision:scheduleRevision,start:at("07:00"),end:at("11:00")}};
+  await signIn(page,date.getByRole("button",{name:"Join free",exact:true}),accounts.callbackCode,page.url(),false,async()=>{
+    const preview=await command(owner.request,"post",path+"/change-preview",{change});
+    expect(preview.ok(),await preview.text()).toBe(true);
+    const {token}=await preview.json();
+    const applied=await command(owner.request,"post",path+"/change",{change,token});
+    expect(applied.ok(),await applied.text()).toBe(true);
+  });
+  await expect(date.getByText("The schedule changed. Review the new time before continuing.")).toBeVisible();
+  const time=date.locator("time").first();
+  const updated=await time.getAttribute("datetime");
+  expect(updated).not.toBe(instant);
+  expect(new Date(updated!).toISOString()).toBe("2035-01-11T23:00:00.000Z");
+  const confirm=date.getByRole("button",{name:"Confirm join",exact:true});
+  await expect(confirm).toHaveCount(0);
+  expect(await timeline(page.request)).toEqual([]);
+  expect(await roster(owner.request,lessonTargetId)).toEqual([]);
+
+  await date.getByRole("button",{name:"Join free",exact:true}).click();
+  await confirm.click();
+  await expect(date.getByText("You’re going.")).toBeVisible();
+  expect(await timeline(page.request)).toEqual([expect.objectContaining({
+    targetId:lessonTargetId,status:"confirmed",startsAt:new Date(updated!).toISOString(),
+  })]);
+  expect(await roster(owner.request,secondLessonTargetId)).toEqual([]);
+});
+
+
+test("[X23] withhold hosted dates when the organizer hides their profile during sign-in",async({session,accounts})=>{
+  const {lessonTargetId,secondLessonTargetId}=accounts;
+  if(!lessonTargetId||!secondLessonTargetId)throw Error("Missing hosted dates");
+  const owner=await session("owner");
+  const visitor=await session("guest");
+  const page=await visitor.newPage();
+  const {date}=await openHostedDate(page,"Sunrise surf lesson",lessonTargetId);
+  const current=await owner.request.get(base+"/me");
+  expect(current.ok()).toBe(true);
+  const {account}=await current.json();
+  await signIn(page,date.getByRole("button",{name:"Join free",exact:true}),accounts.callbackCode,page.url(),false,async()=>{
+    const hidden=await owner.request.patch(base+"/account",{
+      headers:{Origin:origin,"X-Expected-Profile":account.id},
+      data:{expectedRevision:account.revision,publicProfile:false},
+    });
+    expect(hidden.ok(),await hidden.text()).toBe(true);
+  });
+  await expect(date.getByRole("alert")).toContainText("This date is unavailable.");
+  await expect(date.getByRole("button",{name:/Join free|Confirm join/})).toHaveCount(0);
+  expect(await timeline(page.request)).toEqual([]);
+  expect((await page.request.get(base+"/public/hosted/"+lessonTargetId)).status()).toBe(404);
+  await date.getByRole("button",{name:"Back to recommendation"}).click();
+  await expect(page.getByRole("region",{name:"Hosted dates"})).toHaveCount(0);
+  expect((await page.request.get(base+"/public/hosted/"+secondLessonTargetId)).status()).toBe(404);
+  expect(await roster(owner.request,secondLessonTargetId)).toEqual([]);
+});

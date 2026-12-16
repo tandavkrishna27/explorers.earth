@@ -253,12 +253,13 @@ export default function ExplorePage(){
   const areaSupported=state.categories.length===0||state.categories.some(category=>category==="places"||category==="experiences");
   if(listViewport&&areaSupported)pageParams.set("listViewport",listViewport);
   const searchKey=pageParams.toString();
-  const latestSearch=useRef(searchKey);
-  latestSearch.current=searchKey;
+  const paginationGeneration=useRef(0);
   const [retry,setRetry]=useState(0);
   const [status,setStatus]=useState<"loading"|"ready"|"error">("loading");
   useEffect(()=>{
     let current=true;
+    paginationGeneration.current++;
+    setLoadingMore(false);
     setStatus("loading");
     setItems([]);
     setNextCursor(null);
@@ -277,21 +278,22 @@ export default function ExplorePage(){
     if(!nextCursor||loadingMore)return;
     const query=new URLSearchParams(searchKey);
     query.set("cursor",nextCursor);
+    const generation=paginationGeneration.current;
     setLoadingMore(true);
     setMoreError("");
     try{
       const result=await request("public/explore?"+query);
-      if(latestSearch.current!==searchKey)return;
+      if(paginationGeneration.current!==generation)return;
       setItems(current=>[...current,...result.list.items]);
       setNextCursor(result.list.nextCursor);
     }catch(error){
-      if(latestSearch.current!==searchKey)return;
+      if(paginationGeneration.current!==generation)return;
       if((error as {status?:number}).status===409){
         setNextCursor(null);
         setItems([]);
         setMoreError("Recommendations changed. Reload the results to continue.");
       }else setMoreError("Couldn’t load more results. Try again.");
-    }finally{setLoadingMore(false);}
+    }finally{if(paginationGeneration.current===generation)setLoadingMore(false);}
   }
   useEffect(()=>{
     let current=true;

@@ -161,7 +161,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const hosting=['E03','E04','E05','E06','E07','T06','T09','X16','X22','X23'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
     const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
-    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X12","X16","X18","X19","X20","X22","X23","X25","X26","X27","D01","D03"].includes(entry.id);
+    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X12","X14","X16","X18","X19","X20","X22","X23","X25","X26","X27","D01","D03"].includes(entry.id);
     const saved=["R06","R07","R08","G03","G07","X01","X18","X22","T05"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const accessRehearsal=subjects||['T01','T03','T04','T06','T07','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
@@ -227,22 +227,25 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         }
       }
     }
-    if(entry.id==="X12"){
+    if(["X12","X14"].includes(entry.id)){
       const {rows:[list]}=await db.query(
         "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
         "VALUES($1,'books','Weekend reads','weekend-reads','public','published',1) RETURNING id",[owner.accountId]);
       await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
         "WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[list.id]);
-      const titles=["The Hobbit","The Secret Book","Dune","The Fellowship of the Ring"];
+      const paged=entry.id==="X14";
+      const titles=paged
+        ?["Coastal field notes",...Array.from({length:30},(_,index)=>"Trail reading "+String(index+1).padStart(2,"0"))]
+        :["The Hobbit","The Secret Book","Dune","The Fellowship of the Ring"];
       for(const [index,title] of titles.entries()){
         const {rows:[entity]}=await db.query(
           "INSERT INTO entities(kind,title,origin) VALUES('book',$1,'manual') RETURNING id",[title]);
         const {rows:[recommendation]}=await db.query(
           "INSERT INTO recommendations(account_id,category,entity_id,publication_state) VALUES($1,'books',$2,$3) RETURNING id",
-          [owner.accountId,entity.id,index===1?"draft":"published"]);
+          [owner.accountId,entity.id,!paged&&index===1?"draft":"published"]);
         await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
           "VALUES($1,$2,$3,'books',$4)",[list.id,recommendation.id,owner.accountId,index]);
-        if(index===1) continue;
+        if(!paged&&index===1) continue;
         const {rows:[target]}=await db.query("SELECT id FROM content_targets WHERE entity_id=$1",[entity.id]);
         await db.query("INSERT INTO recommendation_subjects(recommendation_id,entity_id,target_id) VALUES($1,$2,$3) "+
           "ON CONFLICT (recommendation_id) DO NOTHING",[recommendation.id,entity.id,target.id]);

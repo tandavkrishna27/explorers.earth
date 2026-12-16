@@ -279,6 +279,7 @@ jobs:
         run: |
           npm --prefix tunes run test:phase1:e2e -- --case X11
           npm --prefix tunes run test:phase1:e2e -- --case X12
+          npm --prefix tunes run test:phase1:e2e -- --case X14
           npm --prefix tunes run test:phase1:e2e -- --case X16
           npm --prefix tunes run test:phase1:e2e -- --case X18
           npm --prefix tunes run test:phase1:e2e -- --case X19

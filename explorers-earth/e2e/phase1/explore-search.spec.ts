@@ -153,3 +153,63 @@ test("[X12] restore the Books list and author filter after viewing a book",async
   await expect(page.getByText("Alex’s reading note",{exact:true})).toBeVisible();
   await expect(author).toBeVisible();
 });
+
+
+test("[X14] return to a later result and discard an abandoned continuation",async({session})=>{
+  const visitor=await session("guest");
+  const page=await visitor.newPage();
+  await page.goto("/explore");
+  const search=page.getByRole("searchbox",{name:"Search recommendations"});
+  const results=page.getByRole("region",{name:"Explore results"});
+  const cards=results.getByRole("heading").filter({has:page.getByRole("button",{name:/^Trail reading /})});
+  const more=results.getByRole("button",{name:"Load more results",exact:true});
+  const find=async(term:string)=>{
+    await search.fill(term);
+    await search.press("Enter");
+  };
+  await page.getByRole("button",{name:"books",exact:true}).click();
+  await find("Trail reading");
+  await expect(cards).toHaveCount(24);
+  await more.click();
+  await expect(cards).toHaveCount(30);
+  const titles=await cards.allTextContents();
+  expect(new Set(titles).size).toBe(30);
+
+  const late=results.getByRole("button",{name:titles[27],exact:true});
+  await late.click();
+  await expect(results.getByRole("heading",{name:titles[27],exact:true})).toBeFocused();
+  await results.getByRole("button",{name:"Back to results"}).click();
+  await expect(late).toBeFocused();
+  expect(await cards.allTextContents()).toEqual(titles);
+
+  const isContinuation=(url:URL)=>url.pathname===base+"/public/explore"&&url.searchParams.has("cursor");
+  await find("Coastal field notes");
+  await expect(results.getByRole("button",{name:"Coastal field notes",exact:true})).toBeVisible();
+  await find("Trail reading");
+  await expect(cards).toHaveCount(24);
+  let unblock=()=>{};
+  let fetched=()=>{};
+  const blocked=new Promise<void>(resolve=>{unblock=resolve;});
+  const requested=new Promise<void>(resolve=>{fetched=resolve;});
+  await page.route(isContinuation,async route=>{
+    const response=await route.fetch();
+    fetched();
+    await blocked;
+    await route.fulfill({response});
+  },{times:1});
+  try{
+    await more.click();
+    await requested;
+    await find("Coastal field notes");
+    await expect(results.getByRole("button",{name:"Coastal field notes",exact:true})).toBeVisible();
+    await find("Trail reading");
+    await expect(cards).toHaveCount(24);
+    await expect(more).toBeEnabled();
+    const consumed=page.waitForResponse(response=>isContinuation(new URL(response.url())));
+    unblock();
+    await (await consumed).finished();
+    await more.click();
+    await expect(cards).toHaveCount(30);
+    expect(await cards.allTextContents()).toEqual(titles);
+  }finally{unblock();}
+});
