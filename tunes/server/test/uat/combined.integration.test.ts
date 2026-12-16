@@ -21,7 +21,7 @@ const built = existsSync(resolve("../explorers-earth/dist/super-admin/index.html
 
 describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic accounts", () => {
   const state = workspaceDatabase();
-  it(manual ? "opens the combined founder walkthrough" : "runs all eight checks with the same founder, support threads and account records", async () => {
+  it(manual ? "opens the combined founder walkthrough" : "rehearses available journeys and retains all twelve pending founder results", async () => {
     const fixture = state();
     await seedPilotData(fixture.db,fixture.fixture);
     const {rows:[winter]} = await fixture.db.query(
@@ -49,12 +49,26 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         }
         const {guide,context} = pilot;
         guide.setDefaultTimeout(8000);
-        await guide.getByText("0 of 8 reviewed",{exact:true}).waitFor();
-        expect(await guide.locator("details").count()).toBe(8);
+        const caseIds = ["U01","U02","U03","U04","U05","U06","U07","U08","U09","U10","U11","U12"];
+        expect(new URL(guide.url()).pathname).toBe("/hub/walkthrough");
+        expect(await guide.locator("details .number").allTextContents()).toEqual(caseIds);
+        await guide.getByText("0 of 12 reviewed",{exact:true}).waitFor();
+        expect(await guide.locator("progress").getAttribute("max")).toBe("12");
+        for (const id of ["U01","U02","U03","U05","U06","U08","U09","U10","U11","U12"]) {
+          const summary = guide.getByText(id,{exact:true});
+          const card = guide.locator("details").filter({has:summary});
+          if (await card.getAttribute("open") === null) await summary.click();
+          expect(await card.getByText("Availability: Blocked",{exact:true}).count()).toBe(1);
+          expect(await card.getByRole("status",{name:"Founder result"}).innerText()).toBe("Pending");
+          expect(await card.locator('option[value="Passed"]').evaluate((option:HTMLOptionElement) => option.disabled),id).toBe(true);
+          await summary.click();
+        }
+        expect(await guide.getByLabel("U04 result").locator('option[value="Passed"]')
+          .evaluate((option:HTMLOptionElement) => option.disabled)).toBe(false);
         expect(await guide.locator("body").innerText()).not.toContain("Inbox unavailable");
         await guide.getByText("U06",{exact:true}).click();
         await guide.getByLabel("U06 result").selectOption("Blocked");
-        await guide.getByText("1 of 8 reviewed",{exact:true}).waitFor();
+        await guide.getByText("1 of 12 reviewed",{exact:true}).waitFor();
         await guide.getByLabel("U06 result").selectOption("Pending");
         await guide.getByText("U07",{exact:true}).click();
         await guide.getByLabel("U07 observations").fill("Synthetic rehearsal only");
@@ -125,10 +139,15 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         const download=guide.waitForEvent("download");
         await guide.getByRole("button",{name:"Download notes"}).click();
         const notes=readFileSync(await (await download).path(),"utf8");
-        expect(notes.match(/^U0[1-8] · .* · Pending$/gm)).toHaveLength(8);
+        const pendingChecks = [...notes.matchAll(/^(U\d{2}) · .* · Pending$/gm)].map(match => match[1]);
+        expect(pendingChecks).toEqual(caseIds);
+        expect(notes).toMatch(/U09 · .* · Pending\nAvailability: Blocked/);
         expect(notes).toContain("Synthetic rehearsal only");
         expect(notes).toContain("Release approval is pending");
-        expect(notes).not.toContain("Winter reading shortlist");
+        for (const value of ["Winter reading shortlist","river-club@example.invalid","guest@example.invalid",
+          support.primary.body,support.guest.body,support.guest.email,"__Host-ee_pilot","X-Admin-Session","test-only"]) {
+          expect(notes).not.toContain(value);
+        }
         expect(errors).toEqual([]);
         expect(pilot.externalRequests()).toBe(0);
       } finally { await pilot.close(); }

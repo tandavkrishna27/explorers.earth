@@ -223,6 +223,37 @@ describe.sequential("R1-R4 and S4 audited read projections through a real reader
     }
   });
 
+  it("keeps every real category navigable without exposing its private draft", async () => {
+    const owner = randomUUID();
+    const categories = ["places","guides","movies","books","games","apps","products","people"] as const;
+    await db.query(`INSERT INTO public.creator_accounts(id,handle,display_name,account_type,onboarding_status,public_profile)
+      VALUES($1,'eight-categories','Eight categories','Creator','complete',true)`,[owner]);
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[owner]);
+    const fixtures = [];
+    for (const [position,category] of categories.entries()) {
+      const visible = randomUUID(), hidden = randomUUID();
+      const type = category==="guides" ? "guide" : "list";
+      await db.query(`INSERT INTO public.account_category_settings(account_id,category,is_public,display_order)
+        VALUES($1,$2,true,$3)`,[owner,category,position]);
+      await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,publication_state)
+        VALUES($1,$3,$4,'Visible '||$4,$4||'-public',0,'public','published'),
+          ($2,$3,$4,'Confidential '||$4,$4||'-private',1,'private','draft')`,[visible,hidden,owner,category]);
+      if (type==="guide") await db.query(`INSERT INTO public.guide_collection_details(collection_id,account_id)
+        VALUES($1,$3),($2,$3)`,[visible,hidden,owner]);
+      fixtures.push({category,type,visible,hidden} as const);
+    }
+    const profile = await readRecord(context(),"account",owner);
+    expect(profile.categoryCounts).toEqual(Object.fromEntries(categories.map(category=>[category,1])));
+    for (const {category,type,visible,hidden} of fixtures) {
+      const page = await readContent(context(),{accountId:owner,category,type,sort:"title",direction:"asc"});
+      expect(page.items.map(item=>item.id),category).toEqual([visible]);
+      const detail = await readDetail(context(),{accountId:owner,type,id:visible,version:page.items[0].version});
+      expect(detail).toMatchObject({id:visible,category,type,guestVisible:true});
+      await expect(readDetail(context(),{accountId:owner,type,id:hidden,version:"1"}))
+        .rejects.toMatchObject({status:404});
+    }
+  });
+
   it("binds stable paging across equal dates to the query, sort and direction", async () => {
     await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,publication_state,updated_at)
       SELECT gen_random_uuid(),$1,'books','Equal date ' || n,'equal-date-' || n,10+n,'public','published','2026-12-13T00:00:00Z'

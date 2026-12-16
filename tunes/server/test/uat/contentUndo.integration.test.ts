@@ -5,32 +5,47 @@ import { describe, expect, it } from "vitest";
 import { workspaceDatabase } from "../admin/workspaceDatabase";
 import { launchPilot } from "./pilotHost";
 import { adminApi } from "../../admin/auth/attempts";
+import { guideEmptySectionBlocks } from "../../../shared/explorersGuideContract";
 
 const built = existsSync(resolve("../explorers-earth/dist/super-admin/index.html"));
 
 describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
   const state = workspaceDatabase();
-  it("edits, archives and undoes while refusing newer versions and reused URLs", async () => {
+  it.each(["list","guide"] as const)("edits, archives and undoes a %s while refusing stale or unsafe restores", async type => {
     const fixture=state();
     const {db}=fixture;
     const account=fixture.fixture.linked;
-    const list=randomUUID(),media=randomUUID();
+    const item=randomUUID(),media=randomUUID(),linkedList=randomUUID();
+    const category=type==="guide"?"guides":"books";
+    const slug="undo-test-"+type;
     await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[account]);
-    await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,'books',true,0)",[account]);
+    await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,$2,true,0)",[account,category]);
     await db.query(`INSERT INTO public.collections(id,account_id,category,title,description,slug,display_order,visibility,publication_state)
-      VALUES($1,$2,'books','Original title','Original description','undo-test-list',0,'public','published')`,[list,account]);
+      VALUES($1,$2,$3,'Original title','Original description',$4,0,'public','published')`,[item,account,category,slug]);
+    if(type==="guide") {
+      await db.query(`INSERT INTO public.guide_collection_details(collection_id,account_id,guide_type,tips_notes)
+        VALUES($1,$2,'itinerary',$3::jsonb)`,[item,account,{text:'Retained guide tips'}]);
+      await db.query(`INSERT INTO public.guide_sections(collection_id,account_id,display_order,block_version,title,blocks)
+        VALUES($1,$2,0,$3,'Original itinerary stop',$4::jsonb)`,
+        [item,account,guideEmptySectionBlocks.version,guideEmptySectionBlocks]);
+      await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order)
+        VALUES($1,$2,'books','Guide companion','guide-companion',0)`,[linkedList,account]);
+      await db.query(`INSERT INTO public.collection_list_links
+        (account_id,host_collection_id,host_category,linked_collection_id,linked_category,display_order)
+        VALUES($1,$2,'guides',$3,'books',0)`,[account,item,linkedList]);
+    }
     await db.query(`INSERT INTO public.media_assets(id,account_id,purpose,status,mime_type,byte_size,ready_at,content_sha256)
       VALUES($1,$2,'collection','ready','image/png',10,now(),sha256('undo fixture'))`,[media,account]);
     await db.query(`INSERT INTO public.media_objects(media_id,variant,storage_environment,object_key,mime_type,byte_size,content_sha256)
       VALUES($1,'original','local','local/'||$1::uuid::text,'image/png',10,sha256('undo fixture'))`,[media]);
-    await db.query("INSERT INTO public.collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)",[list,account,media]);
+    await db.query("INSERT INTO public.collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)",[item,account,media]);
     const pilot=await launchPilot(fixture,false,true,undefined,false,false,true);
     try {
       const opened=pilot.context.waitForEvent("page");
       await pilot.guide.getByRole("link",{name:"Open dashboard",exact:true}).click();
       const page=await opened;
       page.setDefaultTimeout(8000);
-      const itemUrl=pilot.origin+"/super-admin/accounts/"+account+"/content/list/"+list;
+      const itemUrl=pilot.origin+"/super-admin/accounts/"+account+"/content/"+type+"/"+item;
       await page.goto(itemUrl);
       await page.getByRole("button",{name:"Continue with Google",exact:true}).click();
       await page.getByRole("button",{name:"Test founder",exact:true}).click();
@@ -40,7 +55,7 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
       const button=(name:string)=>controls.getByRole("button",{name,exact:true});
       const row=async()=> (await db.query<{
         title:string; description:string; archived_at:Date|null; visibility:string; publication_state:string;
-      }>("SELECT title,description,archived_at,visibility,publication_state FROM public.collections WHERE id=$1",[list])).rows[0];
+      }>("SELECT title,description,archived_at,visibility,publication_state FROM public.collections WHERE id=$1",[item])).rows[0];
       async function prepare(name:string,title?:string,description?:string) {
         await button(name).click();
         if (title!==undefined) await controls.getByLabel("Title",{exact:true}).fill(title);
@@ -56,7 +71,7 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
         return http;
       }
 
-      await prepare("Edit list","Revised title","Revised description");
+      await prepare("Edit "+type,"Revised title","Revised description");
       const first=await apply(200);
       await controls.getByText("Content updated.",{exact:true}).waitFor();
       expect(await row()).toMatchObject({title:"Revised title",description:"Revised description"});
@@ -72,21 +87,21 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
       }});
       expect(replay.status).toBe(200);
       expect(replay.body).toEqual(await first.json());
-      expect((await db.query("SELECT count(*)::int AS total FROM ops.content_revisions WHERE target_id=$1",[list])).rows[0].total).toBe(1);
+      expect((await db.query("SELECT count(*)::int AS total FROM ops.content_revisions WHERE target_id=$1",[item])).rows[0].total).toBe(1);
 
       await prepare("Undo last change");
       await apply(200);
       await controls.getByText("Change undone.",{exact:true}).waitFor();
       expect(await row()).toMatchObject({title:"Original title",description:"Original description",archived_at:null});
 
-      await prepare("Edit list","Should stay pending");
-      await db.query("UPDATE public.collections SET title='Creator updated',revision=revision+1 WHERE id=$1",[list]);
+      await prepare("Edit "+type,"Should stay pending");
+      await db.query("UPDATE public.collections SET title='Creator updated',revision=revision+1 WHERE id=$1",[item]);
       await apply(409);
       await controls.getByRole("alert").waitFor();
       expect(await row()).toMatchObject({title:"Creator updated",archived_at:null});
       await button("Load current version").click();
 
-      await prepare("Archive list");
+      await prepare("Archive "+type);
       await apply(200);
       await controls.getByText("Content archived.",{exact:true}).waitFor();
       expect((await row()).archived_at).not.toBeNull();
@@ -99,7 +114,7 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
       await prepare("Undo last change");
       const blocker=randomUUID();
       await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order)
-        VALUES($1,$2,'books','Reused URL','undo-test-list',1)`,[blocker,account]);
+        VALUES($1,$2,$3,'Reused URL',$4,1)`,[blocker,account,category,slug]);
       await apply(409);
       await controls.getByRole("alert").waitFor();
       expect((await row()).archived_at).not.toBeNull();
@@ -114,6 +129,22 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
       await apply(200);
       await controls.getByText("Change undone.",{exact:true}).waitFor();
       expect(await row()).toMatchObject({title:"Creator updated",archived_at:null,visibility:"public",publication_state:"published"});
+      if(type==="guide") {
+        expect((await db.query("SELECT guide_type,tips_notes FROM public.guide_collection_details WHERE collection_id=$1",
+          [item])).rows).toEqual([{guide_type:"itinerary",tips_notes:{text:"Retained guide tips"}}]);
+        expect((await db.query("SELECT title FROM public.guide_sections WHERE collection_id=$1",[item])).rows)
+          .toEqual([{title:"Original itinerary stop"}]);
+        expect((await db.query("SELECT linked_collection_id FROM public.collection_list_links WHERE host_collection_id=$1",[item])).rows)
+          .toEqual([{linked_collection_id:linkedList}]);
+        await prepare("Archive guide");
+        await apply(200);
+        await prepare("Undo last change");
+        await db.query("UPDATE public.collections SET title='Companion edited',revision=revision+1 WHERE id=$1",[linkedList]);
+        await apply(409);
+        expect((await row()).archived_at).not.toBeNull();
+        expect((await db.query("SELECT title FROM public.collections WHERE id=$1",[linkedList])).rows)
+          .toEqual([{title:"Companion edited"}]);
+      }
       expect(pilot.externalRequests()).toBe(0);
     } finally {
       await pilot.close();

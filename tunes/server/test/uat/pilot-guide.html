@@ -161,34 +161,83 @@ const checks = [
 if (document.body.dataset.combined === 'yes') {
   document.querySelector('#title').textContent = 'Combined Super Admin walkthrough';
   document.querySelector('#scope').textContent = 'All data and Google sign-in are simulated. Inbox and profile changes affect this temporary workspace only. QR codes stay local. Login transfers, claims, deletion and live outreach are off.';
+  checks[0].blocked = 'The local host simulates founder sign-in. Ordinary creator sign-in needs a separate candidate session.';
+  checks[0].steps.push('Confirm ordinary creator sign-in in a separate session. Record that result or the access check that remains blocked.');
+  checks[1].blocked = 'The local guide provides due restriction review. Confirm the named late job and pending deletion grace case on the integrated candidate.';
+  checks[1].steps[0] = 'Start on Today and open Operations. Identify the late job and unknown service, then return to Today and find the pending grace case.';
+  checks[1].steps[2] = 'Use the full-height navigation rail. Collapse it, resize the window and return. Check the tooltip with keyboard focus and touch.';
   checks[1].steps[3] = 'Open Inbox and find both new requests. Today should show two investigations before you begin the support check.';
+  checks[2].steps.push('Copy Alex’s user ID and compare it with the login record. Review previous access separately from current management, then compare zero, one and two managed accounts.');
+  checks[2].blocked = 'The pilot does not provide the full login access and former-management review.';
+  checks[3].steps.push('After ending inspection, try Back and search. Verify that the draft title, search snippets and media stay hidden.');
+  checks[4].steps.push('Reconcile daily growth and QR counts with the fixture, drill into Books and return. At phone width, compare the country map and table, including unknown and withheld groups.');
+  checks[4].blocked = 'The pilot covers legacy traffic totals and geography. The full growth, Books drill-down and withheld-group comparison is pending.';
   checks.push({
     title: 'Support and follow-ups',
     steps: [
-      'Open Missing reading list. Check the complaint, open Alex Rivera and River Club, then use Back to message to return to the same thread.',
+      'Open Missing reading list. Check the complaint, open its linked user and account, then use Back to message to return to the same thread.',
       'Start review, save a private note and preview a reply. Confirm the recipient before sending. In Guest reading list report, check that a direct reply is unavailable.',
-      'Choose Waiting on the complaint. Schedule a follow-up a few minutes ahead in UTC. Check Follow-ups and return to Today after the deadline. Resolve the ticket and reopen it.'
+      'Schedule a follow-up, then check Today and resolve and reopen the ticket. In a candidate with requester chat, verify two tickets in one chat, then resolve one, close chat and try a general message and a targeted follow-up.',
+      'On the integrated candidate, reconnect as the requester and verify audited edits are visible while private notes remain absent. Repeat guest access in an isolated context.'
     ],
-    expected: 'The note is private. Replies stay with the signed-in requester. Guest contact details stay separate. This check starts with two submitted requests and covers the founder side of support.',
+    expected: 'A ticket can resolve independently of the chat. Replies and corrections are scoped to the requester, private notes stay on the founder side and guest access stays separate.',
+    blocked: 'The pilot has synthetic tickets and founder replies. It lacks the full requester chat, edit and reconnect flow.',
     links: [['Inbox', 'inbox'], ['Today', '']]
   }, {
     title: 'Profile changes',
     steps: [
-      'Open River Club and choose Review profile. A recent username change prevents another rename. Check that the linked login stays unchanged.',
-      'Open Mira Reads. Edit the profile, choose a reason, preview the result and cancel. Repeat and enter the current username to apply the change.',
-      'Try internal verification, then change account type. Compare Personal, Creator and Business. Review any verification change. Try a username change last, then review Audit.'
+      'Open River Club and choose Review profile. A recent username change prevents another rename. Check that the linked login stays the same.',
+      'Open Mira Reads. Edit the profile, choose a reason, preview and cancel. Repeat with the current username to apply. Preview the same edit in two tabs, apply it in one and verify that the old confirmation in the other is rejected.',
+      'Verify the account, change its type and review the resulting verification status. Change the username last. Refresh and compare the manager, URL, audit history and links.'
     ],
-    expected: 'Only reviewed test changes take effect. Incorrect confirmation does not apply a change. If verification expires, sign in again. Keep ownership changes and untested cases marked as pending or blocked.',
+    expected: 'Only reviewed changes take effect. An incorrect or stale confirmation cannot apply a change. The linked manager remains the same.',
     links: [['Accounts', 'accounts'], ['Audit', 'audit']]
   }, {
     title: 'Seeding and account controls',
     steps: [
-      'Open Seeding and select Ana Travels. Review the seven lists, the guide and the synthetic source details. No need to visit external sites.',
-      'Approve the example using ana-travels. Choose Publish in test and confirm again. Select View test publication, then Open visitor view. Try claim help or a correction with a fictional email and check Inbox.',
-      'Return to Seeding and withdraw the publication. Reload the visitor page and check that it is unavailable. In River Club, open Account and compare the read-only suspension, deactivation and deletion previews.'
+      'Open Seeding and select Ana Travels. Review the seven lists and the guide. Compare revisions when available, then check pause and resume in Seeding settings.',
+      'Approve the example using ana-travels and confirm Publish in test separately. Open the visitor view, compare the QR destination when available and submit claim help or a correction using fictional details. Check Inbox.',
+      'Withdraw the publication and reload the visitor page. On a candidate with durable account mapping, rehearse the claimed freeze and follow Manage account in both directions.'
     ],
-    expected: 'All changes stay in this temporary workspace. A support request gives no access. The account preview sends no command and starts no deletion timer.',
+    expected: 'Withdrawal makes the test publication unavailable. Support intake grants no access. A claimed profile freezes the seed and keeps the correct account link.',
+    blocked: 'The pilot supports test publication and withdrawal. Full revision comparison, claimed freeze and durable account navigation still need candidate evidence.',
     links: [['Seeding', 'seeding'], ['Accounts', 'accounts'], ['Inbox', 'inbox']]
+  }, {
+    title: 'Content changes and undo',
+    steps: [
+      'On a qualified synthetic candidate, create, publish, unpublish, edit, archive and restore a shared recommendation. Compare visibility, pins and display order for the owner and an isolated guest.',
+      'Repeat for a guide and a list. Verify that a newer creator edit, a reused URL or missing media blocks conflicting undo.'
+    ],
+    expected: 'A valid undo restores the prior graph and visibility. Conflicts leave the newer records and the original action history intact.',
+    blocked: 'Separate automated tests cover selected list and guide actions. Content commands are disabled in this founder walkthrough.',
+    links: [['Content', 'content'], ['Audit', 'audit']]
+  }, {
+    title: 'Access conflicts and lifecycle',
+    steps: [
+      'From River Club, open Account and review the read-only previews. On a qualified synthetic candidate, preview a conflicting login or ownership change and cancel it.',
+      'With synthetic workers, attempt deletion of an active account, exercise cancellation at the deadline and confirm the person can still use their login.'
+    ],
+    expected: 'The conflicting change and active-account deletion are denied. Cancellation before durable worker claim preserves the login and leaves the account deactivated.',
+    blocked: 'The walkthrough has read-only previews. Ownership changes, deletion scheduling and the worker race are unavailable.',
+    links: [['Accounts', 'accounts'], ['Users', 'users']]
+  }, {
+    title: 'Audit, settings and seed suggestions',
+    steps: [
+      'Open Audit and follow an event to its exact target. Check the unavailable-target state when a record is absent.',
+      'Review Settings for client scope and revocation. Check the two-account Instagram and three-account place, app and product thresholds, separate branches and replay of seed suggestions.'
+    ],
+    expected: 'Exact audit links resolve or show unavailable. Revocation stops the client, branch evidence stays separate and replay creates no duplicate seed.',
+    blocked: 'Audit and seed settings can be inspected here. The walkthrough lacks the full client and suggestion replay evidence.',
+    links: [['Audit', 'audit'], ['Settings', 'settings'], ['Seeding', 'seeding']]
+  }, {
+    title: 'Outage, restore and rollback',
+    steps: [
+      'In the isolated release rehearsal, stop sockets and reports independently while exercising public reads, ordinary signup and creator saves.',
+      'Restore into quarantine and check pre-restore sessions are rejected. Exercise staged rollback, then verify public and creator flows again.'
+    ],
+    expected: 'Public and creator flows remain available during the independent outages. A restore fences earlier sessions and rollback preserves data and the reserved admin route.',
+    blocked: 'The walkthrough does not control deployed services or restore and rollback. Attach the separately qualified release evidence.',
+    links: [['Operations', 'operations'], ['Today', '']]
   });
 }
 document.querySelector('progress').max = checks.length;
@@ -200,21 +249,22 @@ function recount() {
   document.querySelector('#count').textContent = done + ' of ' + checks.length + ' reviewed';
 }
 for (const [index, check] of checks.entries()) {
-  const id = 'U0' + (index + 1);
+  const id = 'U' + String(index + 1).padStart(2, '0');
   const card = document.createElement('details');
   card.open = !index;
   // Only static walkthrough copy is inserted as HTML. Notes never enter the DOM as markup.
   card.innerHTML = `
-    <summary><span class="number">${id}</span>${check.title}<span class="status">Pending</span></summary>
+    <summary><span class="number">${id}</span>${check.title}<span class="status" role="status" aria-label="Founder result">Pending</span></summary>
     <div class="body">
       <ol>${check.steps.map(step => '<li>' + step + '</li>').join('')}</ol>
       <p class="expected"><strong>Expected</strong><br>${check.expected}</p>
+      ${check.blocked ? `<p id="${id}-availability"><strong>Availability: Blocked</strong><br>${check.blocked}</p>` : ''}
       <div class="links">${check.links.map(([name, path]) =>
           '<a target="_blank" rel="noopener" href="/super-admin' + (path ? '/' + path : '') + '">' + name + '</a>').join('')}</div>
       <div class="fields">
         <label>Result
-          <select aria-label="${id} result" autocomplete="off">
-            <option>Pending</option><option>Passed</option><option>Failed</option><option>Blocked</option>
+          <select aria-label="${id} result" ${check.blocked ? `aria-describedby="${id}-availability"` : ''} autocomplete="off">
+            <option>Pending</option><option value="Passed" ${check.blocked ? 'disabled' : ''}>Passed</option><option>Failed</option><option>Blocked</option>
           </select>
         </label>
         <label>Observations
@@ -239,6 +289,7 @@ document.querySelector('#download').addEventListener('click', () => {
     document.querySelector('#build-ref').textContent, 'Exported ' + format(new Date()), 'Observations only. Release approval is pending.'];
   for (const row of records) {
     summary.push('', row.id + ' · ' + row.check.title + ' · ' + row.result.value,
+      ...(row.check.blocked ? ['Availability: Blocked', row.check.blocked] : []),
       row.at || 'No result recorded', 'Expected outcome', row.check.expected,
       'Observations', row.note.value.trim() || 'No observations entered');
   }

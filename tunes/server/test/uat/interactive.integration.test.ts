@@ -29,6 +29,10 @@ describe.skipIf(!built && !manual)("Q1 founder walkthrough on the built dashboar
         await pilot.waitForFounder();
         return;
       }
+      const caseIds = ["U01","U02","U03","U04","U05"];
+      expect(await guide.locator("details .number").allTextContents()).toEqual(caseIds);
+      await guide.getByText("0 of 5 reviewed",{exact:true}).waitFor();
+      expect(await guide.locator("progress").getAttribute("max")).toBe("5");
       // Context cookies are isolated. The server cannot serve records or the
       // identity selector to another browser on this machine.
       const outsider=await pilot.browser.newContext();
@@ -51,6 +55,7 @@ describe.skipIf(!built && !manual)("Q1 founder walkthrough on the built dashboar
       await guide.getByRole("button",{name:"Download notes"}).click();
       const receipt=await download;
       const notes=readFileSync(await receipt.path(),"utf8");
+      expect([...notes.matchAll(/^(U\d{2}) · .* · Pending$/gm)].map(match => match[1])).toEqual(caseIds);
       expect(notes).toContain("Synthetic run only");
       expect(notes).toContain("Build "+process.env.MUSIC_C10_STANDALONE_POSTGRES_COMMIT!.slice(0,12));
       expect(notes).toMatch(/Run [a-f0-9]{8}/);

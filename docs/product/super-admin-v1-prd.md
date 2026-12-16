@@ -265,6 +265,8 @@ Link duplicates privately to one primary ticket. Keep each requester’s message
 
 ## 12. What the founder can change
 
+The [December 16 implementation plan](../superpowers/plans/2026-12-16-super-admin-implementation.md) supersedes this section's hide-only scope for the separately gated content-operations workstream. Creator independence, private inspection, audit and appeal guarantees remain in force. The current pilot covers public list and guide edits, archive and 30-day undo. Broader and production actions require their own qualification. The original v1 policy follows for historical context.
+
 > Creators control their work. The founder may inspect all saved content, hide it and remove that restriction after review. V1 gives the founder no power to create, edit, publish or delete lists, Guides or recommendations.
 
 ### Action boundaries
