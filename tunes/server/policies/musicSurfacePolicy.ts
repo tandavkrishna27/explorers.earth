@@ -150,6 +150,13 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
     if (route.method === "POST" && route.path === "/api/explorers/v1/publisher") return "explorers-publisher";
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/trips.ts" &&
+      ((route.method==="POST"&&route.path==="/api/explorers/v1/trips") ||
+       (route.method==="PATCH"&&route.path==="/api/explorers/v1/trips/:id") ||
+       (route.method==="GET"&&["/api/explorers/v1/trips","/api/explorers/v1/trips/:id/plan"].includes(route.path)))) {
+    return "explorers-publisher";
+  }
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/planWriter.ts" &&
       ((route.method==="POST"&&route.path==="/api/explorers/v1/guides") ||
        (route.method==="PATCH"&&route.path==="/api/explorers/v1/collections/:id/guide/plan"))) {

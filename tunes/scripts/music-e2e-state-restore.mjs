@@ -53,7 +53,7 @@ export const MUSIC_FIXTURE_MIGRATION_IDS = Object.freeze(runtimeInventory.migrat
 
 const policyTriggers = Object.freeze([
   ...["creator_accounts", "collections", "entities", "recommendations"].map(table =>
-    Object.freeze({table, name: "phase1_mirror_parent", enabled: "O", type: 29})),
+    Object.freeze({table, name: "phase1_mirror_parent", enabled: "O", type: table==="collections"?21:29})),
   ...["collection_items", "collection_list_links", "collection_media", "guide_collection_details", "guide_sections", "place_collection_details"].map(table =>
     Object.freeze({table, name: "phase1_mirror_membership", enabled: "O", type: 29})),
 ]);
@@ -93,6 +93,12 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({"table":"participations","name":"phase1_count_seat","enabled":"O","type":29}),
   Object.freeze({"table":"resource_access","name":"phase1_protect_commitment_visibility","enabled":"O","type":19}),
   Object.freeze({"table":"guide_sections","name":"phase1_guide_section_entry_registry","enabled":"O","type":21}),
+  Object.freeze({"table":"collections","name":"phase1_drop_trip_before_copy","enabled":"O","type":11}),
+  Object.freeze({"table":"collections","name":"phase1_guard_trip_copy","enabled":"O","type":19}),
+  Object.freeze({"table":"collections","name":"phase1_mirror_collection_delete","enabled":"O","type":9}),
+  Object.freeze({"table":"content_targets","name":"phase1_guard_trip_copy","enabled":"O","type":7}),
+  Object.freeze({"table":"trips","name":"phase1_sync_trip_pool","enabled":"O","type":21}),
+  Object.freeze({"table":"trips","name":"phase1_trip_identity","enabled":"O","type":23}),
   Object.freeze({"table":"guide_entry_refs","name":"phase1_guide_entry_registry","enabled":"O","type":29}),
   Object.freeze({"table":"guide_entry_refs","name":"phase1_guard_guide_entry_ref","enabled":"O","type":31}),
   Object.freeze({"table":"guide_entry_refs","name":"phase1_redact_guide_entry_ref","enabled":"O","type":17}),

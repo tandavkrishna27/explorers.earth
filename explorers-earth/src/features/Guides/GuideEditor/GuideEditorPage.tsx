@@ -11,6 +11,7 @@ import type {CollectionObservation} from '../../../lib/explorersApiClient';
 import {useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuidesClient, type GuideObservation} from '../api/guidesClient';
 import type {GuideDayItemInput} from '../../../../../tunes/shared/explorersGuideContract';
+import PlanDetails from "./PlanDetails";
 import {useGuidePlan} from './useGuidePlan';
 import DayStrip from './DayStrip';
 import DayList from './DayList';
@@ -118,10 +119,27 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const adapter = useMemo(() => guideListAdapter({guide, list, stopCount: stops, username, refresh, onWritten: reread}), [guide, list, stops, username, refresh, reread]);
  // Mounted only when visible (desktop column or open phone sheet), so the lists load on open.
  const panel = <MyListsPanel loadLists={loadMyListNames} loadItems={loadMyListItems} selectedDayName={dayName(index)} onAdd={add(selected)}
-  map={<p className="p-3 text-sm text-gray-500">{t('dashboard.wp9.mapSoon', {defaultValue: 'Map view is coming soon.'})}</p>} />;
+  map={<div className="space-y-2 p-2">
+   <h3 className="font-medium">{t("dashboard.guides.mappedStops",{defaultValue:"Mapped stops"})}</h3>
+   {g.sections.some(day=>day.blocks.items.some(item=>item.kind==="place"&&item.place.geometry))
+    ? <ul className="space-y-1">{g.sections.flatMap(day=>day.blocks.items.flatMap(item=>
+      item.kind==="place"&&item.place.geometry?[<li key={day.id+":"+item.localId}>
+       <button type="button" className="min-h-[40px] text-left underline"
+        onClick={()=>{setSelected(day.id);setSection("itinerary");setSheet(false);
+         requestAnimationFrame(()=>document.getElementById("guide-entry-"+day.id+"-"+item.localId)?.focus());}}>
+        {item.place.name} · {day.title}
+       </button>
+      </li>]:[]))}</ul>
+    : <p>{t("dashboard.guides.noMappedStops",{defaultValue:"Add a place with a map location to see it here."})}</p>}
+  </div>} />;
  const access = useCollectionReview(collectionId);
  const setStatus = async (next: 'draft' | 'public'): Promise<void | false> => {
-  if (!adapter.list || sample.publishDisabled) return false;
+  if (!adapter.list || sample.publishDisabled || plan.incomplete) return false;
+  if(import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&next==="public"&&g.details.guideType==="itinerary"&&
+     !g.sections.some(day=>day.blocks.items.some(item=>item.kind==="place"&&item.place.geometry))){
+    toast.error(t("guides.mappedStopRequired","Add at least one mapped stop before publishing this itinerary."));
+    return false;
+  }
   const outcome = await access.review(adapter.list, next);
   if (outcome === 'cancelled') return false;
   if (outcome !== 'legacy') { refresh(); reread(); return outcome === 'limited' ? false : undefined; }
@@ -144,9 +162,12 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
      <h1 className="line-clamp-2 text-2xl font-semibold text-dashboard" title={guide.Title}>{guide.Title}</h1>
      <p className="text-sm text-dashboard-muted">{meta} <span>· {stopLabel}</span></p>
     </div>
-    {!wide && tab === 'plan' && !sample.isSample && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
+    {!wide && tab === 'plan' && !readOnly && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
      {t('dashboard.wp9.myLists', {defaultValue: 'My lists'})}</button>}
-    <PublishPill kind="guide" value={guide.Visibility ? 'public' : 'draft'} privateComingSoon disabled={sample.publishDisabled} disabledReason={sample.publishReason} onChange={setStatus} />
+    {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
+     <a className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2"
+      href={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>{t("trips.fromGuide","Create trip")}</a>}
+    <PublishPill kind="guide" value={guide.Visibility ? 'public' : 'draft'} privateComingSoon disabled={sample.publishDisabled || plan.incomplete} disabledReason={sample.publishReason} onChange={setStatus} />
    </header>
    {sample.isSample && <div className="mt-3"><SampleListBanner part="bar" collection={guide} listId={collectionId} listTitle={guide.Title}
     itemsLabel={t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})}
@@ -173,8 +194,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}
         onDeleteDay={(id) => void plan.deleteDay(id)} onMoveDay={(id, to, from) => void plan.moveDay(id, to, from)} />
       ) : (
-       <p className="rounded-lg border border-dashed p-4 text-sm text-gray-600">
-        {t('dashboard.wp9.sectionSoon', {defaultValue: 'This section opens in the guide details editor for now.'})}</p>
+       <PlanDetails key={section+selected} section={section} day={g.sections.find(day=>day.id===selected)}
+        details={g.details} readOnly={readOnly} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
       )}
       {!readOnly && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
        {t('dashboard.wp9.addDay', {defaultValue: '+ Add day'})}</button>}
@@ -183,7 +204,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
      </div>
      {wide && !readOnly && <div className="hidden md:block">{panel}</div>}
     </div>
-    {sheet && !wide && (
+    {sheet && !wide && !readOnly && (
      <div role="dialog" aria-modal="true" aria-label={t('dashboard.wp9.myLists', {defaultValue: 'My lists'})} className="fixed inset-0 z-[60] flex items-end bg-black/40 md:hidden"
       onClick={(e) => {if (e.target === e.currentTarget) setSheet(false);}} onKeyDown={(e) => {if (e.key === 'Escape') setSheet(false);}}>
       <div className="max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-slate-900 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">

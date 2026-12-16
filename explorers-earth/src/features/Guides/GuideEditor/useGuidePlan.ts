@@ -3,7 +3,7 @@ import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import {explorersApiClient, ExplorersApiError} from '../../../lib/explorersApiClient';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation} from '../api/guidesClient';
-import type {GuideAggregateDto, GuideDayItem, GuideDayItemInput, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
+import type {GuideAggregateDto, GuideDayItem, GuideDayItemInput, GuideTimeLabel, GuideSectionBlocks, GuideCollectionDetails} from '../../../../../tunes/shared/explorersGuideContract';
 
 type Call = (id: string, revision: number, key: string) => Promise<unknown>;
 type Section = GuideAggregateDto['sections'][number];
@@ -39,15 +39,16 @@ export function useGuidePlan(initial: GuideObservation) {
  const [observation, setObservation] = useState(initial);
  const [incomplete, setIncomplete] = useState(Boolean(initial.aggregate.nextCursor));
  const current = useRef(initial);
+ const refreshRequired=useRef(Boolean(initial.aggregate.nextCursor));
  const queue = useRef<Promise<unknown>>(Promise.resolve());
  const sections = () => current.current.aggregate.sections;
  const dayNumber = (sectionId: string) => sections().findIndex((s) => s.id === sectionId) + 1;
- const replace = useCallback((next: GuideObservation) => {current.current = next; setObservation(next); setIncomplete(Boolean(next.aggregate.nextCursor));}, []);
+ const replace = useCallback((next: GuideObservation) => {current.current = next; setObservation(next); refreshRequired.current=Boolean(next.aggregate.nextCursor); setIncomplete(refreshRequired.current);}, []);
 
  const send = useCallback((call: Call, done?: {message: string; undo?: () => void}): Promise<boolean> => {
   const next = queue.current.then(async () => {
    try {
-    if(current.current.aggregate.nextCursor) replace(await GuidesClient.observeWholeGuide(current.current.collectionId));
+    if(refreshRequired.current) replace(await GuidesClient.observeWholeGuide(current.current.collectionId));
     const updated = await GuidesClient.run(GuidesClient.prepareIntent(current.current), call);
     if(updated.aggregate.nextCursor) throw new ExplorersApiError(409, 'CONFLICT', 'Guide is still loading');
     replace(updated);
@@ -55,10 +56,11 @@ export function useGuidePlan(initial: GuideObservation) {
     return true;
    } catch (failure) {
     if(failure instanceof GuideRefreshRequired){
+     refreshRequired.current=true;
      setIncomplete(true);
      const refresh=async()=>{
       try {replace(await GuidesClient.observeWholeGuide(current.current.collectionId));}
-      catch {setIncomplete(true);}
+      catch {refreshRequired.current=true;setIncomplete(true);}
      };
      toast.error(tr.current('dashboard.guides.savedRefreshFailed',{defaultValue:failure.message}),
       {action:{label:tr.current('dashboard.wp9.retry',{defaultValue:'Retry'}),onClick:()=>void refresh()}});
@@ -119,7 +121,25 @@ export function useGuidePlan(initial: GuideObservation) {
    (id, revision, key) => explorersApiClient.removeMyGuideDayItem(id, sectionId, localId, revision, key),
    {message: t('dashboard.wp9.removedFromGuide', {defaultValue: 'Removed from guide'}), ...(lossy ? {} : {undo: () => void addItem(sectionId, toInput(origin.item), origin.index)})});
  };
+ const saveSectionBlocks=(sectionId:string,blocks:GuideSectionBlocks)=>{
+  const original=sections().find(row=>row.id===sectionId);
+  if(!original)return Promise.resolve(false);
+  return send((id,revision,key)=>{
+   const live=sections().find(row=>row.id===sectionId);
+   if(!live||JSON.stringify(live)!==JSON.stringify(original))
+    throw new ExplorersApiError(409,"CONFLICT","This day changed. Review your edits before trying again.");
+   return explorersApiClient.writeMyGuideSection(id,sectionId,{revision,title:live.title,description:live.description,blocks},key);
+  });
+ };
+ const saveDetails=(details:GuideCollectionDetails)=>{
+  const original=JSON.stringify(current.current.aggregate.details);
+  return send((id,revision,key)=>{
+   if(JSON.stringify(current.current.aggregate.details)!==original)
+    throw new ExplorersApiError(409,"CONFLICT","Guide details changed. Review your edits before trying again.");
+   return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
+  });
+ };
  const guide: GuideAggregateDto = observation.aggregate;
 
- return {guide, observation, incomplete, replace, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setNoteText, removeItem};
+ return {guide, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setNoteText, removeItem};
 }

@@ -1,8 +1,9 @@
+import {sumCosts} from "../../shared/phase1/planBudget";
 import {publicAccountGate as gate, publicCollectionGate as guideGate} from './publicProfilePolicy';
 import type {Pool, PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {publicProfileCursorStart} from './publicProfileContract';
-import {type GuideDayItem, GUIDE_BUDGET_TIER_LABELS, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyBudgetFromEntries, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
+import {type GuideDayItem, GUIDE_SECTION_BLOCK_V3, GUIDE_BUDGET_TIER_LABELS, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyBudgetFromEntries, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
 
 /**
  * Ticket 5.3. The public Guides read.
@@ -44,11 +45,58 @@ const mediaUrl = (mediaId: string | null) => (mediaId ? `/api/explorers/v1/media
  * rather than partially rendered. A public page showing half a day's itinerary, with no
  * indication that the rest was not understood, is worse than showing one day fewer.
  */
-function projectSection(row: any) {
+type EntryVisibility = {section_id:string;local_id:string;target_key:string;visible:boolean};
+async function entryVisibility(db:Pick<Pool,"query">,sectionIds:string[]) {
+ if(!sectionIds.length) return [];
+ const sql=[
+ "SELECT ref.section_id,ref.local_id,ref.target_key,CASE",
+   " WHEN ref.target_id IS NULL THEN false",
+   " WHEN ref.source_required THEN EXISTS(",
+   "  SELECT FROM public.live_endorsements l",
+   "  JOIN public.collection_items ci ON ci.collection_id=l.collection_id AND ci.recommendation_id=l.recommendation_id",
+   "  JOIN public.recommendations r ON r.id=ci.recommendation_id",
+   "  JOIN public.collections c ON c.id=ci.collection_id AND c.account_id=r.account_id AND c.category=r.category",
+   "  JOIN public.creator_accounts a ON a.id=r.account_id",
+   "  JOIN public.account_category_settings s ON s.account_id=a.id AND s.category=c.category",
+   "  WHERE l.collection_id=ref.source_list_id AND l.recommendation_id=ref.source_recommendation_id AND l.target_id=ref.target_id",
+   "   AND c.visibility='public' AND c.publication_state='published' AND NOT c.is_sample AND c.archived_at IS NULL",
+   "   AND r.publication_state='published' AND r.archived_at IS NULL AND NOT r.is_sample",
+   "   AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public",
+   "   AND (public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",
+   "   AND (public.phase1_policy('recommendation',r.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",
+   "   AND public.phase1_public('entity',r.entity_id)",
+   " )",
+   " ELSE public.phase1_guide_catalog_title(ref.target_id) IS NOT NULL OR EXISTS(",
+   "  SELECT FROM public.phase1_seat_facts(ref.target_id) f",
+   "  JOIN public.participation_targets p ON p.target_id=ref.target_id",
+   "  WHERE f.audience='public' AND f.eligible AND f.published AND p.status='active'",
+   " ) OR EXISTS(",
+   "  SELECT FROM public.collections c JOIN public.creator_accounts a ON a.id=c.account_id",
+   "  JOIN public.account_category_settings s ON s.account_id=a.id AND s.category=c.category",
+   "  WHERE c.id=(policy.selection->>'parentId')::uuid AND policy.selection->>'kind'='collection'",
+   "   AND (policy.selection->>'publiclyVisible')::boolean",
+   "   AND c.visibility='public' AND c.publication_state='published' AND NOT c.is_sample AND c.archived_at IS NULL",
+   "   AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public",
+   " ) END AS visible",
+   " FROM public.guide_entry_refs ref",
+   " CROSS JOIN LATERAL (SELECT public.phase1_policy('target',ref.target_id,NULL,NULL,NULL) selection OFFSET 0) policy",
+   " WHERE ref.section_id=ANY($1::uuid[]) ORDER BY ref.section_id,ref.local_id"
+ ].join("\n");
+ return (await db.query<EntryVisibility>(sql,[sectionIds])).rows;
+}
+
+function projectSection(row: any, refs:EntryVisibility[]) {
  const blocks = guideReadableBlocksSchema.safeParse(row.blocks);
  if (!blocks.success || row.block_version!==blocks.data.version) return null;
  const data = blocks.data;
- const legacyItems=data.items.filter((item):item is GuideDayItem=>item.kind==='place'||item.kind==='note'||item.kind==='listItem');
+ const isV3=data.version===GUIDE_SECTION_BLOCK_V3;
+ const permitted=new Map(refs.filter(ref=>ref.visible).map(ref=>[ref.local_id,ref.target_key]));
+ const items=data.items.filter(item=>!("targetId" in item)||permitted.get(item.localId)===item.targetId);
+ const visibleIds=new Set([...items,...data.stay.accommodations,...data.activities.activities,...data.packingList.items,...data.preTasks.items].map(item=>item.localId));
+ const expenses=data.budget.entries.filter(expense=>visibleIds.has(expense.localId));
+ const transport={segments:data.transport.segments.filter(segment=>visibleIds.has(segment.fromLocalId)&&visibleIds.has(segment.toLocalId))};
+ const legacyItems:GuideDayItem[]=Array.from(items).flatMap(item=>
+  item.kind==='place'||item.kind==='note'||item.kind==='listItem'?[item]:[]);
  return {
   documentId: row.id,
   Title: row.title,
@@ -56,11 +104,12 @@ function projectSection(row: any) {
   Sequence: row.display_order + 1,
   Description: row.description,
   Timeline: legacyTimelineFromItems(legacyItems),
-  Transport: data.transport,
+  Transport: transport,
   Stay: data.stay,
   Recommendation_Activity: data.activities,
-  Budget: legacyBudgetFromEntries(data.budget.entries, legacyItems),
-  Map_Details: data.mapDetails,
+  Budget: legacyBudgetFromEntries(expenses, legacyItems),
+  ...(isV3?{Plan_Items:items,Plan_Budget:{entries:expenses,subtotals:sumCosts(expenses.map(entry=>({amount:entry.budgetAmount,currency:entry.budgetCurrency})))}}:{}),
+  Map_Details: isV3 && items.length!==data.items.length ? null : data.mapDetails,
   Packing_List: data.packingList.items,
   Pre_Tasks: data.preTasks.items,
   Section_tags: data.tags,
@@ -74,8 +123,11 @@ async function sections(db: PoolClient, accountId: string, collectionId: string,
   WHERE gs.account_id=$1 AND gs.collection_id=$2 AND ${sectionGate}
   ORDER BY gs.display_order,gs.id LIMIT $3 OFFSET $4`, [accountId, collectionId, limit + 1, offset])).rows;
  const hasMore = rows.length > limit;
- const projected = rows.slice(0, limit).map(projectSection).filter((section): section is NonNullable<ReturnType<typeof projectSection>> => section !== null);
- return {sections: projected, nextCursor: hasMore ? `o${offset + limit}` : null};
+ const selected=rows.slice(0,limit);
+ const ids=selected.filter(row=>row.block_version===GUIDE_SECTION_BLOCK_V3).map(row=>row.id);
+ const visibility=await entryVisibility(db,ids);
+ const projected = selected.map(row=>projectSection(row,visibility.filter(ref=>ref.section_id===row.id))).filter((section): section is NonNullable<ReturnType<typeof projectSection>> => section !== null);
+ return {sections: projected,ids,visibility,nextCursor: hasMore ? `o${offset + limit}` : null};
 }
 
 function projectGuide(row: any, account: {id: string; handle: string}) {
@@ -136,6 +188,7 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
  const db = await pool.connect();
  let observed: any;
  let result: any;
+ let refs:{ids:string[];visibility:EntryVisibility[]}|undefined;
  try {
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await db.query("SET LOCAL statement_timeout='2000ms'");
@@ -151,7 +204,8 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
    if (Buffer.byteLength(JSON.stringify(row), 'utf8') > 131072) throw new Error('Public guide exceeds read bound');
    // A single guide read gets its sections; a list page gets none, because a list of
    // guides does not render their days and fetching them would make the page unbounded.
-   const page = slug ? await sections(db, observed.id, row.id, 12, offset) : {sections: [], nextCursor: null};
+   const page = slug ? await sections(db, observed.id, row.id, 12, offset) : {sections: [],ids:[],visibility:[],nextCursor: null};
+   if(page.ids.length) refs=page;
    guides.push({
     ...projectGuide(row, observed),
     guide_sections: page.sections,
@@ -169,5 +223,7 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
  } finally {
   db.release();
  }
- return sameScope(observed, await scope(pool, username)) ? result : undefined;
+ if(!sameScope(observed,await scope(pool,username))) return undefined;
+ if(refs&&JSON.stringify(refs.visibility)!==JSON.stringify(await entryVisibility(pool,refs.ids))) return undefined;
+ return result;
 }

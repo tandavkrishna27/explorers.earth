@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0092_phase1_guide_v3",
+    "expectedId": "0093_phase1_trips",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -95,7 +95,8 @@
       "0089_phase1_participation.sql",
       "0090_phase1_participant_invites.sql",
       "0091_phase1_commitments.sql",
-      "0092_phase1_guide_v3.sql"
+      "0092_phase1_guide_v3.sql",
+      "0093_phase1_trips.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -520,6 +521,12 @@
       "managedBy": "drizzle",
       "family": "user-content",
       "lifecycle": "strip-on-deletion"
+    },
+    {
+      "name": "trips",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
     },
     {
       "name": "guide_entry_refs",

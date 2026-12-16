@@ -1,0 +1,58 @@
+import {randomUUID} from "node:crypto";
+import {afterAll,beforeAll,expect,it} from "vitest";
+import {phaseDatabase} from "./database";
+import {publicGuidesProjection} from "../../publicProfile/publicGuidesProjection";
+import {guideEmptySectionBlocks,GUIDE_SECTION_BLOCK_V3} from "../../../shared/explorersGuideContract";
+
+let db:Awaited<ReturnType<typeof phaseDatabase>>;
+const account=randomUUID(),guide=randomUUID(),source=randomUUID(),second=randomUUID(),book=randomUUID(),target=randomUUID(),rec=randomUUID(),section=randomUUID();
+
+beforeAll(async()=>{
+  db=await phaseDatabase();
+  const p=db.owner;
+  await p.query("INSERT INTO creator_accounts(id,handle,display_name,account_type,onboarding_status,public_profile) VALUES($1,'parity','Maya','Creator','complete',true)",[account]);
+  await p.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'books',true,0),($1,'guides',true,1) ON CONFLICT (account_id,category) DO UPDATE SET is_public=true",[account]);
+  await p.query("INSERT INTO collections(id,account_id,category,title,slug,display_order,visibility,publication_state) VALUES($1,$4,'guides','Guide','guide',0,'public','published'),($2,$4,'books','First','first',0,'public','published'),($3,$4,'books','Second','second',1,'public','published')",[guide,source,second,account]);
+  await p.query("INSERT INTO entities(id,kind,title,origin) VALUES($1,'book','Book','manual')",[book]);
+  await p.query("INSERT INTO recommendations(id,account_id,category,entity_id,publication_state) VALUES($1,$2,'books',$3,'published')",[rec,account,book]);
+  await p.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) VALUES($1,$3,$4,'books',0),($2,$3,$4,'books',0)",[source,second,rec,account]);
+  await p.query("INSERT INTO content_targets(profile_id,kind) VALUES($1,'profile') ON CONFLICT (profile_id) DO NOTHING",[account]);
+  for(const id of [guide,source,second]) await p.query("INSERT INTO content_targets(collection_id,kind) VALUES($1,'collection') ON CONFLICT (collection_id) DO NOTHING",[id]);
+  await p.query("INSERT INTO content_targets(recommendation_id,kind) VALUES($1,'recommendation') ON CONFLICT (recommendation_id) DO NOTHING",[rec]);
+  await p.query("INSERT INTO content_targets(id,entity_id,kind) VALUES($1,$2,'entity')",[target,book]);
+  await p.query("UPDATE resource_access SET audience='public',published_at=now() WHERE target_id IN (SELECT id FROM content_targets WHERE profile_id=$1 OR collection_id=ANY($2::uuid[]) OR recommendation_id=$3 OR entity_id=$4)",[account,[guide,source,second],rec,book]);
+  await p.query("INSERT INTO recommendation_subjects(recommendation_id,entity_id,target_id) VALUES($1,$2,$3)",[rec,book,target]);
+  for(const id of [source,second]) await p.query("INSERT INTO live_endorsements(collection_id,recommendation_id,target_id) VALUES($1,$2,$3)",[id,rec,target]);
+  await p.query("UPDATE phase1_policy_state SET mode='enforce'");
+  const body={...guideEmptySectionBlocks,version:GUIDE_SECTION_BLOCK_V3,items:[
+    {kind:"catalogItem",localId:"book",timeLabel:"06:15",targetId:target,snapshot:{title:"Selected title"},tip:"Source-only tip"},
+    {kind:"note",localId:"note",timeLabel:"07:00",text:"Leave early"}
+  ],budget:{entries:[{localId:"book",name:"Source-only cost",placeId:"legacy-place",priceLevel:null,priceRange:null,customBudget:null,budgetAmount:"10.00",budgetCurrency:"USD"}]},
+  transport:{segments:[{fromLocalId:"book",toLocalId:"note",mode:"walk",distanceKm:1,estimatedMinutes:15}]}};
+  const client=await p.connect();
+  try{
+    await client.query("BEGIN");
+    await client.query("INSERT INTO guide_sections(id,collection_id,account_id,display_order,block_version,title,blocks) VALUES($1,$2,$3,0,$4,'Day 1',$5)",[section,guide,account,GUIDE_SECTION_BLOCK_V3,body]);
+    await client.query("INSERT INTO guide_entry_refs(section_id,local_id,target_id,source_list_id,source_recommendation_id,source_required) VALUES($1,'book',$2,$3,$4,true)",[section,target,source,rec]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}
+  finally{client.release();}
+},60_000);
+afterAll(async()=>{await db?.close();});
+
+it("revoked_source_hides_tip_photo_fare while another path remains public",async()=>{
+  const read=async()=> (await publicGuidesProjection(db.runtime,"parity",1,undefined,"guide")).guides[0].guide_sections[0];
+  const initial=await read();
+  expect(initial.Plan_Items.map((item:{localId:string})=>item.localId)).toEqual(["book","note"]);
+  expect(initial.Plan_Budget.entries).toHaveLength(1);
+  expect(initial.Plan_Budget.subtotals).toEqual({USD:"10.00"});
+  expect(initial.Transport.segments).toHaveLength(1);
+
+  await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[source]);
+  const hidden=await read();
+  expect(hidden.Plan_Items.map((item:{localId:string})=>item.localId)).toEqual(["note"]);
+  expect(JSON.stringify(hidden)).not.toMatch(/Source-only|Selected title/);
+  expect(hidden.Plan_Budget.entries).toEqual([]);
+  expect(hidden.Plan_Budget.subtotals).toEqual({});
+  expect(hidden.Transport.segments).toEqual([]);
+});

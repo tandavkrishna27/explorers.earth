@@ -4,6 +4,7 @@ import { Route, Navigate, useParams } from "react-router-dom";
 import ProtectedRoute from "../components/ProtectedRoute";
 
 import { timelineEnabled, timelinePath } from "../features/Participation/timelineNavigation";
+const TripsPage = lazy(() => import("../features/Guides/TripsPage"));
 const Timeline = lazy(() => import("../features/Participation/Timeline"));
 
 const ResponsiveLayout = lazy(() => import("../layouts/ResponsiveLayout"));
@@ -55,6 +56,7 @@ const ProtectedRoutes = (): ReactElement[] => {
       <Route path="recommendations/places/:listId/add" element={<AddRecommendation />} />
       <Route path="recommendations/places/:listId/edit/:placeId" element={<AddRecommendation type="edit" />} />
       <Route path="recommendations/guides" element={<GuidesPage />} />
+      {import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Route path="recommendations/guides/trips/:tripId?" element={<TripsPage/>}/>}
       <Route path="recommendations/guides/new" element={<Navigate to="/recommendations/guides?new=1" replace />} />
       <Route path="recommendations/guides/:guideId" element={<GuideEditorPage />} />
       <Route path="recommendations/guides/:guideId/edit" element={<GuideEditorPageRedirect tab="manage" />} />

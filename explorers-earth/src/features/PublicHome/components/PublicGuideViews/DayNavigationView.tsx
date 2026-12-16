@@ -12,6 +12,34 @@ import TransportationIcon from "../../../../assets/icons/TransportationIcon";
 import { usePublicCategoryThemeStyles } from "../PublicCategoryThemeContext";
 import { guideDescriptionText } from "../../../../utils/guideDescriptionText";
 
+function orderedItems(day: {Plan_Items?:unknown}) {
+  return Array.isArray(day.Plan_Items) ? day.Plan_Items : null;
+}
+
+function OrderedDay({day,dayNumber}:{day:{Title?:string;Description?:unknown;Plan_Items?:unknown;Plan_Budget?:{subtotals?:Record<string,string>}};dayNumber:number}) {
+  const items=orderedItems(day)??[];
+  const description=guideDescriptionText(day.Description);
+  return <section className="rounded-lg border border-[var(--category-control-border,#374151)] p-4 sm:p-6">
+    <h3 className="text-lg font-semibold">{day.Title||"Day "+dayNumber}</h3>
+    {description&&<p className="mt-2 whitespace-pre-line">{description}</p>}
+    {Object.entries(day.Plan_Budget?.subtotals??{}).length>0&&
+      <dl aria-label="Itemized day costs" className="mt-3 flex flex-wrap gap-3">
+        {Object.entries(day.Plan_Budget?.subtotals??{}).map(([currency,amount])=>(
+          <div key={currency} className="flex gap-1"><dt>{currency}</dt><dd>{amount}</dd></div>
+        ))}
+      </dl>}
+    {items.length?<ol className="mt-4 grid gap-3">{items.map(item=>{
+      const title=item.kind==="note"?item.text:item.kind==="place"?item.place?.name:item.snapshot?.title;
+      if(typeof title!=="string"||!title.trim())return null;
+      return <li key={item.localId} className="rounded-lg bg-[var(--category-card,#111827)] p-3">
+        {item.timeLabel&&<span className="mr-2 text-sm">{item.timeLabel}</span>}
+        <span>{title}</span>
+        {typeof item.tip==="string"&&item.tip&&<p className="mt-1 text-sm whitespace-pre-line">{item.tip}</p>}
+      </li>;
+    })}</ol>:<p className="mt-3 text-sm">No itinerary entries for this day.</p>}
+  </section>;
+}
+
 interface DayNavigationViewProps {
   sections: any[];
   guide: any;
@@ -58,7 +86,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
           (timeline.afternoon?.length || 0) +
           (timeline.evening?.length || 0) >
           0;
-        return hasPlaces || section.Description;
+        return orderedItems(section)!==null || hasPlaces || section.Description;
       })
       .sort((a, b) => (a.Sequence || 0) - (b.Sequence || 0));
   }, [sections]);
@@ -253,6 +281,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
           {/* Day-wise Sections - Enhanced Layout */}
           {daysWithData.map((day, idx) => {
             const dayNum = day.Sequence || idx + 1;
+            if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum}/>;
             const timeline = parseTimeline(day.Timeline);
             const allPlaces = [
               ...(timeline.morning || []),
@@ -395,6 +424,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
           <AnimatePresence mode="wait">
             {displayedDays.map((day, idx) => {
               const dayNum = day.Sequence || idx + 1;
+              if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum}/>;
               const timeline = parseTimeline(day.Timeline);
               const allPlaces = [
                 ...(timeline.morning || []),

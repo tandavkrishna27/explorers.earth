@@ -1,0 +1,134 @@
+import type {Pool,PoolClient} from "pg";
+import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
+import {tripReceipt,type TripInput} from "../../../shared/phase1/trips";
+import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "./tripPlanCopy";
+import {readGuideDetails} from "../../repositories/guideRepository";
+import {readHosted} from "../../publicProfile/publicHostingProjection";
+import {authorize} from "./access";
+import {CommandError,runCommand,type CommandActor} from "./command";
+
+async function account(db:Pick<Pool,"query">,actor:CommandActor){
+  const {rows:[owner]}=await db.query<{account_id:string}>(
+    "SELECT b.account_id FROM initial_account_bindings b JOIN creator_accounts a ON a.id=b.account_id "+
+    "JOIN account_memberships m ON m.account_id=a.id AND m.user_id=b.user_id AND m.role='owner' "+
+    "WHERE b.user_id=$1 AND a.status='active'",[actor.userId]);
+  if(!owner)throw new CommandError("NOT_FOUND");
+  return owner.account_id;
+}
+
+async function selection(client:PoolClient,actor:CommandActor,targetId:string){
+  const hosted=await readHosted(client,targetId);
+  if(hosted&&!hosted.cancelled) return {kind:"experience" as const,targetId,title:hosted.title as string};
+  const {rows:[row]}=await client.query("SELECT public.phase1_guide_catalog_title($1) AS title",[targetId]);
+  if(row?.title) return {kind:"catalogItem" as const,targetId,title:row.title as string};
+  if((await authorize(client,actor,targetId,"read")).allowed){
+    const {rows:[list]}=await client.query(
+      "SELECT title FROM collections WHERE id=(public.phase1_policy('target',$1,$2,$3,NULL)->>'parentId')::uuid",
+      [targetId,actor.userId,actor.sessionId]);
+    if(list?.title) return {kind:"list" as const,targetId,title:list.title as string};
+  }
+  throw new CommandError("NOT_FOUND");
+}
+
+type Resolved=Awaited<ReturnType<typeof selection>>;
+async function tripPlan(client:PoolClient,actor:CommandActor,accountId:string,input:TripInput){
+  const source=input.source;
+  if(source.kind==="blank") return {sections:blankTripPlan()};
+  if(source.kind==="saved"){
+    const {rows}=await client.query(
+      "SELECT target_id FROM saved WHERE user_id=$1 AND target_id=ANY($2::uuid[])",
+      [actor.userId,source.targetIds]);
+    if(rows.length!==source.targetIds.length) throw new CommandError("NOT_FOUND");
+    const items=[];
+    const references=[];
+    for(const targetId of source.targetIds){
+      const selected=await selection(client,actor,targetId);
+      const localId=globalThis.crypto.randomUUID();
+      items.push({kind:selected.kind,targetId,localId,timeLabel:null,snapshot:{title:selected.title}});
+      references.push({localId,targetId,sourceListId:null,sourceRecommendationId:null,sourceRequired:false});
+    }
+    const parsed=guideReadableBlocksSchema.safeParse({...guideEmptySectionBlocks,version:"guide-section-blocks/v3",items});
+    if(!parsed.success) throw new CommandError("INVALID_INPUT");
+    const blocks=parsed.data;
+    return {sections:[{id:globalThis.crypto.randomUUID(),title:"",description:null,blocks,references}]};
+  }
+  const {rows:[guide]}=await client.query(
+    "SELECT c.id,c.account_id,c.revision::float8,coalesce(state.revision,0)::float8 AS legacy "+
+    "FROM collections c LEFT JOIN account_category_content_state state ON state.account_id=c.account_id AND state.category='guides' "+
+    "WHERE c.id=$1 AND c.category='guides' AND NOT c.is_sample AND c.archived_at IS NULL FOR SHARE OF c",[source.guideId]);
+  if(!guide) throw new CommandError("NOT_FOUND");
+  if(guide.account_id!==accountId){
+    const {rows:[row]}=await client.query("SELECT public.phase1_policy('collection',$1,$2,$3,NULL) AS access",
+      [guide.id,actor.userId,actor.sessionId]);
+    if(!row?.access?.publiclyVisible) throw new CommandError("NOT_FOUND");
+  }
+  if(guide.revision!==source.expectedRevision||guide.legacy!==source.expectedLegacyRevision) throw new CommandError("CONFLICT");
+  const {rows}=await client.query(
+    "SELECT id,title,description,blocks FROM guide_sections WHERE collection_id=$1 AND archived_at IS NULL ORDER BY display_order,id LIMIT 201",
+    [guide.id]);
+  const resolved=new Map<string,Resolved>();
+  const sections=[];
+  for(const row of rows){
+    const blocks=guideReadableBlocksSchema.safeParse(row.blocks);
+    if(!blocks.success) throw new CommandError("CONFLICT");
+    for(const item of blocks.data.items){
+      if(item.kind==="listItem") throw new CommandError("CONFLICT");
+      if("targetId" in item){
+        const checked=await client.query(
+          "SELECT target_id FROM guide_entry_refs WHERE section_id=$1 AND local_id=$2 AND NOT source_required",
+          [row.id,item.localId]);
+        if(checked.rows[0]?.target_id!==item.targetId) throw new CommandError("CONFLICT");
+        resolved.set(row.id+"/"+item.localId,await selection(client,actor,item.targetId));
+      }
+    }
+    sections.push({...row,blocks:blocks.data});
+  }
+  const original=await readGuideDetails(client,guide.id,guide.account_id);
+  const {guideType,multiCity,estimatedBudget,budgetCurrency,budgetType,budgetTier,bestTimeToVisit,categories,tags,place}=original??{};
+  const details={guideType,multiCity,estimatedBudget,budgetCurrency,budgetType,budgetTier,bestTimeToVisit,categories,tags,place};
+  if(!sections.length) return {details,sections:blankTripPlan()};
+  return {details,sections:copyTripPlan(sections,{selectReference:(sectionId,localId)=>resolved.get(sectionId+"/"+localId)})};
+}
+
+export async function listTrips(pool:Pick<Pool,"query">,actor:CommandActor){
+  const {rows:[row]}=await pool.query("SELECT public.phase1_list_trips($1) AS trips",[actor.sessionId]);
+  if(!row?.trips)throw new CommandError("NOT_FOUND");
+  return row.trips;
+}
+
+export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId:string){
+  const {rows:[row]}=await pool.query("SELECT public.phase1_read_trip($1,$2) AS trip",[actor.sessionId,tripId]);
+  if(!row?.trip)throw new CommandError("NOT_FOUND");
+  return row.trip;
+}
+
+export async function createTrip(pool:Pool,actor:CommandActor,input:TripInput,requestId:string){
+  const accountId=await account(pool,actor);
+  const scopeId=accountId;
+  try {
+    return await runCommand({
+      pool,actor,requestId,scopeId,operation:"trip.create",payload:input,expectedVersions:{},
+      async authorize(client){if(await account(client,actor)!==accountId)throw new CommandError("NOT_FOUND");},
+      async readResult({client},receipt){
+        const result=await readTrip(client,actor,receipt.resultRef);
+        const {tripId,targetId,itineraryId,tripRevision,collectionRevision}=result.receipt??result;
+        const trip=tripReceipt.parse({tripId,targetId,itineraryId,tripRevision,collectionRevision});
+        if(trip.tripRevision!==receipt.revision) throw new CommandError("CONFLICT");
+        return trip;
+      },
+    },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
+      const plan=await tripPlan(tx.client,actor,accountId,input);
+      const {rows:[row]}=await tx.client.query("SELECT public.phase1_create_trip($1,$2,$3,$4) AS trip",
+        [actor.sessionId,tx.actionId,input,plan]);
+      if(!row?.trip) throw new CommandError("NOT_FOUND");
+      const trip=tripReceipt.parse(row.trip);
+      return {resultRef:trip.tripId,revision:trip.tripRevision};
+    });
+  }catch(error){
+    if(error instanceof TripCopyNeedsReview) throw new CommandError("CONFLICT");
+    const code=(error as {code?:string})?.code;
+    if(code==="42501") throw new CommandError("NOT_FOUND");
+    if(code==="23514"||code==="23503") throw new CommandError("INVALID_INPUT");
+    throw error;
+  }
+}

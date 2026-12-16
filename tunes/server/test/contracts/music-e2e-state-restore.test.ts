@@ -157,7 +157,7 @@ describe("Music E2E transactional state restore", () => {
       "music_schema_migrations", "packing_items", "page_contents", "participation_targets", "participations", "person_entity_details", "person_profile_matches", "person_suppression_actions",
       "phase1_commitment_write_fences", "phase1_delivery_state", "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state", "phase1_subject_quarantine", "phase1_subject_state",
       "place_collection_details", "place_entity_details", "place_menu_items", "place_pin_draft_chunks", "place_pin_draft_items", "place_pin_drafts", "place_profile_matches", "place_recommendation_context", "places_chunk_validation_dirty", "places_collection_mutation_state", "places_pin_validation_dirty", "playback_states", "played_songs", "playlist_songs",
-      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "public_credits", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_subjects", "recommendation_taxonomy", "recommendations", "resource_access", "restricted_logistics", "sample_seeding_receipts", "saved", "saved_dishes", "saved_source_paths", "saved_sources", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "user_activity",
+      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "public_credits", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_subjects", "recommendation_taxonomy", "recommendations", "resource_access", "restricted_logistics", "sample_seeding_receipts", "saved", "saved_dishes", "saved_source_paths", "saved_sources", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "trips", "user_activity",
       "user_profiles", "user_security_state", "user_sessions", "users", "widgets", "youtube_api_calls", "youtube_api_usage",
       "youtube_music", "youtube_music_playlists", "youtube_playlists", "youtube_tokens",
     ]);
@@ -219,6 +219,7 @@ describe("Music E2E transactional state restore", () => {
       "0090_phase1_participant_invites",
       "0091_phase1_commitments",
       "0092_phase1_guide_v3",
+      "0093_phase1_trips",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },
@@ -336,7 +337,7 @@ describe("Music E2E transactional state restore", () => {
     expectedTriggers.push({table: "change_events", name: "change_events_immutable", enabled: "O", type: 19});
     expectedTriggers.push({table: "profile_claims", name: "profile_claims_approval", enabled: "O", type: 23});
     for (const [table, name] of policyMirrors) {
-      expectedTriggers.push({table, name, enabled: "O", type: 29});
+      expectedTriggers.push({table, name, enabled: "O", type: table==="collections"&&name==="phase1_mirror_parent"?21:29});
     }
     expectedTriggers.push(
       {"table":"experience_entity_details","name":"phase1_experience_identity","enabled":"O","type":23},
@@ -359,6 +360,12 @@ describe("Music E2E transactional state restore", () => {
       {"table":"participations","name":"phase1_count_seat","enabled":"O","type":29},
       {"table":"resource_access","name":"phase1_protect_commitment_visibility","enabled":"O","type":19},
       {"table":"guide_sections","name":"phase1_guide_section_entry_registry","enabled":"O","type":21},
+      {"table":"collections","name":"phase1_drop_trip_before_copy","enabled":"O","type":11},
+      {"table":"collections","name":"phase1_guard_trip_copy","enabled":"O","type":19},
+      {"table":"collections","name":"phase1_mirror_collection_delete","enabled":"O","type":9},
+      {"table":"content_targets","name":"phase1_guard_trip_copy","enabled":"O","type":7},
+      {"table":"trips","name":"phase1_sync_trip_pool","enabled":"O","type":21},
+      {"table":"trips","name":"phase1_trip_identity","enabled":"O","type":23},
       {"table":"guide_entry_refs","name":"phase1_guide_entry_registry","enabled":"O","type":29},
       {"table":"guide_entry_refs","name":"phase1_guard_guide_entry_ref","enabled":"O","type":31},
       {"table":"guide_entry_refs","name":"phase1_redact_guide_entry_ref","enabled":"O","type":17},

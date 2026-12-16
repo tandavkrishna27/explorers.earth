@@ -10,7 +10,8 @@ export const DRAG_TYPE = 'application/x-guide-item';
 export default function DayStrip({days, startDate, selectedId, onSelect, onAddDay, onDropItem}: Props) {
  const {t, i18n} = useTranslation();
  return (
-  <div className="sticky top-0 z-20 flex gap-2 overflow-x-auto border-b border-white/10 bg-slate-900/95 px-4 py-2 backdrop-blur" role="tablist" aria-label={t('dashboard.wp9.days', {defaultValue: 'Days'})}>
+  <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-white/10 bg-slate-900/95 px-4 py-2 backdrop-blur">
+   <div className="flex min-w-0 grow gap-2 overflow-x-auto" role="tablist" aria-label={t('dashboard.wp9.days', {defaultValue: 'Days'})}>
    {days.map((day, index) => (
     <button key={day.id} type="button" role="tab" aria-selected={day.id === selectedId}
      onClick={() => {onSelect(day.id); document.getElementById(`guide-day-${day.id}`)?.scrollIntoView({behavior: 'smooth', block: 'start'});}}
@@ -24,6 +25,7 @@ export default function DayStrip({days, startDate, selectedId, onSelect, onAddDa
      {dayChipLabel(index, startDate, i18n.language)}
     </button>
    ))}
+   </div>
    {onAddDay && <button type="button" onClick={onAddDay} className="min-h-[44px] shrink-0 rounded-full border border-dashed border-white/20 px-4 text-sm text-gray-300 hover:bg-white/10">
     {t('dashboard.wp9.addDayChip', {defaultValue: '+ Day'})}
    </button>}

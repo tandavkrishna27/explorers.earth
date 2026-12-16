@@ -5566,6 +5566,86 @@
       "requiresOwnGoogleSession": true
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/trips",
+      "source": "tunes/server/routes/trips.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/explorers/v1/trips/:id",
+      "source": "tunes/server/routes/trips.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/trips",
+      "source": "tunes/server/routes/trips.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/trips/:id/plan",
+      "source": "tunes/server/routes/trips.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
       "method": "GET",
       "path": "/robots.txt",
       "source": "tunes/server/seo-routes.ts",

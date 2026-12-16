@@ -46,3 +46,8 @@ describe("shared handle rules", () => {
     });
   });
 });
+
+it("reserves the Explore route without blocking unrelated handles",()=>{
+  expect(handleRuleViolations("EXPLORE")).toContain("reserved");
+  expect(handleRuleViolations("explore-bali")).toEqual([]);
+});

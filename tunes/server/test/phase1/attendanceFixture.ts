@@ -40,7 +40,7 @@ export function attendanceSuite(){
     await db.owner.query("UPDATE phase1_subject_state SET mode='mirror'");
     await db.owner.query("UPDATE phase1_subject_state SET mode='enforce'");
     server=createCanonicalApp(db.runtime,config,{accessRehearsal:true,experienceCatalog:true,hosting:true,
-      participation:true,guidePlanWriter:true,sharing,logisticsKeys:{version:1,keys:new Map([[1,randomBytes(32)]])}});
+      participation:true,guidePlanWriter:true,trips:true,sharing,logisticsKeys:{version:1,keys:new Map([[1,randomBytes(32)]])}});
     host=await login(); a=await login(); b=await login(); c=await login();
     await db.owner.query("UPDATE auth_user SET email_verified=true");
     await db.owner.query("UPDATE creator_accounts SET display_name='Alex' WHERE id IN ($1,$2,$3)",[a.accountId,b.accountId,c.accountId]);

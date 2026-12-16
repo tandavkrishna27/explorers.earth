@@ -1,0 +1,49 @@
+import {z} from "zod";
+
+import {localTime} from "./runs";
+
+const id=z.uuid();
+const revision=z.int().positive();
+const timeZone=z.string().trim().min(1).max(80).refine(zone=>{
+  try {
+    new Intl.DateTimeFormat("en",{timeZone:zone});
+    return /^[A-Za-z][A-Za-z0-9_+/-]*$/.test(zone);
+  } catch {
+    return false;
+  }
+},"Use a named time zone");
+
+export const tripSource=z.discriminatedUnion("kind",[
+  z.strictObject({kind:z.literal("blank")}),
+  z.strictObject({kind:z.literal("guide"),guideId:id,expectedRevision:revision,expectedLegacyRevision:z.int().nonnegative()}),
+  z.strictObject({kind:z.literal("saved"),targetIds:z.array(id).min(1).max(120).refine(ids=>new Set(ids).size===ids.length)}),
+]);
+
+export const tripInput=z.strictObject({
+  title:z.string().trim().min(1).max(200),
+  source:tripSource,
+  startDate:z.iso.date().optional(),
+  endDate:z.iso.date().optional(),
+  timeZone:timeZone.optional(),
+}).superRefine((trip,ctx)=>{
+  const {startDate,endDate,timeZone:zone}=trip;
+  if ((startDate||endDate||zone)&&(!startDate||!endDate||!zone||endDate<startDate)){
+    ctx.addIssue({code:"custom",path:["endDate"],message:"Enter an ordered date range and its time zone."});
+  }
+});
+
+export const tripReceipt=z.strictObject({
+  tripId:id,targetId:id,itineraryId:id,tripRevision:revision,collectionRevision:revision,
+});
+export type TripInput=z.infer<typeof tripInput>;
+export type TripReceipt=z.infer<typeof tripReceipt>;
+
+export const tripUpdate=z.strictObject({
+  title:tripInput.shape.title,
+  expectedTripRevision:revision,
+  expectedCollectionRevision:revision,
+  schedule:z.strictObject({startDate:z.iso.date(),endDate:z.iso.date(),timeZone,
+    departure:localTime.optional()}).nullable()
+}).refine(({schedule})=>!schedule||(schedule.endDate>=schedule.startDate&&(!schedule.departure||
+  (schedule.departure.date===schedule.startDate&&schedule.departure.zone===schedule.timeZone))));
+export type TripUpdate=z.output<typeof tripUpdate>;

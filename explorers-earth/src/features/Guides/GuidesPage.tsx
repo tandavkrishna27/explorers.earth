@@ -5,7 +5,7 @@ import { toListTopPicks, withSampleFallbackListPick } from "../shared/category/m
 import { NavigationStatus } from "../navigation/NavigationStatus";
 import { useCategoryNavigation } from "../navigation/CategoryNavigationProvider";
 import React, { useState, useMemo, useEffect } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import NewGuideDialog from "./components/NewGuideDialog";
 import Button from "../../components/ui/Button";
 import { invalidateGuides, useGuidesOwner } from "./hooks/useGuidesOwner";
@@ -564,6 +564,10 @@ const GuidesPage: React.FC = () => {
         noIndex={true}
       />
       <NavigationStatus navigation={navigation} />
+      {import.meta.env.VITE_PHASE1_TRIPS==="true"&&<nav aria-label={t("trips.guideTripNav","Guides and Trips")} className="mx-auto flex max-w-6xl gap-4 px-4 py-3">
+        <span aria-current="page">{t("trips.guides","Guides")}</span>
+        <Link className="underline" to="/recommendations/guides/trips">{t("trips.trips","Trips")}</Link>
+      </nav>}
       <CategoryPage
         category="guides"
         status={{ loading: isLoading, error: error ? (error instanceof Error ? error : new Error(String(error))) : null, refreshing: isLoading && allGuides.length > 0 }}

@@ -14,6 +14,26 @@ export async function loadMyListNames(signal?: AbortSignal): Promise<PanelList[]
 
 /** One list's items, loaded only when the list is selected: an owner search scoped to that collection. */
 export async function loadMyListItems(list: PanelList, signal?: AbortSignal): Promise<PanelItem[]> {
- const page = await explorersApiClient.searchRecommendations({scope: 'owner', category: list.category as (typeof CATEGORIES)[number], collectionId: list.id, query: '', limit: 100}, signal);
- return page.items.map((item) => ({recommendationId: item.id, title: item.title ?? ('entity' in item ? item.entity.title : '')})).filter((it) => it.title);
+ const items:PanelItem[]=[];
+ const seen=new Set<string>();
+ const visited=new Set<string>();
+ let cursor:string|undefined;
+ do{
+  const page=await explorersApiClient.searchRecommendations({
+   scope:"owner",category:list.category as (typeof CATEGORIES)[number],collectionId:list.id,
+   query:"",limit:100,...(cursor?{cursor}:{})
+  },signal);
+  for(const item of page.items){
+   const title=item.title??("entity" in item?item.entity.title:"");
+   if(title&&!seen.has(item.id)){
+    seen.add(item.id);
+    items.push({recommendationId:item.id,title});
+   }
+  }
+  const next=page.nextCursor??undefined;
+  if(next&&(visited.has(next)||visited.size>=200)) throw Error("Invalid list cursor");
+  if(next)visited.add(next);
+  cursor=next;
+ }while(cursor);
+ return items;
 }

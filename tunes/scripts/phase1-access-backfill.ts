@@ -36,7 +36,7 @@ async function batch(db:PoolClient,kind:Kind,limit:number) {
   // Never skip a locked row before advancing the cursor. A concurrent insert
   // behind the cursor already has a policy from its own transaction.
   const {rows}=await db.query<{id:string}>(`SELECT id FROM public.${parents[kind]}
-    WHERE ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT $2 FOR UPDATE`,[checkpoint.last_id,limit]);
+    WHERE ($1::uuid IS NULL OR id>$1) ${kind==="collection"?"AND trip_copy IS NULL":""} ORDER BY id LIMIT $2 FOR UPDATE`,[checkpoint.last_id,limit]);
   for (const {id} of rows) {
     try { await mirrorTarget(db,{kind,id}); }
     catch(error) {
@@ -55,7 +55,7 @@ async function batch(db:PoolClient,kind:Kind,limit:number) {
 const consistency = `
   WITH original(kind,parent_id,visible,released,sample) AS (
     SELECT 'profile',id,public_profile AND onboarding_status='complete',onboarding_status='complete',false FROM creator_accounts
-    UNION ALL SELECT 'collection',id,visibility='public' AND publication_state='published',publication_state='published',is_sample FROM collections
+    UNION ALL SELECT 'collection',id,visibility='public' AND publication_state='published',publication_state='published',is_sample FROM collections WHERE trip_copy IS NULL
     UNION ALL SELECT 'recommendation',id,publication_state='published',publication_state='published',is_sample FROM recommendations
     UNION ALL SELECT 'entity',id,false,false,false FROM entities
   ), decisions AS (
@@ -86,7 +86,7 @@ async function measure(db:PoolClient) {
   const {rows:[result]}=await db.query(`
     WITH parents AS (
       ${kinds.map(k=>`SELECT p.id,t.id AS target,'${k}' AS kind,a.target_id AS policy FROM public.${parents[k]} p
-        LEFT JOIN public.content_targets t ON t.${k}_id=p.id LEFT JOIN public.resource_access a ON a.target_id=t.id`).join(" UNION ALL ")}
+        LEFT JOIN public.content_targets t ON t.${k}_id=p.id LEFT JOIN public.resource_access a ON a.target_id=t.id ${k==="collection"?"WHERE p.trip_copy IS NULL":""}`).join(" UNION ALL ")}
     ), profiles AS (
       SELECT a.id,public.phase1_public('profile',a.id) AS ok
       FROM public.creator_accounts a WHERE a.status='active' AND a.onboarding_status='complete' AND a.public_profile
