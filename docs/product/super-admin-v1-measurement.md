@@ -16,6 +16,22 @@
 
 Seven-day rates require full observation. Show younger cohorts separately. Capture qualifying server timestamps from rollout. Current rows cannot establish historical order.
 
+
+### Daily growth source dictionary
+
+The reporting worker records version 2 rows in `ops.daily_snapshots` for the previous 14 closed UTC dates. Each row represents the half-open interval from midnight UTC to the next midnight. Its unique key includes the date, definition, metric, dimension and bucket. An equal retry preserves the original capture time. The worker corrects recent dates when new retained evidence changes a count. Older dates retain their last captured totals.
+
+| Metric keys | Occurrence and unit | Coverage |
+|---|---|---|
+| `users` | One retained login identity by `auth_user.created_at` | Partial because identity removal can change retained counts. |
+| `accounts` | One creator account by `creator_accounts.created_at`, including retained account tombstones | Uses the account source rollout. |
+| `organicCreated`, `seededCreated`, `unknownOrigin` | Split created accounts by an original binding or founder draft provenance. Founder draft provenance takes precedence. | Partial because origin evidence can be missing or erased. |
+| `firstOwned`, `handovers` | The earliest binding, first-ownership fact or completed claim for first ownership. Count distinct claimant accounts on the day of the recorded handover independently. | First ownership uses retained evidence. Handovers use covered claim receipts. |
+| `onboardingCompleted`, `firstOriginalSaves` | One committed first onboarding transition or original recommendation save per account and milestone | Capture begins with 0089. Partial because account erasure can remove source facts. |
+| `firstPublications` | One owner-origin list, guide or recommendation becomes newly guest-visible in the committed transaction | Capture begins with 0090. Partial because account erasure can remove source facts. |
+
+A day before a source started has no value. The source rollout day uses its covered interval. A covered day without an event can show zero. Growth derives from account and creator operations. Visitor views and QR activity continue to use accepted, consented traffic events with account-and-client-event deduplication. Daily growth counts do not yield an activation or retention rate.
+
 ## M2. What brings visitors in and what needs attention?
 
 > Compare visitor activity across accounts. Measure incoming support requests separately from the work they generate.

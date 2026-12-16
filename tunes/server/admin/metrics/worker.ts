@@ -39,6 +39,35 @@ function readConfiguration() {
   } finally { closeSync(fd); }
 }
 
+export async function captureReporting(
+  pool:Pick<pg.Pool,"query">, plan:Pick<NonNullable<ReturnType<typeof reportingPlan>>,"environment"|"retention">,
+  now=new Date()
+) {
+  const errors:unknown[]=[];
+  try {
+    await pool.query("SELECT ops.capture_metrics($1)",[plan.environment]);
+    if (plan.retention) {
+      await pool.query("SELECT ops.expire_admin_attempts()");
+      await pool.query("SELECT ops.expire_metrics()");
+      await pool.query("SELECT ops.expire_content_revisions($1)",[100]);
+    }
+  } catch (error) {
+    errors.push(error);
+  }
+
+  const dayMs=86_400_000;
+  const today=Math.floor(now.valueOf()/dayMs)*dayMs;
+  for (let offset=1;offset<=14;offset++) {
+    const day=new Date(today-offset*dayMs).toISOString().slice(0,10);
+    try {
+      await pool.query("SELECT ops.capture_growth($1::date)",[day]);
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length) throw new AggregateError(errors,"Private reporting failed");
+}
+
 async function run() {
   if (process.argv.length !== 3 || process.argv[2] !== "--once") throw new Error("Expected one-shot invocation");
   if (process.env.EXPLORERS_MAINTENANCE_PAUSED === "RESTORE_IN_PROGRESS") return;

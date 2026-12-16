@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0090_super_admin_first_guest_publication" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0091_super_admin_daily_growth" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -89,6 +89,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0087_super_admin_content_actions",
   "0088_super_admin_content_publication",
   "0089_super_admin_activation_sources",
+  "0090_super_admin_first_guest_publication",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -183,6 +184,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0087_super_admin_content_actions",
   "0088_super_admin_content_publication",
   "0089_super_admin_activation_sources",
+  "0090_super_admin_first_guest_publication",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

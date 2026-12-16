@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { attested } from "../../admin/metrics/operations";
-import { reportingPlan } from "../../admin/metrics/worker";
+import { captureReporting, reportingPlan } from "../../admin/metrics/worker";
 
 const sha = "a".repeat(40);
 const db = "postgres://ops_retention_login:example@postgres:5432/explorers";
@@ -44,4 +44,33 @@ describe("M4 isolated worker admission", () => {
     expect(reportingPlan(config,env)).toMatchObject({retention:false});
     expect(reportingPlan({...config,retentionApproval:sha},env)).toMatchObject({retention:true});
   });
+  it("retries the previous 14 closed UTC days independently of an individual day or inventory failure", async () => {
+    const query=vi.fn(async (sql:string,args?:unknown[])=>{
+      if (sql.includes("capture_metrics") || args?.[0]==="2026-12-30") throw new Error("fixture failure");
+    });
+    const pool={query} as unknown as Parameters<typeof captureReporting>[0];
+    await expect(captureReporting(pool,{environment:"test",retention:true},new Date("2027-01-02T00:40:00Z")))
+      .rejects.toMatchObject({errors:[expect.any(Error),expect.any(Error)]});
+    const attempted=query.mock.calls.filter(([sql])=>sql.includes("capture_growth"));
+    expect(attempted).toHaveLength(14);
+    expect(attempted[0][1]).toEqual(["2027-01-01"]);
+    expect(attempted[13][1]).toEqual(["2026-12-19"]);
+    expect(query.mock.calls.some(([sql])=>sql.includes("expire_"))).toBe(false);
+  });
+
+  it("keeps an approved inventory and retention run when a subsequent daily capture fails", async () => {
+    const query=vi.fn(async (sql:string,args?:unknown[])=>{
+      if (sql.includes("capture_growth") && args?.[0]==="2027-01-01") throw new Error("fixture failure");
+    });
+    const pool={query} as unknown as Parameters<typeof captureReporting>[0];
+    await expect(captureReporting(pool,{environment:"test",retention:true},new Date("2027-01-02T00:40:00Z"))).rejects.toThrow();
+    expect(query.mock.calls.slice(0,4).map(([sql])=>sql)).toEqual([
+      "SELECT ops.capture_metrics($1)",
+      "SELECT ops.expire_admin_attempts()",
+      "SELECT ops.expire_metrics()",
+      "SELECT ops.expire_content_revisions($1)"
+    ]);
+    expect(query.mock.calls).toHaveLength(18);
+  });
+
 });

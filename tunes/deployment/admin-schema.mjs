@@ -34,6 +34,7 @@ const versions = new Map([
   ["0088_super_admin_content_publication", [contentHistory, "ed60f27e16001dbfa9ed1267e8c9d247647bae8e97f0563cd5e7daa274fa7630"]],
   ["0089_super_admin_activation_sources", [contentHistory, "8b832b7b992d0ed338f64b20e16eaa97cccbc34ae8aefa603a4b0fd6a9f52342"]],
   ["0090_super_admin_first_guest_publication", [firstGuestPublication, "948e321019eec8386fd0d4dc0d4f1dd0154d8c2dd12b6d0a55cefba065c70372"]],
+  ["0091_super_admin_daily_growth", [firstGuestPublication, "782b0a828183b0308f85318183e04c9dda43b45ae0a658b33030d9f2dad809c0"]],
 ]);
 
 export function adminTables(marker) {
@@ -71,6 +72,14 @@ WITH objects AS (
   UNION ALL
   SELECT jsonb_build_array('index',c.relname,i.indisvalid,i.indisready,pg_get_indexdef(i.indexrelid))
   FROM objects c JOIN pg_catalog.pg_index i ON i.indexrelid=c.oid
+  UNION ALL
+  SELECT jsonb_build_array('public_index',t.relname,c.relname,i.indisvalid,i.indisready,pg_get_indexdef(c.oid))
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+  JOIN pg_catalog.pg_index i ON i.indexrelid=c.oid JOIN pg_catalog.pg_class t ON t.oid=i.indrelid
+  WHERE n.nspname='public' AND (t.relname,c.relname) IN (
+    ('auth_user','growth_auth_user_created_at_idx'),
+    ('initial_account_bindings','growth_initial_binding_created_at_idx')
+  )
   UNION ALL
   SELECT jsonb_build_array('trigger',c.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid,false))
   FROM objects c JOIN pg_catalog.pg_trigger t ON t.tgrelid=c.oid

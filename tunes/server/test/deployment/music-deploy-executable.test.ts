@@ -394,7 +394,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
         MUSIC_DEPLOY_TEST_READINESS_FAILURE: options.candidateReadinessFailure ? "1" : "0",
         MUSIC_DEPLOY_TEST_GATE_COMMITTED_CRASH: options.gateCommittedCrash ? "1" : "0",
         MUSIC_DEPLOY_TEST_GATE_FAILURE: options.gateFailure ? "1" : "0",
-        MUSIC_DEPLOY_TEST_CURRENT_MARKER: options.expectedMarkerOverride ?? "0090_super_admin_first_guest_publication",
+        MUSIC_DEPLOY_TEST_CURRENT_MARKER: options.expectedMarkerOverride ?? "0091_super_admin_daily_growth",
         MUSIC_DEPLOY_TEST_CURRENT_MARKER_OVERRIDE: options.expectedMarkerOverride ?? "",
         MUSIC_DEPLOY_TEST_READINESS_ATTEMPTS: options.candidateReadinessFailure ? "1" : "30",
         MUSIC_DEPLOY_TEST_ROUTE_DELAY_SECONDS: "0",
@@ -433,7 +433,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
           `postgres=${callerPostgresImage}`,
           `traefik=${callerTraefikImage}`,
           `commit=${commit("a")}`,
-          "migration=0090_super_admin_first_guest_publication",
+          "migration=0091_super_admin_daily_growth",
           "proxy_ip=172.18.0.2",
         ].join("\n");
         writeFileSync(fixtureImageAuthority, `${callerPayload}\nmac=${
@@ -651,9 +651,9 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     const result = run("deploy", digest("b"), commit("b"));
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8"))
-      .toContain(`\t${digest("b")}\t${commit("b")}\t0090_super_admin_first_guest_publication\t`);
+      .toContain(`\t${digest("b")}\t${commit("b")}\t0091_super_admin_daily_growth\t`);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0090_super_admin_first_guest_publication\tcurrent\t");
+      .toContain("\t0091_super_admin_daily_growth\tcurrent\t");
   }, deploymentProcessRecoveryTimeoutMs);
 
   it.each(["0035_explorers_book_cover_import", "0074_super_admin_metrics", "0078_super_admin_reviews", "0084_super_admin_seed_review", "0085_super_admin_content_browsing"])(
@@ -665,9 +665,9 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
       expect(deployed.status, deployed.stderr).toBe(0);
       const ledger = readFileSync(ledgerPath, "utf8");
       expect(ledger.startsWith(history)).toBe(true);
-      expect(ledger).toContain(`\t${digest("b")}\t${commit("b")}\t0090_super_admin_first_guest_publication\t`);
+      expect(ledger).toContain(`\t${digest("b")}\t${commit("b")}\t0091_super_admin_daily_growth\t`);
       for (const path of ["deployment-state/music-schema-floor.tsv", "deployment-transactions/schema-epoch.tsv"]) {
-        expect(readFileSync(join(root, path), "utf8")).toContain("\t0090_super_admin_first_guest_publication\tcurrent\t");
+        expect(readFileSync(join(root, path), "utf8")).toContain("\t0091_super_admin_daily_growth\tcurrent\t");
       }
 
       writeFileSync(eventLog, "");
@@ -715,7 +715,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     const interrupted = run("deploy", digest("b"), commit("b"), { failpoint: "after_epoch_before_gate" });
     expect(interrupted.status, interrupted.stderr).toBe(99);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0090_super_admin_first_guest_publication\tpending\t");
+      .toContain("\t0091_super_admin_daily_growth\tpending\t");
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8")).toBe(historicalLedger);
 
     writeFileSync(eventLog, "");
@@ -728,7 +728,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     expect(recovered.status, recovered.stderr).toBe(0);
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8").startsWith(historicalLedger)).toBe(true);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0090_super_admin_first_guest_publication\tcurrent\t");
+      .toContain("\t0091_super_admin_daily_growth\tcurrent\t");
   }, 40_000);
 
   it.each([
@@ -788,8 +788,8 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
       ["deployment-state/music-schema-floor.tsv", "music-schema-floor-v2"],
       ["deployment-transactions/schema-epoch.tsv", "music-schema-epoch-v1"],
     ] as const) {
-      const payload = [schema, repository, digest("b"), commit("b"), "0090_super_admin_first_guest_publication", "pending"].join("\t");
-      writeFileSync(join(root, relativePath), [schema, digest("b"), commit("b"), "0090_super_admin_first_guest_publication", "pending",
+      const payload = [schema, repository, digest("b"), commit("b"), "0091_super_admin_daily_growth", "pending"].join("\t");
+      writeFileSync(join(root, relativePath), [schema, digest("b"), commit("b"), "0091_super_admin_daily_growth", "pending",
         createHmac("sha256", hmacSentinel).update(payload).digest("hex")].join("\t") + "\n");
     }
     writeFileSync(eventLog, "");
@@ -797,9 +797,9 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     const result = run("deploy", digest("b"), commit("b"));
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(join(root, "deployment-state/music-schema-floor.tsv"), "utf8"))
-      .toContain("\t0090_super_admin_first_guest_publication\tcurrent\t");
+      .toContain("\t0091_super_admin_daily_growth\tcurrent\t");
     expect(readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8"))
-      .toContain(`\t${digest("b")}\t${commit("b")}\t0090_super_admin_first_guest_publication\t`);
+      .toContain(`\t${digest("b")}\t${commit("b")}\t0091_super_admin_daily_growth\t`);
   }, deploymentProcessRecoveryTimeoutMs);
 
   it.each([
@@ -1194,7 +1194,7 @@ exec "$MUSIC_DEPLOY_TEST_REAL_NODE" "$@"
     // child process command line where another same-host process can read it.
     bootstrap();
     const row = readFileSync(join(root, "deployment-state/secure-images.tsv"), "utf8").trim().split("\t");
-    const expectedPayload = ["music-ledger-v2", repository, "1", digest("a"), commit("a"), "0090_super_admin_first_guest_publication", "GENESIS"].join("\t");
+    const expectedPayload = ["music-ledger-v2", repository, "1", digest("a"), commit("a"), "0091_super_admin_daily_growth", "GENESIS"].join("\t");
     expect(row[6]).toBe(createHmac("sha256", hmacSentinel).update(expectedPayload).digest("hex"));
 
     const deployed = run("deploy", digest("b"), commit("b"));

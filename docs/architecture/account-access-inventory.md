@@ -41,6 +41,8 @@ Use a forward migration. Review replacement functions as well as the original de
 | `tunes/migrations/0080_super_admin_moderation.sql` | Lock the effective manager in admin_moderation. Resolve requester_support scope from the current assignment and deny ambiguous links. |
 | `tunes/migrations/0089_super_admin_activation_sources.sql` | Check for a current membership before recording a first-action milestone from the source transaction. Review owner eligibility if membership can outlive an assignment. |
 | `tunes/migrations/0090_super_admin_first_guest_publication.sql` | Require a membership at commit before recording first guest publication. Review owner eligibility if membership can outlive an assignment. |
+| `tunes/migrations/0091_super_admin_daily_growth.sql` | Use initial bindings and dated ownership facts to classify aggregate growth. Verify that reassignment preserves first-ownership dates and avoids reclassifying creation cohorts. |
+| `tunes/deployment/admin-schema.mjs` | Verify the exact initial binding date index during readiness and restore. |
 | `tunes/shared/explorersSchema.ts` | Model history and assignment generation separately from the active binding. |
 | `tunes/server/db/music-runtime-role.ts` | Replace direct writes with narrow transitions and update expected grants together. Verify after repeated provision and restore. |
 | `fixtures/db/music-runtime-table-manifest.json` | Regenerate after approved schema changes and verify fixture cleanup boundaries. |

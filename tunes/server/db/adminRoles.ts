@@ -13,6 +13,7 @@ const functions = {
   "ops.read_admin_records(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_reader"],
   "ops.admin_report(uuid,bigint,uuid,bigint,bytea,text,uuid,text,timestamp with time zone,timestamp with time zone,text,text,text)": ["ops_reader"],
   "ops.capture_metrics(text)": ["ops_retention"],
+  "ops.capture_growth(date)": ["ops_retention"],
   "ops.expire_metrics()": ["ops_retention"],
   "ops.expire_content_revisions(integer)": ["ops_retention"],
   "ops.erase_deleted_content_revisions()": [],

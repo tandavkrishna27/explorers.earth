@@ -119,7 +119,8 @@
     "0087_super_admin_content_actions",
     "0088_super_admin_content_publication",
     "0089_super_admin_activation_sources",
-    "0090_super_admin_first_guest_publication"
+    "0090_super_admin_first_guest_publication",
+    "0091_super_admin_daily_growth"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

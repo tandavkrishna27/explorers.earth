@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0090_super_admin_first_guest_publication";
+const head = "0091_super_admin_daily_growth";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -79,9 +79,12 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool, options(contentPublication))).appliedIds).toEqual(["0088_super_admin_content_publication"]);
     const activationSources = migrations.filter(m => m.id < "0090");
     expect((await migrateMusicDatabase(pool, options(activationSources))).appliedIds).toEqual(["0089_super_admin_activation_sources"]);
-    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0090' ORDER BY id";
+    const firstGuestPublication = migrations.filter(m => m.id < "0091");
+    expect((await migrateMusicDatabase(pool, options(firstGuestPublication))).appliedIds).toEqual(["0090_super_admin_first_guest_publication"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0091' ORDER BY id";
     const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(firstGuestPublication))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(activationSources))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(contentPublication))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(contentActions))).rejects.toThrow(/future migration/);
@@ -120,6 +123,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "DROP VIEW public.guest_recommendations",
         "ALTER TABLE ops.account_lifecycle_reviews DISABLE TRIGGER ALL",
         "DROP INDEX ops.admin_one_current_founder",
+        "DROP INDEX public.growth_initial_binding_created_at_idx",
         "ALTER TABLE ops.admin_sessions ADD CONSTRAINT altered CHECK (generation < 3000)",
         "ALTER TABLE ops.admin_sessions ALTER COLUMN generation SET DEFAULT 4",
         "ALTER TABLE ops.admin_sessions DROP CONSTRAINT admin_sessions_pkey CASCADE",
