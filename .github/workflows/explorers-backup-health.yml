@@ -1,0 +1,38 @@
+name: Explorers backup health
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: explorers-production
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: deploy/host
+      - name: Read database version and backup evidence
+        shell: bash
+        env:
+          HOST: ${{ secrets.EXPLORERS_DEPLOY_HOST }}
+          SSH_USER: ${{ secrets.EXPLORERS_DEPLOY_USER }}
+          KEY: ${{ secrets.EXPLORERS_DEPLOY_KEY }}
+          PIN: ${{ secrets.EXPLORERS_DEPLOY_KNOWN_HOSTS }}
+          PORT: ${{ secrets.DEPLOY_PORT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${HOST:?}" "${SSH_USER:?}" "${KEY:?}" "${PIN:?}"
+          dir="$(mktemp -d)"
+          trap 'rm -f -- "$dir/key" "$dir/hosts"; rmdir "$dir"' EXIT
+          printf '%s\n' "$KEY" > "$dir/key"
+          printf '%s\n' "$PIN" > "$dir/hosts"
+          ssh -F /dev/null -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$dir/hosts" \
+            -o GlobalKnownHostsFile=/dev/null -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o ConnectTimeout=15 -i "$dir/key" -p "${PORT:-22}" -l "$SSH_USER" -- "$HOST" \
+            'sudo -n python3 -I -B -' < deploy/host/backup_health.py | tee -a "$GITHUB_STEP_SUMMARY"

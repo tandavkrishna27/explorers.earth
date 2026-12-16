@@ -42,11 +42,17 @@ Two fresh local encrypted backups restored successfully after the fixes. The fin
 2. Verify the encrypted manifest, schema head, roles and independently captured source counts. Use consistent replacement IDs, synthetic sessions and inert recipient data. Include populated Guides, multiple owners, hidden categories, grants, invites, retired records, pending jobs and public and private media.
 3. Confirm workers and maintenance are paused and egress is blocked before boot. Restore to a fresh database. Compare ordered IDs, owner counts, category projections, guest visibility and denied writes. Rehearse pause, resume, interrupted backfill and compatible fallback with writes disabled. Never roll the migration journal back.
 4. Reconcile delivery outcomes against an independent sanitized ledger, suppressions, access revocations, session versions and object versions. Stop on missing evidence, mismatched counts, unauthorized access, duplicate delivery or orphaned media. The local drill alone does not perform these checks.
-5. Record run ID, hashes, versions, observed deltas, rollback results and cleanup. Require signed review before M3. Keep workers disabled and discard the rehearsal environment after evidence collection.
+5. Record run ID, hashes, versions, observed deltas, rollback results and cleanup. Require signed review before any production rollout, backfill or activation. Keep workers disabled and discard the rehearsal environment after evidence collection.
+
+## Development and release decision · 16 December 2026
+
+Local M3 implementation and tests can proceed with synthetic data in disposable environments. M2.7 remains open for release. The checks below block deployment of Phase 1 and any production backfill, feature activation or mirror writes. Keep G06 and G09 in the mandatory acceptance inventory. Record each outstanding result against the release candidate before sign-off.
+
+The manual [backup health workflow](../../../.github/workflows/explorers-backup-health.yml) is a metadata check. It cannot establish restore parity or replace the release rehearsal.
 
 ## Remaining acceptance work
 
 1. G06 requires approved Google test identities on a designated test deployment. Use a clean browser session for a new viewer and a returning publisher. Check the callback returns to the initiating page, private routes deny access after logout and switching accounts never restores the previous profile's permissions.
 2. G09 requires a phone and disposable public and link-only URLs. Compare pasted text and the decoded downloaded QR with the intended URL locally. Open the link in a separate recipient context, cancel native sharing without sending, revoke and verify the previous QR no longer opens content. Never attach live tokens, cookies or QR payloads to the evidence.
 3. Record build ID, browser, device, timestamps, expected and actual outcomes, cleanup and reviewer sign-off. Register missing variants with real evidence before rerunning the M2 stage.
-4. Rehearse rollback and deployment on a separately approved sanitized restore with outbound integrations isolated. Compare source and restored data, reconcile access, mail suppression and delivery receipts, storage versions and session revocations before resuming workers. Obtain signed parity evidence before advancing to M3. No production changes. UAT-006 legal wording remains deferred.
+4. Rehearse rollback and deployment on a separately approved sanitized restore with outbound integrations isolated. Compare source and restored data, reconcile access, mail suppression and delivery receipts, storage versions and session revocations before resuming workers. Obtain signed parity evidence before release. No production changes. UAT-006 legal wording remains deferred.

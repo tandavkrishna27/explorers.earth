@@ -26,6 +26,12 @@ The application cannot read, write or delete any of it: `assertObjectKey` admits
 
 Schedule: daily at 02:17 UTC (`tunes/deployment/platform-backup.cron`, `--prune`), and before every deploy. Retention: scheduled 14 days, pre-deploy 30 days, one per month for 12 months, the newest always kept. A prune the credential is not allowed to perform is reported as the named gate `BACKUP_DELETE_PERMISSION_UNAVAILABLE` and never fails the backup.
 
+## Manual backup health check
+
+Once the [workflow](../../.github/workflows/explorers-backup-health.yml) is on main, select **Actions → Explorers backup health → Run workflow** on main. The job uses the existing explorers-production environment and pinned deployment SSH credentials. The host needs Python 3.11+ and permission to run the checked-in probe via noninteractive sudo. The job itself reads only the PostgreSQL version, migration head, last success receipt and scheduled publication log. The deployment credential has broader privileges. Protect changes to the workflow and probe as deployment code.
+
+A green result requires a readable migration journal and recent evidence of both a successful backup and a scheduled publication. The 26-hour window allows two hours beyond the daily interval. A newer manual or pre-deploy receipt triggers a check of the scheduled log using the timestamp in the published backup path. Missing or rotated logs can leave the result unconfirmed. Investigate the host scheduler and backup logs in that case. This check does not initiate a backup, verify remote object integrity, exercise a restore or authorize deployment.
+
 ## The monthly drill (owner's machine)
 
 The deploy gate refuses a drill receipt older than **30 days** (`DRILL_FRESHNESS_MS`), or one proven at a different migration head than the database being deployed over. Put a monthly reminder in your calendar; when the gate says `DRILL_STALE` or `DRILL_MARKER_MISMATCH`, this is the fix.
