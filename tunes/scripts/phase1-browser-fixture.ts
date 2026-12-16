@@ -89,6 +89,7 @@ async function run(args:string[]) {
         cwd:frontend,windowsHide:true,stdio:'inherit',env:{...child,NODE_ENV:'development',
           VITE_PHASE1_SAVED:ids.some(id=>["R06","R07","R08","G03","G07"].includes(id))?"true":"false",
           VITE_PHASE1_CONNECTIONS:ids.some(id=>["R04","R05","R07"].includes(id))?"true":"false",
+          VITE_PHASE1_TRIPS:ids.includes("T08")?"true":"false",
           VITE_PHASE1_GUIDE_WRITER:ids.includes("T01")?"true":"false",
           VITE_PHASE1_TIMELINE:ids.includes("E07")?"true":"false",
           VITE_PHASE1_HOST:ids.some(id=>["E03","E04","E05","E06","E07"].includes(id))?"true":"false",
