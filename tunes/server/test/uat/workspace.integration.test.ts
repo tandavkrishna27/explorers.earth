@@ -23,7 +23,7 @@ const project=createRequire(resolve("../explorers-earth/package.json"));
 describe.skipIf(!existsSync(site))("Q1 synthetic integrated browser rehearsal",()=>{
   const state=workspaceDatabase();
   it("denies the wrong Google subject, opens a Business and its verified address, then locks across tabs",async()=>{
-    const {db,command,reader,fixture}=state();
+    const {db,command,reader,aggregate,fixture}=state();
     const {chromium}=project("playwright") as typeof import("../../../../explorers-earth/node_modules/playwright");
     const keys={environment:"test" as const,pinVersion:1,encryptionVersion:1,
       encryption:{1:randomBytes(32).toString("hex")},pins:{1:randomBytes(32).toString("hex")}};
@@ -49,7 +49,7 @@ describe.skipIf(!existsSync(site))("Q1 synthetic integrated browser rehearsal",(
     const routes=workspaceEndpoints(config,command);
     app.use("/super-admin",express.static(bundle,{redirect:false}),(_req,res)=>res.type("html").send(readFileSync(site)));
     app.get("/provider", (req,res)=>res.redirect(303,adminApi+"/auth/callback/google?code=local&state="+req.query.state));
-    app.use(createAdminApp({config,command,reader,aggregate:reader,ready:async()=>true,endpoints:routes,
+    app.use(createAdminApp({config,command,reader,aggregate,ready:async()=>true,endpoints:routes,
       testProvider:{authorization:async({state})=>new URL(origin+"/provider?state="+state),
         verify:async()=>({issuer:"https://accounts.google.com",subject:verified?subject:"different",email})}}));
     const browser=await chromium.launch({headless:true}).catch(error=>{server.close();throw error;});

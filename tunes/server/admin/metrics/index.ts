@@ -70,7 +70,7 @@ function requireNoFilters(input:unknown) {
   }
 }
 
-export const metricEndpoints: AdminEndpoint[] = [
+const reportRoutes: Omit<AdminEndpoint, "workload">[] = [
   {method:"GET",path:"/today",handler:(ctx,input) => { requireNoFilters(input); return today(ctx); }},
   {method:"GET",path:"/operations",handler:(ctx,input) => { requireNoFilters(input); return operations(ctx); }},
   {method:"GET",path:"/analytics",handler:(ctx,input) => analytics(ctx,input ?? {})},
@@ -78,3 +78,5 @@ export const metricEndpoints: AdminEndpoint[] = [
   {method:"POST",path:"/analytics",handler:(ctx,input) => analytics(ctx,input)},
   {method:"POST",path:"/analytics/geo",handler:(ctx,input) => geography(ctx,input)},
 ];
+
+export const metricEndpoints: AdminEndpoint[] = reportRoutes.map(route => ({ ...route, workload: "aggregate" }));

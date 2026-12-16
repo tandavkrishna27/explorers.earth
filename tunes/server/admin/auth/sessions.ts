@@ -47,7 +47,8 @@ export function createSessions({reader,command,keys,capabilities,aggregate}:Sess
   }
   async function resolve(token:string|null,signal=new AbortController().signal,report=false){
     if(!token||!valid.test(token))return null;
-    return lookup(digest(token),"read",null,signal,report?aggregate??reader:reader);
+    if (report && (!aggregate || aggregate === reader || aggregate === command)) throw new AdminError(503,"UNAVAILABLE");
+    return lookup(digest(token),"read",null,signal,report ? aggregate : reader);
   }
   async function change(live:NonNullable<Awaited<ReturnType<typeof resolve>>>,op:"logout"|"revoke"|"activity",target?:string){
     const current=await lookup(live.binding.tokenDigest,op,target??null,live.ctx.signal);

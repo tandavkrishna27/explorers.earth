@@ -77,7 +77,7 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,reader,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false){
+export async function launchPilot({fixture,db,reader,aggregate,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false){
   const seeding=!!seedMode;
   const shared=typeof seedMode==="object"?seedMode:null;
   if(seeding && (!decisions || moderation || (shared ? supportKeys!==shared.keys : manual || !!supportKeys)))throw Error("Isolated seeding rehearsal required");
@@ -162,7 +162,7 @@ export async function launchPilot({fixture,db,reader,command}:PilotFixture,manua
     }),(_req,res)=>res.status(404).end());
     app.use("/super-admin",(req,res)=>req.method==="GET"?res.type("html").send(html):res.status(404).end());
     const testProvider=simulatedProvider(app,origin,subject,email,seeding?"/hub/pilot-identity":"/pilot-identity");
-    const service=createAdminApp({config,command,reader,aggregate:reader,ready:async()=>true,
+    const service=createAdminApp({config,command,reader,aggregate,ready:async()=>true,
       endpoints:[...workspaceEndpoints(config,command),...(seeding?seedAdmin(db).endpoints:[])],testProvider});
     const intake=shared?.forOrigin(origin)??seedIntake?.support;
     if(intake)app.use(seedGuestRouter(db,origin,intake));

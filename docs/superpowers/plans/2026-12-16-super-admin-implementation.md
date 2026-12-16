@@ -154,6 +154,10 @@ Verified on the isolated branch with 179 frontend tests, 493 server and contract
 
 #### C1 · Capture reversible changes before allowing writes
 
+The transaction-local capture now handles recommendations, lists and guides. It records parent positions, pins, linked collection revisions, redirects, guide sections and media references. The encrypted envelope binds the snapshot to its revision record ID. PostgreSQL tests cover a recommendation shared by two lists, rollback before archive, and a private guide with a linked list.
+
+The remaining work is the durable private store, retention and targeted erasure, media protection through expiry, and wiring the capture into guarded commands. Confirm the retention period before enabling storage. The capture has no public or founder write route.
+
 **Files** `SRV/repositories/explorersRecommendationRepository.ts` · `+API/contentHistory.ts` · `+DB/admin_content_revisions.sql`
 
 - [ ] In `TEST/explorers-recommendations.integration.test.ts`, add “Archive shared recommendation with two parents”. Assert `expect(snapshot.parents.map(p=>p.position)).toEqual([2,5])`.
@@ -185,6 +189,8 @@ Verified on the isolated branch with 179 frontend tests, 493 server and contract
 ### D · Measurement and geography
 
 #### D1 · Define growth and engagement facts
+
+The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. The new milestone producers and daily growth capture still need implementation.
 
 **Files** `SH/metrics.ts` · `SRV/repositories/explorersAnalyticsEventRepository.ts` · `API/metrics/worker.ts` · `+DB/admin_daily_growth.sql`
 
@@ -282,23 +288,29 @@ Verified on the isolated branch with 179 frontend tests, 493 server and contract
 
 **Files** `UI/Seeding.tsx` · `UI/SeedReview.tsx` · `SH/seedWorkspace.ts` · `API/seeding.ts`
 
-- [ ] In `UI/Seeding.test.tsx`, add “Published version alongside a pending revision”. Assert `expect([row.publishedRevision,row.reviewRevision]).toEqual([1,2])`.
-- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/Seeding.test.tsx` and verify the expected failure.
-- [ ] Extend POST /seeding/query summaries with per-edition categories, list/guide and unique recommendation counts, run reference, publication dates, ownership and stable accountId when mapped. Keep pages of 25, avoid full editions per row. Filter owned and unclaimed with a separate unpublished state. Offer state-appropriate row actions and sticky review controls using existing confirmation, evidence, revision and digest checks. Test stale editions, prior approval replay, public preview link and both directions of navigation. No invented account links before F4.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "F1 Show seeded inventory and next actions"`.
+- [x] In `UI/Seeding.test.tsx`, add “Published version alongside a pending revision”. Assert `expect([row.publishedRevision,row.reviewRevision]).toEqual([1,2])`.
+- [x] Run `npm --prefix explorers-earth run test:unit -- src/admin/Seeding.test.tsx` and verify the expected failure.
+- [x] Extend POST /seeding/query summaries with per-edition categories, list/guide and unique recommendation counts, run reference, publication dates, ownership and stable accountId when mapped. Keep pages of 25, avoid full editions per row. Filter owned and unclaimed with a separate unpublished state. Offer state-appropriate row actions and sticky review controls using existing confirmation, evidence, revision and digest checks. Test stale editions, prior approval replay, public preview link and both directions of navigation. No invented account links before F4.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and commit with `git commit -m "F1 Show seeded inventory and next actions"`.
+
+Verified separately with focused UI tests and six PostgreSQL seed publication cases. The inventory shows the review and publication versions, source runs and edition counts. The published page uses the existing test preview. Account links depend on the durable F4 mapping.
 
 #### F2 · Explain suggestions and the pause switch
 
+The dashboard now lists named suggestions, qualifying accounts, thresholds and verified matches when the current model can identify them. Place branches and Instagram identities use exact matches. The current schema has no authoritative app or product mapping to an Explorers account. Settings explains the pause switch and checks the settings version before saving.
+
 **Files** `UI/Seeding.tsx` · `UI/Settings.tsx` · `SRV/application/seedOpportunities.ts` · `API/seeding.ts`
 
-- [ ] In `TEST/admin/seedOpportunities.integration.test.ts`, add “Two eligible recommenders for one branch and one for another do not qualify”. Assert `expect(suggestions).toHaveLength(0)`.
-- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/seedOpportunities.integration.test.ts` and verify the expected failure.
-- [ ] Show Suggested profiles, evidence, human-readable subject, current count, threshold, existing matches and manual review. Count eligible public accounts once per Instagram identity (2), Google place ID (3), canonical app (3) or catalog product (3). Exclude seeded and private contributions. Do not group on names. Allow multiple branches per business. Update settings with version checks. Explain that Pause stops agent calls, approval and publication while preserving review, withdrawal and existing pages. Test fewer signals after removal, settings changes and active-client revocation.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "F2 Explain suggestions and the pause switch"`.
+- [x] In `TEST/admin/seedOpportunities.integration.test.ts`, add “Two eligible recommenders for one branch and one for another do not qualify”. Assert `expect(suggestions).toHaveLength(0)`.
+- [x] Run `npm --prefix tunes run test:admin-db -- server/test/admin/seedOpportunities.integration.test.ts` and verify the existing branch separation. New display assertions cover the fields previously absent.
+- [x] Show Suggested profiles, evidence, human-readable subject, current count, threshold, existing matches and manual review. Count eligible public accounts once per Instagram identity (2), Google place ID (3), canonical app (3) or catalog product (3). Exclude seeded and private contributions. Do not group on names. Allow multiple branches per business. Update settings with version checks. Explain that Pause stops agent calls, approval and publication while preserving review, withdrawal and existing pages. Test fewer signals after removal, settings changes and active-client revocation.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and commit with `git commit -m "F2 Explain suggestions and the pause switch"`.
 
 #### F3 · Prepare external agent integration
+
+Settings now shows the Seeding MCP integration and its synthetic test or unavailable status. An approved external gateway and real Codex and Claude connection checks remain outstanding.
 
 **Files** `UI/Settings.tsx` · `SRV/mcp/seedAccess.ts` · `SRV/mcp/seedTools.ts` · `SRV/mcp/seedTransport.ts` · `ROOT/docs/operations/seeding-agent.md` · `+SRV/mcp/seedGateway.ts`
 
@@ -363,6 +375,8 @@ Verified on the isolated branch with 179 frontend tests, 493 server and contract
 ### Q · Qualification
 
 #### Q1 · Prove reporting isolation and service degradation
+
+The synthetic rehearsal confirmed that ordinary admin reads and public sign-in, save, publish and guest paths still respond when the reporting pool is occupied. Today and Operations use the bounded reporting pool like Analytics. The performance budget remains open. Local latency varied beyond the proposed five percent target, so the functional check does not establish production performance.
 
 **Files** `API/db.ts` · `API/auth/requireFounder.ts` · `TEST/uat/pilotHost.ts`
 

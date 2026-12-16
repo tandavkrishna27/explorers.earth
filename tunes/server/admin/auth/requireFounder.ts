@@ -21,10 +21,10 @@ export function checkProof(live:Live,session:unknown,generation:unknown,proof:un
   if(session!==live.ctx.sessionId||generation!==live.ctx.sessionGeneration||typeof proof!=="string"||
     !/^[A-Za-z0-9_-]{43}$/.test(proof)||!timingSafeEqual(Buffer.from(proof),Buffer.from(live.session.csrf)))throw deny();
 }
-export async function requireFounder(req:Request,res:Response,sessions:Sessions,origin:string){
+export async function requireFounder(req:Request,res:Response,sessions:Sessions,origin:string,workload:AdminEndpoint["workload"]){
   const abort=new AbortController();
   res.once("close",()=>abort.abort());
-  const live=await sessions.resolve(readToken(req),abort.signal,["/analytics","/reports"].some(p=>req.path.startsWith(p)));
+  const live=await sessions.resolve(readToken(req),abort.signal,workload==="aggregate");
   if(!live)throw required();
   if(req.path!=="/session"||req.method!=="GET"){
     if(req.method!=="GET"&&req.get("origin")!==origin)throw deny();
@@ -68,7 +68,7 @@ export function workspaceRouter({sessions,origin,endpoints}:{sessions:Sessions;o
           }
           clearSession(res);res.status(204).end();return;
         }
-        const live=await requireFounder(req,res,sessions,origin);
+        const live=await requireFounder(req,res,sessions,origin,route.workload);
         res.set({"X-Admin-Generation":live.ctx.sessionGeneration,"X-Admin-Session":live.ctx.sessionId});
         if(route.path==="/session"){res.json(live.session);return;}
         if(route.path==="/logout")throw deny();

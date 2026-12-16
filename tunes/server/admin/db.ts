@@ -2,17 +2,22 @@ import pg, { type PoolClient } from "pg";
 import { bindAdminAudit } from "./audit";
 import { adminAuthority, type AdminContext } from "./context";
 
+const aggregatePools = new WeakSet<pg.Pool>();
+const maxAggregateWaiters = 4;
+
 export function createAdminPool(connectionString: string, workload: "interactive" | "aggregate") {
   const url = new URL(connectionString);
   if (!["postgresql:", "postgres:"].includes(url.protocol) || url.username !== "ops_reader_login"
     || !url.hostname || !url.pathname.slice(1) || url.search || url.hash) {
     throw new Error("Invalid admin reader database configuration");
   }
-  return new pg.Pool({
+  const pool = new pg.Pool({
     connectionString, max: workload === "interactive" ? 4 : 1,
     connectionTimeoutMillis: 1_500, idleTimeoutMillis: 10_000,
     statement_timeout: 3_000, query_timeout: 4_000, idle_in_transaction_session_timeout: 4_000,
   });
+  if (workload === "aggregate") aggregatePools.add(pool);
+  return pool;
 }
 
 function failure(status: 403 | 503) {
@@ -31,6 +36,8 @@ export async function withAdminTx<T>(ctx: AdminContext, work: (tx: PoolClient) =
   let onAbort: (() => void) | undefined;
   try {
     signal.throwIfAborted();
+    // Reject overload before adding another waiter to the aggregate pool.
+    if (pool instanceof pg.Pool && aggregatePools.has(pool) && pool.waitingCount >= maxAggregateWaiters) throw failure(503);
     tx = await pool.connect();
     signal.throwIfAborted();
     const client = tx;
