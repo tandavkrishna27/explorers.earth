@@ -3,7 +3,7 @@ import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripInput,tripUpdate} from "../../shared/phase1/trips";
+import {tripInput,tripPlanPageQuery,tripUpdate} from "../../shared/phase1/trips";
 import {createTrip,listTrips,readTrip} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
@@ -24,7 +24,13 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     res.set("Cache-Control","private, no-store").set("X-Request-Id",requestId);
     try {
       if(!enabled) throw new CommandError("NOT_FOUND");
-      const actor=await requireViewer(req,auth,pool);
+      const page=tripPlanPageQuery.safeParse(req.params.id===undefined?{}:req.query);
+      if(!page.success)throw new CommandError("INVALID_INPUT");
+      const continuation=page.data;
+      const actor=await requireViewer(req,auth,pool,continuation?{
+        afterOrder:String(continuation.afterOrder),tripRevision:String(continuation.tripRevision),
+        collectionRevision:String(continuation.collectionRevision),
+      }:undefined);
       if(actor.viewer.state!=="publisher") throw new CommandError("NOT_FOUND");
       if(req.params.id===undefined) {
         res.json(await listTrips(pool,actor));
@@ -32,7 +38,7 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
       }
       const parsed=params.safeParse(req.params);
       if(!parsed.success) throw new CommandError("NOT_FOUND");
-      res.json(await readTrip(pool,actor,parsed.data.id));
+      res.json(await readTrip(pool,actor,parsed.data.id,continuation));
     }catch(error){
       if(error instanceof CommandError){
         res.status(error.status).json({error:{code:error.code,message:error.message,requestId}});

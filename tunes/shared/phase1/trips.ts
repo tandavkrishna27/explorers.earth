@@ -32,6 +32,14 @@ export const tripInput=z.strictObject({
   }
 });
 
+const tripPlanContinuation=z.strictObject({
+  afterOrder:z.string().regex(/^(0|[1-9][0-9]{0,2})$/).transform(Number).pipe(z.int().min(0).max(199)),
+  tripRevision:z.string().regex(/^[1-9][0-9]*$/).transform(Number).pipe(revision),
+  collectionRevision:z.string().regex(/^[1-9][0-9]*$/).transform(Number).pipe(revision),
+});
+export const tripPlanPageQuery=z.union([tripPlanContinuation,z.strictObject({}).transform(()=>undefined)]);
+export type TripPlanContinuation=z.output<typeof tripPlanContinuation>;
+
 export const tripReceipt=z.strictObject({
   tripId:id,targetId:id,itineraryId:id,tripRevision:revision,collectionRevision:revision,
 });

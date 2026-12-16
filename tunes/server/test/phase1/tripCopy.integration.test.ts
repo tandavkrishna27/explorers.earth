@@ -89,3 +89,58 @@ it("export_strips_team_and_logistics and opens an independent private Guide",asy
   const {rows:[{n}]}=await sql.query("SELECT count(*)::int AS n FROM trips WHERE itinerary_id=$1",[draftId]);
   expect(n).toBe(0);
 });
+
+it("pages and exports all 60 days and rejects a continuation after a revision change",async()=>{
+  const {host,a,post,get,patch}=await fixture();
+  const sections=Array.from({length:60},(_,index)=>({title:"Bali day "+(index+1),description:null,blocks:guideEmptySectionBlocks}));
+  const {body:guide}=await post("guides",host).send({title:"Sixty days in Bali",description:null,
+    details:{...emptyGuideDetails,guideType:"itinerary",estimatedBudget:"135.75",budgetCurrency:"USD"},sections}).expect(200);
+  const {body:{plan:source}}=await get("collections/"+guide.collectionId+"/guide/plan",host).expect(200);
+  const {body:trip}=await post("trips",host).send({title:"Sixty days in Bali",source:{
+    kind:"guide",guideId:guide.collectionId,expectedRevision:source.collectionRevision,
+    expectedLegacyRevision:source.legacyRevision,
+  }}).expect(200);
+  const path="trips/"+trip.tripId+"/plan";
+  const {body:first}=await get(path,host).expect(200);
+  expect(first.sectionCount).toBe(60);
+  expect(first.sections).toHaveLength(15);
+  const next=path+"?afterOrder="+first.nextOrder+"&tripRevision="+first.tripRevision+"&collectionRevision="+first.collectionRevision;
+  expect(first.nextOrder).toBe(14);
+  await get(next,a).expect(404);
+  const names=first.sections.map((day:{title:string})=>day.title);
+  let page=first;
+  while(page.nextOrder!==null){
+    const url=path+"?afterOrder="+page.nextOrder+"&tripRevision="+first.tripRevision+"&collectionRevision="+first.collectionRevision;
+    page=(await get(url,host).expect(200)).body;
+    names.push(...page.sections.map((day:{title:string})=>day.title));
+  }
+  expect(names).toEqual(sections.map(day=>day.title));
+  const {body:{draftId}}=await post("copies",host).send({
+    sourceKind:"trip",sourceId:trip.tripId,revision:first.tripRevision,planRevision:first.collectionRevision,
+  }).expect(200);
+  const {body:{plan:copy}}=await get("collections/"+draftId+"/guide/plan",host).expect(200);
+  expect(copy.sectionCount).toBe(60);
+  expect(copy.details).toMatchObject({estimatedBudget:"135.75",budgetCurrency:"USD"});
+  const allCopied=[];
+  const sourceIds=new Set<string>();
+  let originalPage=source;
+  for(;;){
+    for(const day of originalPage.sections)sourceIds.add(day.id);
+    if(originalPage.nextCursor===null)break;
+    const cursor=encodeURIComponent(originalPage.nextCursor);
+    originalPage=(await get("collections/"+guide.collectionId+"/guide/plan?cursor="+cursor,host).expect(200)).body.plan;
+  }
+  let exportedPage=copy;
+  for(;;){
+    allCopied.push(...exportedPage.sections);
+    if(exportedPage.nextCursor===null)break;
+    const cursor=encodeURIComponent(exportedPage.nextCursor);
+    exportedPage=(await get("collections/"+draftId+"/guide/plan?cursor="+cursor,host).expect(200)).body.plan;
+  }
+  expect(allCopied.map(day=>day.title)).toEqual(names);
+  expect(allCopied.some(day=>sourceIds.has(day.id))).toBe(false);
+  await patch("trips/"+trip.tripId,host).send({
+    title:"Updated Bali",expectedTripRevision:first.tripRevision,expectedCollectionRevision:first.collectionRevision,schedule:null,
+  }).expect(200);
+  await get(next,host).expect(409);
+});

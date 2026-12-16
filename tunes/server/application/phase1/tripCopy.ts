@@ -1,8 +1,8 @@
 import type {Pool,PoolClient} from "pg";
 import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
-import {tripReceipt,type TripInput} from "../../../shared/phase1/trips";
+import {tripReceipt,type TripInput,type TripPlanContinuation} from "../../../shared/phase1/trips";
 import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "./tripPlanCopy";
-import {readGuideDetails} from "../../repositories/guideRepository";
+import {amountText,readGuideDetails} from "../../repositories/guideRepository";
 import {readHosted} from "../../publicProfile/publicHostingProjection";
 import {authorize} from "./access";
 import {CommandError,runCommand,type CommandActor} from "./command";
@@ -101,19 +101,30 @@ export async function listTrips(pool:Pick<Pool,"query">,actor:CommandActor){
   return row.trips;
 }
 
-export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId:string){
-  const {rows:[row]}=await pool.query("SELECT public.phase1_read_trip($1,$2) AS trip",[actor.sessionId,tripId]);
+export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId:string,page?:TripPlanContinuation){
+  const {rows:[row]}=await pool.query("SELECT public.phase1_read_trip($1,$2,$3) AS trip",
+    [actor.sessionId,tripId,page?.afterOrder??null]);
   if(!row?.trip)throw new CommandError("NOT_FOUND");
+  if(page&&(row.trip.tripRevision!==page.tripRevision||row.trip.collectionRevision!==page.collectionRevision))
+    throw new CommandError("CONFLICT");
   return row.trip;
 }
 
 export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:string,revision:number,planRevision:number){
   const trip=await readTrip(client,actor,id);
-  if(trip.tripRevision!==revision||trip.collectionRevision!==planRevision||trip.nextOrder!==null||
-    trip.sections.length!==trip.sectionCount) throw new CommandError("CONFLICT");
+  if(trip.tripRevision!==revision||trip.collectionRevision!==planRevision)throw new CommandError("CONFLICT");
+  const days=[...trip.sections];
+  for(let afterOrder=trip.nextOrder;afterOrder!==null;){
+    const next=await readTrip(client,actor,id,{tripRevision:revision,collectionRevision:planRevision,afterOrder});
+    if(next.sectionCount!==trip.sectionCount||!next.sections.length||
+      (next.nextOrder!==null&&next.nextOrder<=afterOrder))throw new CommandError("CONFLICT");
+    days.push(...next.sections);
+    afterOrder=next.nextOrder;
+  }
+  if(days.length!==trip.sectionCount)throw new CommandError("CONFLICT");
   const sections=[];
   const references=new Map<string,Resolved>();
-  for(const day of trip.sections){
+  for(const day of days){
     const blocks=guideReadableBlocksSchema.safeParse(day.blocks);
     if(!blocks.success) throw new CommandError("CONFLICT");
     for(const item of blocks.data.items){
@@ -136,7 +147,7 @@ export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:str
         budgetTier:details?.budget_tier??null,
         budgetType:details?.budget_type??null,
         budgetCurrency:details?.budget_currency??null,
-        estimatedBudget:details?.estimated_budget==null?null:String(details.estimated_budget),
+        estimatedBudget:trip.estimatedBudgetText==null?null:amountText(trip.estimatedBudgetText),
         bestTimeToVisit:details?.best_time_to_visit??null,
         categories:details?.categories??[],
         tags:details?.tags??[],

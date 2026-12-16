@@ -7,7 +7,7 @@ import {explorersApiClient} from "../../lib/explorersApiClient";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
-type TripPlan={tripId:string;title:string;sectionCount:number;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
+type TripPlan={tripId:string;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
   timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null}[]};
 
 export default function TripsPage(){
@@ -28,6 +28,8 @@ export default function TripsPage(){
   const [plan,setPlan]=useState<TripPlan>();
   const [items,setItems]=useState<Pick<TripPlan,"tripId"|"title"|"startDate"|"endDate">[]>([]);
   const [busy,setBusy]=useState(false);
+  const [loadingDays,setLoadingDays]=useState(false);
+  const [dayNotice,setDayNotice]=useState<"error"|"changed">();
   const exportAttempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
   const [failed,setFailed]=useState(false);
   const attempt=useRef<{payload:unknown;key:string;form:string}|undefined>(undefined);
@@ -79,6 +81,33 @@ export default function TripsPage(){
     }finally{setBusy(false);}
   }
 
+  async function loadDays(trip:TripPlan){
+    if(loadingDays||trip.nextOrder===null)return;
+    setLoadingDays(true);
+    setDayNotice(undefined);
+    const query=new URLSearchParams({
+      afterOrder:String(trip.nextOrder),tripRevision:String(trip.tripRevision),collectionRevision:String(trip.collectionRevision),
+    });
+    try{
+      const next:TripPlan=await request("trips/"+trip.tripId+"/plan?"+query);
+      setPlan(current=>current?.tripId===trip.tripId&&current.tripRevision===trip.tripRevision&&
+        current.collectionRevision===trip.collectionRevision&&current.nextOrder===trip.nextOrder
+        ?{...current,nextOrder:next.nextOrder,sections:[...current.sections,...next.sections]}:current);
+    }catch(error){
+      if((error as {status?:number}).status===409){
+        try{
+          const fresh:TripPlan=await request("trips/"+trip.tripId+"/plan");
+          setPlan(current=>current?.tripId===fresh.tripId?fresh:current);
+          setDayNotice("changed");
+        }catch{
+          setDayNotice("error");
+        }
+      }else setDayNotice("error");
+    }finally{
+      setLoadingDays(false);
+    }
+  }
+
   async function exportGuide(trip:TripPlan){
     if(busy)return;
     setBusy(true);
@@ -97,7 +126,7 @@ export default function TripsPage(){
   }
 
   if(!tripsEnabled())return null;
-  return <main className="mx-auto max-w-3xl space-y-5 p-5 text-dashboard">
+  return <main className="mx-auto max-w-3xl space-y-5 p-5 pb-28 md:pb-24 text-dashboard">
     <Link to="/recommendations/guides" className="underline">{t("trips.back","Guides and Trips")}</Link>
     {failed&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
     {tripId ? plan ? <>
@@ -105,7 +134,7 @@ export default function TripsPage(){
       {plan.startDate&&<p>{plan.startDate} – {plan.endDate} · {plan.timeZone}</p>}
       {plan.startsAt&&plan.timeZone&&<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone} offset={plan.departureOffset??undefined}/>}
       <TripSchedule key={plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>
-      {import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&plan.sectionCount===plan.sections.length&&
+      {import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&
         <button type="button" disabled={busy} className="underline" onClick={()=>void exportGuide(plan)}>
           {t("trips.exportGuide","Save itinerary as a new Guide")}
         </button>}
@@ -116,10 +145,14 @@ export default function TripsPage(){
         {tripDayOutsideSchedule(plan,day.displayOrder)&&
           <span className="text-sm">{t("trips.unscheduled","Unscheduled")}</span>}
       </li>)}</ol>
-      {plan.sectionCount>plan.sections.length&&<p role="status">
-        {t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}
-        {" "}{t("trips.partialExport","Export is available when the full itinerary can be loaded.")}
-      </p>}
+      {plan.nextOrder!==null&&<>
+        <p role="status">{t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}</p>
+        <button className="underline" type="button" disabled={loadingDays} onClick={()=>void loadDays(plan)}>
+          {t("trips.moreDays","Load more days")}
+        </button>
+      </>}
+      {dayNotice==="error"&&<p role="alert">{t("trips.loadDayError","Couldn’t load more days. Try again.")}</p>}
+      {dayNotice==="changed"&&<p role="status">{t("trips.daysChanged","This itinerary changed. The first page has been reloaded.")}</p>}
     </> : !failed&&<p role="status">{t("trips.loading","Loading trip…")}</p> : <>
       <h1 className="text-2xl font-semibold">{t("trips.trips","Trips")}</h1>
       {!!items.length&&<ul className="space-y-2">{items.map(item=><li key={item.tripId}>

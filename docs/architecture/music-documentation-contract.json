@@ -122,7 +122,8 @@
     "0090_phase1_participant_invites",
     "0091_phase1_commitments",
     "0092_phase1_guide_v3",
-    "0093_phase1_trips"
+    "0093_phase1_trips",
+    "0094_phase1_trip_plan_pages"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

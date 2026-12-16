@@ -160,8 +160,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    {plan.incomplete && <p role="status">{t("dashboard.guides.incomplete", {defaultValue:"The Guide changed while loading. Reload to continue editing."})}</p>}
    <BackToOrigin />
    {sample.isSample && <div className="mt-2"><SampleListBanner part="badge" collection={guide} listId={collectionId} /></div>}
-   <header className="mt-2 flex items-start gap-3">
-    <div className="min-w-0 flex-1">
+   <header className="mt-2 flex flex-wrap items-start gap-3">
+    <div className="min-w-0 basis-full sm:flex-1">
      <h1 className="line-clamp-2 text-2xl font-semibold text-dashboard" title={guide.Title}>{guide.Title}</h1>
      <p className="text-sm text-dashboard-muted">{meta} <span>· {stopLabel}</span></p>
     </div>
