@@ -1,3 +1,4 @@
+import { deletionGraceHours } from "../../../tunes/shared/admin/lifecyclePolicy";
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -113,12 +114,49 @@ function Restrictions({ blocks }: { blocks: string[] }) {
     <p className="muted">No lifecycle restrictions or holds reported.</p>;
 }
 
+function AccountImpact({ record }: { record: AccountRecord }) {
+  const [action, choose] = useState('suspend');
+  const { session } = useAdmin();
+  if (session.environment !== 'test' || !session.capabilities.includes('decisions') || record.status === 'deleted') return null;
+  const relation = relationship(record);
+  const { lists, guides, recommendations } = record.counts;
+  return <details className="rule">
+    <summary>Preview account changes</summary>
+    <div className="stack">
+      <p className="muted">Planning only. No change will be applied to {record.name}.</p>
+      <label>Proposed change
+        <select value={action} onChange={event => choose(event.target.value)}>
+          <option value="suspend">Suspend for review</option>
+          <option value="deactivate">Deactivate indefinitely</option>
+          <option value="restore">Reinstate or reactivate</option>
+          <option value="delete">Schedule account deletion</option>
+          <option value="cancel">Cancel founder deletion</option>
+        </select>
+      </label>
+      <div aria-live="polite" className="stack tight">
+        {relation === 'review' || relation === 'disconnected' ? <p className="callout">Resolve ownership before scheduling deletion.</p> : null}
+        {action === 'suspend' && <p>Hide the profile and stop management until reinstated. The review date does not restore access automatically.</p>}
+        {action === 'deactivate' && <p>Hide the profile and stop management indefinitely. There is no deletion timer.</p>}
+        {action === 'restore' && <p>Reinstatement lifts a suspension. Reactivation ends deactivation. Each leaves other restrictions, privacy choices and security blocks in place.</p>}
+        {action === 'delete' && <>
+          {!record.managerEvidence?.deactivated && <p className="callout">Deactivate this account first.</p>}
+          <p>After fresh founder sign-in and exact confirmation, the account stays hidden for at least {deletionGraceHours} hours (30 days). Cleanup can only start after a final eligibility check.</p>
+          <p>Content to review · {lists} lists · {guides} guides · {recommendations} recommendations</p>
+        </>}
+        {action === 'cancel' && <p>Cancel a founder request before cleanup takes ownership of the deletion. The account remains deactivated until explicitly reactivated. Owner requests use separate recovery.</p>}
+        <small>The login stays separate. Other accounts and their content are outside this change.</small>
+      </div>
+    </div>
+  </details>;
+}
+
 export function AccountControls({ record }: { record: AccountRecord }) {
   return <section className="panel stack">
     <div className="between"><h2>Account controls</h2><span className="badge">Read only</span></div>
     <Restrictions blocks={restrictions(record)} />
     <Facts rows={[['Type', record.type ?? 'Type not set'], ['Onboarding', label(record.onboarding)], ['Lifecycle', label(record.status)],
       ['Hold', record.held ? 'On hold' : 'No hold'], ['Created', utc(record.createdAt)], ['Updated', utc(record.updatedAt)], ['Account ID', record.id]]} />
+    <AccountImpact key={record.id} record={record} />
   </section>;
 }
 
