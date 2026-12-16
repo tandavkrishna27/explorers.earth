@@ -1,5 +1,6 @@
 import { Search } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
+import { ContentResults, contentSort, defaultDirection } from './ContentResults';
 import { HeldContentHint, HoldReviews, ReviewTabs } from './HoldReviews';
 import type { ContentFilter, ContentPage, ContentRow } from '../../../tunes/shared/admin/records';
 import { Avatar, Coverage, Dates, Header, Pages, ResultLink, Select, Waiting } from './Common';
@@ -21,8 +22,8 @@ function seededFilters(search: string) {
   return filter;
 }
 
-function ContentResult({ row, memory }: { row: ContentRow; memory: string }) {
-  return <ResultLink memory={memory} to={itemPath(row)} version={row.version}>
+function ContentResult({ row, memory, scopedVersion }: { row: ContentRow; memory: string; scopedVersion: boolean }) {
+  return <ResultLink memory={memory} to={itemPath(row)} version={row.version} scopedVersion={scopedVersion}>
     <Avatar name={row.owner.name} profile={row.owner} />
     <div><strong>{row.title}</strong><small>{row.owner.name} · {categories[row.category]}</small></div>
     <div>{label(row.type)} · {row.size ?? 'Unknown'}
@@ -51,7 +52,13 @@ function Library({ accountId, inspectionId }: LibraryProps) {
     pages.reset();
     set({ ...filter, ...next });
   }
-  const { query, type, category, guestVisible, publication, held, sort } = filter;
+  const { query, type, category, guestVisible, publication, held } = filter;
+  const sort = filter.sort ?? 'updated';
+  const direction = filter.direction ?? defaultDirection(sort);
+  const [filtersOpen, setFiltersOpen] = useMemory(key + ':filters-open', !!search);
+  function sortBy(next: keyof typeof contentSort) {
+    change({ sort: next, direction: next === sort ? (direction === 'asc' ? 'desc' : 'asc') : defaultDirection(next) });
+  }
   const result = useRead<ContentPage>('/content/query', compact({
     ...filter, query: query?.trim(), accountId: accountId ?? filter.accountId, inspectionId, cursor: pages.cursor,
   }), query ? 220 : 0);
@@ -66,7 +73,7 @@ function Library({ accountId, inspectionId }: LibraryProps) {
       <div className="search-field"><Search size={18} />
         <input type="search" value={query ?? ''} autoComplete="off" aria-label="Search content" placeholder="Title, link, @username or ID"
           onChange={e => change({ query: e.target.value })} /></div>
-      <details className="filter-box" open={!!search || undefined}>
+      <details className="filter-box" open={filtersOpen} onToggle={event => setFiltersOpen(event.currentTarget.open)}>
         <summary>Filters{Object.values(compact({ ...filter, query: '', type: '' })).length > 0 && ' · Active'}</summary>
         <div className="filters">
         {!accountId && <label>Owner<input placeholder="Account ID" value={filter.accountId ?? ''} autoComplete="off"
@@ -80,8 +87,12 @@ function Library({ accountId, inspectionId }: LibraryProps) {
         <Select name="Holds" value={held} set={v => change({ held: v ? v === 'true' : undefined })}
           choices={{ '': 'Any', true: 'On hold', false: 'No holds' }} />
         <Dates values={filter} change={change} />
-        <Select name="Sort by" value={sort ?? 'updated'} set={v => change({ sort: v as ContentFilter['sort'] })}
-          choices={{ updated: 'Last updated', created: 'Created', title: 'Title', size: 'Size' }} />
+        <Select name="Sort by" value={sort} set={v => {
+          const next = v as keyof typeof contentSort;
+          change({ sort: next, direction: defaultDirection(next) });
+        }} choices={contentSort} />
+        <Select name="Sort direction" value={direction} set={v => change({ direction: v as ContentFilter['direction'] })}
+          choices={{ asc: 'Ascending', desc: 'Descending' }} />
         <button className="quiet" onClick={() => { pages.reset(); set({}); }}>Reset filters</button>
         </div>
       </details>
@@ -98,13 +109,18 @@ function Library({ accountId, inspectionId }: LibraryProps) {
               ? ' · Inspect on the account to view private content' : ' · Private inspection is unavailable')}
           </small>}
         </div>
-        <section className="panel results">
+        {accountId && <section className="panel results">
           <div className="result-head"><span>Title · Owner</span><span>Type · Size</span><span>Visibility · Updated</span></div>
-          {data.items.length ? data.items.map(row => <ContentResult key={row.type + row.id} row={row} memory={key} />)
-            : data.coverage === 'complete' && <p className="empty">No matching content available.</p>}
+          {data.items.map(row => <ContentResult key={row.type + row.id} row={row} memory={key} scopedVersion={!!inspectionId} />)}
+          {!data.items.length && data.coverage === 'complete' && <p className="empty">No matching content available.</p>}
           <Pages pages={pages} next={data.next} />
-        </section>
+        </section>}
       </>}
     </>}
+    {!accountId && data?.coverage !== 'unavailable' && <section className="panel results">
+      <ContentResults rows={data?.items ?? []} memory={key} sort={sort} direction={direction} sortBy={sortBy} />
+      {!data?.items.length && data?.coverage === 'complete' && <p className="empty">No matching content available.</p>}
+      {data && <Pages pages={pages} next={data.next} />}
+    </section>}
   </div>;
 }

@@ -25,18 +25,20 @@ export const historyInput = z.strictObject({
   query:query.optional(), ...period,
 });
 export const contentInput = z.strictObject({
-  cursor, query:query.optional(), accountId:z.uuid().optional(), category:category.optional(), type:kind.optional(),
+  cursor:z.string().regex(/^(0|[1-9]\d{0,7})\.[a-f0-9]{64}$/).optional(),
+  query:query.optional(), itemId:z.uuid().optional(), parentId:z.uuid().optional(), accountId:z.uuid().optional(), category:category.optional(), type:kind.optional(),
+  direction:z.enum(["asc","desc"]).optional(), standalone:z.boolean().optional(),
   sort:z.enum(["updated","created","title","size"]).optional(), inspectionId:inspectionId.optional(),
   publication:z.enum(["draft","published"]).optional(), held:z.boolean().optional(), guestVisible:z.boolean().optional(),
   ...period,
-});
+}).refine(filter => !filter.parentId || !!filter.accountId);
 export const holdInput = z.strictObject({
   status:z.enum(["active","due"]).default("active"), type:z.enum(["profile",...kind.options]).optional(),
   accountId:z.uuid().optional(), targetId:z.uuid().optional(),
   cursor:z.templateLiteral([z.uuid(),".",version]).optional(),
 }).refine(filter => !filter.targetId || !!(filter.type && filter.accountId));
 export const targetInput = z.strictObject({type:z.enum(["account",...kind.options]),id:z.uuid(),version,category:category.optional()});
-export const detailInput = z.strictObject({type:kind,id:z.uuid(),version,inspectionId:inspectionId.optional()});
+export const detailInput = z.strictObject({type:kind,id:z.uuid(),version,accountId:z.uuid().optional(),inspectionId:inspectionId.optional()});
 export const openInput = z.strictObject({accountId:z.uuid(),purpose:z.enum(["support","moderation","diagnosis"])});
 export const scopeInput = z.strictObject({inspectionId});
 export const userId = z.string().min(1).max(256).regex(/^[A-Za-z0-9._~-]+$/);

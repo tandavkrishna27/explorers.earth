@@ -1,9 +1,9 @@
 import { useLocation } from 'react-router-dom';
 import type { ContentDetail, ContentPage } from '../../../../tunes/shared/admin/records';
-import { Facts, Notice, Waiting } from '../Common';
+import { Coverage, Facts, Notice, Pages, ResultLink, Waiting } from '../Common';
 import { ModerationPanel } from '../ModerationPanel';
 import { useAdmin } from '../session';
-import { categories, label, useRead, utc } from '../ui';
+import { categories, itemPath, label, useMemory, usePages, useRead, utc } from '../ui';
 import { Media } from './Media';
 import { PublicPreview } from './PublicPreview';
 
@@ -36,27 +36,55 @@ export function SavedValues({ values, inspectionId }: { values: Record<string, u
 type ItemProps = { accountId: string; id: string; type: string; inspectionId?: string; refresh: () => void };
 
 export function ItemDetail({ accountId, id, type, inspectionId, refresh }: ItemProps) {
-  const { state } = useLocation();
+  const { pathname, search, state } = useLocation();
+  const [scopedVersion] = useMemory<string | undefined>('category-revision:' + pathname + search, undefined);
+  const savedVersion = (inspectionId ? scopedVersion : undefined) ?? state?.version;
   const { session } = useAdmin();
-  // Resolve direct links by exact ID inside the selected account. Never
-  // substitute the first search result or redirect a stale saved version.
-  const resolve = useRead<ContentPage>(state?.version ? null : '/content/query', { accountId, query: id, type, inspectionId });
-  const version = state?.version ?? resolve.data?.items.find(row => row.id === id && row.owner.id === accountId && row.type === type)?.version;
-  const request = useRead<ContentDetail>(version ? '/content/detail' : null, { id, type, version, inspectionId });
-  if (type !== 'list' && type !== 'guide' && type !== 'recommendation') return <Notice title="Record unavailable" />;
+  const validType = type === 'list' || type === 'guide' || type === 'recommendation';
+  const resolve = useRead<ContentPage>(!validType || savedVersion ? null : '/content/query', { accountId, itemId: id, type, inspectionId });
+  const version = savedVersion ?? resolve.data?.items.find(row => row.id === id && row.owner.id === accountId && row.type === type)?.version;
+  const request = useRead<ContentDetail>(validType && version ? '/content/detail' : null, { accountId, id, type, version, inspectionId });
+  if (!validType) return <Notice title="Record unavailable" />;
   const row = request.data;
-  const exact = row && row.id === id && row.owner.id === accountId && row.type === type ? row : undefined;
+  const exact = row && row.id === id && row.owner.id === accountId && row.type === type && row.version === version ? row : undefined;
   return <div className="stack">
-    <ModerationPanel accountId={accountId} type={type} targetId={id} record={exact}
-      inspecting={!!inspectionId} refresh={refresh} />
     {!version && !resolve.data ? <Waiting resource={resolve} />
       : version && !row ? <Waiting resource={request} />
       : exact ? <SavedItem row={exact} inspectionId={inspectionId} />
-      : !inspectionId && resolve.data?.restrictedCount ? <Notice title="Saved content unavailable">
+      : !version && !inspectionId && resolve.data?.restrictedCount ? <Notice title="Saved content unavailable">
         <p>{session.capabilities.includes('privateInspection')
           ? 'If this record is private, open an inspection to check it on this account.'
           : 'Private inspection is unavailable in this workspace.'}</p>
       </Notice> : <Notice title="Record unavailable" />}
+    <ModerationPanel accountId={accountId} type={type} targetId={id} record={exact}
+      inspecting={!!inspectionId} refresh={refresh} />
+  </div>;
+}
+
+function ListRecommendations({ row, inspectionId }: { row: ContentDetail; inspectionId?: string }) {
+  const { search } = useLocation();
+  const category = new URLSearchParams(search).get('category');
+  const categorySearch = category && Object.prototype.hasOwnProperty.call(categories, category) ? '?category=' + category : '';
+  const key = 'item:' + itemPath(row);
+  const filter = { accountId: row.owner.id, parentId: row.id, type: 'recommendation', inspectionId };
+  const pages = usePages(key, filter);
+  const result = useRead<ContentPage>('/content/query', { ...filter, cursor: pages.cursor });
+  const data = result.data;
+  const children = data?.items.filter(child => child.type === 'recommendation' && child.owner.id === row.owner.id) ?? [];
+  return <div className="stack tight">
+    <h3>Recommendations</h3>
+    {!data ? <Waiting resource={result} /> : <>
+      <Coverage page={data} retry={result.retry} />
+      {data.coverage !== 'unavailable' && <>
+        {children.length ? <ul>{children.map(child => <li key={child.id}>
+          <ResultLink className="record-link" memory={key}
+            to={itemPath(child) + categorySearch} version={child.version} scopedVersion={!!inspectionId}>
+            {child.title}
+          </ResultLink>
+        </li>)}</ul> : <p>No recommendations available.</p>}
+        <Pages pages={pages} next={data.next} />
+      </>}
+    </>}
   </div>;
 }
 
@@ -66,10 +94,12 @@ function SavedItem({ row, inspectionId }: { row: ContentDetail; inspectionId?: s
       <div className="eyebrow">{categories[row.category]} · {label(row.type)}</div>
       <h2>{row.title}</h2>
       {row.description && <p className="prose">{row.description}</p>}
-      <Facts rows={[['Created', utc(row.createdAt)], ['Updated', utc(row.updatedAt)], ['Publication', label(row.publication)],
-        ['Hold', row.held ? 'On hold' : 'No hold'], ['Sample', row.sample ? 'Yes' : 'No'], ['Archived', row.archived ? 'Yes' : 'No']]} />
       {row.parents.length > 0 && <div><h3>Appears in</h3>{row.parents.map(parent => <p key={parent.id}>{parent.title}</p>)}</div>}
+      {row.type === 'list' && <ListRecommendations row={row} inspectionId={inspectionId} />}
       {inspectionId && <SavedValues values={row.details} inspectionId={inspectionId} />}
+      <Facts rows={[['Created', utc(row.createdAt)], ['Updated', utc(row.updatedAt)], ['Publication', label(row.publication)],
+        ['Guest visibility', row.guestVisible ? 'Public' : 'Restricted'], ['Hold', row.held ? 'On hold' : 'No hold'],
+        ['Sample', row.sample ? 'Yes' : 'No'], ['Archived', row.archived ? 'Yes' : 'No']]} />
     </section>
     {inspectionId ? <p className="muted">End inspection before checking the guest view.</p> :
       <PublicPreview target={{ type: row.type, id: row.id, version: row.version }} />}

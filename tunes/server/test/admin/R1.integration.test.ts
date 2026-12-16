@@ -118,19 +118,35 @@ describe.sequential("R1-R4 and S4 audited read projections through a real reader
   });
 
   it("limits inspection to the correct account, records each private disclosure and revokes on close", async () => {
+    const account = await readRecord(context(), "account", seeded.linked);
+    expect(account.categoryCounts).toMatchObject({books:2,guides:1});
     const guest = await readContent(context(), {accountId: seeded.linked});
+    expect(guest.categoryCounts).toMatchObject({books:2,guides:1});
     expect(guest.restrictedCount).toBe(1);
     expect(JSON.stringify(guest)).not.toContain(draft);
+    const standalone = await readContent(context(), {accountId:seeded.linked,category:"books",standalone:true});
+    expect(standalone.items).toEqual([]);
+    const children = await readContent(context(), {accountId:seeded.linked,parentId:list});
+    expect(children.items).toMatchObject([{id:item,title:"Water",version:"1"}]);
+    expect((await readContent(context(), {accountId:seeded.linked,parentId:draft})).items).toEqual([]);
+    await expect(readDetail(context(), {accountId:seeded.disconnected,type:"list",id:list,version:"1"}))
+      .rejects.toMatchObject({status:404});
     const {id} = await openInspection(context(), seeded.linked, "support");
     expect(await readPrivateProfile(context(), id)).toMatchObject({mobileNumber:"Restricted phone"});
     const ctx = context();
     const scope = {inspectionId:id,accountId:seeded.linked};
     const page = await readContent(ctx, scope);
+    expect(page.categoryCounts).toMatchObject({books:3,guides:1});
     expect(page.items.find(row => row.id===draft)?.title).toBe("Confidential draft");
     const audit = await db.query(`SELECT reason_code FROM ops.audit_events
       WHERE request_id=$1 AND event_type='private_item_read' AND target_ref=$2`, [ctx.requestId,draft]);
     expect(audit.rows).toEqual([{reason_code:"support"}]);
     await expect(readContent(context(),{...scope,accountId:seeded.disconnected})).rejects.toMatchObject({status:403});
+    const childCtx = context();
+    expect((await readContent(childCtx,{...scope,parentId:draft})).items.map(row=>row.id)).toEqual([item]);
+    const childAudit = await db.query(`SELECT target_ref FROM ops.audit_events
+      WHERE request_id=$1 AND event_type='private_item_read'`, [childCtx.requestId]);
+    expect(childAudit.rows).toEqual([{target_ref:item}]);
     await closeInspection(context(),id);
     await expect(readPrivateProfile(context(),id)).rejects.toMatchObject({status:403});
     await expect(readDetail(context(),{type:"list",id:draft,version:"1"})).rejects.toMatchObject({status:404});
@@ -205,5 +221,25 @@ describe.sequential("R1-R4 and S4 audited read projections through a real reader
     for(const account of user.accounts) {
       expect(await readRecord(context(),"account",account.id)).toMatchObject({managerState:"conflict",manager:null});
     }
+  });
+
+  it("binds stable paging across equal dates to the query, sort and direction", async () => {
+    await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,publication_state,updated_at)
+      SELECT gen_random_uuid(),$1,'books','Equal date ' || n,'equal-date-' || n,10+n,'public','published','2026-12-13T00:00:00Z'
+      FROM generate_series(1,27) n`, [seeded.linked]);
+    const filters = {accountId:seeded.linked, category:"books", type:"list", query:"Equal date", sort:"updated", direction:"asc"} as const;
+    const first = await readContent(context(),filters);
+    expect(first.items).toHaveLength(25);
+    expect(first.next).toBeTruthy();
+    const next = await readContent(context(),{...filters,cursor:first.next!});
+    expect(next.items).toHaveLength(2);
+    await expect(readContent(context(),{...filters,cursor:first.next!.replace(/^25/,"50")}))
+      .rejects.toMatchObject({status:422});
+    const ids = [...first.items,...next.items].map(row=>row.id);
+    expect(ids).toEqual([...new Set(ids)].sort());
+    await expect(readContent(context(),{...filters,cursor:first.next!,direction:"desc"})).rejects.toMatchObject({status:422});
+    await expect(readContent(context(),{...filters,cursor:first.next!,query:"Other date"})).rejects.toMatchObject({status:422});
+    const title = await readContent(context(),{...filters,sort:"title",direction:"desc"});
+    expect(title.items[0]?.title).toBe("Equal date 9");
   });
 });

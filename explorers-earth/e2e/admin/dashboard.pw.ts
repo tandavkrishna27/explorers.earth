@@ -448,7 +448,7 @@ test('only an explicit inspection reveals a held list and closing it removes sav
   const detail = page.waitForRequest(origin + api + '/content/detail');
   await open.click();
   await expect(page.getByText('Swimming spots')).toBeVisible();
-  expect((await detail).postDataJSON()).toEqual({ type: 'list', id: list.id, version: list.version, inspectionId: 'scope-a' });
+  expect((await detail).postDataJSON()).toEqual({ accountId: river.id, type: 'list', id: list.id, version: list.version, inspectionId: 'scope-a' });
   const close = page.waitForRequest(origin + api + '/inspections/close');
   await page.getByRole('button', { name: 'End inspection' }).click();
   expect((await close).postDataJSON().inspectionId).toBe('scope-a');

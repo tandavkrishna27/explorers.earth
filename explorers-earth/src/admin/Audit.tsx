@@ -35,7 +35,7 @@ function AuditLinks({ event }: { event: AuditRow }) {
     && event.accountId == null && ['list','guide','recommendation'].includes(event.target ?? '')
     && uuid().safeParse(event.targetId).success;
   const result = useRead<ContentPage>(searchable && requested ? '/content/query' : null,
-    { query: event.targetId, type: event.target });
+    { itemId: event.targetId, type: event.target });
   const match = result.data?.items.find(item => item.id === event.targetId && item.type === event.target);
   const href = auditHref(match ? { ...event, accountId: match.owner.id } : event, session.capabilities);
   const ticket = event.ticketId && event.target && event.target !== 'ticket'

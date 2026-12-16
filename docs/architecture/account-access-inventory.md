@@ -30,7 +30,7 @@ The scan covers JS, TS, SQL, Python, shell and PowerShell sources plus the runti
 
 ## Database boundaries
 
-Use a forward migration. Review replacement functions as well as the original definitions.
+Use a forward migration. Review replacement functions as well as the original definitions. `tunes/migrations/0085_super_admin_content_browsing.sql` adds category counts to the account reader and preserves the membership and binding queries from 0076. The replacement reader uses the same founder grant.
 
 | Consumer | Required before cutover |
 | --- | --- |

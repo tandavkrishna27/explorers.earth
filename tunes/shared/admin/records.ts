@@ -78,6 +78,7 @@ export type AccountRecord = AccountRow & {
   bio: string | null;
   locale: string;
   categories: { category: Category; isPublic: boolean }[];
+  categoryCounts?: Partial<Record<Category, number>>;
   counts: { lists: number; guides: number; recommendations: number };
   formerManagers: UserLink[];
   activity: HistoryPage;
@@ -115,11 +116,15 @@ export type HoldRow = {
 export type HoldPage = Results<HoldRow> & { unverifiedActionId?: string };
 export type ContentFilter = {
   query?: string;
+  itemId?: string;
+  parentId?: string;
   accountId?: string;
   category?: Category;
   type?: ContentKind;
   cursor?: string;
   inspectionId?: string;
+  direction?: "asc" | "desc";
+  standalone?: boolean;
   sort?: "updated" | "created" | "title" | "size";
   guestVisible?: boolean;
   publication?: "draft" | "published";
@@ -143,7 +148,10 @@ export type ContentRow = {
   createdAt: string;
   updatedAt: string;
 };
-export type ContentPage = Results<ContentRow> & { restrictedCount: number | null };
+export type ContentPage = Results<ContentRow> & {
+  restrictedCount: number | null;
+  categoryCounts?: Partial<Record<Category, number>> | null;
+};
 export type ContentDetail = ContentRow & {
   description: string | null;
   details: Record<string, unknown>;

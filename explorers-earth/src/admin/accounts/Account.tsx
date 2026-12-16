@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ArrowLeft, BadgeCheck } from 'lucide-react';
-import { Link, NavLink, useParams } from 'react-router-dom';
+import { Link, NavLink, useLocation, useParams } from 'react-router-dom';
 import type { AccountRecord, PrivateProfile } from '../../../../tunes/shared/admin/records';
 import { AccountControls, ManageLogin } from '../ManageLogin';
 import { ProfileActions } from '../ProfileActions';
@@ -13,6 +13,7 @@ import { InspectionBanner } from '../InspectionBanner';
 import { useInspection } from '../inspection';
 import { categories, label, MemoryContext, useMemory, useRead } from '../ui';
 import { Activity, Events } from './Activity';
+import { CategoryContent, ContentCategories, readContentCategory } from './AccountContent';
 import { ItemDetail, SavedValues } from './ItemDetail';
 import { Links } from './Links';
 
@@ -54,15 +55,47 @@ function Overview({ record, retry, inspectionId, refresh }: {
   </div>;
 }
 
-function ScopedLibrary({ id, inspectionId }: { id: string; inspectionId: string }) {
+function AccountLibrary({ record, path, inspectionId }: {
+  record: AccountRecord; path: string; inspectionId?: string;
+}) {
+  const { search } = useLocation();
+  const category = readContentCategory(search);
+  return <div className="stack">
+    <ContentCategories record={record} path={path} category={category} inspectionId={inspectionId} />
+    {category ? <CategoryContent accountId={record.id} category={category} inspectionId={inspectionId} />
+      : <Content accountId={record.id} inspectionId={inspectionId} />}
+  </div>;
+}
+
+function ScopedContent({ children }: { children: ReactNode }) {
   const [memory] = useState(() => new Map<string, unknown>());
-  return <MemoryContext.Provider value={memory}>
-    <Content accountId={id} inspectionId={inspectionId} />
-  </MemoryContext.Provider>;
+  return <MemoryContext.Provider value={memory}>{children}</MemoryContext.Provider>;
+}
+
+function ItemBack({ path, fallbackOrigin, messagePath }: { path: string; fallbackOrigin: string; messagePath?: string }) {
+  const { pathname, search } = useLocation();
+  const [origin] = useMemory('origin:' + pathname + search, fallbackOrigin);
+  const category = readContentCategory(search);
+  const destination = messagePath || origin || (category ? path + '?category=' + category : path);
+  const label = messagePath ? 'Back to message' : origin.startsWith('/content?reviews=') ? 'Back to reviews' : 'Back to content';
+  return <div className="record-back"><Link className="row" to={destination}><ArrowLeft size={16} />{label}</Link></div>;
+}
+
+function AccountContentSection({ record, path, kind, itemId, inspectionId, refresh, fallbackOrigin, messagePath }: {
+  record: AccountRecord; path: string; kind?: string; itemId?: string; inspectionId?: string; refresh: () => void;
+  fallbackOrigin: string; messagePath?: string;
+}) {
+  const view = itemId && kind ? <div className="stack">
+    <ItemBack path={path} fallbackOrigin={fallbackOrigin} messagePath={messagePath} />
+    <ItemDetail accountId={record.id} type={kind} id={itemId} inspectionId={inspectionId} refresh={refresh} />
+  </div>
+    : <AccountLibrary record={record} path={path} inspectionId={inspectionId} />;
+  return inspectionId ? <ScopedContent>{view}</ScopedContent> : view;
 }
 
 export function Account() {
   const { id = '', '*': relative = '' } = useParams();
+  const { search } = useLocation();
   const [tab, kind, itemId] = relative.split('/');
   const path = '/accounts/' + encodeURIComponent(id);
   const result = useRead<AccountRecord>(path);
@@ -75,18 +108,18 @@ export function Account() {
   const inspectable = !tab || tab === 'content' || tab === 'account';
   const inspection = useInspection(id, !!record && inspectable);
   const inspectionId = inspection.scope?.id;
-  const [origin] = useMemory('origin:' + (itemId ? path + '/' + relative : path), '');
+  const [origin] = useMemory('origin:' + (itemId ? path + '/' + relative + search : path), '');
   const message = useMessageOrigin(id);
-  const parent = message?.path || origin || (itemId ? path + '/content' : '/accounts');
-  const back = message ? 'Back to message' : origin.startsWith('/content?reviews=') ? 'Back to reviews'
-    : itemId ? 'Back to content' : 'Back to results';
+  const contentPath = path + '/content';
+  const parent = message?.path || origin || '/accounts';
 
   return <div className="stack">
     <div className="between">
       {record ? <Breadcrumbs name={record.name} origin={origin} path={path} /> : <span>Users &amp; accounts</span>}
       <Refresh at={result.updated} retry={result.retry} />
     </div>
-    <div className="record-back"><Link className="row" to={parent}><ArrowLeft size={16} />{back}</Link></div>
+    {!itemId && <div className="record-back"><Link className="row" to={parent}><ArrowLeft size={16} />
+      {message ? 'Back to message' : origin.startsWith('/content?reviews=') ? 'Back to reviews' : 'Back to results'}</Link></div>}
     {changeMessage && <div className="between panel"><p role="status">{changeMessage}</p>
       <button className="quiet" onClick={() => announce('')}>Dismiss</button></div>}
     {!record ? <Waiting resource={result} /> : <>
@@ -105,8 +138,8 @@ export function Account() {
       </nav>
       <div key={inspectionId ?? 'guest'}>
         {!tab ? <Overview record={record} retry={result.retry} inspectionId={inspectionId} refresh={refresh} />
-          : tab === 'content' ? itemId ? <ItemDetail accountId={id} type={kind} id={itemId} inspectionId={inspectionId} refresh={result.retry} />
-            : inspectionId ? <ScopedLibrary id={id} inspectionId={inspectionId} /> : <Content accountId={id} />
+          : tab === 'content' ? <AccountContentSection record={record} path={contentPath} kind={kind} itemId={itemId}
+              inspectionId={inspectionId} refresh={result.retry} fallbackOrigin={origin} messagePath={message?.path} />
           : tab === 'links' ? <Links record={record} />
           : tab === 'account' ? <div className="columns"><AccountControls record={record} /><ManageLogin record={record} inspecting={!!inspectionId} /></div>
           : tab === 'messages' ? <AccountMessages accountId={id} />

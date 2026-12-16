@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { z } from "zod";
 import type {
   AccountRecord, ContentDetail, ContentFilter, ContentPage, HistoryFilter, HistoryPage, InspectionPurpose, InspectionScope,
@@ -153,10 +153,18 @@ export async function readMedia(ctx: AdminContext, input: unknown) {
 }
 
 export async function readContent(ctx: AdminContext, filters: ContentFilter): Promise<ContentPage> {
-  const {query,inspectionId,...options} = checked(contentInput,filters);
+  const {query,itemId,inspectionId,cursor,...options} = checked(contentInput,filters);
   const scope = inspectionId ? scopes.require(ctx,inspectionId,options.accountId) : undefined;
   if (!scope) scopes.leave(ctx,options.accountId);
-  return read(ctx,"content",{...options,...parseSearch(query??"",configured().publicOrigin)},scope);
+  const search = {...options, id:itemId?.toLowerCase(), ...parseSearch(query??"",configured().publicOrigin)};
+  const binding = JSON.stringify([ctx.environment,ctx.sessionId,ctx.sessionGeneration,scope?.id,search]);
+  // Use the same server-resolved session proof passed to the SQL reader.
+  const [, , , , sessionProof] = adminAuthority(ctx).parameters;
+  const seal = (offset:string) => offset + "." + createHmac("sha256",sessionProof).update(binding).update(":" + offset).digest("hex");
+  const offset = cursor?.split(".")[0];
+  if (offset !== undefined && seal(offset) !== cursor) throw new AdminError(422,"invalid_cursor");
+  const page = await read<ContentPage>(ctx,"content",{...search,cursor:offset},scope);
+  return page.next ? {...page,next:seal(page.next)} : page;
 }
 
 export async function readHolds(ctx: AdminContext, input: unknown): Promise<HoldPage> {
@@ -167,7 +175,7 @@ export async function readHolds(ctx: AdminContext, input: unknown): Promise<Hold
 
 export async function readDetail(ctx: AdminContext, input: z.infer<typeof detailInput>): Promise<ContentDetail> {
   const {inspectionId,...target} = checked(detailInput,input);
-  const scope = inspectionId ? scopes.require(ctx,inspectionId) : undefined;
+  const scope = inspectionId ? scopes.require(ctx,inspectionId,target.accountId) : undefined;
   return read(ctx,"detail",target,scope);
 }
 

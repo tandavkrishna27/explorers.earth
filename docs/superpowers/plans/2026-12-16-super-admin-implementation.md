@@ -126,23 +126,29 @@ Each task is one review and commit boundary. The assertion is the required behav
 
 #### B2 · Organize the account by category
 
-**Files** `UI/accounts/Account.tsx` · `UI/accounts/Links.tsx` · `UI/Content.tsx` · `UI/ProfileEditor.tsx` · `API/lookup.ts` · `SH/records.ts` · `+DB/admin_category_counts.sql`
+B2 and B3 share migration 0085 because the account projection and both browse views depend on the same visibility rules. Category totals count each allowed content record once. List recommendations use the existing content query with a parent filter so large lists can page and each inspected row follows the existing audit path. Closing inspection clears the account content memory.
 
-- [ ] In `UI/__tests__/R1.test.tsx`, add “All eight categories with scoped counts”. Assert `expect(screen.getAllByRole('link',{name:/Browse category/})).toHaveLength(8)`.
-- [ ] Run `npm --prefix explorers-earth run test:unit -- src/admin/__tests__/R1.test.tsx` and verify the expected failure.
-- [ ] Extend GET /accounts/:id with categoryCounts keyed by category for permitted rows only. Fetch private counts through the inspection scope. Lead Account content with counts, nested lists, standalone recommendations and Guides under Guides. No double counting across lists. Keep title, visibility, update date, per-item URL and QR. Distinguish item and account restrictions. End inspection clears all scoped data. Keep profile fields, username, Personal/Creator/Business, verification, manager, messages and activity easy to find. Add Analytics via D4.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "B2 Organize the account by category"`.
+Global Content binds signed page links to the session, inspection, filters and sort. Equal sort values fall back to item ID and kind. Detail requests use the item ID, owner, type and revision. The account Analytics tab follows D4.
+
+**Files** `UI/accounts/Account.tsx` · `UI/accounts/Links.tsx` · `UI/Content.tsx` · `UI/ProfileEditor.tsx` · `API/lookup.ts` · `SH/records.ts` · `DB/0085_super_admin_content_browsing.sql`
+
+- [x] In `UI/__tests__/R1.test.tsx`, add “All eight categories with scoped counts”. Assert `expect(screen.getAllByRole('link',{name:/Browse category/})).toHaveLength(8)`.
+- [x] Run `npm --prefix explorers-earth run test:unit -- src/admin/__tests__/R1.test.tsx` and verify the expected failure.
+- [x] Extend GET /accounts/:id with categoryCounts keyed by category for permitted rows only. Fetch private counts through the inspection scope. Lead Account content with counts, nested lists, standalone recommendations and Guides under Guides. No double counting across lists. Keep title, visibility, update date, per-item URL and QR. Distinguish item and account restrictions. End inspection clears all scoped data. Keep profile fields, username, Personal/Creator/Business, verification, manager, messages and activity easy to find. Add Analytics via D4.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and record B2 and B3 together with their shared migration.
 
 #### B3 · Make content search and detail predictable
 
-**Files** `UI/Content.tsx` · `UI/accounts/ItemDetail.tsx` · `UI/ui.ts` · `API/records/inputs.ts` · `SH/records.ts` · `+DB/admin_content_order.sql`
+**Files** `UI/Content.tsx` · `UI/accounts/ItemDetail.tsx` · `UI/ui.ts` · `API/records/inputs.ts` · `SH/records.ts` · `DB/0085_super_admin_content_browsing.sql`
 
-- [ ] In `TEST/admin/R1.integration.test.ts`, add “Stable paging across equal dates”. Assert `expect(new Set([...first,...second].map(r=>r.id)).size).toBe(first.length+second.length)`.
-- [ ] Run `npm --prefix tunes run test:admin-db -- server/test/admin/R1.integration.test.ts` and verify the expected failure.
-- [ ] POST /content/query extends ContentFilter with direction asc or desc, existing sort keys and category/type. Bind cursor to scope, sort and direction with stable kind and ID tie breakers. Show category, item count with units, owner, publication, guest visibility and updated date. Sort applicable headers with indicators. POST /content/detail opens the exact ID and revision, showing content before diagnostics. Returning preserves filters, scroll and selection. Verify all eight categories and private denial. Keep aggregate statistics in Analytics.
-- [ ] Repeat the command and require green with the new case executed.
-- [ ] Review the scoped diff and commit with `git commit -m "B3 Make content search and detail predictable"`.
+- [x] In `TEST/admin/R1.integration.test.ts`, add “Stable paging across equal dates”. Assert `expect(new Set([...first,...second].map(r=>r.id)).size).toBe(first.length+second.length)`.
+- [x] Run `npm --prefix tunes run test:admin-db -- server/test/admin/R1.integration.test.ts` and verify the expected failure.
+- [x] POST /content/query extends ContentFilter with direction asc or desc, existing sort keys and category/type. Bind cursor to scope, sort and direction with stable kind and ID tie breakers. Show category, item count with units, owner, publication, guest visibility and updated date. Sort applicable headers with indicators. POST /content/detail opens the exact ID and revision, showing content before diagnostics. Returning preserves filters, scroll and selection. Verify all eight categories and private denial. Keep aggregate statistics in Analytics.
+- [x] Repeat the command and require green with the new case executed.
+- [x] Review the scoped diff and record B2 and B3 together with their shared migration.
+
+Verified on the isolated branch with 179 frontend tests, 493 server and contract tests, 21 Playwright tests, and 13 PostgreSQL tests including all eight automated founder walkthrough scenarios. The selected release checks include a signed 0084 to 0085 upgrade. Founder acceptance remains a separate manual review.
 
 ### C · Content changes and reversal
 

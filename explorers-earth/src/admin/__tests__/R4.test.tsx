@@ -82,5 +82,5 @@ it('resolves a public list by exact ID and type only on request', async () => {
   fireEvent.click(screen.getByRole('button',{name:'Find public list'}));
   expect(await screen.findByRole('link',{name:'View list'}))
     .toHaveAttribute('href','/super-admin/accounts/' + river.id + '/content/list/' + list.id);
-  expect(requests.find(r => r.route === '/content/query')?.json).toEqual({type:'list',query:list.id});
+  expect(requests.find(r => r.route === '/content/query')?.json).toEqual({type:'list',itemId:list.id});
 });

@@ -122,11 +122,12 @@ export function Dates({ values, change }: {
   </>;
 }
 
-export function ResultLink({ to, children, memory, version, positionKey = to }: {
-  to: string; children: ReactNode; memory: string; version?: string; positionKey?: string;
+export function ResultLink({ to, children, memory, version, positionKey = to, className = 'result', scopedVersion = false }: {
+  to: string; children: ReactNode; memory: string; version?: string; positionKey?: string; className?: string; scopedVersion?: boolean;
 }) {
   const { pathname, search } = useLocation();
   const [, remember] = useMemory('origin:' + to, '');
+  const [, rememberVersion] = useMemory<string | undefined>('category-revision:' + to, undefined);
   const [position, save] = useMemory(memory + ':position', { link: '', y: 0 });
   const ref = useRef<HTMLAnchorElement>(null);
   useLayoutEffect(() => {
@@ -134,8 +135,10 @@ export function ResultLink({ to, children, memory, version, positionKey = to }: 
     ref.current.focus({ preventScroll: true });
     document.documentElement.scrollTop = position.y;
   }, [position, positionKey]);
-  return <Link ref={ref} to={to} state={{ version }} className="result" onClick={() => {
+  return <Link ref={ref} to={to} state={scopedVersion ? undefined : { version }} className={className} data-selected={position.link === positionKey || undefined} onClick={event => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     remember(pathname + search);
+    if (scopedVersion) rememberVersion(version);
     save({ link: positionKey, y: window.scrollY });
   }}>
     {children}<ChevronRight size={18} aria-hidden />

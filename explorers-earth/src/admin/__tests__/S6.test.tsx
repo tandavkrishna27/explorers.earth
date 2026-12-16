@@ -48,7 +48,7 @@ it('opens the due set from Today without reading held content, then follows the 
   fireEvent.click(screen.getByRole('button', { name: 'Open inspection' }));
   expect(await screen.findByRole('heading', { name: list.title })).toBeVisible();
   expect(requests.find(r => r.route === '/content/detail')?.json)
-    .toEqual({ id: list.id, type: 'list', version: '1', inspectionId: 'private-reading' });
+    .toEqual({ accountId: river.id, id: list.id, type: 'list', version: '1', inspectionId: 'private-reading' });
   expect(requests.filter(r => r.route === '/holds/query').every(r => !('inspectionId' in r.json))).toBe(true);
   fireEvent.click(screen.getByRole('link', { name: 'Back to reviews' }));
   expect(await screen.findByRole('link', { name: /List.*River Club/ })).toHaveFocus();

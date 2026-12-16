@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { alex, group, lookup, openApp, river } from './fixtures';
+import { alex, group, list, lookup, openApp, river } from './fixtures';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 it('distinguishes missing ownership from an explicitly unclaimed account', async () => {
@@ -140,4 +140,70 @@ it('uses the earliest available River Club record even when it predates the page
   openApp(path, { [path]: {...river, activity:{...river.activity, coverage:'partial', coverageStart:'2024-01-01T00:00:00Z'}} });
   expect(await screen.findByText(/Earliest available record.*2024/)).toBeVisible();
   expect(screen.queryByRole('button',{name:'Retry'})).toBeNull();
+});
+
+it('shows all eight categories with scoped counts', async () => {
+  const path = '/accounts/' + river.id;
+  const scope = { id: 'inspection-a', accountId: river.id, purpose: 'support', expiresAt: new Date(Date.now() + 60_000).toISOString() };
+  const privateBook = { ...list, type: 'recommendation', version: '17', title: 'Private book', category: 'books', guestVisible: false };
+  const { requests } = openApp(path + '/content', {
+    [path]: { ...river, categoryCounts: { places: 3 } },
+    '/content/query': ({ inspectionId, category, standalone, itemId }: {
+      inspectionId?: string; category?: string; standalone?: boolean; itemId?: string;
+    }) => ({
+      ...(category || itemId ? group(inspectionId && standalone ? [privateBook] : []) : lookup.content),
+      categoryCounts: inspectionId ? { places: 3, books: 21 } : { places: 3 },
+    }),
+    '/content/detail': { ...privateBook, description: 'Saved for later', parents: [], details: {} },
+    '/inspections': scope,
+    '/inspections/close': {},
+  });
+  const books = await screen.findByRole('link', { name: /Browse category Books/ });
+  expect(screen.getAllByRole('link', { name: /Browse category/ })).toHaveLength(8);
+  expect(books).toHaveTextContent('0 items');
+  expect(screen.getByRole('link', { name: /Browse category Places/ })).toHaveTextContent('3 items');
+
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect as founder' }));
+  fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'support' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Open inspection' }));
+  await waitFor(() => expect(screen.getByRole('link', { name: /Browse category Books/ })).toHaveTextContent('21 items'));
+  fireEvent.click(screen.getByRole('link', { name: /Browse category Books/ }));
+  await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({
+    route: '/content/query', json: expect.objectContaining({ accountId: river.id, category: 'books', inspectionId: scope.id }),
+  })));
+  const itemName = /Private book.*Restricted item/;
+  fireEvent.click(await screen.findByRole('link', { name: itemName }));
+  expect(await screen.findByRole('heading', { name: privateBook.title })).toBeVisible();
+  expect(requests.find(request => request.route === '/content/detail')?.json).toMatchObject({
+    id: privateBook.id, type: privateBook.type, version: privateBook.version, inspectionId: scope.id,
+  });
+  expect(requests.some(request => request.route === '/content/query' && request.json.itemId)).toBe(false);
+  expect(history.state?.usr?.version).toBeUndefined();
+  fireEvent.click(screen.getByRole('link', { name: 'Back to content' }));
+  expect(await screen.findByRole('link', { name: itemName })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'End inspection' }));
+  expect(screen.queryByText('Private book')).toBeNull();
+  await screen.findAllByText('No items available.');
+  expect(screen.getByRole('link', { name: /Browse category Books/ })).toHaveTextContent('0 items');
+  expect(location.href).not.toContain(scope.id);
+});
+
+it('shows Guides under their category and returns from the exact revision to the category', async () => {
+  const path = '/accounts/' + river.id;
+  const guide = { ...list, type: 'guide', category: 'guides', title: 'Weekend itinerary', version: '2' };
+  const { requests } = openApp(path + '/content?category=guides', {
+    [path]: { ...river, categoryCounts: { guides: 1 } },
+    '/content/query': ({ type }: { type?: string }) => ({ ...group(type === 'guide' ? [guide] : []), restrictedCount: 0 }),
+    '/content/detail': { ...guide, description: 'Two days by the river', parents: [], details: {} },
+  });
+  const link = await screen.findByRole('link', { name: /Weekend itinerary/ });
+  expect(screen.getByRole('region', { name: 'Guides' })).toContainElement(link);
+  fireEvent.click(link);
+  expect(await screen.findByRole('heading', { name: guide.title })).toBeVisible();
+  expect(requests.find(request => request.route === '/content/detail')?.json).toMatchObject({
+    id: guide.id, type: guide.type, version: guide.version,
+  });
+  fireEvent.click(screen.getByRole('link', { name: 'Back to content' }));
+  expect(await screen.findByRole('link', { name: /Weekend itinerary/ })).toBeVisible();
+  expect(location.search).toBe('?category=guides');
 });

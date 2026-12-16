@@ -58,6 +58,16 @@ export async function reviewDirectory(page: Page) {
     const item = page.getByRole("link").filter({has:page.getByText(title,{exact:true})});
     await item.getByText(/\d{2}:\d{2} UTC/).waitFor();
   }
+  expect(await page.getByRole("navigation",{name:"Content categories"}).getByRole("link").count()).toBe(8);
+  await page.getByRole("link",{name:/Browse category Books/}).click();
+  await page.getByRole("link",{name:/Reading by the river/}).click();
+  await page.getByRole("heading",{name:"Reading by the river",exact:true,level:2}).waitFor();
+  await page.getByRole("link",{name:"The Little Ferries",exact:true}).click();
+  await page.getByRole("heading",{name:"The Little Ferries",exact:true,level:2}).waitFor();
+  await page.getByRole("link",{name:"Back to content",exact:true}).click();
+  await page.getByRole("heading",{name:"Reading by the river",exact:true,level:2}).waitFor();
+  await page.getByRole("link",{name:"Back to content",exact:true}).click();
+  await heading("Books").waitFor();
   await tabs.getByRole("link",{name:"Links & QR"}).click();
   await page.getByRole("combobox",{name:"Destination"}).selectOption("list");
   const listPreview = page.waitForResponse(response =>
@@ -100,4 +110,18 @@ export async function reviewDirectory(page: Page) {
   await heading("North Loft").waitFor();
   await page.getByText(/@north-loft · Suspended/).waitFor();
   await page.getByText("Restricted",{exact:true}).first().waitFor();
+
+  await page.getByRole("navigation",{name:"Workspace"}).getByRole("link",{name:"Content",exact:true}).click();
+  const search = page.getByRole("searchbox",{name:"Search content"});
+  await search.fill("Reading by the river");
+  const table = page.getByRole("table",{name:"Content results"});
+  const titleSort = table.getByRole("button",{name:"Title",exact:true});
+  await table.getByRole("link",{name:"Reading by the river",exact:true}).waitFor();
+  await titleSort.click();
+  await table.getByRole("columnheader",{name:"Title",exact:true}).waitFor();
+  expect(await table.getByRole("columnheader",{name:"Title",exact:true}).getAttribute("aria-sort")).toBe("ascending");
+  await table.getByRole("link",{name:"Reading by the river",exact:true}).click();
+  await page.getByRole("heading",{name:"Reading by the river",exact:true,level:2}).waitFor();
+  await page.getByRole("link",{name:"Back to content",exact:true}).click();
+  expect(await search.inputValue()).toBe("Reading by the river");
 }

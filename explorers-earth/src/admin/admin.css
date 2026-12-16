@@ -269,3 +269,21 @@ dialog.drawer { margin: 0; width: min(304px, 94vw); height: 100dvh; max-height: 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+.content-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+}
+.content-categories .category-link {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 66px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.content-categories .category-link[aria-current="page"] {
+  background: var(--tint);
+  border-color: var(--accent);
+}

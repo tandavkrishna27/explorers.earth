@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0084_super_admin_seed_review";
+const head = "0085_super_admin_content_browsing";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -30,7 +30,7 @@ async function isolated(work: (pool: pg.Pool) => Promise<void>) {
 describe.sequential("F2 private migrations on PostgreSQL 15", () => {
   it("installs from empty, serializes two starters and verifies repeat readiness", () => isolated(async pool => {
     const starts = await Promise.all([migrateMusicDatabase(pool), migrateMusicDatabase(pool)]);
-    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,84]);
+    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,85]);
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
     expect(tables).toEqual(adminTables(head));
@@ -66,7 +66,10 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool,options(identities))).appliedIds).toEqual(["0082_super_admin_seed_identity"]);
     const content = migrations.filter(m => m.id < "0084");
     expect((await migrateMusicDatabase(pool,options(content))).appliedIds).toEqual(["0083_super_admin_seed_content"]);
+    const seedReview = migrations.filter(m => m.id < "0085");
+    expect((await migrateMusicDatabase(pool, options(seedReview))).appliedIds).toEqual(["0084_super_admin_seed_review"]);
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(seedReview))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(content))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(identities))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(seeding))).rejects.toThrow(/future migration/);
