@@ -317,7 +317,7 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
         await page.getByRole("button",{name:"Create list or guide",exact:true}).click();
         const form=page.getByRole("region",{name:"Create list or guide",exact:true});
         const slug="founder-private-"+kind;
-        await form.getByLabel("Category",{exact:true}).selectOption(category);
+        await form.getByRole("combobox",{name:"Category",exact:true}).selectOption(category);
         await form.getByLabel("Title",{exact:true}).fill("Founder private "+kind);
         await form.getByLabel("URL slug",{exact:true}).fill(slug);
         await form.getByRole("button",{name:"Preview private draft",exact:true}).click();

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { AccountRecord, Category } from '../../../tunes/shared/admin/records';
 import { AdminError, post } from './api';
@@ -18,6 +18,7 @@ type CommitInput = CreateInput & Pick<Preview, 'previewId' | 'confirmation'>;
 type Receipt = { requestKey: string; id: string; state: 'applied'; publication: 'draft'; archived: boolean };
 
 export function CreateContent({ record, initialCategory }: { record: AccountRecord; initialCategory?: Category }) {
+  const formId = useId();
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState<Category>(initialCategory ?? 'books');
   const [title, setTitle] = useState('');
@@ -139,14 +140,14 @@ export function CreateContent({ record, initialCategory }: { record: AccountReco
       </div>
     </> : <form className="stack" onSubmit={event => { event.preventDefault(); prepare(); }}>
       <fieldset className="stack decision-fields" disabled={busy}>
-        <label>Category<select value={category} onChange={event => setCategory(event.target.value as Category)}>
+        <label><span id={formId + '-category'}>Category</span><select aria-labelledby={formId + '-category'} value={category} onChange={event => setCategory(event.target.value as Category)}>
           {Object.entries(categories).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
         </select></label>
         <label>Title<input required maxLength={200} value={title} onChange={event => setTitle(event.target.value)} /></label>
         <label>URL slug<input required maxLength={200} pattern={'[a-z0-9]+(-[a-z0-9]+)*'} value={slug}
           onChange={event => setSlug(event.target.value)} /></label>
         <label>Description<textarea rows={4} maxLength={5000} value={description} onChange={event => setDescription(event.target.value)} /></label>
-        <label>Reason<select value={reason} onChange={event => setReason(event.target.value)}>
+        <label><span id={formId + '-reason'}>Reason</span><select aria-labelledby={formId + '-reason'} value={reason} onChange={event => setReason(event.target.value)}>
           <option value="support">Support</option>
           <option value="correction">Correction</option>
           <option value="moderation">Moderation</option>
