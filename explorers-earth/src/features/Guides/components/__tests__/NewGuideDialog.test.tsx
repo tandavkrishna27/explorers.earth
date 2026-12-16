@@ -9,16 +9,16 @@ vi.mock('react-router-dom', async (orig) => ({...(await orig<typeof import('reac
 import NewGuideDialog from '../NewGuideDialog';
 afterEach(cleanup);
 describe('NewGuideDialog (GD-03/04/05)', () => {
- it('creates a Trip draft with title, days, optional dates and tags, then lands in the editor', async () => {
+ it('creates an itinerary Guide draft with title, days, optional dates and tags, then lands in the editor', async () => {
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
-  expect(screen.getByRole('radio', {name: /Topic guide/})).toBeDisabled();
+  expect(screen.getByRole('radio', {name: "Theme"})).toBeDisabled();
   await userEvent.type(screen.getByLabelText('Title'), '3 days in Goa');
   await userEvent.clear(screen.getByLabelText('Days'));
   await userEvent.type(screen.getByLabelText('Days'), '3');
   await userEvent.type(screen.getByLabelText('Start date (optional)'), '2026-12-12');
   expect(screen.getByText('Starts as a draft only you can see')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', {name: 'Create guide'}));
-  expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({title: '3 days in Goa', days: 3, startDate: '2026-12-12', tags: []}), undefined);
+  expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({title: '3 days in Goa', days: 3, startDate: '2026-12-12', tags: []}), undefined, expect.any(String));
   expect(navigate).toHaveBeenCalledWith('/recommendations/guides/g1', expect.anything());
  });
  it('needs a title and 1-60 days; nothing else is required', async () => {

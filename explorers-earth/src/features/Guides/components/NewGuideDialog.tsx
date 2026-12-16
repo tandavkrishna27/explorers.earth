@@ -50,8 +50,8 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
     <h2 id="new-guide-title" className="text-lg font-semibold">{t('dashboard.wp9.newGuide', {defaultValue: 'New guide'})}</h2>
     <fieldset className="mt-3 flex gap-2">
      <legend className="sr-only">{t('dashboard.wp9.template', {defaultValue: 'Template'})}</legend>
-     <label className="flex items-center gap-2"><input type="radio" name="template" checked={!theme} onChange={()=>setTheme(false)} /> {t('guides.itinerary','Itinerary')}</label>
-     <label className="flex items-center gap-2"><input type="radio" name="template" disabled={!writerEnabled} checked={theme} onChange={()=>setTheme(true)} /> {t('guides.theme','Theme')}</label>
+     <label className="flex items-center gap-2"><input type="radio" name="template" checked={!theme} onChange={()=>setTheme(false)} /> {t('guides.itinerary',{defaultValue:'Itinerary'})}</label>
+     <label className="flex items-center gap-2"><input type="radio" name="template" disabled={!writerEnabled} checked={theme} onChange={()=>setTheme(true)} /> {t('guides.theme',{defaultValue:'Theme'})}</label>
     </fieldset>
     <label className="mt-3 block text-sm">{t('dashboard.wp9.title', {defaultValue: 'Title'})}
      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className="mt-1 w-full rounded border px-3 py-2" /></label>

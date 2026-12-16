@@ -89,7 +89,9 @@ describe("share page routing", () => {
       if (m[1] !== "/*") paths.push(m[1].startsWith("/") ? m[1] : `/${m[1]}`);
     }
     expect(paths.length).toBeGreaterThan(40);
-    const concrete = paths.filter((p) => p !== "*" && p !== "/404")
+    // Explore remains a profile URL at the server boundary until release qualification.
+    expect(classifySharePath("/explore")).toEqual({kind:"profile",handle:"explore"});
+    const concrete = paths.filter((p) => p !== "*" && p !== "/404" && p !== "/explore")
       .map((p) => p.replace(/:[A-Za-z]+/g, "some-id").replace(/\*$/, "deep/path"));
     const misread = concrete.filter((p) => classifySharePath(p).kind !== "app");
     expect(misread).toEqual([]);

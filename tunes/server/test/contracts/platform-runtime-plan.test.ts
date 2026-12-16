@@ -13,7 +13,7 @@ test('the generated local graph and restart smoke require the same candidate jou
   assert.deepEqual(plan.compose, JSON.parse(reference.slice(reference.indexOf('{'))));
   const currentId = plan.compose.services.migrate.environment.MUSIC_MIGRATION_MARKER;
   assert.equal(currentId, '0093_phase1_trips');
-  assert.equal(plan.schemaVersion, 90);
+  assert.equal(plan.schemaVersion, 93);
   const session = {status: 200, headers: {'cache-control': 'no-store', 'content-type': 'application/json'}, body: 'null'};
   const schema = {ready: true, currentId, currentChecksum: 'a'.repeat(64), schemaChecksum: 'b'.repeat(64)};
   assertRestartQualification({healthy: true, session, schema, roleCount: 1}, schema);
