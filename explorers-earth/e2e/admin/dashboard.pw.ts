@@ -127,6 +127,73 @@ async function layout(page: Page, name: string) {
   await page.screenshot({ path: join(screens, name + '-' + page.viewportSize()!.width + '.png'), fullPage: !await modal.count() });
 }
 
+test('Reopen after resizing', async ({ page, context }) => {
+  const unexpected = await fixture(context, true);
+  const resize = (width: number, height = 800) => page.setViewportSize({ width, height });
+  const rail = page.locator('.rail');
+  const toggle = page.getByRole('button', { name: 'Toggle navigation' });
+  const drawer = page.getByRole('dialog', { name: 'Super Admin' });
+  const main = page.getByRole('main');
+  const checkLayout = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    for (const part of [page.locator('.topbar'), rail, drawer]) {
+      if (await part.isVisible()) expect(await part.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+  };
+
+  await resize(1440);
+  await page.goto(base);
+  await expect(rail).toBeVisible();
+  expect(await rail.boundingBox()).toMatchObject({ y: 0 });
+  await page.getByRole('link', { name: 'Skip to content' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(main).toBeFocused();
+
+  for (const width of [1440, 1040, 1039, 768]) {
+    await resize(width);
+    for (const expanded of [true, false]) {
+      await expect(toggle).toHaveAttribute('aria-expanded', String(expanded));
+      const bounds = (await rail.boundingBox())!;
+      expect(bounds).toMatchObject({ x: 0, y: 0, height: 800 });
+      expect((await page.locator('.topbar').boundingBox())?.x).toBe(bounds.width);
+      expect((await main.boundingBox())?.x).toBe(bounds.width);
+      await expect(rail.getByRole('link', { name: 'Users & accounts' })).toBeVisible();
+      await expect(rail.getByText('Users & accounts')).toBeVisible({ visible: expanded });
+      await expect(rail.getByRole('link', { name: /explorers.earth/ })).toBeVisible();
+      await checkLayout();
+      await toggle.press('Enter');
+    }
+  }
+  await toggle.click();
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  for (const width of [767, 390]) {
+    await resize(width);
+    await expect(rail).toBeHidden();
+    await toggle.press('Enter');
+    await expect(drawer).toBeVisible();
+    await checkLayout();
+    await page.keyboard.press('Escape');
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+    await drawer.getByRole('link', { name: 'Users & accounts' }).click();
+    await expect(drawer).toBeHidden();
+    await expect(page).toHaveURL(/accounts$/);
+    await toggle.click();
+    await resize(844, 390);
+    await expect(drawer).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await checkLayout();
+    await rail.getByRole('link', { name: 'Settings' }).focus();
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await rail.getByRole('link', { name: 'Today' }).click();
+    await toggle.click();
+  }
+  expect(unexpected).toEqual([]);
+});
+
 test('includes the Poppins license with the shipped fonts', async () => {
   expect(await readFile(join(dist, 'assets/Poppins-OFL.txt'), 'utf8')).toContain('SIL OPEN FONT LICENSE');
 });

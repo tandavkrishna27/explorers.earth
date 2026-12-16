@@ -11,6 +11,14 @@ import { canSeed, useAdmin } from './session';
 import type { AccessDetails } from './Settings';
 import { label, MemoryContext, useRead } from './ui';
 
+const railKey = 'ee.admin.rail';
+
+function Brand() {
+  return <Link className="brand" to="/" aria-label="explorers.earth / Super Admin">
+    <Globe2 size={25} /><span>explorers.earth<span className="product">Super Admin</span></span>
+  </Link>;
+}
+
 const destinations = [
   ['/', 'Today', LayoutDashboard],
   ['/inbox', 'Inbox', Inbox],
@@ -51,13 +59,37 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const { session, lock } = useAdmin();
   const [memory] = useState(() => new Map<string, unknown>());
   const [layer, setLayer] = useState<'drawer' | 'founder' | 'search'>();
-  const [collapsed, collapse] = useState(false);
+  const [collapsed, collapse] = useState(() => {
+    try { return localStorage.getItem(railKey) === 'collapsed'; }
+    catch { return false; }
+  });
+  const desktopToggle = useRef<HTMLButtonElement>(null);
   const { pathname, search: query } = useLocation();
   const entry = pathname === '/' ? new URLSearchParams(query).get('entry') : null;
   const main = useRef<HTMLElement>(null);
   const close = () => setLayer(undefined);
   const count = useInboxBadge(session.capabilities.includes('support'));
   const search = session.capabilities.includes('records');
+
+  function toggleRail() {
+    collapse(!collapsed);
+    try { localStorage.setItem(railKey, collapsed ? 'expanded' : 'collapsed'); }
+    catch { /* Keep the preference in memory if storage is unavailable. */ }
+  }
+
+  useEffect(() => {
+    if (layer !== 'drawer') return;
+    const desktop = window.matchMedia('(min-width: 768px)');
+    function dismissOnResize() {
+      if (desktop.matches) setLayer(undefined);
+    }
+    dismissOnResize();
+    desktop.addEventListener('change', dismissOnResize);
+    return () => {
+      desktop.removeEventListener('change', dismissOnResize);
+      if (desktop.matches) desktopToggle.current?.focus();
+    };
+  }, [layer]);
 
   useEffect(() => {
     // Same-tab navigation retains drafts in memory. Only leaving the
@@ -97,14 +129,19 @@ export function AdminShell({ children }: { children: ReactNode }) {
   return <MemoryContext.Provider value={memory}>
     <div className={collapsed ? 'workspace compact' : 'workspace'}>
       <a href="#workspace" className="skip">Skip to content</a>
+      <aside className="rail">
+        <div className="rail-head">
+          <Brand />
+          <button ref={desktopToggle} className="icon quiet" aria-label="Toggle navigation"
+            aria-expanded={!collapsed} onClick={toggleRail}><Menu size={21} /></button>
+        </div>
+        <Navigation count={count} />
+        <div className="protection"><ShieldCheck size={17} /><span>Founder access</span></div>
+      </aside>
       <header className="topbar">
-        <button className="icon quiet" aria-label="Toggle navigation"
-          onClick={() => window.matchMedia('(max-width: 767px)').matches ? setLayer('drawer') : collapse(v => !v)}>
-          <Menu size={21} />
-        </button>
-        <Link className="brand" to="/" aria-label="explorers.earth / Super Admin">
-          <Globe2 size={25} /><span>explorers.earth</span><span className="product">Super Admin</span>
-        </Link>
+        <button className="icon quiet drawer-toggle" aria-label="Toggle navigation" aria-haspopup="dialog"
+          aria-expanded={layer === 'drawer'} onClick={() => setLayer('drawer')}><Menu size={21} /></button>
+        <Brand />
         <span className={'environment ' + session.environment}>{label(session.environment)}</span>
         <div className="tools">
           {search && <button aria-label="Search" className="search-trigger" onClick={() => setLayer('search')}>
@@ -116,9 +153,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </button>
         </div>
       </header>
-      <aside className="rail"><Navigation count={count} />
-        <div className="protection"><ShieldCheck size={17} /><span>Founder access</span></div>
-      </aside>
       <main id="workspace" ref={main} tabIndex={-1}>
         {(entry === 'denied' || entry === 'unavailable') && <div className="between callout entry-alert" role="status">
           Google verification did not finish. Your existing session is still open.

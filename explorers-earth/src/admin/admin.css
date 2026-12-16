@@ -118,10 +118,11 @@ small, time, dt { display: block; font-size: 12px; font-weight: 400; }
 .workspace { padding: var(--bar) 0 0 var(--rail); }
 .workspace.compact { --rail: 76px; }
 .topbar {
-  position: fixed; top: 0; left: 0; right: 0; height: var(--bar); z-index: 3; background: var(--panel);
+  position: fixed; top: 0; left: var(--rail); right: 0; height: var(--bar); z-index: 3; background: var(--panel);
   display: flex; align-items: center; gap: 14px; padding: 0 24px 0 14px; border-bottom: 1px solid var(--line);
 }
-.topbar .brand { min-height: 44px; white-space: nowrap; }
+.topbar .brand, .topbar .drawer-toggle { display: none; }
+.workspace .brand { min-height: 44px; white-space: nowrap; }
 .tools { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .search-trigger {
   color: var(--muted); background: var(--bg); font-weight: 400; justify-content: flex-start;
@@ -131,9 +132,19 @@ kbd { margin-left: auto; border: 1px solid var(--line); border-radius: 5px; back
 .founder { color: var(--text); }
 .founder svg:first-child { color: var(--accent); }
 .rail {
-  position: fixed; top: var(--bar); bottom: 0; left: 0; width: var(--rail); overflow-y: auto;
-  display: flex; flex-direction: column; padding: 24px 14px; background: var(--panel); border-right: 1px solid var(--line);
+  position: fixed; top: 0; bottom: 0; left: 0; width: var(--rail); overflow-y: auto;
+  display: flex; flex-direction: column; padding: 0 14px 24px; background: var(--panel); border-right: 1px solid var(--line);
 }
+.rail-head {
+  position: sticky; top: 0; z-index: 1; background: var(--panel);
+  display: flex; align-items: center; justify-content: space-between; min-height: var(--bar);
+  flex-shrink: 0; margin-bottom: 12px; border-bottom: 1px solid var(--line);
+}
+.rail-head .brand { font-size: 16px; }
+.rail-head .product { display: block; border: 0; padding: 0; margin: 0; font-size: 12px; color: var(--muted); }
+.compact .rail-head { flex-direction: column; padding-block: 8px; }
+.compact .rail .brand { width: 44px; }
+.rail .rail-nav a { scroll-margin-top: 116px; }
 .rail-nav { display: grid; gap: 6px; }
 .rail-nav a, .protection {
   display: flex; gap: 13px; padding: 12px 14px; align-items: center; border-radius: 10px;
@@ -166,10 +177,7 @@ kbd { margin-left: auto; border: 1px solid var(--line); border-radius: 5px; back
 .crumbs a:last-child { color: var(--text); }
 .nav-count { margin-left: auto; background: var(--accent); color: white; padding: 2px 7px; font-size: 11px; border-radius: 20px; }
 .rail-nav a { position: relative; }
-.compact .nav-count { position: absolute; top: 0; right: 0; }
-@media (min-width: 768px) and (max-width: 1039px) {
-  .nav-count { position: absolute; top: 0; right: 0; }
-}
+.compact .rail .nav-count { position: absolute; top: 0; right: 0; }
 .record-title .avatar { width: 62px; height: 62px; font-size: 20px; }
 .record-title p { font-size: 13px; color: var(--muted); }
 .record-title h1 { margin: 3px 0; }
@@ -205,14 +213,6 @@ dialog::backdrop { background: #14243c73; }
 dialog.drawer { margin: 0; width: min(304px, 94vw); height: 100dvh; max-height: none; border-radius: 0 16px 16px 0; }
 .drawer > div { padding: 12px 14px; }
 
-@media (min-width: 768px) and (max-width: 1039px) {
-  .workspace:not(.compact) { --rail: 76px; }
-  .workspace:not(.compact) .rail span { display: none; }
-  .workspace:not(.compact) .rail a, .workspace:not(.compact) .protection { justify-content: center; padding-inline: 0; }
-  .compact .rail { width: 232px; z-index: 2; box-shadow: 12px 0 36px #10244812; }
-  .compact .rail span { display: block; }
-  .compact .rail a, .compact .protection { justify-content: flex-start; padding-inline: 14px; }
-}
 @media (max-width: 1039px) {
   .topbar { padding-inline: 12px; gap: 8px; }
   .tools { gap: 4px; }
@@ -224,7 +224,8 @@ dialog.drawer { margin: 0; width: min(304px, 94vw); height: 100dvh; max-height: 
   :root { --bar: 62px; }
   .workspace { padding-left: 0; }
   .rail { display: none; }
-  .topbar { padding-inline: 6px; gap: 2px; }
+  .topbar .brand, .topbar .drawer-toggle { display: inline-flex; }
+  .topbar { left: 0; padding-inline: 6px; gap: 2px; }
   .topbar .brand { font-size: 15px; gap: 6px; margin-right: 6px; }
   .topbar .brand .product, .search-trigger span, kbd { display: none; }
   .search-trigger { background: transparent; border-color: transparent; width: 44px; margin: 0; justify-content: center; padding: 0; }
