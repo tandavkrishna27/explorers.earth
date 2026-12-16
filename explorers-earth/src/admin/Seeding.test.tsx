@@ -48,7 +48,7 @@ it('pauses the test workspace against the displayed version', async () => {
   const { requests } = openApp('/settings/seeding', { ...api, '/seeding/settings': { ok: true } });
   fireEvent.click(await screen.findByRole('button', { name: 'Pause seeding' }));
   await screen.findByText('Settings updated.');
-  expect(requests.find(r => r.route === '/seeding/settings')?.json).toEqual({ version: 4, paused: true });
+  expect(requests.find(r => r.route === '/seeding/settings')?.json).toEqual({ version: 4, paused: true, pauseReason: 'operator_requested' });
 });
 
 it('shows branch evidence and run failures through the workspace links', async () => {
@@ -159,4 +159,29 @@ it('shows the published version alongside a pending revision and returns to inve
   fireEvent.click(screen.getByRole('link', { name: 'Back to draft' }));
   fireEvent.click(await screen.findByRole('link', { name: 'Back to seeded accounts' }));
   await screen.findByText('Published revision 1');
+});
+
+it('links run receipts to reviewable draft revisions and identifies superseded and omitted receipts', async () => {
+  const { requests } = openApp('/seeding/runs', { ...api, '/seeding': { ...workspace,
+    runs: [{
+      id: 'Import run', clientId: 'test-client', startedAt: at, saved: 4, failed: 2,
+      savedReceipts: [
+        { draftId: draft.draftId, revision: 2, currentRevision: 2 },
+        { draftId: draft.draftId, revision: 1, currentRevision: 2 },
+      ],
+      errors: [{ request: 'request-1', outcome: 'conflict' }],
+    }],
+  } });
+  fireEvent.click(await screen.findByText('Saved revisions'));
+  const exact = screen.getByRole('link', { name: 'Open saved revision 2' });
+  const current = screen.getByRole('link', { name: 'Open current revision 2' });
+  expect(screen.getByText('Saved revision 1 was superseded.')).toBeVisible();
+  expect(exact).toHaveAttribute('href', '/super-admin' + review + '&revision=2');
+  expect(current).toHaveAttribute('href', '/super-admin' + review + '&revision=2');
+  expect(screen.getByText('Showing 2 of 4 saved revisions.')).toBeVisible();
+  fireEvent.click(screen.getByText('Failure details'));
+  expect(screen.getByText('Showing 1 of 2 failure details.')).toBeVisible();
+  fireEvent.click(current);
+  expect(await screen.findByText('Alpine Club')).toBeVisible();
+  expect(requests.filter(r => r.route === detailPath).map(r => r.init.method)).toEqual(['GET']);
 });

@@ -4,6 +4,7 @@ import {workspaceDatabase} from "./workspaceDatabase";
 import {editionFixture} from "./seedContentFixture";
 import {createSeedExecutor} from "../../mcp/seedTools";
 import {seedAdmin} from "../../admin/seeding";
+import {seedRunReceiptLimit} from "../../../shared/admin/seedWorkspace";
 import {readSeedGuest,claimFixture} from "../../application/seedPublication";
 export const source={platform:"instagram",handle:"travel.ana",url:"https://instagram.com/travel.ana"};
 const meta=(expectedRevision=0)=>({externalKey:"instagram:travel.ana",requestKey:randomUUID(),runId:randomUUID(),expectedRevision});
@@ -21,6 +22,44 @@ describe("SEED4–7 private rehearsal",()=>{
    await db.query("TRUNCATE ops.seed_clients CASCADE");
    await db.query("UPDATE ops.seed_settings SET paused=false");
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read','seed:write','seed:submit'],now()+interval '1 hour')",[id]);
+ });
+ it("bounds run receipt details and resolves retained editions within the exact client and run",async()=>{
+   const {db,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db);
+   const first=input(),runId=first.runId;
+   await exec(id,"create_seed_profile",first);
+   const row=await selected();
+   for(let revision=1;revision<=seedRunReceiptLimit;revision++){
+     await exec(id,"update_seed_profile",{
+       ...first,...meta(revision),runId,payload:{...first.payload,name:"Travel Ana "+revision},
+     });
+   }
+   const last=meta(seedRunReceiptLimit+1);
+   await exec(id,"update_seed_profile",{...first,...last,payload:{...first.payload,name:"Travel Ana latest"}});
+   await db.query(`INSERT INTO ops.seed_audit(principal,run_id,operation,outcome)
+     SELECT $1,$2,'update_seed_profile','error' FROM generate_series(1,$3::int)`,[id,runId,seedRunReceiptLimit+1]);
+
+   const otherClient=randomUUID();
+   await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:write'],now()+interval '1 hour')",[otherClient]);
+   const identity={platform:"instagram",handle:"trail.alpine",url:"https://instagram.com/trail.alpine"};
+   await exec(otherClient,"create_seed_profile",{
+     ...input(),runId,externalKey:"instagram:trail.alpine",identity,
+     payload:{...first.payload,name:"Alpine Trails",username:"alpine-trails",sources:[{field:"name",url:identity.url}]},
+   });
+
+   const {runs}=await admin.workspace(ctx());
+   const sameRun=runs.filter(run=>run.id===runId);
+   expect(sameRun).toHaveLength(2);
+   const original=sameRun.find(run=>run.clientId===id)!;
+   expect(original).toMatchObject({saved:26,failed:26});
+   expect(original.errors).toHaveLength(25);
+   expect(original.savedReceipts).toEqual(Array.from({length:25},(_,index)=>({
+     draftId:row.draftId,revision:26-index,currentRevision:27,
+   })));
+   const latest=runs.find(run=>run.id===last.runId);
+   expect(latest?.savedReceipts).toEqual([{draftId:row.draftId,revision:27,currentRevision:27}]);
+   const other=sameRun.find(run=>run.clientId===otherClient)!;
+   expect(other).toMatchObject({saved:1,failed:0,errors:[],savedReceipts:[{revision:1,currentRevision:1}]});
+   expect(other.savedReceipts[0].draftId).not.toBe(row.draftId);
  });
  it("reviews two submissions, rejects stale approval and freezes writes on claim",async()=>{
    const {db,ctx}=state();
@@ -75,9 +114,15 @@ describe("SEED4–7 private rehearsal",()=>{
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read'],now()+interval '1 hour')",[other]);
    await expect(exec(other,"get_seed_status",{draftId:draft.draftId})).rejects.toThrow();
    await expect(exec(id,"publish",{})).rejects.toThrow();
-   await admin.settings(ctx(),{version:view.version,paused:true});
+   expect(view.lastPauseChange).toBeNull();
+   await expect(admin.settings(ctx(),{version:view.version,pauseReason:"maintenance"})).rejects.toMatchObject({status:422});
+   await admin.settings(ctx(),{version:view.version,paused:true,pauseReason:"maintenance"});
+   expect((await admin.workspace(ctx())).lastPauseChange).toMatchObject({actor:"Founder",paused:true,reason:"maintenance"});
    await expect(exec(id,"create_seed_profile",request)).rejects.toThrow();
    await expect(admin.settings(ctx(),{version:view.version,paused:false})).rejects.toMatchObject({status:409});
+   expect((await db.query("SELECT count(*)::int FROM ops.seed_audit WHERE operation IN ('pause','resume')")).rows[0].count).toBe(1);
+   await admin.settings(ctx(),{version:view.version+1,paused:false});
+   expect((await admin.workspace(ctx())).lastPauseChange).toMatchObject({actor:"Founder",paused:false,reason:"operator_requested"});
    await db.query("UPDATE ops.admin_sessions SET revoked_at=now()");
    await expect(admin.workspace(ctx())).rejects.toThrow();
  });

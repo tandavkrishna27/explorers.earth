@@ -13,27 +13,32 @@ const version = z.string().regex(/^[1-9]\d{0,18}$/)
 const text = z.string().regex(/^[^\u0000\uD800-\uDFFF]*$/u);
 const stamp = z.iso.datetime({offset:true});
 const target = z.strictObject({ accountId:uuid, id:uuid, type:z.enum(["list","guide"]) });
+const publication = z.enum(["draft","published"]);
 const decision = target.extend({
   version, requestKey:uuid, reason:z.enum(["correction","support","moderation"]),
   change:z.discriminatedUnion("type",[
     z.strictObject({type:z.literal("edit"),title:text.trim().min(1).max(200),description:text.trim().max(5000).nullable()}),
     z.strictObject({type:z.literal("archive")}),
+    z.strictObject({type:z.literal("unpublish")}),
+    z.strictObject({type:z.literal("publish")}),
     z.strictObject({type:z.literal("undo"),revisionId:uuid}),
   ]),
 });
 const confirmation = decision.extend({previewId:uuid,confirmation:text.min(1).max(200)});
 const statusResult = z.object({
-  id:uuid, version, archived:z.boolean(),
+  id:uuid, version, archived:z.boolean(), publication:publication.optional(),
+  canPublish:z.boolean().optional(), canUnpublish:z.boolean().optional(),
   undo:z.object({revisionId:uuid,expiresAt:stamp}).nullable(),
 });
-const previewResult = z.object({requestKey:uuid,previewId:uuid,expiresAt:stamp,confirmation:text,summary:text});
-const receiptResult = z.object({requestKey:uuid,actionId:uuid,state:z.literal("applied"),version,archived:z.boolean(),revisionId:uuid.nullable().optional()});
+const previewResult = z.object({requestKey:uuid,previewId:uuid,expiresAt:stamp,confirmation:text,summary:text,
+  targetTitle:text.optional(),targetSlug:text.optional()});
+const receiptResult = z.object({requestKey:uuid,actionId:uuid,state:z.literal("applied"),version,archived:z.boolean(),publication:publication.optional(),revisionId:uuid.nullable().optional()});
 const preparedResult = z.union([
   z.object({receipt:receiptResult}),
   z.object({actionId:uuid,capturedAt:stamp,snapshot:z.unknown().optional(),undoCiphertext:z.string().regex(/^(?:[a-f0-9]{2})+$/).nullable().optional()}),
 ]);
 const snapshotHeader = z.object({target,revision:version,record:z.record(z.string(),z.unknown())});
-const restoreFields = z.object({title:text,description:text.nullable(),archived_at:stamp.nullable()});
+const restoreFields = z.object({title:text,description:text.nullable(),archived_at:stamp.nullable(),publication_state:publication.optional()});
 const failureCodes: Readonly<Record<string,number>> = {
   not_found:404, stale_record:409, conflict:409, expired:409, invalid_input:422, verification_required:403,
 };

@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0087_super_admin_content_actions";
+const head = "0088_super_admin_content_publication";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -73,9 +73,12 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect(throughBrowsing.appliedIds).toEqual(["0085_super_admin_content_browsing"]);
     const contentHistory = migrations.filter(m => m.id < "0087");
     expect((await migrateMusicDatabase(pool, options(contentHistory))).appliedIds).toEqual(["0086_super_admin_content_history"]);
-    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0087' ORDER BY id";
+    const contentActions = migrations.filter(m => m.id < "0088");
+    expect((await migrateMusicDatabase(pool, options(contentActions))).appliedIds).toEqual(["0087_super_admin_content_actions"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0088' ORDER BY id";
     const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(contentActions))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(contentHistory))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(browsing))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(seedReview))).rejects.toThrow(/future migration/);
@@ -102,6 +105,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "ALTER TABLE ops.account_verifications DROP COLUMN verified_revision",
         "ALTER FUNCTION ops.admin_decision(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY INVOKER",
         "ALTER FUNCTION ops.admin_moderation(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY DEFINER",
+        "ALTER FUNCTION ops.admin_content_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY INVOKER",
         "ALTER FUNCTION ops.save_seed_draft(uuid,jsonb) SECURITY DEFINER",
         "DROP INDEX ops.seed_identity_handle",
         "ALTER TABLE ops.seed_content DISABLE TRIGGER ALL",

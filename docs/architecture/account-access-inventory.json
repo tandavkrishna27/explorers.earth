@@ -1,10 +1,10 @@
 {
   "fixtures/db/music-runtime-table-manifest.json": {
     "memberships": [
-      153
+      154
     ],
     "bindings": [
-      447
+      448
     ]
   },
   "scripts/replatform-local.ts": {
@@ -501,7 +501,7 @@
   },
   "tunes/server/test/uat/combined.integration.test.ts": {
     "memberships": [
-      140
+      170
     ],
     "bindings": []
   },

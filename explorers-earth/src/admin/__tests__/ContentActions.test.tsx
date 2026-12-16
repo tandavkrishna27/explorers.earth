@@ -26,7 +26,7 @@ function pilot(options: { conflict?: boolean; uncertain?: boolean } = {}) {
     }),
     '/content/detail': ({ version: expected }: Record<string, unknown>) => archived || expected !== version
       ? status(404) : { ...detail, title, description, version },
-    '/content/history/status': () => ({ id: list.id, version, archived, undo }),
+    '/content/history/status': () => ({ id: list.id, version, archived, undo, canUnpublish: !archived }),
     '/content/history/preview': ({ requestKey, change }: Record<string, unknown>) => ({
       requestKey, previewId: 'preview-1', expiresAt: deadline(), confirmation: 'CONFIRM',
       summary: 'Review ' + (change as { type: string }).type,
@@ -156,4 +156,108 @@ it('withholds private content and expired Undo from the action form', async () =
   });
   expect(await screen.findByText('Undo has expired.')).toBeVisible();
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo last change' })).toBeNull());
+});
+
+it.each(['list', 'guide'] as const)('confirms unpublish and republish of the same %s', async type => {
+  const row = { ...list, type };
+  const item = { ...target, type };
+  let version = '1';
+  let published = true;
+  const { requests } = openApp(path.replace('/list/', '/' + type + '/'), {
+    '/session': { ...session, capabilities: [...session.capabilities, 'contentUndo'] },
+    '/content/query': ({ parentId }: Record<string, unknown>) => ({
+      ...group(published && !parentId ? [{ ...row, version }] : []), restrictedCount: 0,
+    }),
+    '/content/detail': ({ version: expected }: Record<string, unknown>) => published && expected === version
+      ? { ...detail, type, version } : status(404),
+    '/content/history/status': () => ({ id: row.id, version, archived: false, undo: null, canPublish: !published, canUnpublish: published }),
+    '/content/history/preview': ({ requestKey, change }: Record<string, unknown>) => ({
+      requestKey, previewId: 'preview-publication', expiresAt: deadline(), confirmation: 'CONFIRM',
+      summary: 'Review ' + (change as { type: string }).type,
+    }),
+    '/content/history/commit': ({ requestKey, change }: Record<string, unknown>) => {
+      published = (change as { type: string }).type === 'publish';
+      version = published ? '3' : '2';
+      return { requestKey, actionId: 'action-publication', state: 'applied', version, archived: false };
+    },
+  });
+  const panel = within(await screen.findByRole('region', { name: 'Content actions' }));
+  const unpublish = await panel.findByRole('button', { name: 'Unpublish ' + type });
+  expect(panel.queryByRole('button', { name: 'Publish ' + type })).toBeNull();
+  fireEvent.click(unpublish);
+  fireEvent.click(panel.getByRole('button', { name: 'Preview change' }));
+  const confirmation = await panel.findByLabelText('Confirmation');
+  const apply = panel.getByRole('button', { name: 'Apply change' });
+  fireEvent.change(confirmation, { target: { value: 'confirm' } });
+  expect(apply).toBeDisabled();
+  expect(requests.filter(r => r.route === '/content/history/commit')).toHaveLength(0);
+  fireEvent.change(confirmation, { target: { value: 'CONFIRM' } });
+  fireEvent.click(apply);
+
+  expect(await panel.findByText('Content unpublished.')).toBeVisible();
+  const republish = await panel.findByRole('button', { name: 'Publish ' + type });
+  expect(screen.queryByRole('heading', { name: row.title })).toBeNull();
+  expect(panel.queryByRole('button', { name: 'Unpublish ' + type })).toBeNull();
+  fireEvent.click(republish);
+  await confirm(panel);
+
+  expect(await panel.findByText('Content published.')).toBeVisible();
+  expect(await screen.findByRole('heading', { name: row.title })).toBeVisible();
+  expect(await panel.findByRole('button', { name: 'Unpublish ' + type })).toBeVisible();
+  const previews = requests.filter(r => r.route === '/content/history/preview').map(r => r.json);
+  expect(previews).toMatchObject([
+    { ...item, version: '1', change: { type: 'unpublish' }, reason: 'correction' },
+    { ...item, version: '2', change: { type: 'publish' }, reason: 'correction' },
+  ]);
+  expect(requests.filter(r => r.route === '/content/history/commit').map(r => r.json)).toEqual(
+    previews.map(preview => ({ ...preview, previewId: 'preview-publication', confirmation: 'CONFIRM' })),
+  );
+  expect(requests.filter(r => r.route === '/content/detail').map(r => r.json.version)).toEqual(['1', '2', '3']);
+  expect(requests.filter(r => r.route === '/content/history/status').map(r => r.json)).toEqual([item, item, item]);
+});
+
+it.each([
+  { publication: 'published', guestVisible: false, matches: true, canUnpublish: true },
+  { publication: 'published', guestVisible: true, matches: false, canUnpublish: true },
+  { publication: 'draft', guestVisible: true, matches: true, canUnpublish: true },
+  { publication: 'published', guestVisible: true, matches: true, canUnpublish: false },
+  { publication: 'published', guestVisible: true, matches: true, canUnpublish: undefined },
+])('withholds publication changes when status or public detail blocks them (%j)', async ({ publication, guestVisible, matches, canUnpublish }) => {
+  const { requests } = openApp(path, {
+    '/session': { ...session, capabilities: [...session.capabilities, 'contentUndo'] },
+    '/content/query': { ...group([list]), restrictedCount: 0 },
+    '/content/detail': { ...detail, publication, guestVisible },
+    '/content/history/status': { id: list.id, version: matches ? '1' : '2', archived: false, undo: null, canPublish: false, canUnpublish },
+  });
+  const panel = within(await screen.findByRole('region', { name: 'Content actions' }));
+  expect(await screen.findByRole('heading', { name: list.title })).toBeVisible();
+  expect(await panel.findByText('No change is available to undo.')).toBeVisible();
+  expect(panel.queryByRole('button', { name: 'Publish list' })).toBeNull();
+  expect(panel.queryByRole('button', { name: 'Unpublish list' })).toBeNull();
+  expect(requests.some(r => /history\/(preview|commit)$/.test(r.route))).toBe(false);
+});
+
+it('withholds publication actions without the content undo capability', async () => {
+  const { requests } = openApp(path, {
+    '/content/query': { ...group([list]), restrictedCount: 0 },
+    '/content/detail': detail,
+  });
+  expect(await screen.findByRole('heading', { name: list.title })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Content actions' })).toBeNull();
+  expect(requests.some(r => r.route.startsWith('/content/history/'))).toBe(false);
+});
+
+
+it('requires current public detail before retrying a conflicted unpublish', async () => {
+  const requests = pilot({ conflict: true });
+  const panel = await openList();
+  fireEvent.click(await panel.findByRole('button', { name: 'Unpublish list' }));
+  await confirm(panel);
+  expect(await panel.findByRole('alert')).toHaveTextContent('Review the current content before trying again.');
+  expect(panel.queryByRole('button', { name: 'Apply change' })).toBeNull();
+  expect(panel.queryByRole('button', { name: 'Unpublish list' })).toBeNull();
+  fireEvent.click(await panel.findByRole('button', { name: 'Load current version' }));
+  expect(await screen.findByRole('heading', { name: 'Owner revision' })).toBeVisible();
+  expect(await panel.findByRole('button', { name: 'Unpublish list' })).toBeVisible();
+  expect(requests.filter(r => r.route === '/content/history/commit')).toHaveLength(1);
 });

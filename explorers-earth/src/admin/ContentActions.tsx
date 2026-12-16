@@ -5,16 +5,24 @@ import { Waiting } from './Common';
 import { useRead, utc } from './ui';
 
 type Target = { accountId: string; id: string; type: 'list' | 'guide' };
-type HistoryStatus = { id: string; version: string; archived: boolean; undo: null | { revisionId: string; expiresAt: string } };
+type HistoryStatus = {
+  id: string; version: string; archived: boolean; canPublish?: boolean; canUnpublish?: boolean;
+  undo: null | { revisionId: string; expiresAt: string };
+};
 type Change = { type: 'edit'; title: string; description: string | null } | { type: 'archive' } |
-  { type: 'undo'; revisionId: string };
+  { type: 'publish' } | { type: 'unpublish' } | { type: 'undo'; revisionId: string };
 type PreviewInput = Target & { requestKey: string; version: string; change: Change; reason: string };
-type Preview = { requestKey: string; previewId: string; expiresAt: string; confirmation: string; summary: string };
+type Preview = { requestKey: string; previewId: string; expiresAt: string; confirmation: string; summary: string; targetTitle?: string; targetSlug?: string };
 type CommitInput = PreviewInput & { previewId: string; confirmation: string };
 type Receipt = { requestKey: string; actionId: string; state: 'applied'; version: string; archived: boolean };
 type Props = Target & { version?: string; record?: ContentDetail; showVersion: (version: string) => void };
 
-const verbs = { edit: 'Edit', archive: 'Archive', undo: 'Undo' };
+const verbs = { edit: 'Edit', archive: 'Archive', publish: 'Publish', unpublish: 'Unpublish', undo: 'Undo' };
+const feedbackByChange: Partial<Record<Change['type'], string>> = {
+  publish: 'Content published.',
+  unpublish: 'Content unpublished.',
+  undo: 'Change undone.',
+};
 const descriptionLimit = 5_000;
 const historyPath = '/content/history/';
 
@@ -38,6 +46,9 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
   const undo = current?.undo?.revisionId && undoEnds > now ? current.undo : undefined;
   const canEdit = !!record && !!current && record.version === current.version && !record.archived && !current.archived;
 
+  const canPublish = !current?.archived && current?.canPublish === true;
+  const canUnpublish = canEdit && record.guestVisible && record.publication === 'published' && current.canUnpublish === true;
+
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => { if (preview) confirmationInput.current?.focus(); }, [preview]);
   useEffect(() => {
@@ -46,6 +57,15 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
     const timer = setTimeout(() => setNow(Date.now()), Math.min(Math.max(remaining, 0), 2_147_483_647));
     return () => clearTimeout(timer);
   }, [undoEnds, previewEnds, now]);
+
+  function canChange(change: Change) {
+    switch (change.type) {
+      case 'publish': return canPublish;
+      case 'unpublish': return canUnpublish;
+      case 'undo': return change.revisionId === undo?.revisionId && undoEnds > Date.now();
+      default: return canEdit;
+    }
+  }
 
   function select(change?: Change) {
     choose(change);
@@ -91,7 +111,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
       }
       select();
       setPending(undefined);
-      setFeedback(commit.change.type === 'undo' ? 'Change undone.' : receipt.archived ? 'Content archived.' : 'Content updated.');
+      setFeedback(feedbackByChange[commit.change.type] ?? (receipt.archived ? 'Content archived.' : 'Content updated.'));
       showVersion(receipt.version);
       status.retry();
     } catch (failure) {
@@ -120,8 +140,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
   }
 
   function prepare() {
-    if (!choice || !current || pending || (choice.type === 'undo'
-      ? choice.revisionId !== undo?.revisionId || !(undoEnds > Date.now()) : !canEdit)) return;
+    if (!choice || !current || pending || !canChange(choice)) return;
     const change = choice.type === 'edit'
       ? { ...choice, title: choice.title.trim(), description: choice.description?.trim() || null }
       : choice;
@@ -136,8 +155,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
 
   function apply() {
     if (pending || !preview || confirmation !== preview.result.confirmation) return;
-    if (current?.version !== preview.input.version || !(previewEnds > Date.now()) ||
-        (preview.input.change.type === 'undo' ? !undo || undo.revisionId !== preview.input.change.revisionId || !(undoEnds > Date.now()) : !canEdit)) {
+    if (current?.version !== preview.input.version || !(previewEnds > Date.now()) || !canChange(preview.input.change)) {
       recheck('The preview is no longer available. Review the current content again.');
       return;
     }
@@ -167,6 +185,8 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
           <button onClick={() => select({ type: 'edit', title: record.title, description: record.description })}>Edit {type}</button>
           <button onClick={() => select({ type: 'archive' })}>Archive {type}</button>
         </>}
+        {canUnpublish && <button onClick={() => select({ type: 'unpublish' })}>Unpublish {type}</button>}
+        {canPublish && <button onClick={() => select({ type: 'publish' })}>Publish {type}</button>}
         {undo && <button onClick={() => select({ type: 'undo', revisionId: undo.revisionId })}>Undo last change</button>}
       </div> : <div className="stack rule">
         <h3>{verbs[choice.type]} {choice.type === 'undo' ? 'last change' : type}</h3>
@@ -177,6 +197,8 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
             {preview.input.change.description && <p className="prose">{preview.input.change.description}</p>}
           </div>}
           {previewEnds > now && (choice.type !== 'undo' || undo) ? <>
+            {preview.result.targetTitle && <strong>{preview.result.targetTitle}</strong>}
+            {preview.result.targetSlug && <small>URL slug {preview.result.targetSlug}</small>}
             <small>Preview expires {utc(preview.result.expiresAt)}</small>
             <p>Type <strong>{preview.result.confirmation}</strong> exactly to confirm.</p>
             <label>Confirmation<input ref={confirmationInput} autoComplete="off" autoCapitalize="none" spellCheck={false}
@@ -205,7 +227,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
             </select></label>
           </fieldset>
           <div className="row">
-            <button className="primary" disabled={busy || (choice.type === 'undo' ? !undo : !canEdit) ||
+            <button className="primary" disabled={busy || !canChange(choice) ||
               (choice.type === 'edit' && (!choice.title.trim() || (choice.description?.trim().length ?? 0) > descriptionLimit))} onClick={prepare}>
               {busy ? 'Checking…' : 'Preview change'}
             </button>

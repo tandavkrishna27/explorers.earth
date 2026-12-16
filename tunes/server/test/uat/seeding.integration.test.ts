@@ -146,7 +146,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await button("Withdraw from test").click();
      await page.getByLabel("Confirmation").fill(username);
      await button("Confirm withdrawal").click();
-     await page.getByText(/Withdrawn · Revision/).waitFor();
+     await page.getByText(/^Withdrawn revision [0-9]+$/).waitFor();
      await guest.getByLabel("Email").fill("visitor@example.invalid");
      await guest.getByLabel("Message").fill("Outdated request");
      await guest.getByRole("button",{name:"Send request"}).click();

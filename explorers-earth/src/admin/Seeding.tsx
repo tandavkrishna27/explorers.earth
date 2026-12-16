@@ -132,12 +132,29 @@ function Runs({ runs }: { runs: SeedWorkspace['runs'] }) {
     <div className="between"><h2>Run history</h2><label className="row"><input type="checkbox" checked={failed}
       onChange={e => set(e.target.checked)} />Failures only</label></div>
     {!rows.length && <p>No matching runs.</p>}
-    {rows.map(run => <div key={run.clientId + run.id} className="between rule">
-      <div><strong>{run.id}</strong><small>{run.clientId} · {utc(run.startedAt)}</small></div>
-      <div className="row">{run.saved} saved <span className={run.failed ? 'badge bad' : 'badge'}>{run.failed} failed</span></div>
-      {!!run.errors?.length && <details><summary>Failure details</summary>
-        {run.errors.map(e => <p key={e.request}>{label(e.outcome)} · {e.request}</p>)}</details>}
-    </div>)}
+    {rows.map(run => {
+      const receipts = run.savedReceipts ?? [];
+      const errors = run.errors ?? [];
+      return <div key={run.clientId + ':' + run.id} className="stack tight rule">
+        <div className="between">
+          <div><strong>{run.id}</strong><small>{run.clientId} · {utc(run.startedAt)}</small></div>
+          <div className="row">{run.saved} saved <span className={run.failed ? 'badge bad' : 'badge'}>{run.failed} failed</span></div>
+        </div>
+        {receipts.length > 0 && <details><summary>Saved revisions</summary>
+          <ul>{receipts.map(({ draftId, revision, currentRevision }) => <li key={draftId + ':' + revision}>
+            {revision !== currentRevision && <span>Saved revision {revision} was superseded. </span>}
+            <Link to={seedDraftPath({ id: draftId, revision: currentRevision, accounts: false })}>
+              {revision === currentRevision ? 'Open saved revision ' : 'Open current revision '}{currentRevision}
+            </Link>
+          </li>)}</ul>
+          {run.saved > receipts.length && <p>Showing {receipts.length} of {run.saved} saved revisions.</p>}
+        </details>}
+        {errors.length > 0 && <details><summary>Failure details</summary>
+          {errors.map(e => <p key={e.request}>{label(e.outcome)} · {e.request}</p>)}
+          {run.failed > errors.length && <p>Showing {errors.length} of {run.failed} failure details.</p>}
+        </details>}
+      </div>;
+    })}
   </section>;
 }
 

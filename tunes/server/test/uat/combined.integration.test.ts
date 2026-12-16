@@ -111,7 +111,18 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
           await page.locator("main summary").filter({hasText:action+" · Applied"}).first().waitFor();
         }
         await link("Seeding").click();
-        await page.getByRole("link",{name:/Ana Travels/}).click();
+        await link("Seeding settings").click();
+        await page.getByLabel("Reason for changing seeding").selectOption("maintenance");
+        await button("Pause seeding").click();
+        await page.getByText(/Paused by Founder.*Maintenance/).waitFor();
+        await button("Resume seeding").click();
+        await page.getByText(/Resumed by Founder.*Routine change/).waitFor();
+        await link("Open review queue").click();
+        await link("Run history").click();
+        await page.getByText(meta.runId,{exact:true}).waitFor();
+        await page.getByText("Saved revisions",{exact:true}).click();
+        await link("Open saved revision 1").click();
+        await heading("Ana Travels").waitFor();
         await button("Approve").waitFor();
         expect(await page.locator("main summary").filter({hasText:/My |Weekend/}).count()).toBe(8);
         await reviewSeedPublication(page);

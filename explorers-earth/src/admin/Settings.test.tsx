@@ -11,11 +11,13 @@ afterEach(() => vi.unstubAllGlobals());
 it('explains what pausing seeding stops and what remains available', async () => {
   let paused = false;
   let version = workspace.version;
+  let lastPauseChange: object | null = null;
   const { requests } = openApp('/settings/seeding', {
     '/session': enabled,
-    '/seeding': () => ({ ...workspace, paused, version }),
-    '/seeding/settings': (change: { paused: boolean }) => {
+    '/seeding': () => ({ ...workspace, paused, version, lastPauseChange }),
+    '/seeding/settings': (change: { paused: boolean; pauseReason: string }) => {
       paused = change.paused;
+      lastPauseChange = { actor: 'Founder', at: '2026-12-16T08:00:00Z', paused, reason: change.pauseReason };
       version += 1;
       return { ok: true };
     },
@@ -25,13 +27,16 @@ it('explains what pausing seeding stops and what remains available', async () =>
   expect(pause).toHaveAccessibleDescription(/pausing seeding blocks agent calls, approvals, and publishing/i);
   expect(pause).toHaveAccessibleDescription(/review.*request changes.*withdraw.*published test pages stay available/i);
   expect(screen.getByRole('link', { name: 'Open review queue' })).toHaveAttribute('href', '/super-admin/seeding');
+  expect(pause).toHaveAccessibleDescription(/external agent schedules keep running/i);
+  fireEvent.change(screen.getByLabelText('Reason for changing seeding'), { target: { value: 'maintenance' } });
   fireEvent.click(pause);
+  await screen.findByText(/Paused by Founder.*Maintenance/);
   fireEvent.click(await screen.findByRole('button', { name: 'Resume seeding' }));
   await screen.findByRole('button', { name: 'Pause seeding' });
 
   expect(requests.filter(request => request.route === '/seeding/settings').map(request => request.json)).toEqual([
-    { version: 4, paused: true },
-    { version: 5, paused: false },
+    { version: 4, paused: true, pauseReason: 'maintenance' },
+    { version: 5, paused: false, pauseReason: 'operator_requested' },
   ]);
 });
 

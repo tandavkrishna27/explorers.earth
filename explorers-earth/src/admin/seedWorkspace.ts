@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import type { SeedLocation, SeedWorkspace } from '../../../tunes/shared/admin/seedWorkspace';
+import type { SeedLocation, SeedPauseReason, SeedWorkspace } from '../../../tunes/shared/admin/seedWorkspace';
 import { AdminError, post } from './api';
 import { useRead } from './ui';
 
 type Change = Partial<Pick<SeedWorkspace, 'paused' | 'thresholds'>> & {
+  pauseReason?: SeedPauseReason;
   link?: SeedLocation & {operatorReviewed:true};
   unlink?: Pick<SeedLocation,"username"|"placeId">;
   revokeClientId?: string;

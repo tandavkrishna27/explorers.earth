@@ -72,6 +72,81 @@ describe("Founder content actions through the restricted command login",()=>{
       .toEqual([{title:"Guide to test",publication_state:"published"}]);
   });
 
+  it("unpublishes, republishes and undoes without exposing a creator draft",async()=>{
+    const {db,fixture}=env();
+    const selected={accountId:fixture.linked,id:list,type:"list"};
+    const status=async()=>await endpoint("status",selected) as {version:string;canPublish?:boolean;publication?:string};
+    const guest=async()=> (await db.query("SELECT slug,publication_state FROM public.guest_collections WHERE id=$1",[list])).rows;
+    const current=async()=> (await db.query("SELECT publication_state,visibility,archived_at FROM public.collections WHERE id=$1",[list])).rows[0];
+    const propose=(version:string,change:object)=>({...selected,version,requestKey:randomUUID(),reason:"correction",change});
+    const preview=async(input:ReturnType<typeof propose>)=>{
+      const draft=await endpoint("preview",input) as {previewId:string;confirmation:string};
+      return {...input,previewId:draft.previewId,confirmation:draft.confirmation};
+    };
+    const commit=async(input:Awaited<ReturnType<typeof preview>>)=>await endpoint("commit",input) as {version:string;revisionId:string};
+
+    const first=await commit(await preview(propose((await status()).version,{type:"unpublish"})));
+    expect(await guest()).toEqual([]);
+    expect(await current()).toMatchObject({publication_state:"draft",visibility:"public",archived_at:null});
+    expect(await status()).toMatchObject({version:first.version,canPublish:true});
+
+    const republish=await preview(propose(first.version,{type:"publish"}));
+    await db.query("UPDATE public.account_category_settings SET is_public=false WHERE account_id=$1 AND category='books'",[selected.accountId]);
+    await expect(commit(republish)).rejects.toMatchObject({status:409});
+    expect(await guest()).toEqual([]);
+    expect(await current()).toMatchObject({publication_state:"draft"});
+    await db.query("UPDATE public.account_category_settings SET is_public=true WHERE account_id=$1 AND category='books'",[selected.accountId]);
+    const published=await commit(await preview(propose((await status()).version,{type:"publish"})));
+    expect(await guest()).toEqual([{slug:"content-actions-test",publication_state:"published"}]);
+
+    await commit(await preview(propose(published.version,{type:"undo",revisionId:published.revisionId})));
+    expect(await guest()).toEqual([]);
+    expect(await current()).toMatchObject({publication_state:"draft",visibility:"public",archived_at:null});
+
+    const separate=randomUUID();
+    const {rows:[creatorDraft]}=await db.query<{revision:string}>(`INSERT INTO public.collections
+      (id,account_id,category,title,slug,display_order,visibility,publication_state)
+      VALUES ($1,$2,'books','Creator draft','creator-only-draft',3,'private','draft') RETURNING revision::text`,[separate,selected.accountId]);
+    await expect(endpoint("preview",{...propose(creatorDraft.revision,{type:"publish"}),id:separate}))
+      .rejects.toMatchObject({status:404});
+    expect((await db.query("SELECT 1 FROM public.guest_collections WHERE id=$1",[separate])).rowCount).toBe(0);
+  });
+
+
+  it("protects creator pin ordering and refuses to expose an independently modified recommendation",async()=>{
+    const {db,fixture:{linked}}=env();
+    const entity=randomUUID(),recommendation=randomUUID();
+    const input={...await editInput(),change:{type:"unpublish"}};
+    await db.query("UPDATE collections SET pin_order=0 WHERE id=$1",[list]);
+    const selected={accountId:linked,id:list,type:"list"};
+    expect(await endpoint("status",selected)).toMatchObject({canUnpublish:false});
+    await expect(endpoint("preview",input)).rejects.toMatchObject({status:409});
+    await db.query("UPDATE collections SET pin_order=NULL WHERE id=$1",[list]);
+    await db.query("INSERT INTO entities(id,kind,title,origin) VALUES($1,'book','Member','manual')",[entity]);
+    await db.query("INSERT INTO recommendations(id,account_id,entity_id,category,publication_state) VALUES($1,$2,$3,'books','published')",
+      [recommendation,linked,entity]);
+    await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) VALUES($1,$2,$3,'books',0)",
+      [list,recommendation,linked]);
+
+    const unpublished={...await editInput(),change:{type:"unpublish"}};
+    const draft=await endpoint("preview",unpublished) as {previewId:string;confirmation:string};
+    const receipt=await endpoint("commit",{...unpublished,previewId:draft.previewId,confirmation:draft.confirmation}) as
+      {version:string;revisionId:string};
+    const latest={...unpublished,version:receipt.version,requestKey:randomUUID()};
+    const publish={...latest,change:{type:"publish"}};
+    const undo={...latest,requestKey:randomUUID(),change:{type:"undo",revisionId:receipt.revisionId}};
+    const publication=await endpoint("preview",publish) as {previewId:string;confirmation:string};
+    expect(publication).toMatchObject({targetTitle:"First title",targetSlug:"content-actions-test"});
+    const reversal=await endpoint("preview",undo) as {previewId:string;confirmation:string};
+    await db.query("UPDATE recommendations SET revision=revision+1 WHERE id=$1",[recommendation]);
+    expect(await endpoint("status",selected)).toMatchObject({canPublish:false});
+    await expect(endpoint("commit",{...publish,previewId:publication.previewId,confirmation:publication.confirmation}))
+      .rejects.toMatchObject({status:409});
+    await expect(endpoint("commit",{...undo,previewId:reversal.previewId,confirmation:reversal.confirmation}))
+      .rejects.toMatchObject({status:409});
+    expect((await db.query("SELECT 1 FROM guest_collections WHERE id=$1",[list])).rowCount).toBe(0);
+  });
+
   it("denies cross-account and stale or changed inputs without a history row",async()=>{
     const input=await editInput();
     await expect(endpoint("preview",{...input,accountId:env().fixture.disconnected})).rejects.toMatchObject({status:404});

@@ -19,6 +19,7 @@ const decisionNames = new Map([
   ['change_handle', 'Change username'], ['change_type', 'Change account type'],
   ['verify', 'Verify account'], ['revoke_verification', 'Revoke verification'],
   ['content_edit', 'Edit content'], ['content_archive', 'Archive content'], ['content_undo', 'Undo content change'],
+  ['content_unpublish', 'Unpublish content'], ['content_publish', 'Publish content'],
 ]);
 
 const tabs = { all: 'All events', actions: 'Decisions', pending: 'Pending results', access: 'Access history', support: 'Support' };
@@ -33,7 +34,7 @@ function AuditLinks({ event }: { event: AuditRow }) {
   // demand to avoid a content query per audit row or implicit inspection.
   const [requested, request] = useState(false);
   const contentAction = session.capabilities.includes('contentUndo') &&
-    ['content_edit','content_archive','content_undo'].includes(event.action ?? '') &&
+    ['content_edit','content_archive','content_undo','content_unpublish','content_publish'].includes(event.action ?? '') &&
     ['list','guide'].includes(event.target ?? '') && uuid().safeParse(event.id).success;
   const located = useRead<{ accountId: string; id: string; type: 'list' | 'guide' }>(
     contentAction && requested ? '/content/history/locate' : null,{ eventId: event.id });

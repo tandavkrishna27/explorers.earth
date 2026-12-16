@@ -24,7 +24,7 @@ function useAtlas(enabled: boolean) {
   useEffect(() => {
     if (!enabled || atlas !== undefined) return;
     const abort = new AbortController();
-    fetch(mapUrl,{credentials:'omit',referrerPolicy:'no-referrer',signal:abort.signal,mode:'same-origin'})
+    fetch(mapUrl,{credentials:'same-origin',referrerPolicy:'no-referrer',signal:abort.signal,mode:'same-origin'})
       .then(async response => {
         if (!response.ok) throw new Error('Map unavailable');
         const topology = await response.json();

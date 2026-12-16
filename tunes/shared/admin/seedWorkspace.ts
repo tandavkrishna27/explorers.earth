@@ -24,10 +24,19 @@ export type SeedSummary=Pick<SeedRow,"draftId"|"revision"|"status"|"username"|"u
   {reviewRevision:number;reviewEdition:SeedEditionSummary;publishedEdition:SeedEditionSummary|null} &
   Pick<SeedWrite["payload"],"name"|"accountType">;
 export type SeedPage={total:number;claimed:number;published:number;seeded:number;rows:SeedSummary[]};
+export const seedRunReceiptLimit=25;
+export type SeedRun={
+  id:string;clientId:string;saved:number;failed:number;startedAt:string;
+  savedReceipts:{draftId:string;revision:number;currentRevision:number}[];
+  errors:{request:string;outcome:string}[];
+};
+export const seedPauseReasons=["operator_requested","maintenance","investigation"] as const;
+export type SeedPauseReason=typeof seedPauseReasons[number];
+export type SeedPauseChange={actor:"Founder"; at:string; paused:boolean; reason:SeedPauseReason};
 export type SeedWorkspace={locations:SeedLocation[];opportunities:SeedOpportunity[];
- runs:{id:string;clientId:string;saved:number;failed:number;errors?:{request:string;outcome:string}[];startedAt:string}[];
+ runs:SeedRun[];
  clients:{id:string;enabled:boolean;revoked:boolean;scopes:string[];lastActivity:string|null}[];
- thresholds:Record<string,number>;paused:boolean;version:number};
+ thresholds:Record<string,number>;paused:boolean;version:number;lastPauseChange?:SeedPauseChange|null};
 
 export function reviewDestination(path:string){
   return /^\/super-admin\/seeding\?draftId=[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}&revision=[1-9][0-9]{0,9}$/.test(path);

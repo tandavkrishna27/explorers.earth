@@ -3,7 +3,7 @@ import { Laptop, ShieldCheck, Smartphone } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { post } from './api';
 import { Facts, Header, Modal, Waiting } from './Common';
-import type { SeedWorkspace } from '../../../tunes/shared/admin/seedWorkspace';
+import type { SeedPauseReason, SeedWorkspace } from '../../../tunes/shared/admin/seedWorkspace';
 import { useSeedWorkspace, type Controls } from './seedWorkspace';
 import { canSeed, useAdmin } from './session';
 import { label, useRead, utc } from './ui';
@@ -124,19 +124,35 @@ function SeedSettings() {
   </div>;
 }
 
+const pauseReasons: Record<SeedPauseReason, string> = {
+  operator_requested: 'Routine change',
+  maintenance: 'Maintenance',
+  investigation: 'Investigating a seeding issue',
+};
+
 function ControlsPanel({ data, pending, update }: Controls & { data: SeedWorkspace }) {
   const [client, select] = useState('');
+  const [pauseReason, setPauseReason] = useState<SeedPauseReason>('operator_requested');
   return <>
     <section className="panel stack">
       <div className="between">
         <h2>Test seeding · {data.paused ? 'Paused' : 'Active'}</h2>
-        <button aria-describedby="seed-pause-effects" disabled={pending} onClick={() => update({ paused: !data.paused })}>
+        <button aria-describedby="seed-pause-effects" disabled={pending} onClick={() => update({ paused: !data.paused, pauseReason })}>
           {data.paused ? 'Resume' : 'Pause'} seeding
         </button>
       </div>
+      <label>Reason for changing seeding
+        <select value={pauseReason} onChange={event => setPauseReason(event.target.value as SeedPauseReason)}>
+          {Object.entries(pauseReasons).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select>
+      </label>
+      {data.lastPauseChange && <p className="muted">
+        {data.lastPauseChange.paused ? 'Paused' : 'Resumed'} by {data.lastPauseChange.actor} · {utc(data.lastPauseChange.at)} · {pauseReasons[data.lastPauseChange.reason]}
+      </p>}
       <p className="muted" id="seed-pause-effects">
         Pausing seeding blocks agent calls, approvals, and publishing. You can still review drafts,
         request changes, and withdraw published editions. Published test pages stay available until withdrawn.
+        External agent schedules keep running and must be paused in the agent client.
       </p>
       <Link to="/seeding">Open review queue</Link>
     </section>

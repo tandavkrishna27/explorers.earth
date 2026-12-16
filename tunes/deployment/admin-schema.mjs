@@ -29,6 +29,7 @@ const versions = new Map([
   ["0085_super_admin_content_browsing", [seedReview, "50254152a9609f7135d34b05915064e68cf1c4b73e27ec428de5a6faa0a03842"]],
   ["0086_super_admin_content_history", [contentHistory, "5b90a2dc290aac46ab1bfd3be7d510f0cd8b092ebab33ee5099078d518181a7f"]],
   ["0087_super_admin_content_actions", [contentHistory, "d9419e1d1d074e96f98ed43866ac05af3ff467e29cbc91e201a6173a16916bfd"]],
+  ["0088_super_admin_content_publication", [contentHistory, "ed60f27e16001dbfa9ed1267e8c9d247647bae8e97f0563cd5e7daa274fa7630"]],
 ]);
 
 export function adminTables(marker) {

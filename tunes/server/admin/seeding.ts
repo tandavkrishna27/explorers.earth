@@ -5,7 +5,7 @@ import {AdminError,type AdminEndpoint} from "./endpoints";
 import {snapshot,rehearsal,reviewRow,publishFixture,checkEdition} from "../application/seedPublication";
 import {commandReceipt} from "../mcp/seedTools";
 import {linkSeedLocation,unlinkSeedLocation,dismissSeedOpportunity,listSeedSuggestions} from "../application/seedOpportunities";
-import {seedPageSize,seedStatuses,type SeedPage,type SeedWorkspace} from "../../shared/admin/seedWorkspace";
+import {seedPageSize,seedPauseReasons,seedRunReceiptLimit,seedStatuses,type SeedPage,type SeedPauseChange,type SeedRun,type SeedWorkspace} from "../../shared/admin/seedWorkspace";
 
 const uuid=z.string().uuid();
 const revision=z.number().int().positive().max(2147483647);
@@ -16,13 +16,14 @@ const reviewInput=z.object({draftId:uuid,revision,digest:z.string().regex(/^[a-f
   .refine(x=>(x.action==="approve")===(x.rightsConfirmed===true));
 const limit=z.number().int().min(1).max(10000);
 const branch=z.object({placeId:z.string().trim().min(1).max(300),username:z.string().trim().min(1).max(30)}).strict();
-const settingsInput=z.object({version:revision,paused:z.boolean().optional(),
+const settingsInput=z.object({version:revision,paused:z.boolean().optional(),pauseReason:z.enum(seedPauseReasons).optional(),
   link:branch.extend({label:z.string().trim().min(1).max(200),address:z.string().trim().min(1).max(500),
     mapsUrl:z.string().url().max(2048),primary:z.boolean(),operatorReviewed:z.literal(true)}).optional(),
   unlink:branch.optional(),
   thresholds:z.object({people:limit,places:limit,apps:limit,products:limit}).strict().optional(),
   revokeClientId:uuid.optional(),dismiss:z.object({category:z.string().max(20),subject:z.string().max(2200)}).strict().optional()
-}).strict().refine(x=>Object.keys(x).length===2);
+}).strict().refine(({version,pauseReason,...change})=>Object.keys(change).length===1 &&
+  (pauseReason===undefined || change.paused!==undefined));
 const stale=()=>new AdminError(409,"stale_record");
 
 export function seedAdmin(pool:Pool){
@@ -139,21 +140,57 @@ export function seedAdmin(pool:Pool){
     const locations=await db.query(`SELECT l.place_id AS "placeId",a.handle AS username,l.branch_label AS label,l.address,
       l.maps_url AS "mapsUrl",l.is_primary AS "primary" FROM ops.seed_location_links l
       JOIN public.creator_accounts a ON a.id=l.account_id ORDER BY a.handle,l.branch_label`);
-    const runs=await db.query(`SELECT run_id AS id,client_id AS "clientId",min(at) AS "startedAt",
-      jsonb_agg(jsonb_build_object('request',request_key,'outcome',outcome)) FILTER(WHERE NOT saved) AS errors,
-      count(*) FILTER(WHERE saved)::int AS saved,count(*) FILTER(WHERE NOT saved)::int AS failed FROM (
+    const runs=await db.query<SeedRun>(`WITH events AS NOT MATERIALIZED (
       SELECT client_id,run_id,saved_at AS at,true AS saved,request_key,NULL::text AS outcome FROM ops.seed_receipts
       UNION ALL SELECT client_id,run_id,observed_at,false,request_key,outcome FROM ops.seed_match_conflicts
       UNION ALL SELECT principal,run_id,occurred_at,false,id,operation FROM ops.seed_audit WHERE run_id IS NOT NULL AND outcome='error'
-      ) events GROUP BY run_id,client_id ORDER BY min(at) DESC LIMIT 100`);
+    ), recent AS (
+      SELECT run_id,client_id,min(at) AS started_at,
+        count(*) FILTER(WHERE saved)::int AS saved,count(*) FILTER(WHERE NOT saved)::int AS failed
+      FROM events GROUP BY run_id,client_id ORDER BY min(at) DESC,client_id,run_id LIMIT 100
+    )
+    SELECT run.run_id AS id,run.client_id AS "clientId",run.started_at AS "startedAt",run.saved,run.failed,
+      receipts.items AS "savedReceipts",failures.items AS errors
+    FROM recent run
+    CROSS JOIN LATERAL (
+      SELECT coalesce(jsonb_agg(jsonb_build_object('draftId',r.draft_id,'revision',r.revision,'currentRevision',d.revision)
+        ORDER BY r.saved_at DESC,r.request_key),'[]') AS items
+      FROM (
+        SELECT draft_id,revision,saved_at,request_key FROM ops.seed_receipts
+        WHERE (client_id,run_id)=(run.client_id,run.run_id)
+        ORDER BY saved_at DESC,request_key LIMIT $1
+      ) r JOIN ops.seed_drafts d ON (d.client_id,d.id)=(run.client_id,r.draft_id)
+    ) receipts
+    CROSS JOIN LATERAL (
+      SELECT coalesce(jsonb_agg(jsonb_build_object('request',e.request_key,'outcome',e.outcome)
+        ORDER BY e.at DESC,e.request_key,e.outcome),'[]') AS items
+      FROM (
+        SELECT at,request_key,outcome FROM events
+        WHERE NOT saved AND (client_id,run_id)=(run.client_id,run.run_id)
+        ORDER BY at DESC,request_key,outcome LIMIT $1
+      ) e
+    ) failures
+    ORDER BY run.started_at DESC,run.client_id,run.run_id`,[seedRunReceiptLimit]);
+    const {rows:[lastPauseChange]}=await db.query<SeedPauseChange>("SELECT 'Founder' AS actor, occurred_at AS at, " +
+      "operation='pause' AS paused, reason FROM ops.seed_audit " +
+      "WHERE operation IN ('pause','resume') AND outcome='success' AND reason=ANY($1::text[]) AND principal IS NOT NULL " +
+      "ORDER BY occurred_at DESC,id LIMIT 1",[seedPauseReasons]);
     const opportunities=await listSeedSuggestions(db,prefs.thresholds);
     await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,'workspace','read')",[ctx.grantId]);
-    return {locations:locations.rows,clients:clients.rows,runs:runs.rows,opportunities,thresholds:prefs.thresholds,paused:prefs.paused,version:prefs.version};
+    return {locations:locations.rows,clients:clients.rows,runs:runs.rows,opportunities,thresholds:prefs.thresholds,paused:prefs.paused,version:prefs.version,lastPauseChange:lastPauseChange??null};
   });
   const settings=(ctx:AdminContext,raw:unknown)=>guarded(ctx,true,async db=>{
     const parsed=settingsInput.safeParse(raw);
     if(!parsed.success)throw new AdminError(422,"invalid_input");
     const x=parsed.data;
+    if(x.paused!==undefined){
+      const {rows:[prior]}=await db.query<{paused:boolean}>(
+        "SELECT paused FROM ops.seed_settings WHERE version=$1 FOR UPDATE",[x.version]);
+      if(!prior)throw stale();
+      if(prior.paused!==x.paused)
+        await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,reason) VALUES($1,$2,'success',$3)",
+          [ctx.grantId,x.paused?"pause":"resume",x.pauseReason??"operator_requested"]);
+    }
     const changed=await db.query(`UPDATE ops.seed_settings SET version=version+1,paused=coalesce($2,paused),
       thresholds=coalesce($3,thresholds) WHERE version=$1`,[x.version,x.paused,x.thresholds]);
     if(!changed.rowCount)throw stale();

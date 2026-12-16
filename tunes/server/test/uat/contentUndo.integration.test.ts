@@ -129,6 +129,38 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
       await apply(200);
       await controls.getByText("Change undone.",{exact:true}).waitFor();
       expect(await row()).toMatchObject({title:"Creator updated",archived_at:null,visibility:"public",publication_state:"published"});
+      await prepare("Unpublish "+type);
+      const unpublished=await apply(200);
+      await controls.getByText("Content unpublished.",{exact:true}).waitFor();
+      expect(await row()).toMatchObject({publication_state:"draft",visibility:"public",archived_at:null});
+      const publicationRequest=unpublished.request();
+      const publicationHeaders=await publicationRequest.allHeaders();
+      const proof={
+        "Content-Type":"application/json","X-Admin-Session":publicationHeaders["x-admin-session"],
+        "X-Admin-Generation":publicationHeaders["x-admin-generation"],"X-Admin-CSRF":publicationHeaders["x-admin-csrf"],
+      };
+      async function publicDestination(version:string){
+        return page.evaluate(async ({path,proof,target})=>{
+          const response=await fetch(path,{method:"POST",headers:proof,body:JSON.stringify(target)});
+          return {status:response.status,body:await response.json()};
+        },{path:adminApi+"/public-view",proof,target:{id:item,type,version}});
+      }
+      expect(await publicDestination((await unpublished.json()).version)).toMatchObject({
+        status:200,body:{guestVisible:false,url:null,qrUrl:null},
+      });
+      await prepare("Publish "+type);
+      const published=await apply(200);
+      await controls.getByText("Content published.",{exact:true}).waitFor();
+      const destination=await publicDestination((await published.json()).version);
+      expect(destination).toMatchObject({status:200,body:{guestVisible:true,url:expect.any(String),qrUrl:expect.any(String)}});
+      expect(new URL(destination.body.qrUrl).searchParams.get("utm_source")).toBe("qr_code_scan");
+
+      await prepare("Unpublish "+type);
+      await apply(200);
+      await prepare("Undo last change");
+      await apply(200);
+      expect(await row()).toMatchObject({publication_state:"published",visibility:"public",archived_at:null});
+
       if(type==="guide") {
         expect((await db.query("SELECT guide_type,tips_notes FROM public.guide_collection_details WHERE collection_id=$1",
           [item])).rows).toEqual([{guide_type:"itinerary",tips_notes:{text:"Retained guide tips"}}]);
