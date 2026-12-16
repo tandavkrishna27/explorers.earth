@@ -1,13 +1,18 @@
-import { useState } from 'react';
+import { useContext, useLayoutEffect, useRef, useState } from 'react';
 import { uuid } from 'zod/mini';
 import { Link, useLocation } from 'react-router-dom';
+import type { ContentPage } from '../../../tunes/shared/admin/records';
 import type { Page } from '../../../tunes/shared/admin/contracts';
 import { Coverage, Header, Pages, Waiting } from './Common';
-import { label, useMemory, usePages, useRead, utc } from './ui';
+import { label, MemoryContext, useMemory, usePages, useRead, utc } from './ui';
+import { useAdmin } from './session';
+import { auditHref } from './auditTarget';
 
-type AuditRow = {
-  id: string; at: string; event: string; outcome: string; actor: string; targetId?: string;
-  requestId?: string; ticketId?: string; action?: string; environment?: string;
+export type AuditRow = {
+  // Older audit rows do not retain the owner required for exact item routes.
+  accountId?: string | null;
+  id: string; at: string; event: string; outcome: string; actor: string; targetId?: string | null;
+  requestId?: string; ticketId?: string | null; action?: string; environment?: string;
   priorState?: string; nextState?: string; reason: string | null; target: string | null;
 };
 const decisionNames = new Map([
@@ -21,8 +26,38 @@ function timestamp(date: string | undefined) {
   return date ? new Date(date + 'Z').toISOString() : undefined;
 }
 
+function AuditLinks({ event }: { event: AuditRow }) {
+  const { session } = useAdmin();
+  // Older item events retain only the item ID. Resolve a public owner on
+  // demand to avoid a content query per audit row or implicit inspection.
+  const [requested, request] = useState(false);
+  const searchable = session.capabilities.includes('audit') && session.capabilities.includes('records')
+    && event.accountId == null && ['list','guide','recommendation'].includes(event.target ?? '')
+    && uuid().safeParse(event.targetId).success;
+  const result = useRead<ContentPage>(searchable && requested ? '/content/query' : null,
+    { query: event.targetId, type: event.target });
+  const match = result.data?.items.find(item => item.id === event.targetId && item.type === event.target);
+  const href = auditHref(match ? { ...event, accountId: match.owner.id } : event, session.capabilities);
+  const ticket = event.ticketId && event.target && event.target !== 'ticket'
+    ? auditHref({ ...event, target: 'ticket', targetId: null }, session.capabilities) : null;
+  const unavailable = ['seed_edition', 'seed_run', 'run'].includes(event.target ?? '')
+    ? 'This destination is not available yet.'
+    : 'The exact record or the required access is unavailable.';
+  return <>
+    {href ? <p><Link to={href}>{href.startsWith('/inbox/') ? 'View related ticket'
+      : href === '/settings' ? 'View settings' : 'View ' + event.target}</Link></p>
+      : searchable && !requested ? <button onClick={() => request(true)}>Find public {event.target}</button>
+      : searchable && !result.data ? <Waiting resource={result} />
+      : (event.target || event.ticketId) && <p>{unavailable}</p>}
+    {ticket && <p><Link to={ticket}>View related ticket</Link></p>}
+  </>;
+}
+
 export function Audit() {
-  const { search } = useLocation();
+  const { key, search } = useLocation();
+  const root = useRef<HTMLDivElement>(null);
+  const memory = useContext(MemoryContext);
+  const returnKey = 'audit:return:' + key;
   const [problem, setProblem] = useState('');
   const initial = new URLSearchParams(search).get('filter');
   const [filter, select] = useMemory('audit:' + search, initial && Object.prototype.hasOwnProperty.call(tabs, initial) ? initial : 'all');
@@ -31,7 +66,21 @@ export function Audit() {
   const audit = useRead<Page<AuditRow>>('/audit', { filter, cursor: pages.cursor, ...values,
     from: timestamp(values.from), to: timestamp(values.to) });
   const page = audit.data;
-  return <div className="stack">
+  useLayoutEffect(() => {
+    const saved = memory?.get(returnKey) as { top: number; expanded: string[] } | undefined;
+    if (!page || !saved || !root.current) return;
+    for (const detail of root.current.querySelectorAll('details')) {
+      detail.open = saved.expanded.includes(detail.dataset.event ?? 'filters');
+    }
+    document.documentElement.scrollTop = saved.top;
+    memory?.delete(returnKey);
+  }, [page, memory, returnKey]);
+
+  return <div ref={root} className="stack" onClickCapture={e => {
+    if (!(e.target instanceof Element) || !e.target.closest('a') || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    memory?.set(returnKey, { top: document.documentElement.scrollTop,
+      expanded: Array.from(e.currentTarget.querySelectorAll('details[open]'), el => el.getAttribute('data-event') ?? 'filters') });
+  }}>
     <Header title="Audit" resource={audit} />
     <div className="tabs">{Object.entries(tabs)
       .map(([key, title]) => <button key={key} aria-current={key === filter ? 'page' : undefined}
@@ -73,14 +122,14 @@ export function Audit() {
       <Coverage page={page} retry={audit.retry} />
       {page.coverage !== 'unavailable' && <section className="panel stack">
         {!page.items.length && <p>{filter==='pending' ? 'No decisions are awaiting a result.' : 'No matching events.'}</p>}
-        {page.items.map(event => <details key={event.id} style={{overflowWrap:'anywhere'}}><summary>
+        {page.items.map(event => <details data-event={event.id} key={event.id} style={{overflowWrap:'anywhere'}}><summary>
           <strong>{decisionNames.get(event.action ?? "") ?? label(event.action || event.event)}</strong> · {event.event === "decision_applied" && event.outcome === event.action ? "Applied" : label(event.outcome)} · {utc(event.at)}
         </summary>
         <p>{label(event.actor)} · {label(event.environment)}</p>
         {event.target && <p>Target · {label(event.target)} {event.targetId}</p>}
         {event.reason && <p>Reason · {label(event.reason)}</p>}
         {event.nextState && <p>{label(event.priorState)} → {label(event.nextState)}</p>}
-        {event.ticketId && <p><Link to={'/inbox/'+event.ticketId}>View related ticket</Link></p>}
+        <AuditLinks event={event} />
         <small>Reference · {event.requestId || event.id}</small>
         </details>)}
         <Pages pages={pages} next={page.next} />
