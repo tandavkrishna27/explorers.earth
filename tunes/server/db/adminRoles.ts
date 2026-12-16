@@ -6,6 +6,7 @@ const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention
 const principals = [...capabilities, ...capabilities.map(name => name + "_login")];
 const functions = {
   "ops.admin_content_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
+  "ops.admin_recommendation_rating_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.admin_decision(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.founder_support(uuid,bigint,uuid,bigint,bytea,text,uuid,text,uuid,jsonb)": ["ops_command"],
   "ops.requester_support(text,text,text,text,uuid,jsonb)": ["ops_support"],

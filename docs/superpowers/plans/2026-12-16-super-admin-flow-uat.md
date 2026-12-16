@@ -29,7 +29,7 @@ Use the 12 combined cards for navigation. Give each subcase a separate result. S
 | U08b Durable publication | F4, G2 | Gated | Stable account/URL through revised publication and withdrawal/republish. Username collision after approval, multi-location, attribution, discovery/search and claim freeze. Reject intervening founder edits and stale publication/claim retries. Same owner content survives claim; preserve independent accounts. |
 | U09a List content Undo | C1–C3 | Built-browser pilot | Edit title/description, archive, reopen from Audit and Undo. Unpublish and republish the same URL, check guest visibility and QR, then Undo. Exercise retry, newer creator edits, changed member revisions, pinned order, reused URL and missing original media. Confirm no partial restore. |
 | U09b Guide path and graph fences | C2, C3 | Built-browser pilot | Guide sections, photos, linked content, guest URL and QR. Exercise edit, archive, unpublish, republish and Undo. Test stale graph, pin protection, media and expiry, preserve publication and private visibility. |
-| U09c Recommendation path | C1–C3 | Capture only | Create, edit, publish, unpublish, archive and Undo shared item in two lists. Restore parent positions, pins, media and visibility atomically. Reject stale parent/position. Qualify Places ranks independently. |
+| U09c Recommendation path | C1–C3 | Test-founder Games rating edit and Undo verified through two real guest list routes. Broader commands remain pending. | Create, edit, publish, unpublish, archive and Undo shared item in two lists. Restore parent positions, pins, media and visibility atomically. Reject stale parent/position. Qualify Places ranks independently. |
 | U09d Release and legacy holds | C2, C3 | Pilot limited | Compare capability off/on, fresh authorization, incorrect confirmation, oldest eligible revision at expiry, overlapping holds and public enforcement. Reconcile receipts and no mass release. |
 | U10a User controls | G1 | Pending | Restrict, revoke and restore one login. Existing sessions die, owner recovery cannot clear founder restriction and account access remains independent. |
 | U10b Identity and recovery | G2, F4 | Simulation only, live gated | Connect, disconnect, reconnect and replace preview. Existing manager claims another profile, stale proof or changed bindings fail. No silent merge, authority transfer or blank signup account. |
@@ -43,7 +43,7 @@ Use the 12 combined cards for navigation. Give each subcase a separate result. S
 
 ### Local automated evidence · 16 December
 
-The built test rehearsal exercised the available journeys with synthetic data. U05d verified Views and QR country maps, U08a exercised run receipt navigation, pause/resume and withdrawal, and U09a/U09b exercised list and guide publication and Undo. The existing founder acceptance fields remain pending.
+The built test rehearsal exercised the available journeys with synthetic data. U05d verified Views and QR country maps, U08a exercised run receipt navigation, pause/resume and withdrawal, and U09a/U09b exercised list and guide publication and Undo. U09c verified the test-founder Games rating in both guest list paths before edit, after edit and after Undo. The PostgreSQL cases independently covered rating clearance, replay, exact audit link, creator detachment and a parent revision changed by the creator. The existing founder acceptance fields remain pending.
 
 ### Evidence entry
 

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { ContentDetail, ContentPage } from '../../../../tunes/shared/admin/records';
 import { Coverage, Facts, Notice, Pages, ResultLink, Waiting } from '../Common';
-import { ContentActions } from '../ContentActions';
+import { ContentActions, isPublicGameRecommendation } from '../ContentActions';
 import { ModerationPanel } from '../ModerationPanel';
 import { useAdmin } from '../session';
 import { categories, itemPath, label, useMemory, usePages, useRead, utc } from '../ui';
@@ -56,6 +56,10 @@ function ItemDetailView({ accountId, id, type, inspectionId, refresh }: ItemProp
   if (!validType) return <Notice title="Record unavailable" />;
   const row = request.data;
   const exact = row && row.id === id && row.owner.id === accountId && row.type === type && row.version === version ? row : undefined;
+  // An applied receipt can temporarily make exact detail unavailable while it reloads.
+  // Only an already mounted recommendation action can set updatedVersion on this route.
+  const reloadingGame = type === 'recommendation' && updatedVersion !== undefined && !row && !request.error;
+  const gameHistory = session.environment === 'test' && (isPublicGameRecommendation(exact) || reloadingGame);
   return <div className="stack">
     {!version && !resolve.data ? <Waiting resource={resolve} />
       : version && !row ? <Waiting resource={request} />
@@ -67,7 +71,7 @@ function ItemDetailView({ accountId, id, type, inspectionId, refresh }: ItemProp
       </Notice> : <Notice title="Record unavailable" />}
     <ModerationPanel accountId={accountId} type={type} targetId={id} record={exact}
       inspecting={!!inspectionId} refresh={refresh} />
-    {!inspectionId && (type === 'list' || type === 'guide') && session.capabilities.includes('contentUndo') &&
+    {!inspectionId && (type === 'list' || type === 'guide' || gameHistory) && session.capabilities.includes('contentUndo') &&
       <ContentActions accountId={accountId} id={id} type={type} version={version} record={exact}
         showVersion={current => { setUpdatedVersion(current); request.retry(); }} />}
   </div>;

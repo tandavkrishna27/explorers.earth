@@ -4,32 +4,51 @@ import { AdminError, post } from './api';
 import { Waiting } from './Common';
 import { useRead, utc } from './ui';
 
-type Target = { accountId: string; id: string; type: 'list' | 'guide' };
+type Target = { accountId: string; id: string; type: 'list' | 'guide' | 'recommendation' };
 type HistoryStatus = {
-  id: string; version: string; archived: boolean; canPublish?: boolean; canUnpublish?: boolean;
+  id: string; version: string; archived: boolean; canPublish?: boolean; canUnpublish?: boolean; rating?: number | null;
   undo: null | { revisionId: string; expiresAt: string };
 };
 type Change = { type: 'edit'; title: string; description: string | null } | { type: 'archive' } |
-  { type: 'publish' } | { type: 'unpublish' } | { type: 'undo'; revisionId: string };
+  { type: 'publish' } | { type: 'unpublish' } | { type: 'undo'; revisionId: string } |
+  { type: 'edit_rating'; rating: number | null };
 type PreviewInput = Target & { requestKey: string; version: string; change: Change; reason: string };
-type Preview = { requestKey: string; previewId: string; expiresAt: string; confirmation: string; summary: string; targetTitle?: string; targetSlug?: string };
+type Preview = {
+  requestKey: string; previewId: string; expiresAt: string; confirmation: string; summary: string;
+  targetTitle?: string; targetSlug?: string; rating?: number | null;
+};
 type CommitInput = PreviewInput & { previewId: string; confirmation: string };
 type Receipt = { requestKey: string; actionId: string; state: 'applied'; version: string; archived: boolean };
 type Props = Target & { version?: string; record?: ContentDetail; showVersion: (version: string) => void };
 
-const verbs = { edit: 'Edit', archive: 'Archive', publish: 'Publish', unpublish: 'Unpublish', undo: 'Undo' };
+const verbs = { edit: 'Edit', archive: 'Archive', publish: 'Publish', unpublish: 'Unpublish', undo: 'Undo', edit_rating: 'Edit rating' };
 const feedbackByChange: Partial<Record<Change['type'], string>> = {
+  edit_rating: 'Rating updated.',
   publish: 'Content published.',
   unpublish: 'Content unpublished.',
   undo: 'Change undone.',
 };
 const descriptionLimit = 5_000;
 const historyPath = '/content/history/';
+const ratingOptions = Array.from({ length: 10 }, (_, index) => index + 1);
+
+export function isPublicGameRecommendation(record?: ContentDetail) {
+  return record?.type === 'recommendation' && record.category === 'games' && record.guestVisible &&
+    record.publication === 'published' && !record.archived && !record.sample && !record.held;
+}
+
+function isRating(value: unknown): value is number | null {
+  return value === null || typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 10;
+}
+
+function ratingText(rating: number | null) {
+  return rating === null ? 'No rating' : rating + ' out of 10';
+}
 
 export function ContentActions({ accountId, id, type, version, record, showVersion }: Props) {
   const status = useRead<HistoryStatus>(historyPath + 'status', { accountId, id, type });
   const current = status.data?.id === id && typeof status.data.version === 'string' && status.data.version &&
-    typeof status.data.archived === 'boolean' ? status.data : undefined;
+    typeof status.data.archived === 'boolean' && (type !== 'recommendation' || isRating(status.data.rating)) ? status.data : undefined;
   const [choice, choose] = useState<Change>();
   const [reason, setReason] = useState('correction');
   const [preview, setPreview] = useState<{ input: PreviewInput; result: Preview }>();
@@ -43,10 +62,15 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
   const confirmationInput = useRef<HTMLInputElement>(null);
   const undoEnds = Date.parse(current?.undo?.expiresAt ?? '');
   const previewEnds = Date.parse(preview?.result.expiresAt ?? '');
-  const undo = current?.undo?.revisionId && undoEnds > now ? current.undo : undefined;
-  const canEdit = !!record && !!current && record.version === current.version && !record.archived && !current.archived;
+  const matchesRevision = !!record && !!current && record.version === current.version && !record.archived && !current.archived;
+  const receivedRating = current?.rating;
+  const gameRating = type === 'recommendation' && matchesRevision && isPublicGameRecommendation(record) && isRating(receivedRating)
+    ? receivedRating : undefined;
+  const undo = current?.undo?.revisionId && undoEnds > now && (type !== 'recommendation' || gameRating !== undefined)
+    ? current.undo : undefined;
+  const canEdit = type !== 'recommendation' && matchesRevision;
 
-  const canPublish = !current?.archived && current?.canPublish === true;
+  const canPublish = type !== 'recommendation' && !current?.archived && current?.canPublish === true;
   const canUnpublish = canEdit && record.guestVisible && record.publication === 'published' && current.canUnpublish === true;
 
   useEffect(() => () => active.current?.abort(), []);
@@ -60,6 +84,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
 
   function canChange(change: Change) {
     switch (change.type) {
+      case 'edit_rating': return gameRating !== undefined && isRating(change.rating) && change.rating !== gameRating;
       case 'publish': return canPublish;
       case 'unpublish': return canUnpublish;
       case 'undo': return change.revisionId === undo?.revisionId && undoEnds > Date.now();
@@ -94,7 +119,8 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
         const result = await post<Preview>(historyPath + 'preview', input, controller.signal);
         if (controller.signal.aborted) return;
         if (result?.requestKey !== input.requestKey || !result.previewId || !result.confirmation ||
-            typeof result.summary !== 'string' || !(Date.parse(result.expiresAt) > Date.now())) {
+            typeof result.summary !== 'string' || !(Date.parse(result.expiresAt) > Date.now()) ||
+            (input.change.type === 'edit_rating' && !isRating(result.rating))) {
           setError('This preview is unavailable. Preview the change again.');
           return;
         }
@@ -126,7 +152,8 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
         recheck('This action is unavailable. Check the current content and your access.');
       } else if (failure instanceof AdminError && failure.status === 422) {
         if (commit) recheck('The change was rejected. Review the current content before trying again.');
-        else setError('Check the title and description before previewing the change again.');
+        else setError(input.change.type === 'edit_rating' ? 'Choose a rating from 1 to 10 or No rating.'
+          : 'Check the title and description before previewing the change again.');
       } else {
         setError(commit ? 'The outcome is unconfirmed. Retry the same change to check the result.'
           : 'Preview unavailable. Check your changes and try again.');
@@ -176,8 +203,10 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
         ? <p>Content actions are unavailable for this record.</p> : <Waiting resource={status} />}
     </> : <>
       {current.archived && <p>Content is archived.</p>}
+      {gameRating !== undefined && <p>Current rating · <strong>{ratingText(gameRating)}</strong></p>}
       {undo ? <small>Undo available until {utc(undo.expiresAt)}</small>
-        : <small>{current.undo ? 'Undo has expired.' : 'No change is available to undo.'}</small>}
+        : <small>{current.undo && undoEnds > now ? 'Load the current version to review Undo.'
+          : current.undo ? 'Undo has expired.' : 'No change is available to undo.'}</small>}
       {!current.archived && version !== current.version &&
         <div><button disabled={busy} onClick={() => { select(); showVersion(current.version); }}>Load current version</button></div>}
       {!choice ? <div className="row">
@@ -185,16 +214,21 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
           <button onClick={() => select({ type: 'edit', title: record.title, description: record.description })}>Edit {type}</button>
           <button onClick={() => select({ type: 'archive' })}>Archive {type}</button>
         </>}
+        {gameRating !== undefined && <button onClick={() => select({ type: 'edit_rating', rating: gameRating })}>Edit rating</button>}
         {canUnpublish && <button onClick={() => select({ type: 'unpublish' })}>Unpublish {type}</button>}
         {canPublish && <button onClick={() => select({ type: 'publish' })}>Publish {type}</button>}
         {undo && <button onClick={() => select({ type: 'undo', revisionId: undo.revisionId })}>Undo last change</button>}
       </div> : <div className="stack rule">
-        <h3>{verbs[choice.type]} {choice.type === 'undo' ? 'last change' : type}</h3>
+        <h3>{choice.type === 'edit_rating' ? verbs.edit_rating : verbs[choice.type] + ' ' + (choice.type === 'undo' ? 'last change' : type)}</h3>
         {preview ? <>
           <p>{preview.result.summary}</p>
           {preview.input.change.type === 'edit' && <div className="stack tight">
             <strong>{preview.input.change.title}</strong>
             {preview.input.change.description && <p className="prose">{preview.input.change.description}</p>}
+          </div>}
+          {preview.input.change.type === 'edit_rating' && isRating(preview.result.rating) && <div className="stack tight">
+            <p>Previous rating · <strong>{ratingText(preview.result.rating)}</strong></p>
+            <p>New rating · <strong>{ratingText(preview.input.change.rating)}</strong></p>
           </div>}
           {previewEnds > now && (choice.type !== 'undo' || undo) ? <>
             {preview.result.targetTitle && <strong>{preview.result.targetTitle}</strong>}
@@ -220,6 +254,13 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
                 onChange={event => choose({ ...choice, description: event.target.value })} /></label>
               <small>Up to {descriptionLimit.toLocaleString()} characters.</small>
             </>}
+            {choice.type === 'edit_rating' && <label>Rating<select value={choice.rating ?? 'none'} onChange={event => {
+              const value = event.target.value === 'none' ? null : Number(event.target.value);
+              if (isRating(value)) choose({ type: 'edit_rating', rating: value });
+            }}>
+              <option value="none">No rating</option>
+              {ratingOptions.map(rating => <option key={rating} value={rating}>{rating} out of 10</option>)}
+            </select></label>}
             <label>Reason<select value={reason} onChange={event => setReason(event.target.value)}>
               <option value="correction">Correction</option>
               <option value="support">Support</option>

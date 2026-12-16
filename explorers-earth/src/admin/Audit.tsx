@@ -33,11 +33,14 @@ function AuditLinks({ event }: { event: AuditRow }) {
   // Older item events retain only the item ID. Resolve a public owner on
   // demand to avoid a content query per audit row or implicit inspection.
   const [requested, request] = useState(false);
+  const recommendationAction = event.target === 'recommendation' &&
+    ['content_edit','content_undo'].includes(event.action ?? '');
   const contentAction = session.capabilities.includes('contentUndo') &&
     ['content_edit','content_archive','content_undo','content_unpublish','content_publish'].includes(event.action ?? '') &&
-    ['list','guide'].includes(event.target ?? '') && uuid().safeParse(event.id).success;
-  const located = useRead<{ accountId: string; id: string; type: 'list' | 'guide' }>(
-    contentAction && requested ? '/content/history/locate' : null,{ eventId: event.id });
+    (recommendationAction || ['list','guide'].includes(event.target ?? '')) && uuid().safeParse(event.id).success;
+  const located = useRead<{ accountId: string; id: string; type: 'list' | 'guide' | 'recommendation' }>(
+    contentAction && requested ? '/content/history/locate' : null,
+    recommendationAction ? { eventId: event.id, type: 'recommendation' } : { eventId: event.id });
   const destination = located.data;
   const contentHref = destination && destination.id === event.targetId && destination.type === event.target &&
     uuid().safeParse(destination.accountId).success

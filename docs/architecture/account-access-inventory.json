@@ -1,10 +1,10 @@
 {
   "fixtures/db/music-runtime-table-manifest.json": {
     "memberships": [
-      163
+      164
     ],
     "bindings": [
-      457
+      458
     ]
   },
   "scripts/replatform-local.ts": {
@@ -27,7 +27,7 @@
   "tunes/deployment/admin-schema.mjs": {
     "memberships": [],
     "bindings": [
-      91
+      92
     ]
   },
   "tunes/migrations/0022_explorers_identity.sql": {

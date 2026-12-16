@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import request from "supertest";
+import { createCanonicalApp } from "../../auth/canonicalApp";
+import { resolveExplorersAuthConfig } from "../../auth/betterAuth";
+import { ExplorersRecommendationRepository } from "../../repositories/explorersRecommendationRepository";
 import { workspaceDatabase } from "../admin/workspaceDatabase";
 import { launchPilot } from "./pilotHost";
 import { adminApi } from "../../admin/auth/attempts";
@@ -177,6 +181,119 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
         expect((await db.query("SELECT title FROM public.collections WHERE id=$1",[linkedList])).rows)
           .toEqual([{title:"Companion edited"}]);
       }
+      expect(pilot.externalRequests()).toBe(0);
+    } finally {
+      await pilot.close();
+    }
+  },120_000);
+
+  it("edits and undoes one shared Games rating through the dashboard and both public list routes", async () => {
+    const fixture = state();
+    const {db,guest} = fixture;
+    const accountId = fixture.fixture.linked;
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[accountId]);
+    await db.query(`INSERT INTO public.account_category_settings(account_id,category,is_public,display_order)
+      VALUES($1,'games',true,0)`,[accountId]);
+    const repo = new ExplorersRecommendationRepository(guest);
+    const entity = await repo.resolveGameEntity(accountId,{details:{title:"Shared river game"}},randomUUID());
+    const createList = (title: string, slug: string) => repo.createCollection(accountId,{
+      category:"games",title,slug,visibility:"public",publicationState:"published",
+    },randomUUID());
+    const first = await createList("River games","river-games");
+    const second = await createList("Weekend games","weekend-games");
+    const game = await repo.createRecommendation(accountId,{
+      category:"games",entityId:entity.id,collectionId:first.id,expectedCollectionRevision:first.revision,
+      userRating:4,publicationState:"published",
+    },randomUUID());
+    const shared = await repo.writeGameMembership(accountId,second.id,game.id,{
+      expectedCollectionRevision:second.revision,expectedRecommendationRevision:game.revision,
+    },randomUUID(),true);
+    const target = {accountId,id:game.id,type:"recommendation"};
+    const initialVersion = String(shared.recommendation.revision);
+
+    const publicApp = request(createCanonicalApp(guest,resolveExplorersAuthConfig({
+      EXPLORERS_PUBLIC_ORIGIN:"http://127.0.0.1:51643",EXPLORERS_AUTH_SECRET:"games-rating-browser-fixture-".repeat(3),
+      GOOGLE_CLIENT_ID:"fixture-only",GOOGLE_CLIENT_SECRET:"fixture-only",
+    })).app);
+    const readParents = async () => (await db.query<{id:string;revision:string;display_order:number}>(
+      `SELECT c.id,c.revision::text,ci.display_order FROM public.collection_items ci
+       JOIN public.guest_collections c ON (c.account_id,c.id)=(ci.account_id,ci.collection_id)
+       WHERE ci.account_id=$1 AND ci.recommendation_id=$2 ORDER BY c.id`,[accountId,game.id],
+    )).rows;
+    const expectedParents = await readParents();
+    expect(expectedParents.map(parent=>parent.id)).toEqual([first.id,second.id].sort());
+    async function verifyPublicRating(rating: number) {
+      expect(await readParents()).toEqual(expectedParents);
+      for (const slug of [first.slug,second.slug]) {
+        const publicDetail = await publicApp.get(
+          "/api/explorers/v1/public/profiles/river-club/collections/games/"+slug+"/recommendations/"+game.id,
+        );
+        expect(publicDetail.status,publicDetail.text).toBe(200);
+        expect(publicDetail.body.recommendation).toMatchObject({id:game.id,userRating:rating});
+        const listPage = await publicApp.get("/api/explorers/v1/profiles/river-club/recommendations/games/"+slug);
+        expect(listPage.status,listPage.text).toBe(200);
+        expect(listPage.body.gameLists[0].recommendations).toEqual(
+          expect.arrayContaining([expect.objectContaining({id:game.id,userRating:rating})]),
+        );
+      }
+    }
+    await verifyPublicRating(4);
+
+    const pilot = await launchPilot(fixture,false,true,undefined,false,false,true);
+    try {
+      const opened = pilot.context.waitForEvent("page");
+      await pilot.guide.getByRole("link",{name:"Open dashboard",exact:true}).click();
+      const page = await opened;
+      page.setDefaultTimeout(8000);
+      const itemUrl = pilot.origin+"/super-admin/accounts/"+accountId+"/content/recommendation/"+game.id;
+      await page.goto(itemUrl);
+      await page.getByRole("button",{name:"Continue with Google",exact:true}).click();
+      await page.getByRole("button",{name:"Test founder",exact:true}).click();
+      await page.getByRole("navigation",{name:"Workspace",exact:true}).waitFor();
+      await page.goto(itemUrl);
+      const controls = page.getByRole("region",{name:"Content actions",exact:true});
+      const button = (name: string) => controls.getByRole("button",{name,exact:true});
+      async function confirmAction(version: string, change: object, review?: () => Promise<void>) {
+        const proposed = page.waitForResponse(response=>new URL(response.url()).pathname===adminApi+"/content/history/preview");
+        await button("Preview change").click();
+        const previewResponse = await proposed;
+        expect(previewResponse.status(),await previewResponse.text()).toBe(200);
+        const {confirmation,previewId,requestKey,rating} = await previewResponse.json();
+        const previewInput = previewResponse.request().postDataJSON();
+        expect(previewInput).toMatchObject({...target,version,requestKey,change});
+        await review?.();
+        expect(await button("Apply change").isDisabled()).toBe(true);
+        await controls.getByLabel("Confirmation",{exact:true}).fill(confirmation);
+        const committed = page.waitForResponse(response=>new URL(response.url()).pathname===adminApi+"/content/history/commit");
+        await button("Apply change").click();
+        const receiptResponse = await committed;
+        expect(receiptResponse.status(),await receiptResponse.text()).toBe(200);
+        expect(receiptResponse.request().postDataJSON()).toEqual({...previewInput,previewId,confirmation});
+        const receipt = await receiptResponse.json();
+        expect(receipt).toMatchObject({requestKey,state:"applied",archived:false});
+        expect(BigInt(receipt.version)).toBeGreaterThan(BigInt(version));
+        return {receipt,rating};
+      }
+
+      await controls.getByText("Current rating",{exact:false}).filter({hasText:"4 out of 10"}).waitFor();
+      expect(await button("Archive recommendation").count()).toBe(0);
+      expect(await button("Publish recommendation").count()).toBe(0);
+      await button("Edit rating").click();
+      await controls.getByRole("combobox",{name:"Rating",exact:true}).selectOption("9");
+      const edited = await confirmAction(initialVersion,{type:"edit_rating",rating:9},async()=>{
+        await controls.getByText("Previous rating",{exact:false}).filter({hasText:"4 out of 10"}).waitFor();
+        await controls.getByText("New rating",{exact:false}).filter({hasText:"9 out of 10"}).waitFor();
+      });
+      expect(edited.rating).toBe(4);
+      await controls.getByText("Rating updated.",{exact:true}).waitFor();
+      await controls.getByText("Current rating",{exact:false}).filter({hasText:"9 out of 10"}).waitFor();
+      await verifyPublicRating(9);
+
+      await button("Undo last change").click();
+      await confirmAction(edited.receipt.version,{type:"undo",revisionId:edited.receipt.revisionId});
+      await controls.getByText("Change undone.",{exact:true}).waitFor();
+      await controls.getByText("Current rating",{exact:false}).filter({hasText:"4 out of 10"}).waitFor();
+      await verifyPublicRating(4);
       expect(pilot.externalRequests()).toBe(0);
     } finally {
       await pilot.close();

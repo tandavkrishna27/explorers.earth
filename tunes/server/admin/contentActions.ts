@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { seal, type AuthKeys } from "./auth/keys";
-import { readRetainedContentRevision, sealContentRevision, type CollectionRevision } from "./contentHistory";
+import { readRetainedContentRevision, sealContentRevision, type CollectionRevision, type RecommendationRevision } from "./contentHistory";
 import { adminAuthority, type AdminContext } from "./context";
 import { AdminError, type AdminEndpoint } from "./endpoints";
 import { checked } from "./records/inputs";
@@ -12,33 +12,42 @@ const version = z.string().regex(/^[1-9]\d{0,18}$/)
   .refine(value => value.length < 19 || value <= "9223372036854775807");
 const text = z.string().regex(/^[^\u0000\uD800-\uDFFF]*$/u);
 const stamp = z.iso.datetime({offset:true});
-const target = z.strictObject({ accountId:uuid, id:uuid, type:z.enum(["list","guide"]) });
+const target = z.strictObject({ accountId:uuid, id:uuid, type:z.enum(["list","guide","recommendation"]) });
 const publication = z.enum(["draft","published"]);
-const decision = target.extend({
+const rating = z.number().int().min(1).max(10).nullable();
+const decisionFields = target.extend({
   version, requestKey:uuid, reason:z.enum(["correction","support","moderation"]),
   change:z.discriminatedUnion("type",[
     z.strictObject({type:z.literal("edit"),title:text.trim().min(1).max(200),description:text.trim().max(5000).nullable()}),
+    z.strictObject({type:z.literal("edit_rating"),rating}),
     z.strictObject({type:z.literal("archive")}),
     z.strictObject({type:z.literal("unpublish")}),
     z.strictObject({type:z.literal("publish")}),
     z.strictObject({type:z.literal("undo"),revisionId:uuid}),
   ]),
 });
-const confirmation = decision.extend({previewId:uuid,confirmation:text.min(1).max(200)});
+function validChange(input:z.infer<typeof decisionFields>) {
+  return input.type === "recommendation"
+    ? input.change.type === "edit_rating" || input.change.type === "undo"
+    : input.change.type !== "edit_rating";
+}
+const decision = decisionFields.refine(validChange);
+const confirmation = decisionFields.extend({previewId:uuid,confirmation:text.min(1).max(200)}).refine(validChange);
 const statusResult = z.object({
   id:uuid, version, archived:z.boolean(), publication:publication.optional(),
-  canPublish:z.boolean().optional(), canUnpublish:z.boolean().optional(),
+  rating:rating.optional(), canPublish:z.boolean().optional(), canUnpublish:z.boolean().optional(),
   undo:z.object({revisionId:uuid,expiresAt:stamp}).nullable(),
 });
 const previewResult = z.object({requestKey:uuid,previewId:uuid,expiresAt:stamp,confirmation:text,summary:text,
-  targetTitle:text.optional(),targetSlug:text.optional()});
-const receiptResult = z.object({requestKey:uuid,actionId:uuid,state:z.literal("applied"),version,archived:z.boolean(),publication:publication.optional(),revisionId:uuid.nullable().optional()});
+  targetTitle:text.optional(),targetSlug:text.optional(),rating:rating.optional()});
+const receiptResult = z.object({requestKey:uuid,actionId:uuid,state:z.literal("applied"),version,archived:z.boolean(),publication:publication.optional(),revisionId:uuid.nullable().optional(),rating:rating.optional()});
 const preparedResult = z.union([
   z.object({receipt:receiptResult}),
   z.object({actionId:uuid,capturedAt:stamp,snapshot:z.unknown().optional(),undoCiphertext:z.string().regex(/^(?:[a-f0-9]{2})+$/).nullable().optional()}),
 ]);
 const snapshotHeader = z.object({target,revision:version,record:z.record(z.string(),z.unknown())});
 const restoreFields = z.object({title:text,description:text.nullable(),archived_at:stamp.nullable(),publication_state:publication.optional()});
+const restoreRating = z.object({user_rating:rating});
 const failureCodes: Readonly<Record<string,number>> = {
   not_found:404, stale_record:409, conflict:409, expired:409, invalid_input:422, verification_required:403,
 };
@@ -60,9 +69,13 @@ export function createContentActions(pool:Pool,keys:AuthKeys): AdminEndpoint[] {
     client:Pool | PoolClient,ctx:AdminContext,mode:string,payload:object,shape:z.ZodType<T>,
   ): Promise<T> {
     if (ctx.environment!=="test" || ctx.signal.aborted) throw new AdminError(403,"DENIED");
+    const recommendation = "type" in payload && payload.type === "recommendation";
+    const statement = recommendation
+      ? "SELECT ops.admin_recommendation_rating_action($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS value"
+      : "SELECT ops.admin_content_action($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS value";
+    const body = mode === "locate" && "eventId" in payload ? {eventId:payload.eventId} : payload;
     const rows = await client.query<{value:unknown}>(
-      "SELECT ops.admin_content_action($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS value",
-      [...adminAuthority(ctx).parameters,mode,JSON.stringify(payload)],
+      statement,[...adminAuthority(ctx).parameters,mode,JSON.stringify(body)],
     ).catch((cause:{code?:string}) => {
       if (cause.code==="28000") throw new AdminError(401,"SESSION_REQUIRED");
       if (["40001","40P01","23505","23514","55P03"].includes(cause.code??"")) throw new AdminError(409,"conflict");
@@ -105,15 +118,18 @@ export function createContentActions(pool:Pool,keys:AuthKeys): AdminEndpoint[] {
         if (input.change.type==="undo") {
           if (!prepared.undoCiphertext) throw new AdminError(409,"conflict");
           const before=readRetainedContentRevision(keys,input.change.revisionId,Buffer.from(prepared.undoCiphertext,"hex"),selected,at);
-          const restore=restoreFields.safeParse(before.record);
+          const restore=selected.type === "recommendation"
+            ? restoreRating.safeParse(before.record)
+            : restoreFields.safeParse(before.record);
           if (!restore.success) throw unavailable();
           receipt=await query(client,ctx,"apply",{...request,before:restore.data},receiptResult);
         } else {
           const check=snapshotHeader.safeParse(prepared.snapshot);
           if (!check.success || check.data.target.id!==selected.id || check.data.target.accountId!==selected.accountId
-            || check.data.target.type!==selected.type || check.data.revision!==input.version) throw unavailable();
+            || check.data.target.type!==selected.type || check.data.revision!==input.version
+            || (selected.type === "recommendation" && !restoreRating.safeParse(check.data.record).success)) throw unavailable();
           const revisionId=randomUUID();
-          const {encrypted}=sealContentRevision(keys,revisionId,prepared.snapshot as CollectionRevision,at);
+          const {encrypted}=sealContentRevision(keys,revisionId,prepared.snapshot as CollectionRevision | RecommendationRevision,at);
           receipt=await query(client,ctx,"apply",{...request,revisionId,beforeCiphertext:encrypted.toString("hex")},receiptResult);
         }
       }
@@ -130,7 +146,7 @@ export function createContentActions(pool:Pool,keys:AuthKeys): AdminEndpoint[] {
 
   return [
     {method:"POST",path:"/content/history/locate",handler:(ctx,input)=>
-      query(pool,ctx,"locate",checked(z.strictObject({eventId:uuid}),input),target)},
+      query(pool,ctx,"locate",checked(z.strictObject({eventId:uuid,type:z.literal("recommendation").optional()}),input),target)},
     {method:"POST",path:"/content/history/status",handler:async(ctx,input)=>{
       const selected=checked(target,input);
       const result=await query(pool,ctx,"status",selected,statusResult);

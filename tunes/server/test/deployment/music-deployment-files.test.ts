@@ -196,10 +196,10 @@ describe("Music deployment authority files", () => {
       "/app/migrations/0035_explorers_book_cover_import.sql",
     ]) expect(ci).toContain(file);
     expect(read("tunes/deployment/music-deploy-engine.sh")).toContain(
-      'production_current_marker="0097_super_admin_support_timeline_preview"',
+      'production_current_marker="0098_super_admin_games_rating_actions"',
     );
     expect(read("tunes/scripts/music-docker-release-rehearsal.ts")).toContain(
-      'const marker = "0097_super_admin_support_timeline_preview"',
+      'const marker = "0098_super_admin_games_rating_actions"',
     );
     expect(read("tunes/deployment/music-deploy-engine.sh")).toContain(
       "verify-publication-authority.mjs",
@@ -494,11 +494,11 @@ describe("Music deployment authority files", () => {
       "STRAPI_JWT_SECRET: fixture-strapi-jwt-secret-at-least-32-characters",
     );
     expect(fixture).toContain("ALLOWED_ORIGINS: http://localhost:55173");
-    expect(fixture).toContain("MUSIC_MIGRATION_MARKER: 0097_super_admin_support_timeline_preview");
-    expect(fixture).toContain("MUSIC_EXPECTED_MIGRATION_ID: 0097_super_admin_support_timeline_preview");
-    expect(read("docker-compose.yml")).toContain("TUNES_BLUE_MIGRATION:-0097_super_admin_support_timeline_preview");
-    expect(read("docker-compose.yml")).toContain("TUNES_GREEN_MIGRATION:-0097_super_admin_support_timeline_preview");
-    expect(read("docker-compose.yml")).toContain("TUNES_CANDIDATE_MIGRATION:-0097_super_admin_support_timeline_preview");
+    expect(fixture).toContain("MUSIC_MIGRATION_MARKER: 0098_super_admin_games_rating_actions");
+    expect(fixture).toContain("MUSIC_EXPECTED_MIGRATION_ID: 0098_super_admin_games_rating_actions");
+    expect(read("docker-compose.yml")).toContain("TUNES_BLUE_MIGRATION:-0098_super_admin_games_rating_actions");
+    expect(read("docker-compose.yml")).toContain("TUNES_GREEN_MIGRATION:-0098_super_admin_games_rating_actions");
+    expect(read("docker-compose.yml")).toContain("TUNES_CANDIDATE_MIGRATION:-0098_super_admin_games_rating_actions");
   });
 
   it("proves the built C2 commit contains C1 and carries the observed legacy Compose project through deploy", () => {

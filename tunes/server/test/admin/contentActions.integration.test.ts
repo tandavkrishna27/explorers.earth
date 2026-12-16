@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
+import { ExplorersRecommendationRepository } from "../../repositories/explorersRecommendationRepository";
 import { createContentActions } from "../../admin/contentActions";
 import { workspaceDatabase } from "./workspaceDatabase";
 
@@ -7,6 +8,12 @@ const env=workspaceDatabase();
 const list=randomUUID();
 const keys={environment:"test" as const,pinVersion:1,encryptionVersion:1,
   encryption:{1:randomBytes(32).toString("hex")},pins:{1:randomBytes(32).toString("hex")}};
+
+async function receiptEvent(actionId:string) {
+  const {rows:[event]}=await env().db.query<{id:string}>(
+    "SELECT id FROM ops.audit_events WHERE action_id=$1 AND event_type='decision_applied'",[actionId]);
+  return event.id;
+}
 
 function endpoint(name:string,input:unknown) {
   const instance=env();
@@ -35,9 +42,11 @@ describe("Founder content actions through the restricted command login",()=>{
     const input=await editInput();
     const draft=await endpoint("preview",input) as {previewId:string;confirmation:string};
     const request={...input,previewId:draft.previewId,confirmation:draft.confirmation};
-    const receipt=await endpoint("commit",request) as {state:string;version:string;revisionId:string};
+    const receipt=await endpoint("commit",request) as {state:string;version:string;revisionId:string;actionId:string};
     expect(receipt).toMatchObject({state:"applied",requestKey:input.requestKey});
     expect(await endpoint("commit",request)).toEqual(receipt);
+    expect(await endpoint("locate",{eventId:await receiptEvent(receipt.actionId)}))
+      .toEqual({accountId:input.accountId,id:list,type:"list"});
     const {rows:[history]}=await env().db.query<{before_ciphertext:Buffer}>(
       "SELECT before_ciphertext FROM ops.content_revisions WHERE id=$1",[receipt.revisionId]);
     expect(history.before_ciphertext.includes(Buffer.from("First title"))).toBe(false);
@@ -158,5 +167,97 @@ describe("Founder content actions through the restricted command login",()=>{
     await expect(endpoint("commit",request)).rejects.toMatchObject({status:409});
     expect((await env().db.query("SELECT title FROM collections WHERE id=$1",[list])).rows).toEqual([{title:"Creator version"}]);
     expect((await env().db.query("SELECT id FROM ops.content_revisions WHERE target_id=$1",[list])).rowCount).toBe(0);
+  });
+});
+
+async function sharedGame() {
+  const {db,guest,fixture:{linked:accountId}}=env();
+  await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,'games',true,1)",[accountId]);
+  const repo=new ExplorersRecommendationRepository(guest);
+  const entity=await repo.resolveGameEntity(accountId,{details:{title:"Shared fixture game"}},randomUUID());
+  const createList=(slug:string)=>repo.createCollection(accountId,
+    {category:"games",title:slug,slug,visibility:"public",publicationState:"published"},randomUUID());
+  const first=await createList("first-games"),second=await createList("second-games");
+  const game=await repo.createRecommendation(accountId,{category:"games",entityId:entity.id,collectionId:first.id,
+    expectedCollectionRevision:first.revision,userRating:4,publicationState:"published"},randomUUID());
+  const shared=await repo.writeGameMembership(accountId,second.id,game.id,{
+    expectedCollectionRevision:second.revision,expectedRecommendationRevision:game.revision,
+  },randomUUID(),true);
+  const target={accountId,id:game.id,type:"recommendation"};
+  const read=async()=>(await db.query<{user_rating:number|null;revision:string}>(
+    "SELECT user_rating,revision::text FROM public.guest_recommendations WHERE id=$1",[game.id])).rows[0];
+  const parents=async()=>(await db.query(
+    `SELECT c.id,c.revision::text,ci.display_order FROM public.collection_items ci
+       JOIN public.guest_collections c ON c.account_id=ci.account_id AND c.id=ci.collection_id
+      WHERE ci.account_id=$1 AND ci.recommendation_id=$2 ORDER BY c.id`,[accountId,game.id])).rows;
+  const initialVersion=String(shared.recommendation.revision);
+  const propose=(change:object,currentVersion=initialVersion)=>({
+    ...target,version:currentVersion,requestKey:randomUUID(),reason:"correction",change,
+  });
+  async function preview(input:ReturnType<typeof propose>) {
+    const response=await endpoint("preview",input) as {previewId:string;confirmation:string;rating:number|null};
+    return {input:{...input,previewId:response.previewId,confirmation:response.confirmation},response};
+  }
+  return {db,repo,second:shared.collection,target,parents,read,propose,preview};
+}
+
+describe("Founder rating on a shared manual game recommendation",()=>{
+  beforeEach(async()=>{
+    const {db,fixture:{linked}}=env();
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[linked]);
+  });
+
+  it("clears and restores the rating exactly once while preserving both public parents",async()=>{
+    const {db,target,parents,read,propose,preview}=await sharedGame();
+    const graph=await parents();
+    expect(graph).toHaveLength(2);
+    expect(await read()).toMatchObject({user_rating:4});
+    expect(await endpoint("status",target)).toMatchObject({rating:4});
+    const denied=propose({type:"archive"});
+    await expect(endpoint("preview",denied)).rejects.toMatchObject({status:422});
+    const draft=await preview(propose({type:"edit_rating",rating:null}));
+    expect(draft.response).toMatchObject({rating:4,targetTitle:"Shared fixture game"});
+    const receipt=await endpoint("commit",draft.input) as {revisionId:string;version:string;actionId:string;rating:number|null};
+    expect(receipt).toMatchObject({rating:null});
+    const eventId=await receiptEvent(receipt.actionId);
+    expect(await endpoint("locate",{eventId,type:"recommendation"})).toEqual(target);
+    await expect(endpoint("locate",{eventId})).rejects.toMatchObject({status:404});
+    expect(await endpoint("commit",draft.input)).toEqual(receipt);
+    expect(await read()).toMatchObject({user_rating:null,revision:receipt.version});
+    expect(await parents()).toEqual(graph);
+    expect((await db.query("SELECT id FROM ops.content_revisions WHERE target_id=$1",[target.id])).rows)
+      .toEqual([{id:receipt.revisionId}]);
+    const restore=await preview(propose({type:"undo",revisionId:receipt.revisionId},receipt.version));
+    const restored=await endpoint("commit",restore.input);
+    expect(restored).toMatchObject({rating:4});
+    expect(await endpoint("commit",restore.input)).toEqual(restored);
+    expect(await read()).toMatchObject({user_rating:4});
+    expect(await parents()).toEqual(graph);
+  });
+
+  it("rejects a previously shown rating change when the creator detaches one parent",async()=>{
+    const {db,repo,second,target,parents,read,propose,preview}=await sharedGame();
+    const draft=await preview(propose({type:"edit_rating",rating:8}));
+    await repo.writeGameMembership(target.accountId,second.id,target.id,{
+      expectedCollectionRevision:second.revision,expectedRecommendationRevision:Number(draft.input.version),
+    },randomUUID(),false);
+    await expect(endpoint("commit",draft.input)).rejects.toMatchObject({status:409});
+    expect(await parents()).toHaveLength(1);
+    expect(await read()).toMatchObject({user_rating:4});
+    expect((await db.query("SELECT 1 FROM ops.content_revisions WHERE target_id=$1",[target.id])).rowCount).toBe(0);
+  });
+
+  it("rejects an Undo when only the other public parent's revision has moved",async()=>{
+    const {db,repo,second,target,read,propose,preview}=await sharedGame();
+    const draft=await preview(propose({type:"edit_rating",rating:8}));
+    const receipt=await endpoint("commit",draft.input) as {version:string;revisionId:string};
+    expect(await endpoint("status",target)).toMatchObject({version:receipt.version,undo:{revisionId:receipt.revisionId}});
+    const restore=await preview(propose({type:"undo",revisionId:receipt.revisionId},receipt.version));
+    await repo.updateCollection(target.accountId,second.id,second.revision,{title:"Changed by the creator"},randomUUID());
+    expect(await read()).toMatchObject({user_rating:8,revision:receipt.version});
+    expect(await endpoint("status",target)).toMatchObject({version:receipt.version,undo:null});
+    await expect(endpoint("commit",restore.input)).rejects.toMatchObject({status:409});
+    expect(await read()).toMatchObject({user_rating:8,revision:receipt.version});
+    expect((await db.query("SELECT 1 FROM ops.content_revisions WHERE target_id=$1",[target.id])).rowCount).toBe(1);
   });
 });

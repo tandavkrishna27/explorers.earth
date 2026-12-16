@@ -20,7 +20,7 @@ name: explorers-canonical
 # migration chain this image bundles (EXPECTED_MUSIC_MIGRATION_ID in
 # tunes/shared/music-migration-contract.ts): the gate refuses any other value, and
 # production-compose.test.ts fails until the two agree.
-x-migration-marker: &migration-marker 0097_super_admin_support_timeline_preview
+x-migration-marker: &migration-marker 0098_super_admin_games_rating_actions
 
 x-logging: &logging
   driver: json-file
