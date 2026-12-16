@@ -1,6 +1,8 @@
 import type { Pool, PoolClient } from "pg";
 import { categoryKeys, HANDLE_CHANGE_COOLDOWN_DAYS, type AccountDto, type UpdateAccountInput } from "../../shared/explorersContract";
 
+import { mergeSettings, SettingsConflict } from "../application/phase1/categories";
+
 const columns: Record<string, string> = {
   handle: "handle", displayName: "display_name", accountType: "account_type", onboardingStatus: "onboarding_status",
   publicProfile: "public_profile", autoPinning: "auto_pinning", locale: "locale", mobileNumber: "mobile_number",
@@ -139,14 +141,15 @@ export class ExplorersAccountRepository {
         await client.query(`UPDATE creator_accounts SET ${clauses.join(",")},updated_at=now() WHERE id=$1`, [accountId, ...values]);
       }
       if (input.categories) {
-        if (!isAcceptedCategorySet(input.categories.map((item) => item.category))) throw new Error("Invalid category set");
-        // The music category is being retired (P3). A client may echo the nine rows it
-        // read before the retirement migration or the eight it reads after it, so both
-        // sets are accepted and music is never written. A music row that still exists is
-        // parked after every supplied row, unpinned, so the deferred unique constraints on
-        // display and pinned order cannot collide with the supplied ordering.
-        const written = input.categories.filter((item) => item.category !== "music");
-        for (const item of written) await client.query(`UPDATE account_category_settings
+        if (!isAcceptedCategorySet(input.categories.map((item) => item.category))) throw new SettingsConflict();
+        const stored = await client.query(
+          'SELECT category, is_public AS "isPublic", display_order AS "displayOrder", pinned_order AS "pinnedOrder" FROM account_category_settings WHERE account_id=$1 ORDER BY category FOR UPDATE',
+          [accountId]);
+        const written = mergeSettings(
+          { accountId, revision: Number(current.rows[0].revision), categories: stored.rows },
+          { accountId, categories: input.categories }, expectedRevision);
+        // Omitted rows remain untouched, including their visibility and pin state.
+        for (const item of written.filter(row => row.category !== "experiences")) await client.query(`UPDATE account_category_settings
           SET is_public=$3,display_order=$4,pinned_order=$5 WHERE account_id=$1 AND category=$2`,
           [accountId, item.category, item.isPublic, item.displayOrder, item.pinnedOrder]);
         await client.query(`UPDATE account_category_settings SET display_order=$2,pinned_order=NULL
@@ -155,7 +158,15 @@ export class ExplorersAccountRepository {
       }
       if (handleChange) await this.recordHandleChange(client, accountId, handleChange.from, handleChange.to);
       const p: Array<[string, unknown]> = [];
-      if (input.themeSettings !== undefined) p.push(["theme_settings", input.themeSettings]);
+      if (input.themeSettings !== undefined) {
+        // Legacy theme saves replace the entire JSON document. A hidden category
+        // in its presentation order cannot be recovered from the legacy DTO.
+        const expanded = await client.query(`SELECT 1 FROM account_presentation
+          WHERE account_id=$1 AND (theme_settings->>'landingTab'='experiences'
+            OR theme_settings #> '{recommendations,categoryOrder}' ? 'experiences') FOR UPDATE`, [accountId]);
+        if (expanded.rowCount) throw new SettingsConflict();
+        p.push(["theme_settings", input.themeSettings]);
+      }
       if (input.socialLinks !== undefined) p.push(["social_links", input.socialLinks]);
       if (input.businessDetails !== undefined) p.push(["business_details", input.businessDetails]);
       if (input.themeSettings?.wallpaperUrl) {
@@ -200,6 +211,7 @@ export class ExplorersAccountRepository {
       return updated;
     } catch (error: any) {
       await client.query("ROLLBACK");
+      if (error instanceof SettingsConflict) throw new AccountConflict("revision");
       if (error?.code === "23505" && error?.constraint === "creator_accounts_handle_key_uq") throw new AccountConflict("handle");
       throw error;
     } finally { client.release(); }

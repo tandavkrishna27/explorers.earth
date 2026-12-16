@@ -282,6 +282,33 @@ describe("canonical profile", () => {
     expect((await pool.query("SELECT is_public FROM account_category_settings WHERE account_id=$1 AND category='books'",
       [owner.accountId])).rows).toEqual([{ is_public: true }]);
   });
+  it("rolls back profile edits on a conflicting category order and rejects stale retries", async () => {
+    const owner = await persona();
+    const me = async () => (await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie)).body.account;
+    const initial = await me();
+    const save = (categories: unknown[]) => request(composed.app).patch("/api/explorers/v1/account")
+      .set("cookie", owner.cookie).set("X-Expected-Profile", owner.accountId)
+      .set("origin", config.baseURL).send({ expectedRevision: initial.revision, displayName: "Category test", categories });
+    const conflict = initial.categories.map((row: object) => ({ ...row, displayOrder: 0 }));
+    expect((await save(conflict)).status).toBe(409);
+    expect(await me()).toEqual(initial);
+    expect((await save(initial.categories)).status).toBe(200);
+    expect((await save(initial.categories)).status).toBe(409);
+    expect((await me()).revision).toBe(initial.revision + 1);
+  });
+  it("hides a future theme category and prevents a legacy editor from dropping it", async () => {
+    const owner = await persona();
+    const theme = { recommendations: { layout: "grid", categoryOrder: ["books", "experiences", "apps"] } };
+    await pool.query("UPDATE account_presentation SET theme_settings=$2 WHERE account_id=$1", [owner.accountId,theme]);
+    const me = await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie);
+    expect(me.body.account.themeSettings.recommendations.categoryOrder).toEqual(["books","apps"]);
+    const result = await request(composed.app).patch("/api/explorers/v1/account").set("cookie", owner.cookie)
+      .set("X-Expected-Profile", owner.accountId).set("origin", config.baseURL)
+      .send({ expectedRevision: me.body.account.revision, themeSettings: {preset:"sunset-glow"} });
+    expect(result.status).toBe(409);
+    expect((await pool.query("SELECT theme_settings FROM account_presentation WHERE account_id=$1",
+      [owner.accountId])).rows[0].theme_settings).toEqual(theme);
+  });
   it("saves a reordered eight-category set", async () => {
     const owner = await persona();
     const initial = (await request(composed.app).get("/api/explorers/v1/me").set("cookie", owner.cookie)).body.account;

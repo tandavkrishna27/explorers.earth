@@ -46,6 +46,15 @@ describe("normalizeRecommendationsPresentation", () => {
     });
   });
 
+  it("keeps the disabled Experiences category out of legacy navigation", () => {
+    const raw = { layout: "grid", categoryOrder: ["apps", "experiences", "books"] };
+    const { categoryOrder } = normalizeRecommendationsPresentation(raw);
+    expect(categoryOrder.slice(0, 2)).toEqual(["apps", "books"]);
+    expect(categoryOrder).toHaveLength(8);
+    expect(categoryOrder).not.toContain("experiences");
+    expect(raw.categoryOrder).toEqual(["apps", "experiences", "books"]);
+  });
+
   it("drops unknown and duplicate IDs then appends missing IDs", () => {
     expect(
       normalizeRecommendationsPresentation({
