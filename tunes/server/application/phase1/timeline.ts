@@ -64,7 +64,7 @@ export async function timeline(pool: Pool, actor: CommandActor, options: Options
     startsAt: row.show_details ? row.starts_at.toISOString() : null,
     endsAt: row.show_details ? row.ends_at.toISOString() : null,
     timeZone: row.show_details ? row.zone : null,
-    ...(row.organizer ? { offeringId: row.offering_id, runId: row.run_id } : {}),
+    ...(row.organizer && row.run_id ? (row.offering_id?{ offeringId: row.offering_id, runId: row.run_id }:{tripId:row.run_id}) : {}),
     ...(row.invite_id && row.expires_at ? { invitation: { id: row.invite_id, expiresAt: row.expires_at.toISOString() } } : {}),
   }));
   const last = rows[options.limit - 1];

@@ -1,3 +1,7 @@
+import {QRCodeSVG} from "qrcode.react";
+import {SharePanel} from "../Phase1/SharePanel";
+import {ParticipationPanel} from "../Participation/ParticipationPanel";
+import type {TripSummary} from "./PublicTrip";
 import {ScheduledStart} from "../shared/ScheduledStart";
 import {useEffect,useRef,useState} from "react";
 import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
@@ -7,7 +11,7 @@ import {explorersApiClient} from "../../lib/explorersApiClient";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
-type TripPlan={tripId:string;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
+type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
   timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null}[]};
 
 export default function TripsPage(){
@@ -133,8 +137,10 @@ export default function TripsPage(){
       <h1 className="text-2xl font-semibold">{plan.title}</h1>
       {plan.startDate&&<p>{plan.startDate} – {plan.endDate} · {plan.timeZone}</p>}
       {plan.startsAt&&plan.timeZone&&<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone} offset={plan.departureOffset??undefined}/>}
-      <TripSchedule key={plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>
-      {import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&
+      {plan.canManage&&<TripAccess key={plan.targetId} targetId={plan.targetId} timed={!!plan.startsAt}
+        onChanged={()=>void request("trips/"+plan.tripId+"/plan").then(setPlan,()=>setFailed(true))}/> }
+      {plan.canManage&&<TripSchedule key={plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
+      {plan.canManage&&import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&
         <button type="button" disabled={busy} className="underline" onClick={()=>void exportGuide(plan)}>
           {t("trips.exportGuide","Save itinerary as a new Guide")}
         </button>}
@@ -142,6 +148,7 @@ export default function TripsPage(){
       <ol className="space-y-3">{plan.sections.map(day=><li key={day.id} className="rounded-xl border border-dashboard p-4">
         <h3 className="font-semibold">{day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1})}</h3>
         {day.description&&<p>{day.description}</p>}
+        <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>
         {tripDayOutsideSchedule(plan,day.displayOrder)&&
           <span className="text-sm">{t("trips.unscheduled","Unscheduled")}</span>}
       </li>)}</ol>
@@ -200,6 +207,7 @@ function tripDayOutsideSchedule(trip:TripPlan,order:number){
 function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>void}){
   const {t}=useTranslation();
   const [editing,setEditing]=useState(false);
+  const [confirmChange,setConfirmChange]=useState(false);
   const [date,setDate]=useState(trip.startDate??"");
   const [end,setEnd]=useState(trip.endDate??"");
   const [zone,setZone]=useState(trip.timeZone??"");
@@ -213,7 +221,9 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
     try{
       const schedule=date?{startDate:date,endDate:end,timeZone:zone,
         ...(time&&{departure:{date,time,zone,offset:offset||undefined}})}:null;
+      const access=confirmChange?await request("trips/targets/"+trip.targetId):undefined;
       const payload={title:trip.title,expectedTripRevision:trip.tripRevision,
+        ...(access?{expectedAccessRevision:access.accessRevision,confirmScheduleChange:true}:{}),
         expectedCollectionRevision:trip.collectionRevision,schedule};
       const fingerprint=JSON.stringify(payload);
       if(attempt.current?.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
@@ -234,9 +244,114 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
       {time&&<label>{t("trips.offset","UTC offset for repeated local times")} <input placeholder="+08:00" value={offset} onChange={event=>setOffset(event.target.value)}/></label>}
     </>}
     {!!error&&<p role="alert">{error}</p>}
+    {trip.startsAt&&<label><input type="checkbox" checked={confirmChange} onChange={event=>setConfirmChange(event.target.checked)}/> Keep existing places and notify participants if the schedule changes</label>}
     <div className="flex gap-4">
       <button type="submit" disabled={busy} className="rounded-lg bg-blue-700 px-4 py-2 text-white">{t("trips.saveSchedule","Save schedule")}</button>
       <button type="button" disabled={busy} onClick={()=>setEditing(false)}>{t("trips.cancel","Cancel")}</button>
     </div>
+  </form>;
+}
+
+function TripAccess({targetId,timed,onChanged}:{targetId:string;timed:boolean;onChanged:()=>void}){
+  const [tab,setTab]=useState<"overview"|"people"|"share"|"manage">("overview");
+  const [confirmCancel,setConfirmCancel]=useState(false);
+  const [summary,setSummary]=useState<TripSummary>();
+  const [revision,refresh]=useState(0);
+  const [error,setError]=useState(false);
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>{
+    let current=true;
+    request("trips/targets/"+targetId).then(value=>{if(current)setSummary(value);},()=>{if(current)setError(true);});
+    return ()=>{current=false;};
+  },[targetId,timed,revision]);
+  return <section className="grid gap-4 rounded-xl border border-dashboard p-4" aria-label="Trip management">
+    <nav className="flex flex-wrap gap-4" aria-label="Trip sections">
+      {([["overview","Overview"],["people","Manage people"],["share","Share"],["manage","Manage"]] as const).map(([id,label])=>
+        <button key={id} type="button" className="min-h-11 underline-offset-4" aria-pressed={id===tab} onClick={()=>setTab(id)}>{label}</button>)}
+    </nav>
+    {error&&<p role="alert">Couldn’t update this trip. Refresh and try again.</p>}
+    {summary?.cancelled&&<p role="status">This trip was cancelled.</p>}
+    {tab==="manage"&&summary&&!summary.cancelled&&<div className="grid gap-3">
+      {confirmCancel&&<p>Cancel this departure and notify everyone with a confirmed place or pending request?</p>}
+      <button type="button" className="justify-self-start underline" disabled={busy} onClick={async()=>{
+        if(!confirmCancel){setConfirmCancel(true);return;}
+        setBusy(true);
+        setError(false);
+        try{
+          setSummary(await request("trips/targets/"+targetId+"/cancel",{
+            expectedRevision:summary.revision,expectedAccessRevision:summary.accessRevision,confirm:true,
+          }));
+          setConfirmCancel(false);
+          onChanged();
+        }catch{setError(true);}
+        finally{setBusy(false);}
+      }}>{confirmCancel?"Confirm cancellation":"Cancel trip"}</button>
+      {confirmCancel&&<button type="button" onClick={()=>setConfirmCancel(false)}>Keep trip</button>}
+    </div>}
+    {tab==="people"&&!summary?.cancelled&&(timed&&summary?<div className="grid gap-4">
+      <form className="grid gap-3" key={summary.revision} onSubmit={async event=>{
+        event.preventDefault();
+        if(busy)return;
+        const form=new FormData(event.currentTarget);
+        const capacity=String(form.get("capacity")??"").trim();
+        setBusy(true);
+        setError(false);
+        try{
+          setSummary(await request("trips/targets/"+targetId+"/participation",{
+            expectedRevision:summary.revision,expectedAccessRevision:summary.accessRevision,mode:form.get("mode"),
+            capacity:capacity?Number(capacity):null,
+          },undefined,"PATCH"));
+          onChanged();
+        }catch{setError(true);}
+        finally{setBusy(false);}
+      }}>
+        <label>Participation <select name="mode" defaultValue={summary.mode}>
+          <option value="view">View only</option><option value="instant">Join</option><option value="request">Request to join</option>
+        </select></label>
+        <label>Capacity <input name="capacity" type="number" min="1" max="10000" defaultValue={summary.capacity??""}/></label>
+        <button className="justify-self-start underline" disabled={busy}>Save participation</button>
+      </form>
+      <ParticipationPanel key={summary.revision+":"+summary.accessRevision} targetId={targetId} trip/>
+    </div>:<p>Set a departure time and time zone to enable participation.</p>)}
+    {tab==="share"&&summary&&<SharePanel key={summary.accessRevision} data={{
+      targetId,revision:summary.accessRevision,audience:summary.audience,published:summary.published,
+    }} reload={()=>refresh(value=>value+1)} allowPublic subject="trip">
+      {summary.audience==="public"&&summary.published&&summary.handle&&<div className="grid gap-2">
+        <a className="underline" href={"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId}>Open public Trip</a>
+        <QRCodeSVG value={location.origin+"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId} size={144}/>
+      </div>}
+    </SharePanel>}
+  </section>;
+}
+
+function TripDayEditor({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections"][number];onSaved:(plan:TripPlan)=>void}){
+  const [editing,setEditing]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [failed,setFailed]=useState(false);
+  if(!editing)return <button className="underline" type="button" onClick={()=>setEditing(true)}>Edit day</button>;
+  return <form className="grid gap-2" onSubmit={async event=>{
+    event.preventDefault();
+    if(busy)return;
+    const form=new FormData(event.currentTarget);
+    setBusy(true);
+    setFailed(false);
+    const path="trips/"+trip.tripId;
+    try{
+      const saved=await request(path+"/days/"+day.id,{
+        expectedRevision:trip.tripRevision,expectedPlanRevision:trip.collectionRevision,
+        title:String(form.get("title")??"").trim(),description:String(form.get("description")??"").trim()||null,
+      },undefined,"PATCH");
+      const title=String(form.get("title")??"").trim();
+      const description=String(form.get("description")??"").trim()||null;
+      onSaved({...trip,collectionRevision:saved.collectionRevision,
+        sections:trip.sections.map(row=>row.id===day.id?{...row,title,description}:row)});
+    }catch{setFailed(true);}
+    finally{setBusy(false);}
+  }}>
+    <label>Day title <input name="title" defaultValue={day.title} maxLength={200}/></label>
+    <label>Day notes <textarea name="description" defaultValue={day.description??""} maxLength={20000}/></label>
+    {failed&&<p role="alert">Couldn’t save this day. Refresh and try again.</p>}
+    <button disabled={busy}>Save day</button>
+    <button type="button" onClick={()=>setEditing(false)}>Close</button>
   </form>;
 }

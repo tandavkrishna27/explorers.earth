@@ -3,7 +3,7 @@ import type { Audience } from "../../../shared/phase1/access";
 import type { CommandActor } from "./command";
 
 export type Policy = {
-  kind:"profile"|"collection"|"recommendation"; targetId:string; parentId:string; ownerId:string;
+  kind:"profile"|"collection"|"recommendation"|"trip"; targetId:string; parentId:string; ownerId:string;
   category:string|null; audience:Audience; published:boolean; revision:number; sessionVersion:number|null;
   owner:boolean; editor:boolean; viewer:boolean; linked:boolean; publiclyVisible:boolean; discoverable:boolean;
 };

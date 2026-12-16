@@ -52,8 +52,12 @@ export async function sharedView(pool:Pool,id:string,actor:CommandActor|null,pro
     (CASE WHEN $4::bytea IS NOT NULL THEN (p->>'linked')::boolean
       ELSE (p->>'viewer')::boolean OR (p->>'owner')::boolean END)`,
     [id,actor?.userId??null,actor?.sessionId??null,proof?Buffer.from(proof,"hex"):null]);
-  if(!row) throw new CommandError("NOT_FOUND");
-  return row;
+  if(row)return row;
+  const {rows:[trip]}=await pool.query<{result:SharedView|null}>(
+    "SELECT public.phase1_trip_summary($1,$2,$3,$4,false) result",
+    [id,actor?.userId??null,actor?.sessionId??null,proof?Buffer.from(proof,"hex"):null]);
+  if(!trip?.result)throw new CommandError("NOT_FOUND");
+  return trip.result;
 }
 
 export async function roster(pool:Pool,keys:SharingKeys,actor:CommandActor,id:string,after?:string,participation=false){

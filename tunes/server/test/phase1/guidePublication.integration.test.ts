@@ -135,6 +135,15 @@ it("keeps public source credit and exact scoped references only while independen
   const {body:{plan:observed}}=await get("collections/"+source.collectionId+"/guide/plan",host).expect(200);
   const input={sourceId:source.collectionId,revision:observed.collectionRevision,legacyRevision:observed.legacyRevision};
   const {body:{draftId}}=await post("copies",a).send(input).expect(200);
+  const {body:trip}=await post("trips",a).send({title:"Scoped Trip",source:{
+    kind:"guide",guideId:source.collectionId,expectedRevision:input.revision,expectedLegacyRevision:input.legacyRevision,
+  }}).expect(200);
+  const tripPath="trips/"+trip.tripId+"/plan";
+  const exportInput={sourceKind:"trip",sourceId:trip.tripId,revision:trip.tripRevision,planRevision:trip.collectionRevision};
+  const {body:{draftId:exportedId}}=await post("copies",a).send(exportInput).expect(200);
+  const {body:tripPlan}=await get(tripPath,a).expect(200);
+  expect(tripPlan.sections[0].referenceBindings).toBeUndefined();
+  expect(tripPlan.sections[0].blocks.items[0].snapshot.title).toBe("Reading for Bali");
   const copySlug=await publish(draftId);
   const view=async()=> (await publicGuidesProjection(db.runtime,"bali-copy",1,undefined,copySlug)).guides[0];
   let result=await view();
@@ -146,6 +155,11 @@ it("keeps public source credit and exact scoped references only while independen
   expect(result.guide_sections.map((day:{Plan_Items:unknown[]})=>day.Plan_Items)).toEqual([[],[]]);
   const {body:{plan:ownerPlan}}=await get("collections/"+draftId+"/guide/plan",a).expect(200);
   expect(ownerPlan.sections[0].blocks.items[0].snapshot.title).toBe("Unavailable item");
+  const revokedTrip=(await get(tripPath,a).expect(200)).body;
+  expect(revokedTrip.sections[0].blocks.items[0].snapshot.title).toBe("Unavailable item");
+  const exported=(await get("collections/"+exportedId+"/guide/plan",a).expect(200)).body.plan;
+  expect(exported.sections[0].blocks.items[0].snapshot.title).toBe("Unavailable item");
+  await post("copies",a).send(exportInput).expect(409);
   await post("copies",a).send(input).expect(409);
   await sql.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[source.collectionId]);
   expect((await view()).Source_Credit).toBeUndefined();

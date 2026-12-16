@@ -12,10 +12,12 @@ type Props = {
   data:{targetId:string;revision:number;published:boolean;audience:Audience};
   reload:()=>void;
   children?:React.ReactNode;
+  allowPublic?:boolean;
+  subject?:"list"|"trip";
 };
 const button="min-h-11 rounded-xl border border-dashboard px-4 disabled:opacity-50";
 
-export function SharePanel({data,reload,children}:Props){
+export function SharePanel({data,reload,children,allowPublic,subject="list"}:Props){
   const client=useContext(QueryClientContext);
   const card=useRef<HTMLDivElement>(null);
   const [url,setUrl]=useState("");
@@ -54,8 +56,9 @@ export function SharePanel({data,reload,children}:Props){
     });
   }
   async function loadMore(append=false){
-    const after=append && rows?.length ? "?after="+encodeURIComponent(rows[rows.length-1].id) : "";
-    const {invitations}=await request(path+"/invitations"+after);
+    const params=new URLSearchParams({scope:"access"});
+    if(append&&rows?.length)params.set("after",rows[rows.length-1].id);
+    const {invitations}=await request(path+"/invitations?"+params);
     if(!Array.isArray(invitations)) throw Error();
     setRows([...(append?rows??[]:[]),...invitations]);
     setMore(invitations.length===50);
@@ -80,9 +83,9 @@ export function SharePanel({data,reload,children}:Props){
   const dirty=choice!==data.audience;
   return <>
     <fieldset disabled={busy} className="grid min-w-0 gap-3 p-4 text-sm">
-    <legend className="font-semibold">Who can see this list?</legend>
+    <legend className="font-semibold">Who can see this {subject}?</legend>
     <select className={button} aria-label="Audience" value={choice} onChange={event=>{setChoice(event.target.value);setUrl("");}}>
-      {data.audience==="public" && <option value="public">Public</option>}
+      {(allowPublic||data.audience==="public") && <option value="public">Public</option>}
       <option value="private">Only me</option>
       <option value="invited">Invited people</option>
       <option value="link">Anyone with the link</option>

@@ -62,9 +62,8 @@ export class PlanReader {
   const coverMediaId=await readGuideCoverMediaId(client,collectionId,accountId);
   const publication=await guidePublication(client,collectionId);
   const page:GuidePlanPage={publication,collectionId,...observed,details,coverMediaId,sections:[],sectionCount,nextCursor:null};
-  const copied=(await client.query("SELECT guide_is_copy FROM collections WHERE id=$1",[collectionId])).rows[0];
-  const hidden=new Set(copied?.guide_is_copy?(await entryVisibility(client,rows.map(row=>row.id)))
-    .filter(ref=>ref.source_required&&!ref.visible).map(ref=>ref.section_id+"/"+ref.local_id):[]);
+  const hidden=new Set((await entryVisibility(client,rows.filter(row=>row.block_version==="guide-section-blocks/v3").map(row=>row.id)))
+    .filter(ref=>ref.source_required&&!ref.visible).map(ref=>ref.section_id+"/"+ref.local_id));
   for(const [index,row] of rows.slice(0,GUIDE_SECTION_PAGE_LIMIT).entries()){
    const section=toPlanSectionDto(row);
    if(section.blocks.version==="guide-section-blocks/v3"){
@@ -106,16 +105,12 @@ export class PlanReader {
   const revision=await current(this.pool,actor.accountId,collectionId);
   if(revision.collectionRevision!==page.collectionRevision||revision.legacyRevision!==page.legacyRevision)
    throw new RecommendationFailure(409,"Guide changed while loading");
-  if(page.sections.some(section=>section.blocks.version==="guide-section-blocks/v3")){
-   const copy=(await this.pool.query("SELECT guide_is_copy FROM collections WHERE id=$1",[collectionId])).rows[0];
-   if(copy?.guide_is_copy){
-    const hidden=new Set((await entryVisibility(this.pool,page.sections.map(section=>section.id)))
-      .filter(ref=>ref.source_required&&!ref.visible).map(ref=>ref.section_id+"/"+ref.local_id));
-    if(page.sections.some(section=>section.blocks.items.some(item=>"targetId" in item&&
-      item.snapshot.title!=="Unavailable item"&&hidden.has(section.id+"/"+item.localId))))
-     throw new RecommendationFailure(409,"Guide changed while loading");
-   }
-  }
+  const v3=page.sections.filter(section=>section.blocks.version==="guide-section-blocks/v3");
+  const hidden=new Set((await entryVisibility(this.pool,v3.map(section=>section.id)))
+    .filter(ref=>ref.source_required&&!ref.visible).map(ref=>ref.section_id+"/"+ref.local_id));
+  if(v3.some(section=>section.blocks.items.some(item=>"targetId" in item&&
+    item.snapshot.title!=="Unavailable item"&&hidden.has(section.id+"/"+item.localId))))
+   throw new RecommendationFailure(409,"Guide changed while loading");
   return page;
  }
 }

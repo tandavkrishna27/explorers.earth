@@ -14,6 +14,7 @@ export const timelineItem = z.strictObject({
   timeZone: z.string().nullable(),
   offeringId: z.uuid().optional(),
   runId: z.uuid().optional(),
+  tripId: z.uuid().optional(),
   invitation: z.strictObject({ id: z.uuid(), expiresAt: z.iso.datetime() }).optional(),
 });
 export const timelinePage = z.strictObject({

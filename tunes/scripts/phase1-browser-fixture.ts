@@ -92,12 +92,12 @@ async function run(args:string[]) {
           VITE_PHASE1_EXPLORE:ids.includes("X01")?"true":"false",
           VITE_PHASE1_TRIPS:ids.includes("T08")?"true":"false",
           VITE_PHASE1_GUIDE_WRITER:["T01","T02","T08"].some(id=>ids.includes(id))?"true":"false",
-          VITE_PHASE1_TIMELINE:ids.includes("E07")?"true":"false",
+          VITE_PHASE1_TIMELINE:["E07","T08"].some(id=>ids.includes(id))?"true":"false",
           VITE_PHASE1_HOST:ids.some(id=>["E03","E04","E05","E06","E07"].includes(id))?"true":"false",
           VITE_PHASE1_RECOMMEND:ids.some(id=>["E01","E02","E03","E04","E05","E06","E07"].includes(id))?"true":"false",
           VITE_PHASE1_CATALOG_PREVIEW:ids.some(id=>["E03","E06"].includes(id))?"true":"false",
           VITE_PHASE1_CATALOG:ids.some(id=>["E01","E02","E03","E04","E05","E06","E07"].includes(id))?"true":"false",
-          PHASE1_SHARE_PAGES:ids.some(id=>['G01','G02','G03','G05','A03','A04','A05','A06','A07','A08','A09'].includes(id))?'1':'0',
+          PHASE1_SHARE_PAGES:ids.some(id=>['G01','G02','G03','G05','A03','A04','A05','A06','A07','A08','A09','T08'].includes(id))?'1':'0',
           PROFILE_E2E_LOCAL_AUTHORITY:'owned-disposable-pg15',PROFILE_E2E_WEB_PORT:String(webPort),PROFILE_E2E_API_PORT:String(apiPort)}
       });
       dispose('Vite',async ()=>{

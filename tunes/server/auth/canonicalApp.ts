@@ -185,7 +185,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
     }
   });
 
-  const participationEnabled=hostingEnabled&&options.participation===true;
+  const participationEnabled=(hostingEnabled||options.trips===true&&options.accessRehearsal===true)&&options.participation===true;
   setupExplore(app,pool,options.accessRehearsal===true&&options.explore===true);
   setupTrips(app,pool,auth,config,options.accessRehearsal===true&&options.trips===true);
   setupPlanWriter(app,pool,auth,config,options.accessRehearsal===true&&options.guidePlanWriter===true);

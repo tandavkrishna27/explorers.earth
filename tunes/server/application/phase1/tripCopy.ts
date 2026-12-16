@@ -69,8 +69,8 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     [guide.id]);
   const resolved=new Map<string,Resolved & {source?:{collectionId:string;recommendationId:string}}>();
   const sectionIds=rows.map(row=>row.id);
-  const permitted=copyOwnGuide?new Set((await entryVisibility(client,sectionIds))
-    .filter(ref=>ref.visible).map(ref=>ref.section_id+"/"+ref.local_id)):null;
+  const permitted=new Set((await entryVisibility(client,sectionIds))
+    .filter(ref=>ref.visible).map(ref=>ref.section_id+"/"+ref.local_id));
   const sections=[];
   for(const row of rows){
     const blocks=guideReadableBlocksSchema.safeParse(row.blocks);
@@ -78,7 +78,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     for(const item of blocks.data.items){
       if(item.kind==="listItem"){
         const {collectionId,recommendationId,category}=item.ref;
-        const targetId=copyOwnGuide&&collectionId
+        const targetId=collectionId
           ?await publicGuideEndorsement(client,collectionId,recommendationId,category):undefined;
         if(!collectionId||!targetId)throw new CommandError("CONFLICT");
         const selected=await selection(client,actor,targetId);
@@ -92,7 +92,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
           [row.id,item.localId]);
         if(binding?.target_id!==item.targetId) throw new CommandError("CONFLICT");
         const key=row.id+"/"+item.localId;
-        if(binding.source_required&&(!permitted?.has(key)||!binding.source_list_id||!binding.source_recommendation_id))
+        if(binding.source_required&&(!permitted.has(key)||!binding.source_list_id||!binding.source_recommendation_id))
           throw new CommandError("CONFLICT");
         const selected=await selection(client,actor,item.targetId);
         if(selected.kind!==item.kind)throw new CommandError("CONFLICT");
@@ -111,7 +111,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     selectReference:(sectionId,localId)=>resolved.get(sectionId+"/"+localId),
     copyNote:()=>preserveNotes,
     copyDescription:()=>preserveNotes,
-    omitSourceDetails:copyOwnGuide,
+    omitSourceDetails:true,
   })};
 }
 
@@ -130,8 +130,37 @@ export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId
   return row.trip;
 }
 
+type TripReferenceBinding={targetId:string|null;sourceRequired:boolean;collectionId:string|null;recommendationId:string|null;category:string|null};
+async function visibleTripReference(db:Pick<Pool,"query">,binding:TripReferenceBinding|undefined,targetId:string){
+  if(binding?.targetId!==targetId)return false;
+  if(!binding.sourceRequired)return true;
+  const {collectionId,recommendationId,category}=binding;
+  return !!collectionId&&!!recommendationId&&!!category&&
+    await publicGuideEndorsement(db,collectionId,recommendationId,category)===targetId;
+}
+
+export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor,id:string,page?:TripPlanContinuation){
+  const trip=await readTrip(pool,actor,id,page);
+  for(const day of trip.sections){
+    const bindings:Record<string,TripReferenceBinding>=day.referenceBindings??{};
+    delete day.referenceBindings;
+    const blocks=guideReadableBlocksSchema.safeParse(day.blocks);
+    if(!blocks.success)throw new CommandError("CONFLICT");
+    for(const item of blocks.data.items){
+      if("targetId" in item&&!await visibleTripReference(pool,bindings[item.localId],item.targetId)){
+        item.snapshot={title:"Unavailable item"};
+        delete item.tip;
+      }
+    }
+    day.blocks=blocks.data;
+  }
+  return trip;
+}
+
 export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:string,revision:number,planRevision:number){
   const trip=await readTrip(client,actor,id);
+  if(!trip.canManage)throw new CommandError("NOT_FOUND");
+  if(trip.sections.length>200)throw new CommandError("CONFLICT");
   if(trip.tripRevision!==revision||trip.collectionRevision!==planRevision)throw new CommandError("CONFLICT");
   const days=[...trip.sections];
   for(let afterOrder=trip.nextOrder;afterOrder!==null;){
@@ -143,16 +172,20 @@ export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:str
   }
   if(days.length!==trip.sectionCount)throw new CommandError("CONFLICT");
   const sections=[];
-  const references=new Map<string,Resolved>();
+  const references=new Map<string,Resolved & {source?:{collectionId:string;recommendationId:string}}>();
   for(const day of days){
     const blocks=guideReadableBlocksSchema.safeParse(day.blocks);
     if(!blocks.success) throw new CommandError("CONFLICT");
     for(const item of blocks.data.items){
       if(item.kind==="listItem")throw new CommandError("CONFLICT");
       if("targetId" in item){
+        const binding:TripReferenceBinding|undefined=day.referenceBindings?.[item.localId];
+        if(!await visibleTripReference(client,binding,item.targetId))throw new CommandError("CONFLICT");
         const checked=await selection(client,actor,item.targetId);
         if(checked.kind!==item.kind)throw new CommandError("CONFLICT");
-        references.set(day.id+"/"+item.localId,checked);
+        const source=binding?.sourceRequired&&binding.collectionId&&binding.recommendationId
+          ?{collectionId:binding.collectionId,recommendationId:binding.recommendationId}:undefined;
+        references.set(day.id+"/"+item.localId,{...checked,source});
       }
     }
     sections.push({id:day.id,title:day.title,description:null,blocks:blocks.data});
@@ -173,7 +206,7 @@ export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:str
         tags:details?.tags??[],
         place:details?.place_snapshot??null,
       },
-      sections:sections.length?copyTripPlan(sections,{selectReference:(sectionId,localId)=>references.get(sectionId+"/"+localId)}):blankTripPlan(),
+      sections:sections.length?copyTripPlan(sections,{selectReference:(sectionId,localId)=>references.get(sectionId+"/"+localId),omitSourceDetails:true}):blankTripPlan(),
     };
   }catch(error){
     if(error instanceof TripCopyNeedsReview)throw new CommandError("CONFLICT");

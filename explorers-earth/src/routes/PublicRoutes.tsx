@@ -16,6 +16,7 @@ const PublicHomePage = lazy(() => import("../pages/public/PublicHomePage"));
 const MapView = lazy(() => import("../features/PublicHome/components/MapView"));
 const PlaceMapView = lazy(() => import("../features/PublicHome/components/PlaceMapView"));
 const PublicGuides = lazy(() => import("../features/PublicHome/components/PublicGuides"));
+const PublicTrip = lazy(() => import("../features/Guides/PublicTrip"));
 const PublicGuideDetailPage = lazy(() => import("../features/PublicHome/components/PublicGuideDetailPage"));
 const PublicMovies = lazyNamed(() => import("../features/Movies"), "PublicMovies");
 const PublicMovieList = lazyNamed(() => import("../features/Movies"), "PublicMovieList");
@@ -90,6 +91,7 @@ const PublicRoutes = [
           <PublicGuides />
         </TabVisibilityGuard>
       } />
+      <Route path="trips/:targetId" element={<PublicTrip />} />
       <Route path=":guideSlug" element={
         <TabVisibilityGuard tabField="public_guides" defaultVisible={false}>
           <PublicGuideDetailPage />

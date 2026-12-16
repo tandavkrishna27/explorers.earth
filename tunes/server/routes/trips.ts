@@ -1,10 +1,10 @@
-import {updateTrip} from "../application/phase1/trips";
+import {configureTripParticipation,editTripDay,tripSummary,updateTrip} from "../application/phase1/trips";
 import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripInput,tripPlanPageQuery,tripUpdate} from "../../shared/phase1/trips";
-import {createTrip,listTrips,readTrip} from "../application/phase1/tripCopy";
+import {tripInput,tripParticipationInput,tripPlanPageQuery,tripUpdate} from "../../shared/phase1/trips";
+import {createTrip,listTrips,presentTripPlan} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
 import {phase1Command} from "../http/phase1Command";
@@ -14,6 +14,7 @@ import {requireViewer} from "../middleware/viewer";
 
 export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean){
   const limit=rateLimit({windowMs:60000,limit:30,standardHeaders:"draft-7",legacyHeaders:false});
+  const readLimit=rateLimit({windowMs:60000,limit:90,standardHeaders:"draft-7",legacyHeaders:false});
   const params=z.strictObject({id:z.uuid().toLowerCase()});
   app.post("/api/explorers/v1/trips",limit,phase1Command({
     pool,auth,config,enabled,params:z.strictObject({}),body:tripInput,
@@ -31,14 +32,14 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
         afterOrder:String(continuation.afterOrder),tripRevision:String(continuation.tripRevision),
         collectionRevision:String(continuation.collectionRevision),
       }:undefined);
-      if(actor.viewer.state!=="publisher") throw new CommandError("NOT_FOUND");
       if(req.params.id===undefined) {
+        if(actor.viewer.state!=="publisher") throw new CommandError("NOT_FOUND");
         res.json(await listTrips(pool,actor));
         return;
       }
       const parsed=params.safeParse(req.params);
       if(!parsed.success) throw new CommandError("NOT_FOUND");
-      res.json(await readTrip(pool,actor,parsed.data.id,continuation));
+      res.json(await presentTripPlan(pool,actor,parsed.data.id,continuation));
     }catch(error){
       if(error instanceof CommandError){
         res.status(error.status).json({error:{code:error.code,message:error.message,requestId}});
@@ -49,6 +50,49 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     pool,auth,config,enabled,params,body:tripUpdate,
     execute:({actor,body,params,requestId})=>updateTrip(pool,actor,params.id,body,requestId)
   }));
-  app.get("/api/explorers/v1/trips",limit,read);
-  app.get("/api/explorers/v1/trips/:id/plan",limit,read);
+  app.patch("/api/explorers/v1/trips/:id/days/:dayId",limit,phase1Command({
+    pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:z.strictObject({
+      expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),
+      title:z.string().trim().max(200),description:z.string().trim().max(20000).nullable(),
+    }),
+    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+  }));
+  app.patch("/api/explorers/v1/trips/targets/:id/participation",limit,phase1Command({
+    pool,auth,config,enabled,params,body:tripParticipationInput,
+    execute:({actor,params,body,requestId})=>configureTripParticipation(pool,actor,params.id,body,requestId)
+  }));
+  app.post("/api/explorers/v1/trips/targets/:id/cancel",limit,phase1Command({
+    pool,auth,config,enabled,params,body:z.strictObject({
+      expectedRevision:z.int().positive(),expectedAccessRevision:z.int().positive(),confirm:z.literal(true),
+    }),
+    execute:({actor,params,body,requestId})=>configureTripParticipation(pool,actor,params.id,{
+      expectedRevision:body.expectedRevision,expectedAccessRevision:body.expectedAccessRevision,cancel:true,
+    },requestId)
+  }));
+  app.get("/api/explorers/v1/trips/targets/:id",readLimit,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    try{
+      if(!enabled)throw new CommandError("NOT_FOUND");
+      const parsed=params.safeParse(req.params);
+      if(!parsed.success)throw new CommandError("NOT_FOUND");
+      res.json(await tripSummary(pool,parsed.data.id,await requireViewer(req,auth,pool)));
+    }catch(error){
+      if(error instanceof CommandError) return void res.status(error.status).json({error:{code:error.code}});
+      sendActorError(req,res,error);
+    }
+  });
+  app.get("/api/explorers/v1/public/trips/:id",readLimit,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    try{
+      if(!enabled)throw new CommandError("NOT_FOUND");
+      const parsed=params.safeParse(req.params);
+      if(!parsed.success)throw new CommandError("NOT_FOUND");
+      res.json(await tripSummary(pool,parsed.data.id));
+    }catch(error){
+      if(error instanceof CommandError) return void res.status(error.status).json({error:{code:error.code}});
+      sendActorError(req,res,error);
+    }
+  });
+  app.get("/api/explorers/v1/trips",readLimit,read);
+  app.get("/api/explorers/v1/trips/:id/plan",readLimit,read);
 }

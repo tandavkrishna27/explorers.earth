@@ -31,17 +31,17 @@ const statusText: Partial<Record<Status["status"], string>> = {
   cancelled: "This date has been cancelled.", unavailable: "Registration is unavailable.",
 };
 const button = "min-h-11 rounded-xl border border-dashboard px-4 py-2 text-sm font-medium hover:bg-dashboard-muted disabled:opacity-50";
-type Props = { targetId: string; publicAction?: "join" | "request"; preview?: boolean };
+type Props = { targetId: string; publicAction?: "join" | "request"; preview?: boolean; trip?: boolean };
 
-export function ParticipationPanel({ targetId, publicAction, preview }: Props) {
+export function ParticipationPanel({ targetId, publicAction, preview, trip }: Props) {
   const generation = useAuthStore(state => state.generation);
   const signedIn = useAuthStore(state => state.isAuthenticated);
   const loading = useAuthStore(state => state.status === "loading");
   if (preview || !timelineEnabled() || loading) return null;
-  return <Panel key={targetId + ":" + generation + ":" + signedIn} targetId={targetId} publicAction={publicAction} signedIn={signedIn} />;
+  return <Panel key={targetId + ":" + generation + ":" + signedIn} targetId={targetId} publicAction={publicAction} trip={trip} signedIn={signedIn} />;
 }
 
-function Panel({ targetId, publicAction, signedIn }: Props & { signedIn: boolean }) {
+function Panel({ targetId, publicAction, signedIn, trip }: Props & { signedIn: boolean }) {
   const [status, setStatus] = useState<Status>();
   const [logistics, setLogistics] = useState<z.infer<typeof logisticsSchema>["logistics"]>();
   const [pending, setPending] = useState<{ action: Action; snapshot: Status; key: string }>();
@@ -138,7 +138,7 @@ function Panel({ targetId, publicAction, signedIn }: Props & { signedIn: boolean
     {status && statusText[status.status] && <p role="status">{statusText[status.status]}</p>}
     {status?.status === "manage" && <>
       <Roster targetId={targetId} accessRevision={status.accessRevision} />
-      <CommitmentControls targetId={targetId} onChanged={() => setRefresh(value => value + 1)} />
+      {!trip&&<CommitmentControls targetId={targetId} onChanged={() => setRefresh(value => value + 1)} />}
     </>}
     {pending ? <div className="grid gap-2 rounded-xl border border-dashboard p-4">
       <p>{pending.action === "withdraw" ? "Withdraw from this date?" : pending.action === "request" ? "Send your request for this date?" : "Confirm your place on this date?"}</p>

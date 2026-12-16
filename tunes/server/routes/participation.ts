@@ -34,13 +34,13 @@ export function setupParticipation(app:Express,pool:Pool,auth:ExplorersAuth,conf
     res.set("X-Request-Id",requestId);
     try {
       if(kind==="logistics"&&!keys) return void res.sendStatus(404);
-      const actor=await requireViewer(req,auth,pool);
+      const query=z.strictObject({cursor:z.uuid().optional()}).safeParse(req.query);
+      if(!query.success||(kind!=="roster"&&query.data.cursor)) throw new CommandError("INVALID_INPUT");
+      const actor=await requireViewer(req,auth,pool,query.data);
       if(actor.viewer.state==="restricted") throw new CommandError("FORBIDDEN");
       const parsed=params.safeParse(req.params);
       if(!parsed.success) throw new CommandError("NOT_FOUND");
       const {targetId}=parsed.data;
-      const query=z.strictObject({cursor:z.uuid().optional()}).safeParse(req.query);
-      if(!query.success||(kind!=="roster"&&query.data.cursor)) throw new CommandError("INVALID_INPUT");
       if(kind==="roster") res.json(await participationRoster(pool,actor,targetId,query.data.cursor));
       else if(kind==="status") res.json(await participationStatus(pool,actor,targetId));
       else res.json(await attendanceLogistics(pool,actor,targetId,keys!));

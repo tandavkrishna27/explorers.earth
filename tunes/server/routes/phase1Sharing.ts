@@ -61,8 +61,8 @@ export function setupPhase1Sharing(app:Express,pool:Pool,auth:ExplorersAuth,conf
       role:participation?invitationRoleSchema:invitationRoleSchema.exclude(['participant']),invitationId:z.uuid().optional(),generation:z.int().positive().optional()}),
     execute:input=>manage(pool,keys!,config.baseURL,input,input.params.id,input.body,participation)}));
   app.get("/api/explorers/v1/targets/:id/invitations",guard,limit,handle(async req=>{
-    const {after}=z.strictObject({after:z.uuid().optional()}).parse(req.query);
-    return roster(pool,keys!,await requireViewer(req,auth,pool,{after}),params.parse(req.params).id,after,participation);
+    const {after,scope}=z.strictObject({after:z.uuid().optional(),scope:z.literal("access").optional()}).parse(req.query);
+    return roster(pool,keys!,await requireViewer(req,auth,pool,{after,scope}),params.parse(req.params).id,after,participation&&scope!=="access");
   }));
   app.post("/api/explorers/v1/invitations/:id/exchange",guard,limit,handle(async(req,res)=>{
     const {id}=params.parse(req.params);

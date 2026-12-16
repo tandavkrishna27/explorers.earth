@@ -133,6 +133,8 @@ function TimelineCard({ item }: { item: TimelineItem }) {
     <div className="flex flex-wrap gap-2">
       {item.roles.includes("viewer") && <span className="text-sm text-dashboard-muted">{t("timeline.viewerRole", "Viewer")}</span>}
       {item.roles.includes("editor") && <span className="text-sm text-dashboard-muted">{t("timeline.editorRole", "Editor")}</span>}
+      {organizer && item.tripId && <Link className={button} to={"/recommendations/guides/trips/"+item.tripId}>
+        {t("timeline.manageTrip","Manage trip")}</Link>}
       {organizer && item.offeringId && <Link className={button} to={"/recommendations?host=" + encodeURIComponent(item.offeringId) + (item.runId ? "&run=" + encodeURIComponent(item.runId) : "")}>
         {t("timeline.manage", "Manage experience")}</Link>}
       {(item.status === "confirmed" || (organizer && item.status === "scheduled")) &&

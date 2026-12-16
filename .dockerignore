@@ -729,6 +729,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Guides/GuideEditor/myListsSearch.ts
 !explorers-earth/src/features/Guides/GuideEditor/useGuidePlan.ts
 !explorers-earth/src/features/Guides/GuidesPage.tsx
+!explorers-earth/src/features/Guides/PublicTrip.tsx
 !explorers-earth/src/features/Guides/TripsPage.tsx
 !explorers-earth/src/features/Guides/api/explorersAdapter.ts
 !explorers-earth/src/features/Guides/api/guideCreation.ts

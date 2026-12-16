@@ -153,10 +153,14 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
       route.source === "tunes/server/routes/explore.ts" && route.method==="GET" &&
       ["/api/explorers/v1/public/explore","/api/explorers/v1/public/explore/profiles","/api/explorers/v1/public/explore/availability"].includes(route.path)) return "public";
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/trips.ts" && route.method==="GET" &&
+      route.path==="/api/explorers/v1/public/trips/:id") return "public";
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/trips.ts" &&
-      ((route.method==="POST"&&route.path==="/api/explorers/v1/trips") ||
-       (route.method==="PATCH"&&route.path==="/api/explorers/v1/trips/:id") ||
-       (route.method==="GET"&&["/api/explorers/v1/trips","/api/explorers/v1/trips/:id/plan"].includes(route.path)))) {
+      ((route.method==="POST"&&["/api/explorers/v1/trips","/api/explorers/v1/trips/targets/:id/cancel"].includes(route.path)) ||
+       (route.method==="PATCH"&&["/api/explorers/v1/trips/:id","/api/explorers/v1/trips/:id/days/:dayId"].includes(route.path)) ||
+       (route.method==="GET"&&["/api/explorers/v1/trips","/api/explorers/v1/trips/:id/plan","/api/explorers/v1/trips/targets/:id"].includes(route.path))||
+        (route.method==="PATCH"&&route.path==="/api/explorers/v1/trips/targets/:id/participation"))) {
     return "explorers-publisher";
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&

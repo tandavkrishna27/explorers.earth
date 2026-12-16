@@ -50,8 +50,16 @@ export const tripUpdate=z.strictObject({
   title:tripInput.shape.title,
   expectedTripRevision:revision,
   expectedCollectionRevision:revision,
+  expectedAccessRevision:revision.optional(),confirmScheduleChange:z.boolean().optional(),
   schedule:z.strictObject({startDate:z.iso.date(),endDate:z.iso.date(),timeZone,
     departure:localTime.optional()}).nullable()
 }).refine(({schedule})=>!schedule||(schedule.endDate>=schedule.startDate&&(!schedule.departure||
   (schedule.departure.date===schedule.startDate&&schedule.departure.zone===schedule.timeZone))));
 export type TripUpdate=z.output<typeof tripUpdate>;
+
+export const tripParticipationInput=z.strictObject({
+  expectedRevision:revision,expectedAccessRevision:revision,
+  mode:z.enum(["view","instant","request"]),
+  capacity:z.int().min(1).max(10000).nullable(),
+});
+export type TripParticipationInput=z.output<typeof tripParticipationInput>;

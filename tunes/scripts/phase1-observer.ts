@@ -154,7 +154,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
     // Enable policy enforcement only in the disposable privacy clones, before the
     // first publisher exists. The runtime login cannot change this switch.
-    const sharing=['G02','A04','A05','A06','T02'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
+    const sharing=['G02','A04','A05','A06','T02','T08'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
@@ -169,7 +169,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:entry.id==="E07",guidePlanWriter:["T01","T02","T08"].includes(entry.id),trips:entry.id==="T08",explore:entry.id==="X01",logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T08"].includes(entry.id),guidePlanWriter:["T01","T02","T08"].includes(entry.id),trips:entry.id==="T08",explore:entry.id==="X01",logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){
