@@ -660,7 +660,7 @@ describe("role bootstrap", () => {
   });
 
   const adminRoles = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
-  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0099_super_admin_requester_conversation_preview" };
+  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0100_super_admin_requester_ordering_foundation" };
   const privateGlobals = [globals, ...adminRoles.map(role =>
     `CREATE ROLE ${role};\nALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;`)].join("\n");
 
@@ -947,7 +947,7 @@ import { adminTables, expectedAdminFingerprint } from "../../../deployment/admin
 import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-drill";
 
 describe("private backup evidence", () => {
-  const marker = "0099_super_admin_requester_conversation_preview";
+  const marker = "0100_super_admin_requester_ordering_foundation";
   const makePrivate = () => ({
     ...manifest(), migrationMarker: marker, roles: [...PERMITTED_RESTORE_ROLES],
     privateSchema: {
@@ -972,7 +972,7 @@ describe("private backup evidence", () => {
   it("requires exactly the qualified private inventory, the reviewed checksum and the capability set", () => {
     const source = makePrivate();
     const { tableRowCounts } = source.privateSchema;
-    expect(Object.keys(tableRowCounts)).toHaveLength(40);
+    expect(Object.keys(tableRowCounts)).toHaveLength(41);
     expect(backupManifestSchema.parse(buildManifest(source)).privateSchema).toEqual(source.privateSchema);
     for (const invalid of [
       { version: "ops/v2" }, { schemaChecksum: sha("0") },
@@ -1049,7 +1049,7 @@ describe("private backup evidence", () => {
     expect(evaluateGate({ ...input, receipt: makeReceipt(makeProof()) })).toEqual({ exitCode: 1, code: "DRILL_MARKER_MISMATCH" });
   });
 
-  it("preserves 0074 backup evidence but requires a fresh private proof through 0099 for an upgrade", () => {
+  it("preserves 0074 backup evidence but requires a fresh private proof through 0100 for an upgrade", () => {
     const prior = "0074_super_admin_metrics";
     const priorChecksum = "efd6f306d366aa85466aa0b6d575d87d9dca7ab85ce7cf9e0841340231da9d27";
     const source = makePrivate();

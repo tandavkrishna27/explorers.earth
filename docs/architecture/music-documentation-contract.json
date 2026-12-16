@@ -128,7 +128,8 @@
     "0096_super_admin_retained_activation",
     "0097_super_admin_support_timeline_preview",
     "0098_super_admin_games_rating_actions",
-    "0099_super_admin_requester_conversation_preview"
+    "0099_super_admin_requester_conversation_preview",
+    "0100_super_admin_requester_ordering_foundation"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

@@ -322,4 +322,78 @@ describe("E1b live support conversation references", () => {
     });
   });
 
+  it("orders committed requester references per conversation without changing normal support writes", async()=>{
+    const {db,command,guest:runtime,ctx}=state();
+    await withRequester(db,async(support,requester)=>{
+      const email="ordered-owner@example.invalid";
+      const owner=await signIn(db,"ordered-owner",email);
+      const unrelated=await signIn(db,"other-ordered-owner","other-ordered-owner@example.invalid");
+      const first=await openTicket(db,support,owner,"First ordered ticket");
+      const second=await openTicket(db,support,owner,"Second ordered ticket");
+      const third=await openTicket(db,support,owner,"Rollback ordered ticket");
+      const other=await openTicket(db,support,unrelated,"Unrelated ordered ticket");
+      const guest=await openTicket(db,support,{guest:randomBytes(32).toString("base64url")},"Separate guest",{email});
+      const desk=createInbox(command,keys);
+      await desk.update(ctx(),first.id,{version:"1",operation:"note",body:"Private note",key:randomUUID()});
+
+      const statement="SELECT * FROM ops.backfill_support_requester_positions($1,$2,$3)";
+      const slice=async(ticketId:string,connection:pg.Pool|pg.PoolClient=db,after:string|null=null,limit=100)=>
+        (await connection.query<{outcome:string;scanned:number;positioned:number;scan_through:string|null}>(
+          statement,[ticketId,after,limit])).rows[0];
+      const positions=async()=>(await db.query<{message_id:string;ticket_id:string;position:string;lane:string}>(
+        "SELECT p.message_id,r.ticket_id,p.position::text,p.lane FROM ops.support_requester_positions p "+
+        "JOIN ops.support_conversation_message_refs r ON (r.message_id,r.lane)=(p.message_id,p.lane) ORDER BY p.position",
+      )).rows;
+      const writer=await db.connect();
+      try{
+        await writer.query("BEGIN");
+        expect(await slice(first.id,writer,null,1)).toMatchObject({outcome:"positioned",scanned:1,positioned:1});
+        expect(await slice(second.id)).toEqual({outcome:"busy",scanned:0,positioned:0,scan_through:null});
+        expect(await slice(other.id)).toMatchObject({outcome:"positioned",positioned:1});
+        await desk.update(ctx(),second.id,{version:"1",operation:"reply",body:"Public reply",key:randomUUID()});
+        const thread=await support.readThread(owner,second.intent,second.reference);
+        expect(thread.unread).toBe(true);
+        await support.acknowledge(owner,second.intent,second.reference,thread.acknowledgement);
+        expect((await support.readThread(owner,second.intent,second.reference)).unread).toBe(false);
+        expect((await positions()).map(row=>row.ticket_id)).toEqual([other.id]);
+        await writer.query("COMMIT");
+
+        expect(await slice(second.id)).toMatchObject({outcome:"positioned",positioned:2});
+        const original=await positions();
+        const firstPosition=original.find(row=>row.ticket_id===first.id)!;
+        expect(original.filter(row=>row.ticket_id===first.id)).toHaveLength(1);
+        expect(original.filter(row=>row.ticket_id===second.id)).toHaveLength(2);
+        expect(original.filter(row=>row.ticket_id===second.id)
+          .every(row=>BigInt(row.position)>BigInt(firstPosition.position))).toBe(true);
+        expect(original.every(row=>row.lane==="requester")).toBe(true);
+        expect(await slice(first.id)).toMatchObject({outcome:"idle",positioned:0});
+        expect(await slice(first.id,db,firstPosition.message_id)).toMatchObject({outcome:"end",scanned:0});
+        expect(await slice(guest.id)).toMatchObject({outcome:"unavailable",scanned:0});
+
+        await writer.query("BEGIN");
+        expect(await slice(third.id,writer)).toMatchObject({outcome:"positioned",positioned:1});
+        const abandoned=(await writer.query<{position:string}>(
+          "SELECT currval('ops.support_requester_position_seq'::regclass)::text AS position",
+        )).rows[0].position;
+        await writer.query("ROLLBACK");
+        expect(await positions()).toEqual(original);
+        expect(await slice(third.id)).toMatchObject({outcome:"positioned",positioned:1});
+        const retry=(await positions()).find(row=>row.ticket_id===third.id)!;
+        expect(BigInt(retry.position)).toBeGreaterThan(BigInt(abandoned));
+      } finally {
+        await writer.query("ROLLBACK");
+        writer.release();
+      }
+
+      for(const restricted of [requester,command,runtime]){
+        await expect(restricted.query(statement,[first.id,null,1])).rejects.toMatchObject({code:"42501"});
+        await expect(restricted.query("SELECT * FROM ops.support_requester_positions")).rejects.toMatchObject({code:"42501"});
+        await expect(restricted.query("SELECT nextval('ops.support_requester_position_seq'::regclass)")).rejects.toMatchObject({code:"42501"});
+      }
+      await db.query("DELETE FROM ops.ticket_contacts WHERE ticket_id=$1",[first.id]);
+      const remaining=(await positions()).map(row=>row.ticket_id);
+      expect(remaining).not.toContain(first.id);
+      expect(remaining).toEqual(expect.arrayContaining([second.id,third.id,other.id]));
+    });
+  });
 });

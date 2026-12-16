@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0099_super_admin_requester_conversation_preview";
+const head = "0100_super_admin_requester_ordering_foundation";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -34,7 +34,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
     expect(tables).toEqual(adminTables(head));
-    expect(tables).toHaveLength(40);
+    expect(tables).toHaveLength(41);
     expect(tables.filter(name => /outreach|invites|recommendation_mentions|delivery_attempts/.test(name))).toEqual([]);
     expect((await pool.query("SELECT count(*)::int AS n FROM ops.admin_grants")).rows[0].n).toBe(0);
     const publicTables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(row=>row.tablename);
@@ -97,9 +97,12 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool, options(supportTimeline))).appliedIds).toEqual(["0097_super_admin_support_timeline_preview"]);
     const gamesRating = migrations.filter(m => m.id < "0099");
     expect((await migrateMusicDatabase(pool, options(gamesRating))).appliedIds).toEqual(["0098_super_admin_games_rating_actions"]);
-    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0099' ORDER BY id";
+    const requesterPreview = migrations.filter(m => m.id < "0100");
+    expect((await migrateMusicDatabase(pool, options(requesterPreview))).appliedIds).toEqual(["0099_super_admin_requester_conversation_preview"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0100' ORDER BY id";
     const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(requesterPreview))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(gamesRating))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(supportTimeline))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(retainedActivation))).rejects.toThrow(/future migration/);
@@ -141,6 +144,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "ALTER FUNCTION ops.admin_content_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY INVOKER",
         "ALTER FUNCTION ops.admin_recommendation_rating_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) SECURITY INVOKER",
         "ALTER FUNCTION ops.requester_support(text,text,text,text,uuid,jsonb) SECURITY INVOKER",
+        "ALTER SEQUENCE ops.support_requester_position_seq CACHE 5",
         "ALTER FUNCTION ops.admin_growth_series(uuid,bigint,uuid,bigint,bytea,text,uuid,date,date) SECURITY INVOKER",
         "ALTER FUNCTION ops.support_conversation_preview(uuid,bigint,uuid,bigint,bytea,text,uuid,uuid) SECURITY INVOKER",
         "ALTER FUNCTION ops.backfill_support_conversation_messages(uuid,integer) SECURITY DEFINER",
