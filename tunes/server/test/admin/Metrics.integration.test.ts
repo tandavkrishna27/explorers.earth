@@ -10,6 +10,7 @@ import { migrateMusicDatabase } from "../../db/migrate";
 import { provisionAdminRoles } from "../../db/adminRoles";
 import { ExplorersAccountRepository } from "../../repositories/explorersAccountRepository";
 import { ExplorersRecommendationRepository } from "../../repositories/explorersRecommendationRepository";
+import { categoryKeys } from "../../../shared/explorersContract";
 import { seedAdminScenario } from "./fixtures";
 
 const database = "metrics_" + process.pid;
@@ -96,6 +97,26 @@ async function seedLaterHandover(db: PoolClient) {
     VALUES ($1,'claim_completed',$2,'claim',$3,'fixture','4',$4,$5,$6,$7,$8,gen_random_uuid())`,
     [accountId,"synthetic-claim-"+accountId,randomUUID(),claimed,
       publication.id,publication.kind,publication.revision,publication.at]);
+}
+
+
+async function publicationAccount(category: "books" | "guides" | "games", guest = true, browse = true) {
+  const id = randomUUID();
+  const handle = "first-guest-" + id.slice(0,8);
+  await owner.query(`INSERT INTO public.creator_accounts(id,handle,display_name,account_type,onboarding_status,public_profile)
+    VALUES ($1,$2,'First guest publication','Personal','complete',$3)`,[id,handle,guest]);
+  await owner.query("INSERT INTO public.account_presentation(account_id) VALUES ($1)",[id]);
+  await owner.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES ($1,$2)",[id,seed.emptySignup.userId]);
+  await owner.query(`INSERT INTO public.account_category_settings(account_id,category,is_public,display_order)
+    SELECT $1,key,key=$2 AND $3,position-1 FROM unnest($4::text[]) WITH ORDINALITY AS source(key,position)`,
+    [id,category,browse,categoryKeys]);
+  return id;
+}
+
+async function publicationTime(accountId: string) {
+  const result = await owner.query<{occurred_at:Date}>(
+    "SELECT occurred_at FROM ops.creator_milestones WHERE account_id=$1 AND milestone='first_publication'",[accountId]);
+  return result.rows[0]?.occurred_at ?? null;
 }
 
 describe.sequential("M1–M5 restricted reports", () => {
@@ -353,6 +374,112 @@ describe.sequential("M1–M5 restricted reports", () => {
     await expect(creator.query("SELECT 1 FROM ops.creator_milestones LIMIT 1")).rejects.toMatchObject({code:"42501"});
     await expect(creator.query("SELECT ops.capture_creator_activation()")).rejects.toMatchObject({code:"42501"});
     await expect(reader.query("SELECT ops.capture_creator_activation()")).rejects.toMatchObject({code:"42501"});
+  });
+
+  it("records an original recommendation's save and guest publication in the owning command order", async () => {
+    const account = await publicationAccount("books");
+    const book = randomUUID(), list = randomUUID();
+    await owner.query("INSERT INTO public.entities(id,kind,title,origin) VALUES ($1,'book','An original recommendation','manual')",[book]);
+    await owner.query(`INSERT INTO public.collections(id,account_id,category,title,slug,visibility,publication_state,display_order)
+      VALUES ($1,$2,'books','Historical public list','historical-list','public','published',0)`,[list,account]);
+    const repository = new ExplorersRecommendationRepository(creator);
+    const input = {entityId:book,category:"books",collectionId:list,expectedCollectionRevision:1,publicationState:"published"} as const;
+    const key = randomUUID();
+    const published = await repository.createRecommendation(account,input,key);
+    const first = await publicationTime(account);
+    expect(first).toBeInstanceOf(Date);
+    expect((await repository.createRecommendation(account,input,key)).id).toBe(published.id);
+    expect(await publicationTime(account)).toEqual(first);
+    const {rows:[save]} = await owner.query<{occurred_at:Date}>(
+      "SELECT occurred_at FROM ops.creator_milestones WHERE account_id=$1 AND milestone='first_original_save'",[account]);
+    expect(save.occurred_at.valueOf()).toBeLessThanOrEqual(first!.valueOf());
+  });
+
+  it("records original content only after both the profile and category open to visitors", async () => {
+    const account = await publicationAccount("books",false,false);
+    const repository = new ExplorersRecommendationRepository(creator);
+    const authored = await repository.createCollection(account,
+      {category:"books",title:"Waiting for both gates",slug:"waiting",visibility:"public",publicationState:"published"},randomUUID());
+    expect((await owner.query("SELECT 1 FROM public.guest_collections WHERE id=$1",[authored.id])).rowCount).toBe(0);
+    expect(await publicationTime(account)).toBeNull();
+    const profiles = new ExplorersAccountRepository(creator);
+    const visibleProfile = await profiles.update(account,{publicProfile:true},1);
+    expect(await publicationTime(account)).toBeNull();
+    await profiles.update(account,
+      {categories:visibleProfile.categories.map(category=>({...category,isPublic:category.category==="books"}))},
+      visibleProfile.revision);
+    expect((await owner.query("SELECT 1 FROM public.guest_collections WHERE id=$1",[authored.id])).rowCount).toBe(1);
+    expect(await publicationTime(account)).toBeInstanceOf(Date);
+  });
+
+  it("credits attachment of an original recommendation to an already public Games list", async () => {
+    const account = await publicationAccount("games");
+    const game = randomUUID(), hidden = randomUUID(), visible = randomUUID();
+    await owner.query("INSERT INTO public.entities(id,kind,title,origin) VALUES ($1,'game','Original game recommendation','manual')",[game]);
+    await owner.query(`INSERT INTO public.collections(id,account_id,category,title,slug,visibility,publication_state,display_order)
+      VALUES ($1,$3,'games','Private historical list','private-history','private','published',0),
+        ($2,$3,'games','Public historical list','public-history','public','published',1)`,[hidden,visible,account]);
+    const recommendations = new ExplorersRecommendationRepository(creator);
+    const item = await recommendations.createRecommendation(account,
+      {entityId:game,category:"games",collectionId:hidden,expectedCollectionRevision:1,publicationState:"published"},randomUUID());
+    expect(await publicationTime(account)).toBeNull();
+    const key = randomUUID();
+    const versions = {expectedCollectionRevision:1,expectedRecommendationRevision:item.revision};
+    await recommendations.writeGameMembership(account,visible,item.id,versions,key,true);
+    const first = await publicationTime(account);
+    expect(first).toBeInstanceOf(Date);
+    await recommendations.writeGameMembership(account,visible,item.id,versions,key,true);
+    expect(await publicationTime(account)).toEqual(first);
+  });
+
+  it("ignores admin publication, re-exposure in one transaction, and former samples", async () => {
+    const account = await publicationAccount("books");
+    const repository = new ExplorersRecommendationRepository(creator);
+    const created = await repository.createCollection(account,{category:"books",title:"Operator published",slug:"operator-published"},randomUUID());
+    await owner.query("UPDATE public.collections SET visibility='public',publication_state='published' WHERE id=$1",[created.id]);
+    const tx = await creator.connect();
+    try {
+      await tx.query("BEGIN");
+      await tx.query("UPDATE public.collections SET publication_state='draft' WHERE id=$1",[created.id]);
+      await tx.query("UPDATE public.collections SET publication_state='published' WHERE id=$1",[created.id]);
+      await tx.query("COMMIT");
+    } finally {
+      await tx.query("ROLLBACK").finally(()=>tx.release());
+    }
+    expect(await publicationTime(account)).toBeNull();
+
+    const sample = await repository.createCollection(account,{category:"books",title:"Starter collection",slug:"starter",isSample:true},randomUUID());
+    await creator.query("UPDATE public.collections SET is_sample=false WHERE id=$1",[sample.id]);
+    await creator.query("UPDATE public.collections SET visibility='public',publication_state='published' WHERE id=$1",[sample.id]);
+    expect(await publicationTime(account)).toBeNull();
+
+    await repository.createCollection(account,
+      {category:"books",title:"New owner publication",slug:"new-owner-publication",visibility:"public",publicationState:"published"},randomUUID());
+    expect(await publicationTime(account)).toBeInstanceOf(Date);
+  });
+
+  it("records restored guest visibility and rolls back publication with its source transaction", async () => {
+    const account = await publicationAccount("guides");
+    const candidate = randomUUID();
+    const tx = await creator.connect();
+    try {
+      await tx.query("BEGIN");
+      await tx.query(`INSERT INTO public.collections(id,account_id,category,title,slug,visibility,publication_state,display_order)
+        VALUES ($1,$2,'guides','Aborted guide','aborted','public','published',0)`,[candidate,account]);
+      await tx.query("SET CONSTRAINTS ALL IMMEDIATE");
+    } finally {
+      await tx.query("ROLLBACK").finally(()=>tx.release());
+    }
+    expect((await owner.query("SELECT 1 FROM public.collections WHERE id=$1",[candidate])).rowCount).toBe(0);
+    expect(await publicationTime(account)).toBeNull();
+
+    const repository = new ExplorersRecommendationRepository(creator);
+    const guide = await repository.createCollection(account,{category:"guides",title:"Restored guide",slug:"restored-guide"},randomUUID());
+    await owner.query(`UPDATE public.collections SET visibility='public',publication_state='published',archived_at=clock_timestamp()
+      WHERE id=$1`,[guide.id]);
+    expect(await publicationTime(account)).toBeNull();
+    await repository.restoreCollection(account,guide.id,guide.revision,undefined,randomUUID());
+    expect(await publicationTime(account)).toBeInstanceOf(Date);
   });
 
 });

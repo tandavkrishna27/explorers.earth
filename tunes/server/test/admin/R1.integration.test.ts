@@ -254,6 +254,57 @@ describe.sequential("R1-R4 and S4 audited read projections through a real reader
     }
   });
 
+  it("counts a shared recommendation once and keeps a standalone recommendation inspection-only", async () => {
+    const accountId = seeded.linked;
+    const secondList = randomUUID(), looseBook = randomUUID(), looseEntity = randomUUID();
+    await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,publication_state)
+      VALUES ($1,$2,'books','Second public list','second-public-list',2,'public','published')`, [secondList,accountId]);
+    await db.query(`INSERT INTO public.collection_items(collection_id,account_id,recommendation_id,category,display_order)
+      VALUES ($1,$2,$3,'books',0)`, [secondList,accountId,item]);
+    await db.query("INSERT INTO public.entities(id,kind,title,origin) VALUES($1,'book','Unfiled book','manual')", [looseEntity]);
+    await db.query(`INSERT INTO public.recommendations(id,account_id,entity_id,category,publication_state)
+      VALUES ($1,$2,$3,'books','published')`, [looseBook,accountId,looseEntity]);
+
+    const filter = {accountId,category:"books",type:"recommendation"} as const;
+    expect((await readRecord(context(),"account",accountId)).categoryCounts).toMatchObject({books:3,guides:1});
+    const publicRows = await readContent(context(),filter);
+    expect(publicRows.items.map(row=>row.id)).toEqual([item]);
+    expect((await readContent(context(),{...filter,standalone:true})).items).toEqual([]);
+    for (const parentId of [list,secondList]) {
+      const children = await readContent(context(),{...filter,parentId});
+      expect(children.items).toMatchObject([{id:item,version:publicRows.items[0].version,size:2}]);
+    }
+    const itemTarget = {accountId,id:item,type:"recommendation",version:publicRows.items[0].version} as const;
+    const publicDetail = await readDetail(context(),itemTarget);
+    const publicParents = [list,secondList].sort();
+    expect(publicDetail.parents.map(parent=>parent.id)).toEqual(publicParents);
+    await expect(readDetail(context(),{...itemTarget,version:"999"})).rejects.toMatchObject({status:409});
+    const expectedPath = publicParents[0]===list ? "leisure-reads" : "second-public-list";
+    const url = origin + "/river-club/books/" + expectedPath;
+    expect(await publicView(context(),{id:item,type:"recommendation",version:itemTarget.version})).toMatchObject({
+      guestVisible:true,eligibleParents:publicParents,url,
+      qrUrl:url+"?utm_source=qr_code_scan&utm_medium=qr_code",
+    });
+
+    const {id:inspectionId} = await openInspection(context(),accountId,"support");
+    try {
+      const scoped = await readContent(context(),{...filter,inspectionId,standalone:true});
+      expect(scoped.categoryCounts).toMatchObject({books:5,guides:1});
+      expect(scoped.items).toMatchObject([{id:looseBook,version:"1",guestVisible:false}]);
+      const target = {accountId,id:looseBook,type:"recommendation",version:scoped.items[0].version} as const;
+      const privateRead = context();
+      expect(await readDetail(privateRead,{...target,inspectionId})).toMatchObject({id:looseBook,parents:[]});
+      expect((await db.query(`SELECT target_ref FROM ops.audit_events
+        WHERE event_type='private_item_read' AND request_id=$1`,[privateRead.requestId])).rows)
+        .toEqual([{target_ref:looseBook}]);
+      await expect(readDetail(context(),target)).rejects.toMatchObject({status:404});
+      expect(await publicView(context(),{id:looseBook,type:"recommendation",version:target.version})).toMatchObject({guestVisible:false,url:null,qrUrl:null,preview:null});
+    } finally {
+      await closeInspection(context(),inspectionId);
+    }
+    await expect(readContent(context(),{...filter,inspectionId,standalone:true})).rejects.toMatchObject({status:403});
+  });
+
   it("binds stable paging across equal dates to the query, sort and direction", async () => {
     await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,publication_state,updated_at)
       SELECT gen_random_uuid(),$1,'books','Equal date ' || n,'equal-date-' || n,10+n,'public','published','2026-12-13T00:00:00Z'

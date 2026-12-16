@@ -6,6 +6,80 @@ import { adminApi } from "../../admin/auth/attempts";
 const jsQR = createRequire(new URL("../../../../explorers-earth/package.json",import.meta.url))("jsqr") as
   (data:Uint8ClampedArray,width:number,height:number)=>{data:string}|null;
 
+async function expectQr(page: Page, qrUrl: string) {
+  await page.getByRole("button",{name:"Show QR code",exact:true}).click();
+  const code = await page.locator('canvas[title="Public destination QR code"]').evaluate((canvas:HTMLCanvasElement)=>{
+    const {width,height}=canvas;
+    const pixels=canvas.getContext("2d")!.getImageData(0,0,width,height);
+    return {width,height,data:Array.from(pixels.data)};
+  });
+  expect(jsQR(Uint8ClampedArray.from(code.data),code.width,code.height)?.data).toBe(qrUrl);
+}
+
+export async function reviewCategoryGraph(page: Page, accountId: string, sharedId: string) {
+  const contentPath = "/super-admin/accounts/"+accountId+"/content";
+  const library = page.getByRole("navigation",{name:"Content categories"});
+  const listGroup = page.getByRole("region",{name:"Lists",exact:true});
+  const standaloneGroup = page.getByRole("region",{name:"Standalone recommendations"});
+  const back = page.getByRole("link",{name:"Back to content",exact:true});
+  const title = (name: string) => page.getByRole("heading",{name,exact:true,level:2});
+  await page.goto(new URL(contentPath,page.url()).href);
+  const books = library.getByRole("link",{name:"Browse category Books, 5 items"});
+  await books.click();
+  await standaloneGroup.getByText("No items available.").waitFor();
+
+  for (const name of [/Reading by the river/, /River companion list/]) {
+    const parent = listGroup.getByRole("link",{name});
+    await parent.click();
+    const child = page.getByRole("link",{name:"The Little Ferries",exact:true});
+    const read = page.waitForResponse(response=>
+      new URL(response.url()).pathname===adminApi+"/content/detail" &&
+      response.request().postDataJSON()?.id===sharedId);
+    await child.click();
+    const response = await read;
+    expect(response.ok()).toBe(true);
+    const detail = await response.json();
+    expect(response.request().postDataJSON()).toMatchObject({id:sharedId,accountId,type:"recommendation",version:detail.version});
+    expect(detail.parents.map((parent:{title:string})=>parent.title).sort()).toEqual(["Reading by the river","River companion list"]);
+    await title("The Little Ferries").waitFor();
+    await back.click();
+    await child.waitFor();
+    expect(await child.getAttribute("data-selected")).toBe("true");
+    expect(await child.evaluate(link=>document.activeElement===link)).toBe(true);
+    await back.click();
+    await parent.waitFor();
+    expect(await books.getAttribute("aria-current")).toBe("page");
+    expect(await parent.getAttribute("data-selected")).toBe("true");
+    expect(await parent.evaluate(link=>document.activeElement===link)).toBe(true);
+  }
+
+  await page.getByRole("button",{name:"Inspect as founder",exact:true}).click();
+  await page.getByLabel("Purpose").selectOption("support");
+  await page.getByRole("button",{name:"Open inspection",exact:true}).click();
+  const standalone = standaloneGroup.getByRole("link",{name:/Unfiled river book/});
+  await standalone.click();
+  await title("Unfiled river book").waitFor();
+  await page.getByText("End inspection before checking the guest view.").waitFor();
+  expect(await page.getByRole("button",{name:"Show QR code",exact:true}).count()).toBe(0);
+  await page.getByRole("button",{name:"End inspection",exact:true}).click();
+  await title("Unfiled river book").waitFor({state:"detached"});
+  await back.click();
+  await standaloneGroup.getByText("No items available.").waitFor();
+  expect(await standalone.count()).toBe(0);
+  await books.waitFor();
+
+  await library.getByRole("link",{name:"Browse category Guides, 1 item"}).click();
+  const guide = page.getByRole("link",{name:/A riverside weekend/});
+  await guide.click();
+  await title("A riverside weekend").waitFor();
+  const url = new URL(page.url()).origin+"/river-club/guides/riverside-weekend";
+  await page.getByText(url,{exact:true}).first().waitFor();
+  await expectQr(page,url+"?utm_source=qr_code_scan&utm_medium=qr_code");
+  await back.click();
+  await guide.waitFor();
+  expect(await guide.getAttribute("data-selected")).toBe("true");
+}
+
 export async function reviewDirectory(page: Page) {
   const heading = (name:string) => page.getByRole("heading",{name,exact:true});
   const crumbs = page.getByRole("navigation",{name:"Breadcrumbs"});
@@ -80,13 +154,7 @@ export async function reviewDirectory(page: Page) {
   expect(qr.searchParams.get("utm_source")).toBe("qr_code_scan");
   expect(qr.searchParams.get("utm_medium")).toBe("qr_code");
   await page.getByText(url,{exact:true}).first().waitFor();
-  await page.getByRole("button",{name:"Show QR code"}).click();
-  const code = await page.locator("canvas").first().evaluate((canvas:HTMLCanvasElement)=>{
-    const {width,height}=canvas;
-    const pixels=canvas.getContext("2d")!.getImageData(0,0,width,height);
-    return {width,height,data:Array.from(pixels.data)};
-  });
-  expect(jsQR(Uint8ClampedArray.from(code.data),code.width,code.height)?.data).toBe(qrUrl);
+  await expectQr(page,qrUrl);
 
   // Leaving the record must release the inspection before another account is opened.
   await tabs.getByRole("link",{name:"Content",exact:true}).click();

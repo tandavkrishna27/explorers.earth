@@ -11,6 +11,8 @@ const seedReview = [...metrics,"seed_clients","seed_runs","seed_drafts","seed_ed
 
 const contentHistory = [...seedReview, "content_revisions", "content_revision_media"];
 
+const firstGuestPublication = [...contentHistory, "creator_publication_origins", "creator_publication_checks"];
+
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
   ["0072_super_admin_foundation", [foundation, "b4cccd5740769420a319e5ec5d22101a9524df0c0c608f19276c81198bd764f9"]],
@@ -31,6 +33,7 @@ const versions = new Map([
   ["0087_super_admin_content_actions", [contentHistory, "d9419e1d1d074e96f98ed43866ac05af3ff467e29cbc91e201a6173a16916bfd"]],
   ["0088_super_admin_content_publication", [contentHistory, "ed60f27e16001dbfa9ed1267e8c9d247647bae8e97f0563cd5e7daa274fa7630"]],
   ["0089_super_admin_activation_sources", [contentHistory, "8b832b7b992d0ed338f64b20e16eaa97cccbc34ae8aefa603a4b0fd6a9f52342"]],
+  ["0090_super_admin_first_guest_publication", [firstGuestPublication, "948e321019eec8386fd0d4dc0d4f1dd0154d8c2dd12b6d0a55cefba065c70372"]],
 ]);
 
 export function adminTables(marker) {
@@ -80,7 +83,17 @@ WITH objects AS (
   WHERE n.nspname='public' AND (c.relname,t.tgname) IN (
     ('creator_accounts','erase_deleted_content_revisions'),
     ('creator_accounts','record_creator_onboarding'),
-    ('recommendations','record_original_recommendation')
+    ('recommendations','record_original_recommendation'),
+    ('creator_accounts','snapshot_creator_account_publication'),
+    ('account_category_settings','snapshot_creator_category_publication'),
+    ('account_presentation','snapshot_creator_presentation_publication'),
+    ('collections','snapshot_creator_list_publication'),
+    ('recommendations','snapshot_creator_recommendation_publication'),
+    ('collection_items','snapshot_creator_membership_publication'),
+    ('collections','record_creator_list_origin'),
+    ('recommendations','record_creator_recommendation_origin'),
+    ('collection_items','record_creator_recommendation_parent_origin'),
+    ('creator_accounts','erase_deleted_creator_publication_origins')
   )
   UNION ALL
   SELECT jsonb_build_array('public_routine',p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid))

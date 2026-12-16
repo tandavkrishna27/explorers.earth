@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createSeedExecutor } from "../../mcp/seedTools";
 import { editionFixture } from "../admin/seedContentFixture";
-import { reviewDirectory } from "./reviewDirectory";
+import { reviewCategoryGraph, reviewDirectory } from "./reviewDirectory";
 import type { Page } from "../../../../explorers-earth/node_modules/playwright";
 import { profileControls } from "./profileControls";
 import { reviewPrivateAccess } from "./reviewPrivateAccess";
@@ -85,6 +85,20 @@ describe.skipIf(!built && !manual)("Combined founder walkthrough on synthetic ac
         await reviewPrivateAccess(page,guide,pilot.origin,winter,fixture.fixture.linked);
         await reviewDailyWork(page,true);
         await reviewDirectory(page);
+        const companion = randomUUID(), looseEntity = randomUUID();
+        await fixture.db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,publication_state)
+          VALUES ($1,$2,'books','River companion list','river-companion-list',3,'public','published')`,[companion,fixture.fixture.linked]);
+        const shared = await fixture.db.query<{recommendation_id:string}>(`INSERT INTO public.collection_items
+          (collection_id,account_id,recommendation_id,category,display_order)
+          SELECT $1,r.account_id,r.id,r.category,0 FROM public.recommendations r
+          JOIN public.entities e ON e.id=r.entity_id
+          WHERE r.account_id=$2 AND r.category='books' AND e.title='The Little Ferries'
+          RETURNING recommendation_id`,[companion,fixture.fixture.linked]);
+        expect(shared.rows).toHaveLength(1);
+        await fixture.db.query("INSERT INTO public.entities(id,kind,title,origin) VALUES($1,'book','Unfiled river book','manual')",[looseEntity]);
+        await fixture.db.query(`INSERT INTO public.recommendations(account_id,entity_id,category,publication_state)
+          VALUES ($1,$2,'books','published')`,[fixture.fixture.linked,looseEntity]);
+        await reviewCategoryGraph(page,fixture.fixture.linked,shared.rows[0].recommendation_id);
         await link("Inbox").click();
         await reviewSupport(page,fixture,support,"Alex Rivera");
         await link("Users & accounts").first().click();

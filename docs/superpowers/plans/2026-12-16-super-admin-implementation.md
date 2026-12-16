@@ -196,13 +196,13 @@ The list and guide pilot records the post-change graph and allows one successful
 
 #### D1 · Define growth and engagement facts
 
-The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. Migration 0089 records first onboarding and first original recommendation saves for ordinary creator transactions. First guest publication and daily growth capture are pending.
+The analytics specification defines the event sources, deduplication and coverage. A PostgreSQL test using canonical provenance verifies that a later claim adds a handover with zero new logins and zero new accounts that day. Migration 0089 records first onboarding and first original recommendation saves for ordinary creator transactions. Migration 0090 records first guest publication for owner-origin content created under its source coverage. Daily growth capture remains pending.
 
 **Files** Existing `ops.creator_milestones` and `ops.daily_snapshots` in 0074, growth readers in 0076, activation source triggers in 0089, and the owning commands in `explorersAccountRepository.ts`, `explorersRecommendationRepository.ts` and `application/guides.ts`. Keep opt-in traffic in `explorersAnalyticsEventRepository.ts`. Introduce worker and migration changes when the owning-write and snapshot contracts are defined.
 
 - [x] Preserve the existing later-claim regression in `TEST/admin/Metrics.integration.test.ts`, which asserts zero new users and accounts and one handover.
 - [x] Exercise first onboarding and first original save through actual creator commands and the restricted database login. Verify rollback, replay, sample exclusion and edits to historical records.
-- [ ] Add failing owning-command cases for first guest publication. Exercise catalog attachment, collection restoration, visibility changes, sample and admin exclusions, and privately published content.
+- [x] Verify first guest publication against the canonical guest views. The restricted runtime cases cover direct publication, category and profile visibility, attaching a recommendation, restoring a guide, founder publication, sample conversion, replay and rollback.
 - [ ] Implement ops.capture_growth(day date) using unique login and account creation facts, immutable origin and first ownership. Record independent onboarding, first original save and publication facts. Publish event dictionary with trigger, dimensions, source, dedupe key, consent, retention and coverage start for signed-in and anonymous traffic. Preserve existing account/client event dedupe. Exclude test/administrative traffic. Rebuild daily summaries idempotently, including late arrivals. Exercise seeded drafts, two accounts per user, repeated QR tags and refused consent. Keep optional telemetry bounded and failure-independent.
 - [ ] Repeat the command and require green with the new case executed.
 - [ ] Review the scoped diff and commit with `git commit -m "D1 Define growth and engagement facts"`.
@@ -477,7 +477,7 @@ The [flow acceptance matrix](2026-12-16-super-admin-flow-uat.md) is the checklis
 | --- | --- |
 | A3 follow-up | Complete exact Audit destinations as E and F add stable IDs. Use the existing scoped content-history locator for archived test edits. Add resource-specific locators only when an audit receipt supplies a verified target. Keep the unavailable explanation for events with no retained target. Run R4 and U11a. |
 | B1 follow-up | Preserve the read-only count if individual session metadata is unavailable. Add only approved active-session timestamps and device/provider summaries if the Identity contract can attest them. Keep secrets, raw IPs and tokens out. Exercise wrong scope, zero and multiple memberships, and no access change in R1/H1 and U01b/U03a. |
-| B2/B3 qualification | The R1 PostgreSQL test now has permitted and restricted collection rows in all eight categories and checks category counts, exact detail and denied private reads. Add full category recommendation, browser return and QR coverage beyond those scoped collection reads. Do this without changing content actions. U03c, U04b. |
+| B2/B3 qualification | PostgreSQL and built-browser evidence covers all eight collection categories, shared recommendation counts and exact parent paths, inspection-only standalone content, Back navigation and focus, and decoded list and guide QR URLs. Direct guest-page, discovery and indexing parity remain separate checks. U03c, U04b. |
 | C2a Pilot extension | 0088 implements confirmed Unpublish and exact-revision Publish for eligible public lists and guides, with Undo and the existing guest gates. Separate follow-ups cover new content creation with the creator validators and discovery/search parity. U09a, U09b, U09d. |
 | C2b/C3 Recommendation commands | Implement the existing command preview/reconcile contract for a shared recommendation. Capture before and authoritative after versions in the mutation transaction. Restore both list positions and pins, reject changed dependencies before writing, and separately qualify Places rank behavior. Keep legacy holds in force until review and appeals are covered. U09c, U09d. |
 | D1a Source coverage | Implement committed first onboarding, original save and guest publication facts in their owning transactions, with independent login/account/handover definitions. Keep consent and non-consented sources separate. Test replay, late arrivals, sample and admin exclusions, and support the earlier handover test. U05a, U05b. |
@@ -502,6 +502,8 @@ The December 16 product changes authorize a gated founder content-operations wor
 
 
 ### Implementation evidence · 16 December
+
+- 0090 records the owner origin of new collections and recommendations, then compares canonical guest item identities before and after the creator transaction. Real PostgreSQL dump and restore retained the publication fact and its origin, with no temporary check rows. The expanded combined walkthrough and targeted database suites passed all 30 cases.
 
 - 0089 preserved all 88 prior migration journal entries. Disabling either activation trigger failed readiness. The 442-case guest visibility suite passed, including sample claims, recommendation writes and public readers.
 
