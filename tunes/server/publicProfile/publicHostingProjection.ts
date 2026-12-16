@@ -27,7 +27,7 @@ type TripHostedDateRow=Omit<import("../../shared/phase1/trips").TripHostedDate,"
 
 export async function readTripHostedDates(db:Pick<Pool,"query">,targetIds:string[]){
   if(!targetIds.length)return [];
-  const {rows}=await db.query<import("../../shared/phase1/trips").TripHostedDateRow>([
+  const {rows}=await db.query<TripHostedDateRow>([
     'SELECT p.target_id AS "targetId",',
     "coalesce(s.details->>'title',o.overrides->>'title') AS title,a.handle,",
     'coalesce(s.starts_at,r.starts_at) AS "startsAt",coalesce(s.ends_at,r.ends_at) AS "endsAt"',
