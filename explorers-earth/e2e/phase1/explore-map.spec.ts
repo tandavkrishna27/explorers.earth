@@ -163,3 +163,98 @@ test("[X03] resize the mobile Explore sheet and restore the selected Place",asyn
   await page.getByRole("button",{name:"Map view",exact:true}).click();
   await expect(preview.getByRole("button",{name:"Explorer Café",exact:true})).toBeVisible();
 });
+
+async function moveFixtureMap(page:import("@playwright/test").Page,bounds:[number,number,number,number],zoom:number){
+  const [west,south,east,north]=bounds;
+  const response=page.waitForResponse(result=>{
+    const url=new URL(result.url());
+    return url.pathname===base+"/public/explore"&&url.searchParams.get("zoom")===String(zoom)&&
+      url.searchParams.get("viewport")===bounds.map(value=>value.toFixed(4)).join(",");
+  });
+  await page.getByTestId("provider-map").evaluate((node,detail)=>{
+    node.dispatchEvent(new CustomEvent("fixture-camera",{detail}));
+  },{bounds:{west,south,east,north},center:{lat:(south+north)/2,lng:(west+east)/2},zoom});
+  const result=await response;
+  expect(result.ok()).toBe(true);
+  return (await result.json()).map.groups as {targetIds:string[]}[];
+}
+
+test("[X07] preserve the Place detail and filters while changing map areas",async({session})=>{
+  const owner=await session("owner");
+  const page=await owner.newPage();
+  await page.goto("/explore");
+  await page.getByRole("button",{name:"places",exact:true}).click();
+  await page.getByRole("searchbox",{name:"Search recommendations"}).fill("Café");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await page.getByRole("button",{name:"Map view",exact:true}).click();
+  const map=page.getByRole("region",{name:"Recommendation map"});
+  const results=page.getByRole("region",{name:"Explore results"});
+  const bali:[number,number,number,number]=[114.9,-0.2,115.2,0.2];
+  await moveFixtureMap(page,bali,12);
+  await map.getByRole("button",{name:"Explorer Café",exact:true}).click();
+  await map.getByRole("region",{name:"Mapped recommendations"}).getByRole("button",{name:"Explorer Café",exact:true}).click();
+  await expect(results.getByRole("heading",{name:"Explorer Café",exact:true})).toBeVisible();
+  const farther:[number,number,number,number]=[115.4,-0.2,115.8,0.2];
+  expect(await moveFixtureMap(page,farther,12)).toHaveLength(0);
+  await expect(results.getByRole("heading",{name:"Explorer Café",exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"Search this area",exact:true}).click();
+  await expect(results.getByRole("heading",{name:"Explorer Café",exact:true})).toBeVisible();
+  await results.getByRole("button",{name:"Back to results"}).click();
+  await expect(results.getByText("No recommendations match these filters.")).toBeVisible();
+  await expect(page.getByRole("searchbox",{name:"Search recommendations"})).toHaveValue("Café");
+  await expect(page.getByRole("button",{name:"places",exact:true})).toHaveAttribute("aria-pressed","true");
+  await moveFixtureMap(page,bali,12);
+  await expect(results.getByText("No recommendations match these filters.")).toBeVisible();
+  await page.getByRole("button",{name:"Search this area",exact:true}).click();
+  await expect(results.getByRole("button",{name:"Explorer Café",exact:true})).toBeVisible();
+});
+
+test("[X04] retain distinct Place counts as the map zooms in and out",async({session})=>{
+  const owner=await session("owner");
+  const page=await owner.newPage();
+  await page.goto("/explore");
+  await page.getByRole("button",{name:"places",exact:true}).click();
+  await page.getByRole("button",{name:"Map view",exact:true}).click();
+  const world:[number,number,number,number]=[60,-10,125,35];
+  const regional=await moveFixtureMap(page,world,2);
+  const stableIds=regional.flatMap(group=>group.targetIds).sort();
+  expect(new Set(stableIds).size).toBe(5);
+  expect(regional.some(group=>group.targetIds.length>1)).toBe(true);
+  const delhi:[number,number,number,number]=[77.15,28.57,77.28,28.76];
+  const city=await moveFixtureMap(page,delhi,14);
+  expect(city).toHaveLength(3);
+  expect(city.every(group=>group.targetIds.length===1)).toBe(true);
+  await page.setViewportSize({width:768,height:900});
+  const wideAgain=await moveFixtureMap(page,world,3);
+  expect(wideAgain.flatMap(group=>group.targetIds).sort()).toEqual(stableIds);
+  const regionalAgain=await moveFixtureMap(page,world,2);
+  expect(regionalAgain).toEqual(regional);
+});
+
+test("[X06] step through coincident Places and reach the last result",async({session})=>{
+  const owner=await session("owner");
+  const page=await owner.newPage();
+  await page.goto("/explore");
+  await page.getByRole("button",{name:"places",exact:true}).click();
+  await page.getByRole("button",{name:"Map view",exact:true}).click();
+  const area:[number,number,number,number]=[114.9,-0.2,115.2,0.2];
+  const markers=await moveFixtureMap(page,area,17);
+  expect(markers.filter(group=>group.targetIds.length===2)).toHaveLength(1);
+  const map=page.getByRole("region",{name:"Recommendation map"});
+  await map.getByRole("button",{name:"2 mapped recommendations",exact:true}).click();
+  const preview=map.getByRole("region",{name:"Mapped recommendations"});
+  await expect(preview.getByRole("status")).toHaveText("1 of 2");
+  await expect(preview.getByRole("button",{name:"Previous place"})).toBeDisabled();
+  await preview.getByRole("button",{name:"Next place"}).click();
+  await expect(preview.getByRole("status")).toHaveText("2 of 2");
+  await expect(preview.getByRole("button",{name:"Next place"})).toBeDisabled();
+  const last=preview.getByRole("button",{name:/^(Explorer Café|Second Café)$/});
+  const title=await last.innerText();
+  await last.click();
+  const results=page.getByRole("region",{name:"Explore results"});
+  await expect(results.getByRole("heading",{name:title,exact:true})).toBeVisible();
+  await results.getByRole("button",{name:"Back to results"}).click();
+  await page.getByRole("button",{name:"List view",exact:true}).click();
+  await results.getByRole("button",{name:title,exact:true}).click();
+  await expect(results.getByRole("heading",{name:title,exact:true})).toBeVisible();
+});

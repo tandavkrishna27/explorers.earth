@@ -110,6 +110,7 @@ export default function ExplorePage(){
   const [items,setItems]=useState<Result[]>([]);
   const [groups,setGroups]=useState<MapGroup[]>([]);
   const [selectedGroup,setSelectedGroup]=useState<MapGroup>();
+  const [previewIndex,setPreviewIndex]=useState(0);
   const markerOrigin=useRef<HTMLButtonElement|null>(null);
   const camera=useRef(initialCamera);
   const [sheet,setSheet]=useState<SheetHeight>("half");
@@ -129,6 +130,8 @@ export default function ExplorePage(){
   const [mapTruncated,setMapTruncated]=useState(false);
   const [profileQuery,setProfileQuery]=useState("");
   const [profiles,setProfiles]=useState<Profile[]>([]);
+  const [profileResultTerm,setProfileResultTerm]=useState("");
+  const [profileSearchError,setProfileSearchError]=useState(false);
   const [selectedProfile,setSelectedProfile]=useState<Profile|null>(null);
   const [total,setTotal]=useState(0);
   const [sort,setSort]=useState("relevant");
@@ -183,12 +186,14 @@ export default function ExplorePage(){
   useEffect(()=>{
     let current=true;
     setProfiles([]);
+    setProfileResultTerm("");
+    setProfileSearchError(false);
     const term=profileQuery.trim();
     if(term.length<2)return;
     const timer=window.setTimeout(()=>{
       request("public/explore/profiles?"+new URLSearchParams({query:term})).then(result=>{
-        if(current)setProfiles(result.profiles);
-      },()=>{if(current)setProfiles([]);});
+        if(current){setProfiles(result.profiles);setProfileResultTerm(term);}
+      },()=>{if(current){setProfileResultTerm(term);setProfileSearchError(true);}});
     },200);
     return ()=>{current=false;window.clearTimeout(timer);};
   },[profileQuery]);
@@ -257,7 +262,9 @@ export default function ExplorePage(){
       {selectedProfile&&<button className="rounded-full border px-3 py-1" type="button" onClick={()=>{
         setSelectedProfile(null);dispatch({type:"clearAuthor"});
       }}>{t("explore.clearProfile","Clear {{name}}",{name:selectedProfile.name})}</button>}
-      {!!profiles.length&&<ul className="flex flex-wrap gap-2">{profiles.map(profile=><li key={profile.id}>
+      {profileResultTerm===profileQuery.trim()&&profileResultTerm&&profiles.length===0&&
+        <p role="status">{profileSearchError?"Profile search is unavailable.":"No public profiles match."}</p>}
+      {!!profiles.length&&profileResultTerm===profileQuery.trim()&&<ul className="flex flex-wrap gap-2">{profiles.map(profile=><li key={profile.id}>
         <button className="rounded-lg border px-3 py-1" type="button" onClick={()=>{
           setSelectedProfile(profile);setProfileQuery("");dispatch({type:"setAuthor",author:profile.id});
         }}>{profile.name} · @{profile.handle}</button>
@@ -285,6 +292,7 @@ export default function ExplorePage(){
     {state.layout==="map"&&<section aria-label="Recommendation map" className="relative min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
       <GoogleMapsProvider><ExplorePlaceMap groups={groups} camera={camera.current} onCamera={mapSettled} onSelect={(group,button)=>{
         markerOrigin.current=button;
+        setPreviewIndex(0);
         setSelectedGroup(group);
         setSheet("collapsed");
       }}/></GoogleMapsProvider>
@@ -301,11 +309,19 @@ export default function ExplorePage(){
           <h2 className="font-semibold">{selectedGroup.targetIds.length===1?"Mapped recommendation":selectedGroup.targetIds.length+" mapped recommendations"}</h2>
           <button type="button" onClick={()=>{setSelectedGroup(undefined);markerOrigin.current?.focus();}}>Close</button>
         </div>
-        <ul>{selectedGroup.items.map(item=><li key={item.targetId}>
-          <button type="button" className="min-h-11 underline" onClick={event=>openDetail(item.targetId,event.currentTarget)}>
-            {item.title}
+        {selectedGroup.items[previewIndex]&&<div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="min-h-11 underline" onClick={event=>
+            openDetail(selectedGroup.items[previewIndex].targetId,event.currentTarget)}>
+            {selectedGroup.items[previewIndex].title}
           </button>
-        </li>)}</ul>
+          {selectedGroup.items.length>1&&<>
+            <button type="button" className="min-h-11 rounded-lg border px-2" disabled={previewIndex===0}
+              onClick={()=>setPreviewIndex(index=>index-1)}>Previous place</button>
+            <p role="status">{previewIndex+1} of {selectedGroup.items.length}</p>
+            <button type="button" className="min-h-11 rounded-lg border px-2"
+              disabled={previewIndex===selectedGroup.items.length-1} onClick={()=>setPreviewIndex(index=>index+1)}>Next place</button>
+          </>}
+        </div>}
         {selectedGroup.targetIds.length>selectedGroup.items.length&&<p>Zoom in to see more results.</p>}
       </section>}
     </section>}

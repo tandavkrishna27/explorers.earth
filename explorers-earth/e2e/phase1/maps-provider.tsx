@@ -34,7 +34,18 @@ const places = {
  },
 };
 export const useMapsLibrary = (name: string) => name === 'places' ? places : null;
-export const Map = ({children}: Props) => <div data-testid="provider-map" style={{paddingTop: 166, minHeight: '100vh'}}>{children}</div>;
+type FixtureCamera={bounds:{west:number;south:number;east:number;north:number};center:{lat:number;lng:number};zoom:number};
+export function Map({children,onCameraChanged}:Props & {onCameraChanged?:(event:{detail:FixtureCamera})=>void}){
+ const map=useRef<HTMLDivElement>(null);
+ useEffect(()=>{
+  const current=map.current;
+  if(!current||!onCameraChanged)return;
+  const camera=(event:Event)=>onCameraChanged({detail:(event as CustomEvent<FixtureCamera>).detail});
+  current.addEventListener("fixture-camera",camera);
+  return ()=>current.removeEventListener("fixture-camera",camera);
+ },[onCameraChanged]);
+ return <div ref={map} data-testid="provider-map" style={{paddingTop:166,minHeight:"100vh"}}>{children}</div>;
+}
 // Like vis.gl, Pin owns the entire marker anchor. A wrapper around Pin is
 // discarded; only Pin's children are portalled into its glyph.
 const Anchor = createContext<RefObject<HTMLDivElement> | null>(null);

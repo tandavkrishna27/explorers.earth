@@ -161,7 +161,7 @@ export async function readExploreProfiles(pool:Pick<Pool,"query">,query:string){
     "FROM creator_accounts a WHERE a.status='active' AND a.onboarding_status='complete' AND a.public_profile "+
     "AND a.handle IS NOT NULL AND (public.phase1_policy('profile',a.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean "+
     "AND (strpos(a.handle_key,lower($1))>0 OR strpos(lower(coalesce(a.display_name,'')),lower($1))>0) "+
-    "ORDER BY (a.handle_key=lower($1)) DESC,a.handle_key LIMIT 4",[query]);
+    "ORDER BY (a.handle_key=lower($1)) DESC,(lower(a.display_name)=lower($1)) DESC NULLS LAST,a.handle_key LIMIT 10",[query]);
   return {profiles:rows};
 }
 

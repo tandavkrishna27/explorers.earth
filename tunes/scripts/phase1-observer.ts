@@ -161,7 +161,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const hosting=['E03','E04','E05','E06','E07'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
     const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
-    const explore=["X01","X02","X03","X05","X09","X18","X25","X26"].includes(entry.id);
+    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X18","X25","X26"].includes(entry.id);
     const saved=["R06","R07","R08","G03","G07","X01","X18"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const accessRehearsal=subjects||['T01','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
@@ -187,7 +187,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       const {rows:[entity]}=await db.query(
         "INSERT INTO entities(kind,title,origin) VALUES('book','Explore reading fixture','manual') RETURNING id");
       const authors=[owner,other];
-      if(entry.id==="X18")for(const name of ["Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"]){
+      if(["X11","X18"].includes(entry.id))for(const name of ["Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"]){
         authors.push(await onboard(db,composed,config,api,origin,name));
       }
       const names=["Maya Explorer","Alex Explorer","Nina Explorer","Jo Explorer","Kim Explorer","Sasha Explorer"];
@@ -223,21 +223,32 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         }
       }
     }
-    if(["X03","X05","X09","X25"].includes(entry.id)){
+    if(["X03","X04","X05","X06","X07","X09","X25"].includes(entry.id)){
       await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='places'",[owner.accountId]);
-      const {rows:[entity]}=await db.query(
-        "INSERT INTO entities(kind,title,origin) VALUES('place','Explorer Café','manual') RETURNING id");
-      await db.query("INSERT INTO place_entity_details(entity_id,latitude,longitude,formatted_address) VALUES($1,0,115,'Bali')",[entity.id]);
       const {rows:[collection]}=await db.query(
         "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
         "VALUES($1,'places','Explorer Places','explorer-places','public','published',0) RETURNING id",[owner.accountId]);
-      const {rows:[rec]}=await db.query(
-        "INSERT INTO recommendations(account_id,category,entity_id,publication_state) VALUES($1,'places',$2,'published') RETURNING id",
-        [owner.accountId,entity.id]);
-      await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
-        "VALUES($1,$2,$3,'places',0)",[collection.id,rec.id,owner.accountId]);
-      await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
-        "WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=$1 OR recommendation_id=$2)",[collection.id,rec.id]);
+      const places:Array<[string,number,number,string]>=entry.id==="X04"?[
+        ["Delhi North",28.72,77.19,"Delhi"],["Delhi Central",28.62,77.21,"Delhi"],["Delhi East",28.65,77.25,"Delhi"],
+        ["Mumbai Market",19.07,72.87,"Mumbai"],["Explorer Café",0,115,"Bali"],
+      ]:entry.id==="X06"?[
+        ["Explorer Café",0,115,"Bali"],["Second Café",0,115,"Bali"],
+        ["Nearby Café",0.002,115.002,"Bali"],["Coastal Café",0.003,115.003,"Bali"],
+        ["Distant Café",0.1,115.1,"Bali"],
+      ]:[["Explorer Café",0,115,"Bali"]];
+      for(const [index,[title,latitude,longitude,address]] of places.entries()){
+        const {rows:[entity]}=await db.query(
+          "INSERT INTO entities(kind,title,origin) VALUES('place',$1,'manual') RETURNING id",[title]);
+        await db.query("INSERT INTO place_entity_details(entity_id,latitude,longitude,formatted_address) VALUES($1,$2,$3,$4)",
+          [entity.id,latitude,longitude,address]);
+        const {rows:[rec]}=await db.query(
+          "INSERT INTO recommendations(account_id,category,entity_id,publication_state) VALUES($1,'places',$2,'published') RETURNING id",
+          [owner.accountId,entity.id]);
+        await db.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) "+
+          "VALUES($1,$2,$3,'places',$4)",[collection.id,rec.id,owner.accountId,index]);
+        await db.query("UPDATE resource_access SET audience='public',published_at=now() "+
+          "WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=$1 OR recommendation_id=$2)",[collection.id,rec.id]);
+      }
     }
     if(entry.id==="T08"){
       const {rows:[list]}=await db.query(
