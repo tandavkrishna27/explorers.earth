@@ -71,6 +71,12 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await page.getByText(guest.body).count()).toBe(0);
   await update(primary.id,"Start review","in_review");
   const requesterBeforeNote=await requesterPreview();
+  const previousViewport=page.viewportSize();
+  await page.setViewportSize({width:390,height:844});
+  const composer=page.getByRole("group",{name:"Ticket composer",exact:true});
+  const noteMode=composer.getByRole("button",{name:"Private note",exact:true});
+  expect(await noteMode.getAttribute("aria-pressed")).toBe("true");
+  await composer.getByRole("button",{name:"Save note",exact:true}).waitFor();
   const note = "Founder only: compare with guest report";
   await field("Private note").fill(note);
   await update(primary.id,"Save note","in_review");
@@ -78,7 +84,11 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await requesterPreview()).toEqual(requesterBeforeNote);
   await button("Reply").click();
   const reply = "Thanks for reporting the listing.";
-  await field("Reply to requester").fill(reply);
+  const replyMode=composer.getByRole("button",{name:"Reply",exact:true});
+  expect(await replyMode.getAttribute("aria-pressed")).toBe("true");
+  await composer.getByRole("textbox",{name:"Reply to requester",exact:true}).fill(reply);
+  await composer.getByRole("button",{name:"Preview reply",exact:true}).waitFor();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await button("Preview reply").click();
   const dialog = page.getByRole("dialog");
   expect(await dialog.textContent()).toContain("river-club@example.invalid");
@@ -92,6 +102,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await expect(other()).rejects.toMatchObject({status:404});
   expect((await requesterPreview()).items.map(item=>item.body)).toEqual([primary.body,reply]);
   expect(await otherPreview()).toMatchObject({items:[],tickets:[],unread:false});
+  if(previousViewport)await page.setViewportSize(previousViewport);
   await button("Open conversation preview").click();
   const preview=page.getByRole("region",{name:"Requester conversation preview",exact:true});
   await preview.getByText(note,{exact:true}).waitFor();

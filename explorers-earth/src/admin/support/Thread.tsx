@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { LockKeyhole, MessageSquare } from 'lucide-react';
 import type { FounderThread, QueueStatus, TicketChange } from '../../../../tunes/shared/admin/inbox';
@@ -17,7 +17,7 @@ const actions:Record<Operation,string> = {
   acknowledge:'Mark reviewed', note:'Save note', reply:'Send reply', in_review:'Start review', waiting:'Set follow-up',
   resolved:'Resolve ticket', reopen:'Reopen', link:'Link investigation', unlink:'Unlink thread',
 };
-const titles = {note:'Private note',reply:'Reply',waiting:'Waiting',resolved:'Resolve',link:'Link'};
+const ticketActions = {waiting:'Waiting',resolved:'Resolve',link:'Link'} as const;
 const resolutionOptions = {answered:'Answered',duplicate:'Duplicate',no_action:'No action needed',completed:'Completed'};
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const emptyDraft = {note:'',reply:'',waiting:'',resolved:'',link:''};
@@ -25,6 +25,7 @@ type Attempt = {payload:TicketChange; state:'pending'|'uncertain'|'conflict'};
 
 function Composer({ticket, reload}:{ticket:FounderThread;reload:(updated?:boolean)=>void}) {
   const [mode, switchMode] = useState<Compose>('note');
+  const composeHelpId = useId();
   const [draft, saveDraft] = useMemory('ticket:draft:' + ticket.id,emptyDraft);
   const [attempt,setAttempt] = useMemory<Attempt|null>('ticket:attempt:' + ticket.id,null);
   const [reason,setReason] = useState<NonNullable<Change['resolution']>>('answered');
@@ -100,8 +101,14 @@ function Composer({ticket, reload}:{ticket:FounderThread;reload:(updated?:boolea
     <button onClick={() => void submit(attempt.payload)}>Retry same request</button>
   </Notice>;
 
+  const messaging = mode === 'note' || mode === 'reply';
+  const submitButton = <button disabled={!valid} type="submit" className="primary">
+    {mode==='reply' ? 'Preview reply' : mode==='resolved' ? 'Review resolution' : mode==='link' ? 'Review link' : actions[mode]}
+  </button>;
+  const privateHelp = 'Private to the founder. Keep credentials out of this note.';
+
   return <section className="panel stack">
-    <h2>Update this thread</h2>
+    <h2>Ticket actions</h2>
     <div className="row">
       {closed ? <button onClick={() => send({operation:'reopen'})}>Reopen</button> : <>
         {ticket.needsReview && <button onClick={() => send({operation:'acknowledge'})}>Mark reviewed</button>}
@@ -110,36 +117,57 @@ function Composer({ticket, reload}:{ticket:FounderThread;reload:(updated?:boolea
       {ticket.related.length > 0 && <button onClick={() => show({operation:'unlink'})}>Unlink thread</button>}
     </div>
     {isGuest && <div className="callout">Guest contact has no signed-in thread. Record any separate email contact in a private note.</div>}
-    <div className="tabs" role="group" aria-label="Ticket actions">{(Object.keys(titles) as Compose[]).map(key =>
-      (key !== 'reply' || !isGuest) && (!closed || key==='note' || key==='link') &&
-      <button key={key} aria-current={mode===key ? 'page' : undefined} onClick={() => {switchMode(key); fail('');}}>
-        {key==='note' && <LockKeyhole size={14} aria-hidden/>}{titles[key]}
-      </button>)}
+    <div className="tabs" role="group" aria-label="Ticket actions">
+      {(Object.keys(ticketActions) as (keyof typeof ticketActions)[]).map(key =>
+        (!closed || key==='link') &&
+        <button key={key} aria-current={mode===key ? 'page' : undefined} onClick={() => {switchMode(key); fail('');}}>
+          {ticketActions[key]}
+        </button>)}
     </div>
     <form className="stack" onSubmit={event => {event.preventDefault(); prepare();}}>
-      {mode==='resolved' && <Select name="Resolution" value={reason} choices={resolutionOptions}
-        set={value => setReason(value as typeof reason)}/>}
-      <label>{inputLabel[mode]}
-        {mode==='link' ? <input type="text" required autoComplete="off" value={draft.link}
-          onChange={e => saveDraft({...draft,link:e.target.value})}/> :
-          <textarea maxLength={4000} required value={draft[mode]} autoComplete="off" spellCheck={false}
-            onChange={e => saveDraft({...draft,[mode]:e.target.value})}/>}
-      </label>
-      {mode==='waiting' && <div className="filters">
-        <Select name="Waiting for" choices={{requester:'Requester',founder:'Founder'}} value={party}
-          set={value => setParty(value as typeof party)}/>
-        <label>Follow up (UTC)<input required type="datetime-local" value={deadline} onChange={e => setDeadline(e.target.value)}/></label>
-      </div>}
-      {mode==='resolved' && <label className="s-check">
-        <input type="checkbox" checked={verified} onChange={event => verify(event.target.checked)}/>
-        I verified the outcome of any intervention. Resolution keeps existing restrictions in place.
-      </label>}
-      <small>{mode==='note' || mode==='waiting' ? 'Private to the founder. Keep credentials out of this note.'
-        : mode==='link' ? 'Enter the internal ticket ID. Linked requesters keep separate threads.'
-        : isGuest ? 'No automatic email will be sent.' : 'Use a safe summary. The requester can read it in their signed-in thread.'}</small>
-      <div><button disabled={!valid} type="submit" className="primary">
-        {mode==='reply' ? 'Preview reply' : mode==='resolved' ? 'Review resolution' : mode==='link' ? 'Review link' : actions[mode]}
-      </button></div>
+      <div className={messaging ? 's-compose-box' : undefined} role="group" aria-label="Ticket composer">
+        <div className="row s-compose-modes" role="group" aria-label="Message type">
+          <button type="button" aria-pressed={mode==='note'} onClick={() => {switchMode('note'); fail('');}}>
+            <LockKeyhole size={14} aria-hidden/>Private note
+          </button>
+          {!isGuest && !closed && <button type="button" aria-pressed={mode==='reply'}
+            onClick={() => {switchMode('reply'); fail('');}}>Reply</button>}
+        </div>
+        {messaging && <>
+          <label className="s-compose-writing">{inputLabel[mode]}
+            <textarea maxLength={4000} required value={draft[mode]} autoComplete="off" spellCheck={false}
+              aria-describedby={composeHelpId} onChange={e => saveDraft({...draft,[mode]:e.target.value})}/>
+          </label>
+          <div className="between s-compose-footer">
+            <small id={composeHelpId}>{mode==='note' ? privateHelp
+              : 'Use a safe summary. The requester can read it in their signed-in thread.'}</small>
+            {submitButton}
+          </div>
+        </>}
+      </div>
+      {!messaging && <>
+        {mode==='resolved' && <Select name="Resolution" value={reason} choices={resolutionOptions}
+          set={value => setReason(value as typeof reason)}/>}
+        <label>{inputLabel[mode]}
+          {mode==='link' ? <input type="text" required autoComplete="off" value={draft.link}
+            onChange={e => saveDraft({...draft,link:e.target.value})}/> :
+            <textarea maxLength={4000} required value={draft[mode]} autoComplete="off" spellCheck={false}
+              onChange={e => saveDraft({...draft,[mode]:e.target.value})}/>}
+        </label>
+        {mode==='waiting' && <div className="filters">
+          <Select name="Waiting for" choices={{requester:'Requester',founder:'Founder'}} value={party}
+            set={value => setParty(value as typeof party)}/>
+          <label>Follow up (UTC)<input required type="datetime-local" value={deadline} onChange={e => setDeadline(e.target.value)}/></label>
+        </div>}
+        {mode==='resolved' && <label className="s-check">
+          <input type="checkbox" checked={verified} onChange={event => verify(event.target.checked)}/>
+          I verified the outcome of any intervention. Resolution keeps existing restrictions in place.
+        </label>}
+        <small>{mode==='waiting' ? privateHelp
+          : mode==='link' ? 'Enter the internal ticket ID. Linked requesters keep separate threads.'
+          : isGuest ? 'No automatic email will be sent.' : 'Use a safe summary. The requester can read it in their signed-in thread.'}</small>
+        <div>{submitButton}</div>
+      </>}
     </form>
     {error && <p className="callout" role="alert">{error}</p>}
     {preview && <Modal title={actions[preview.operation]} close={() => show(undefined)}>

@@ -6,6 +6,16 @@
 .s-inbox .s-urgent { color: var(--red); }
 .s-inbox .s-actions { border-top: 1px solid var(--line); padding-top: 14px; }
 .s-inbox textarea { resize: vertical; width: 100%; min-height: 118px; }
+.s-inbox .s-compose-box { min-width: 0; border: 1px solid #cbd5e3; border-radius: 12px; }
+.s-inbox .s-compose-box .s-compose-modes, .s-inbox .s-compose-footer { padding: 8px 12px; }
+.s-inbox .s-compose-modes { gap: 6px; }
+.s-inbox .s-compose-modes button { border-color: transparent; }
+.s-inbox .s-compose-modes [aria-pressed="true"] { background: var(--tint); color: var(--accent); border-color: #b7c9f1; }
+.s-inbox .s-compose-writing { padding: 6px 12px 8px; }
+.s-inbox .s-compose-writing textarea { border-color: transparent; padding: 9px 0; }
+.s-inbox .s-compose-footer { border-top: 1px solid var(--line); }
+.s-inbox .s-compose-footer small { flex: 1 1 15rem; }
+.s-inbox .s-compose-footer button { margin-inline-start: auto; }
 .s-inbox .s-side { min-width: 0; }
 .s-inbox .s-check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .s-inbox .s-check input { min-width: 18px; min-height: 18px; }

@@ -268,6 +268,8 @@ The requester read starts as a test-only read through the existing requester log
 
 #### E2 · Move Inbox to chat and inline tickets
 
+The per-ticket founder composer groups the text field, audience and action. Private notes save directly. Public replies still require preview and confirmation. The phone-width browser flow confirms both actions and unchanged requester visibility. The continuous chat composer and independent chat lifecycle remain pending.
+
 **Files** `UI/support/Inbox.tsx` · `UI/support/Thread.tsx` · `API/inbox.ts` · `SH/inbox.ts` · `+UI/support/Composer.tsx`
 
 - [ ] In `UI/support/Inbox.test.tsx`, add “Close chat without closing either ticket”. Assert `expect(ticketStates).toEqual(['in_review','waiting'])`.
@@ -509,7 +511,9 @@ The December 16 product changes authorize a gated founder content-operations wor
 
 ### Implementation evidence · 16 December
 
-- 0102 passed ten support database and built-browser checks, ten requester HTTP tests, 245 dashboard unit tests and 498 server regression checks. Backward history uses private durable positions and an encrypted continuation bound to the current verified session and retained conversation. Tests covered 25-message pages, the 20-ticket limit, redacted and erased correspondence, production route exclusion, malformed internal positions, and malformed, expired and foreign tokens. Coverage describes the newest 26 source messages checked, while older pages may contain gaps. Independent PostgreSQL 15.19 replay and restore preserved all 101 historical rows and exact page results.
+- The per-ticket composer passed all 247 dashboard unit checks and the support and combined browser rehearsals. The phone-width flow verified both note and reply controls inside the composer, preserved the public reply confirmation, and showed no horizontal overflow. The combined rehearsal still leaves all 12 founder outcomes pending.
+
+- 0102 passed all 11 available-flow browser UAT scenarios, separate from the 12 pending founder outcomes. It also passed ten focused support database and built-browser checks, ten requester HTTP tests, 245 dashboard unit tests and 498 server regression checks. Backward history uses private durable positions and an encrypted continuation bound to the current verified session and retained conversation. Tests covered 25-message pages, the 20-ticket limit, redacted and erased correspondence, production route exclusion, malformed internal positions, and malformed, expired and foreign tokens. Coverage describes the newest 26 source messages checked, while older pages may contain gaps. Independent PostgreSQL 15.19 replay and restore preserved all 101 historical rows and exact page results.
 
 - 0101 passed nine support DB tests and 497 server regression checks. Test requester messages and public founder replies assign one durable position. Replay, internal notes, guest intake and the production environment path do not add positions in the fixture. An ordering failure rolls back the message, and contact erasure removes its positions. Independent PostgreSQL 15.19 replay and restore retained all 100 historical migrations, existing routine grants and existing position sequence state.
 

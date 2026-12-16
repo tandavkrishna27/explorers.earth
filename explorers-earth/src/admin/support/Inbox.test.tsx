@@ -18,10 +18,10 @@ const queue = {items:[item],next:null,asOf:at,coverage:'complete',needsReviewCou
 const thread = {...item,related:[],messages:[{kind:'requester',body:'Please check',at}]};
 const calls:Record<string,string>[] = [];
 
-function mount(path:string, onUpdate:() => unknown = () => ({ok:true}), enabled=true) {
+function mount(path:string, onUpdate:() => unknown = () => ({ok:true}), enabled=true, snapshot=thread) {
   vi.mocked(adminFetch).mockImplementation(async (route,init) => {
     if (route === '/inbox') return queue;
-    if (route === '/inbox/'+id) return thread;
+    if (route === '/inbox/'+id) return snapshot;
     if (route === '/inbox/'+id+'/update') {
       calls.push(JSON.parse(String(init?.body)));
       return onUpdate();
@@ -50,21 +50,50 @@ it('shows one investigation and restores its queue after opening the requester t
   fireEvent.click(screen.getByRole('link',{name:/Back to results/}));
   expect(await screen.findByRole('link',{name:/A missing book/})).toHaveFocus();
 });
-it('keeps private notes out of replies and previews the actual requester text before sending', async () => {
+it('keeps message controls in one composer and previews the requester text before sending', async () => {
   mount('/inbox/'+id);
-  const note = await screen.findByRole('textbox',{name:/Private note/});
+  const composer = within(await screen.findByRole('group',{name:'Ticket composer'}));
+  const note = composer.getByRole('textbox',{name:'Private note'});
+  expect(note).toHaveAccessibleDescription('Private to the founder. Keep credentials out of this note.');
+  expect(composer.getByRole('button',{name:'Private note',pressed:true})).toBeVisible();
+  expect(composer.getByRole('button',{name:'Save note'})).toBeDisabled();
+  expect(composer.queryByRole('button',{name:'Resolve'})).toBeNull();
   fireEvent.change(note,{target:{value:'confidential context'}});
-  fireEvent.click(screen.getByRole('button',{name:'Reply'}));
-  const text = screen.getByRole('textbox',{name:/Reply to requester/});
+  fireEvent.click(composer.getByRole('button',{name:'Reply'}));
+  const text = composer.getByRole('textbox',{name:'Reply to requester'});
+  expect(composer.getByRole('button',{name:'Reply',pressed:true})).toBeVisible();
+  expect(text).toHaveAccessibleDescription(/the requester can read it/i);
   expect(text).toHaveValue('');
   fireEvent.change(text,{target:{value:'Found it'}});
-  fireEvent.click(screen.getByRole('button',{name:'Preview reply'}));
+  fireEvent.click(composer.getByRole('button',{name:'Preview reply'}));
   expect(calls).toHaveLength(0);
+  const confirm = within(screen.getByRole('dialog',{name:'Send reply'}));
+  expect(confirm.getByText('Found it')).toBeVisible();
+  expect(confirm.queryByText('confidential context')).toBeNull();
+  fireEvent.click(confirm.getByRole('button',{name:'Cancel'}));
+  fireEvent.click(composer.getByRole('button',{name:'Private note'}));
+  expect(composer.getByRole('textbox',{name:'Private note'})).toHaveValue('confidential context');
+  fireEvent.click(composer.getByRole('button',{name:'Reply'}));
+  expect(composer.getByRole('textbox',{name:'Reply to requester'})).toHaveValue('Found it');
+  expect(calls).toHaveLength(0);
+  fireEvent.click(composer.getByRole('button',{name:'Preview reply'}));
   fireEvent.click(screen.getByRole('button',{name:'Send reply'}));
   await waitFor(() => expect(calls).toHaveLength(1));
   expect(calls[0]).toMatchObject({version:'4',operation:'reply',body:'Found it'});
   expect(JSON.stringify(calls[0])).not.toContain('confidential');
 });
+
+it.each([{userId:null},{status:'resolved'}])('keeps the private note composer for guests or resolved tickets', async patch => {
+  mount('/inbox/'+id,undefined,true,{...thread,...patch});
+  const composer = within(await screen.findByRole('group',{name:'Ticket composer'}));
+  expect(composer.queryByRole('button',{name:'Reply'})).toBeNull();
+  fireEvent.change(composer.getByRole('textbox',{name:'Private note'}),{target:{value:'Founder only'}});
+  fireEvent.click(composer.getByRole('button',{name:'Save note'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  await waitFor(() => expect(calls).toHaveLength(1));
+  expect(calls[0]).toMatchObject({version:'4',operation:'note',body:'Founder only'});
+});
+
 it('keeps one mutation key across uncertain retries and stops on conflicting versions',async () => {
   mount('/inbox/'+id,() => { throw new AdminError(calls.length===1?503:409); });
   fireEvent.change(await screen.findByRole('textbox',{name:/Private note/}),{target:{value:'Check owner'}});
