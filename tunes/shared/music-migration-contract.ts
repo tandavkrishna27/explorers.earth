@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0100_super_admin_requester_ordering_foundation" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0101_super_admin_live_requester_positions" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -99,6 +99,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0097_super_admin_support_timeline_preview",
   "0098_super_admin_games_rating_actions",
   "0099_super_admin_requester_conversation_preview",
+  "0100_super_admin_requester_ordering_foundation",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -203,6 +204,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0097_super_admin_support_timeline_preview",
   "0098_super_admin_games_rating_actions",
   "0099_super_admin_requester_conversation_preview",
+  "0100_super_admin_requester_ordering_foundation",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

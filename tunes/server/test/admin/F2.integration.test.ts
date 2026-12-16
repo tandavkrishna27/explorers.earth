@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0100_super_admin_requester_ordering_foundation";
+const head = "0101_super_admin_live_requester_positions";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -99,9 +99,12 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool, options(gamesRating))).appliedIds).toEqual(["0098_super_admin_games_rating_actions"]);
     const requesterPreview = migrations.filter(m => m.id < "0100");
     expect((await migrateMusicDatabase(pool, options(requesterPreview))).appliedIds).toEqual(["0099_super_admin_requester_conversation_preview"]);
-    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0100' ORDER BY id";
+    const requesterOrdering = migrations.filter(m => m.id < "0101");
+    expect((await migrateMusicDatabase(pool, options(requesterOrdering))).appliedIds).toEqual(["0100_super_admin_requester_ordering_foundation"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0101' ORDER BY id";
     const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(requesterOrdering))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(requesterPreview))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(gamesRating))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(supportTimeline))).rejects.toThrow(/future migration/);
@@ -149,6 +152,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
         "ALTER FUNCTION ops.support_conversation_preview(uuid,bigint,uuid,bigint,bytea,text,uuid,uuid) SECURITY INVOKER",
         "ALTER FUNCTION ops.backfill_support_conversation_messages(uuid,integer) SECURITY DEFINER",
         "ALTER FUNCTION ops.report_retained_activation(date,date,timestamptz) SECURITY DEFINER",
+        "ALTER FUNCTION ops.allocate_live_support_requester_position(uuid,uuid) SECURITY DEFINER",
         "ALTER FUNCTION ops.save_seed_draft(uuid,jsonb) SECURITY DEFINER",
         "DROP INDEX ops.seed_identity_handle",
         "ALTER TABLE ops.seed_content DISABLE TRIGGER ALL",

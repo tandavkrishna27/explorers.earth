@@ -50,6 +50,7 @@ const versions = new Map([
   ["0098_super_admin_games_rating_actions", [liveSupportAssociations, "32c3b25437f52b6238aab43f8079ade4a7ef60ea9c1390ecf66b0e754aa9f7ef"]],
   ["0099_super_admin_requester_conversation_preview", [liveSupportAssociations, "9bc769d23a5295d01c6b036c1a9032dc63aa4ba021a5ea4358430ea658c0f972"]],
   ["0100_super_admin_requester_ordering_foundation", [requesterOrdering, "e8247f45409720f729d75ed2211fa440fdba323644545d543fcc2a15767395d1"]],
+  ["0101_super_admin_live_requester_positions", [requesterOrdering, "355cd195949147ca52133062c7b17c12369cc2aa7d6e688a0dcf5365cdf173d9"]],
 ]);
 
 export function adminTables(marker) {

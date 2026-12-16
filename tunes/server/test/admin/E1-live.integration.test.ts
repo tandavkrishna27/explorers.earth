@@ -324,7 +324,9 @@ describe("E1b live support conversation references", () => {
 
   it("orders committed requester references per conversation without changing normal support writes", async()=>{
     const {db,command,guest:runtime,ctx}=state();
-    await withRequester(db,async(support,requester)=>{
+    await withRequester(db,async(_support,requester)=>{
+      const support=createSupport({pool:requester,keys:{...keys,environment:"production"},
+        origin:"https://test.invalid",bindingKey:"bb".repeat(32),inbox:true,intake:true});
       const email="ordered-owner@example.invalid";
       const owner=await signIn(db,"ordered-owner",email);
       const unrelated=await signIn(db,"other-ordered-owner","other-ordered-owner@example.invalid");
@@ -350,9 +352,9 @@ describe("E1b live support conversation references", () => {
         expect(await slice(first.id,writer,null,1)).toMatchObject({outcome:"positioned",scanned:1,positioned:1});
         expect(await slice(second.id)).toEqual({outcome:"busy",scanned:0,positioned:0,scan_through:null});
         expect(await slice(other.id)).toMatchObject({outcome:"positioned",positioned:1});
-        await desk.update(ctx(),second.id,{version:"1",operation:"reply",body:"Public reply",key:randomUUID()});
-        const thread=await support.readThread(owner,second.intent,second.reference);
-        expect(thread.unread).toBe(true);
+        const thread=await support.appendReply(owner,second.intent,second.reference,{
+          version:1,requestKey:randomUUID(),body:"Legacy requester follow-up",
+        });
         await support.acknowledge(owner,second.intent,second.reference,thread.acknowledgement);
         expect((await support.readThread(owner,second.intent,second.reference)).unread).toBe(false);
         expect((await positions()).map(row=>row.ticket_id)).toEqual([other.id]);
@@ -396,4 +398,54 @@ describe("E1b live support conversation references", () => {
       expect(remaining).toEqual(expect.arrayContaining([second.id,third.id,other.id]));
     });
   });
+
+  it("allocates once for new test requester and founder correspondence and rolls back a failed position",async()=>{
+    const {db,command,ctx}=state();
+    await withRequester(db,async(support,requester)=>{
+      const email="fixture-live-position@example.invalid";
+      const user=await signIn(db,"fixture-live-position",email);
+      const opened=await openTicket(db,support,user,"Live ordered conversation");
+      const positions=async()=>(await db.query<{sender:string;position:string;message_id:string}>(
+        "SELECT m.sender,p.position::text,p.message_id FROM ops.support_requester_positions p "+
+        "JOIN ops.ticket_messages m ON m.id=p.message_id WHERE m.ticket_id=$1 ORDER BY p.position",[opened.id],
+      )).rows;
+      const first=await positions();
+      expect(first).toMatchObject([{sender:"requester"}]);
+      expect(await opened.replay()).toEqual(opened.receipt);
+      expect(await positions()).toEqual(first);
+      const desk=createInbox(command,keys);
+      await desk.update(ctx(),opened.id,{version:"1",operation:"note",body:"Internal discussion",key:randomUUID()});
+      expect(await positions()).toEqual(first);
+
+      const requesterReply={version:1,requestKey:randomUUID(),body:"A requester follow-up"};
+      await db.query("ALTER TABLE ops.support_requester_positions ADD CONSTRAINT fixture_reject_live_position CHECK (message_id IS NULL) NOT VALID");
+      try{
+        await expect(support.appendReply(user,opened.intent,opened.reference,requesterReply)).rejects.toMatchObject({code:"23514"});
+        expect(await positions()).toEqual(first);
+        expect((await support.readThread(user,opened.intent,opened.reference)).messages).toHaveLength(1);
+      } finally {
+        await db.query("ALTER TABLE ops.support_requester_positions DROP CONSTRAINT fixture_reject_live_position");
+      }
+      const reply=await support.appendReply(user,opened.intent,opened.reference,requesterReply);
+      expect(await support.appendReply(user,opened.intent,opened.reference,requesterReply)).toEqual(reply);
+      expect(await positions()).toMatchObject([{sender:"requester"},{sender:"requester"}]);
+
+      const {rows:[version]}=await db.query<{version:string}>("SELECT version::text FROM ops.tickets WHERE id=$1",[opened.id]);
+      const founderReply={version:version.version,operation:"reply",body:"A founder reply",key:randomUUID()};
+      const confirmed=await desk.update(ctx(),opened.id,founderReply);
+      expect(await desk.update(ctx(),opened.id,founderReply)).toEqual(confirmed);
+      const ordered=await positions();
+      expect(ordered).toMatchObject([{sender:"requester"},{sender:"requester"},{sender:"founder"}]);
+      expect(ordered.every((row,index)=>index===0||BigInt(row.position)>BigInt(ordered[index-1].position))).toBe(true);
+      const guest=await openTicket(db,support,{guest:randomBytes(32).toString("base64url")},"Guest excluded",{email});
+      const production=createSupport({pool:requester,keys:{...keys,environment:"production"},origin:"https://test.invalid",
+        bindingKey:"bb".repeat(32),inbox:true,intake:true});
+      const legacy=await openTicket(db,production,user,"Production-branch fixture");
+      expect((await db.query("SELECT 1 FROM ops.support_requester_positions p JOIN ops.ticket_messages m ON m.id=p.message_id "+
+        "WHERE m.ticket_id=ANY($1::uuid[])",[[guest.id,legacy.id]])).rowCount).toBe(0);
+      await db.query("DELETE FROM ops.ticket_contacts WHERE ticket_id=$1",[opened.id]);
+      expect(await positions()).toEqual([]);
+    });
+  });
+
 });

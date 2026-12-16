@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0100_super_admin_requester_ordering_foundation",
+    "expectedId": "0101_super_admin_live_requester_positions",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -103,7 +103,8 @@
       "0097_super_admin_support_timeline_preview.sql",
       "0098_super_admin_games_rating_actions.sql",
       "0099_super_admin_requester_conversation_preview.sql",
-      "0100_super_admin_requester_ordering_foundation.sql"
+      "0100_super_admin_requester_ordering_foundation.sql",
+      "0101_super_admin_live_requester_positions.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
