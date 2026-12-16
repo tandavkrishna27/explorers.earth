@@ -118,6 +118,10 @@ it("maps one public Place at zero latitude and hides it after source revocation"
   await sql.query("UPDATE resource_access SET audience='public',published_at=now() WHERE target_id IN "+
     "(SELECT id FROM content_targets WHERE collection_id=$1 OR recommendation_id=$2 OR entity_id=$3)",[list.id,recommendation.id,place.id]);
   const query=exploreQuery.parse({categories:["places"],query:"cafe"});
+  const local=await readExploreItems(db.runtime,{...query,bounds:[110,-3,120,3]});
+  expect(local.list).toMatchObject({scope:"map-area",total:1,items:[{title:"Zero Latitude Cafe"}]});
+  const distant=await readExploreItems(db.runtime,{...query,bounds:[-10,-3,10,3]});
+  expect(distant.list).toMatchObject({scope:"map-area",total:0});
   const map=()=>readExplorePlaceGroups(db.runtime,query,[110,-5,120,5],9);
   expect((await map()).groups).toMatchObject([{latitude:0,longitude:115,targetIds:[mapping.id]}]);
   await sql.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[list.id]);

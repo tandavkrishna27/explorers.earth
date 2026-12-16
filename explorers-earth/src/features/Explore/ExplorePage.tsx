@@ -120,6 +120,7 @@ export default function ExplorePage(){
     setSheet("expanded");
   }
   const [mapQuery,setMapQuery]=useState({viewport:"-180,-85,180,85",zoom:2});
+  const [listViewport,setListViewport]=useState<string>();
   const [mapError,setMapError]=useState(false);
   const [mapTruncated,setMapTruncated]=useState(false);
   const [profileQuery,setProfileQuery]=useState("");
@@ -132,6 +133,8 @@ export default function ExplorePage(){
   const [moreError,setMoreError]=useState("");
   const pageParams=new URLSearchParams({mode:state.mode,query:state.search,categories:state.categories.join(","),sort});
   if(state.author)pageParams.set("author",state.author);
+  const areaSupported=state.categories.length===0||state.categories.includes("places");
+  if(listViewport&&areaSupported)pageParams.set("listViewport",listViewport);
   const searchKey=pageParams.toString();
   const latestSearch=useRef(searchKey);
   latestSearch.current=searchKey;
@@ -220,6 +223,7 @@ export default function ExplorePage(){
 
   const filter=(category:ExploreCategory)=>{
     const categories=state.categories.includes(category)?state.categories.filter(item=>item!==category):[...state.categories,category];
+    if(categories.length&&!categories.includes("places"))setListViewport(undefined);
     dispatch({type:"setCategories",categories});
   };
   return <main className={"relative min-h-dvh bg-dashboard p-3 sm:p-4"+(state.layout==="map"?" pb-[50dvh] lg:pb-4":"")}>
@@ -267,8 +271,13 @@ export default function ExplorePage(){
         onClick={()=>dispatch({type:"setLayout",layout:"map"})}>Map view</button>
     </div>
     </section>
-    {state.layout==="map"&&<section aria-label="Recommendation map" className="min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
+    {state.layout==="map"&&<section aria-label="Recommendation map" className="relative min-w-0 lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start">
       <GoogleMapsProvider><ExplorePlaceMap groups={groups} camera={camera.current} onCamera={mapSettled} onSelect={setSelectedGroup}/></GoogleMapsProvider>
+      {areaSupported&&!mapError&&<button type="button"
+        className="absolute left-3 top-3 rounded-full border bg-dashboard px-4 py-2 shadow-sm"
+        disabled={listViewport===mapQuery.viewport} onClick={()=>setListViewport(mapQuery.viewport)}>
+        {listViewport===mapQuery.viewport?"Searching this area":"Search this area"}
+      </button>}
       {mapError&&<p role="alert">Couldn’t load map markers. <button className="underline" type="button"
         onClick={()=>setRetry(value=>value+1)}>Try again</button></p>}
       {mapTruncated&&<p role="status">Zoom in to see more mapped recommendations.</p>}
@@ -333,6 +342,10 @@ export default function ExplorePage(){
     {status==="loading"&&<p className="mt-4" role="status">{t("explore.loading","Loading recommendations…")}</p>}
     {status==="error"&&<p className="mt-4" role="alert">{t("explore.error","Couldn’t load recommendations.")}{" "}
       <button type="button" className="underline" onClick={()=>setRetry(value=>value+1)}>{t("explore.retry","Try again")}</button></p>}
+    {listViewport&&areaSupported&&<p className="my-2 text-sm">
+      Showing places in the selected area.{" "}
+      <button type="button" className="underline" onClick={()=>setListViewport(undefined)}>Search worldwide</button>
+    </p>}
     {status==="ready"&&!total&&<p className="mt-4">{t("explore.noResults","No recommendations match these filters.")}</p>}
     <ul className="mt-5 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
       {items.map(item=>{

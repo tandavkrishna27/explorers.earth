@@ -14,6 +14,7 @@ const listQuery=z.strictObject({
   sort:z.enum(["relevant","most-recommended","recent"]).optional(),
   cursor:z.string().min(1).max(512).regex(/^[a-zA-Z0-9_-]+$/).optional(),
   viewport:z.string().max(150).optional(),
+  listViewport:z.string().max(150).optional(),
   zoom:z.coerce.number().min(0).max(24).optional()
 });
 
@@ -53,9 +54,11 @@ export function setupExplore(app:Express,pool:Pool,enabled:boolean){
     }
     try{
       if(!await isAvailable(pool))return void res.sendStatus(404);
-      const {viewport,zoom,...filters}=raw.data;
-      const bounds=viewport===undefined?undefined:exploreBounds.parse(viewport.split(",").map(value=>value.trim()?Number(value):NaN));
-      const query=exploreQuery.parse({...filters,categories:[...new Set(categories.data)]});
+      const {viewport,listViewport,zoom,...filters}=raw.data;
+      const toBounds=(value:string|undefined)=>value===undefined?undefined:
+        exploreBounds.parse(value.split(",").map(part=>part.trim()?Number(part):NaN));
+      const bounds=toBounds(viewport);
+      const query=exploreQuery.parse({...filters,...(listViewport&&{bounds:toBounds(listViewport)}),categories:[...new Set(categories.data)]});
       const list=await readExploreItems(pool,query);
       const map=bounds?await readExplorePlaceGroups(pool,query,bounds,zoom??2):undefined;
       res.json({...list,...(map?{map}:{})});

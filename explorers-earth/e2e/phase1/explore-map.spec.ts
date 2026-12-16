@@ -53,6 +53,11 @@ test("[X01] open the gated worldwide Explore list",async({session})=>{
   const results=await page.getByRole("region",{name:"Explore results"}).boundingBox();
   const map=await page.getByRole("region",{name:"Recommendation map"}).boundingBox();
   expect(results!.x+results!.width).toBeLessThan(map!.x);
+  await page.getByRole("button",{name:"Search this area",exact:true}).click();
+  await expect(page.getByText("Showing places in the selected area.",{exact:false})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Explore reading fixture",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Search worldwide"}).click();
+  await expect(page.getByRole("button",{name:"Explore reading fixture",exact:true})).toBeVisible();
   const person=page.getByRole("searchbox",{name:"Recommended by"});
   await person.fill("Maya Explorer");
   await page.getByRole("button",{name:/Maya Explorer · @/}).click();

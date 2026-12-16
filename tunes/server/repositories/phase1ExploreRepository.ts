@@ -12,7 +12,7 @@ export class ExploreCursorChanged extends Error {}
 
 function listCursor(query:Query){
   const scope=createHash("sha256").update(JSON.stringify([
-    query.mode,[...query.categories].sort(),query.author??null,query.query,query.sort,query.limit,
+    query.mode,[...query.categories].sort(),query.author??null,query.query,query.sort,query.limit,query.bounds??null,
   ])).digest("hex");
   if(!query.cursor)return {scope,offset:0};
   let fields:unknown;
@@ -77,7 +77,7 @@ const exploreFacts=[
 ].join(" ");
 
 export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
-  if(query.area||query.bounds||query.sort==="nearest"||query.sort==="upcoming")
+  if(query.area||query.sort==="nearest"||query.sort==="upcoming")
     throw new RangeError("Explore query is outside the list qualification scope");
   const cursor=listCursor(query);
   const client=await pool.connect();
@@ -91,25 +91,29 @@ export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
     const byList=query.mode==="lists";
     const target=byList?"list_target":"target_id";
     const title=byList?"list_title":"title";
+    const bounds=query.bounds;
+    const geo=bounds?" AND category='places' AND EXISTS(SELECT FROM public.place_entity_details pt "+
+      "WHERE pt.entity_id=paths.entity_id AND pt.latitude BETWEEN $8 AND $10 "+
+      "AND CASE WHEN $7::numeric<=$9::numeric THEN pt.longitude BETWEEN $7 AND $9 ELSE pt.longitude>=$7 OR pt.longitude<=$9 END)":"";
     const {rows:[result]}=await client.query([
       "WITH paths AS MATERIALIZED ("+checkedPaths+"),",
       "matches AS MATERIALIZED (SELECT "+target+" id,category,min("+title+") title,",
       "(min(entity_id::text))::uuid metadata_entity,count(DISTINCT account_id)::int author_count,max(published_at) latest,",
       "bool_or(lower("+title+")=lower($3)) exact FROM paths",
-      "WHERE ("+target+" IS NOT NULL) AND ($3='' OR strpos(lower("+title+"),lower($3))>0) GROUP BY "+target+",category),",
+      "WHERE ("+target+" IS NOT NULL) AND ($3='' OR strpos(lower("+title+"),lower($3))>0)"+geo+" GROUP BY "+target+",category),",
       "bounded AS (SELECT * FROM matches ORDER BY "+order+" LIMIT $4 OFFSET $6)",
       "SELECT count(*)::int AS total, md5(coalesce(string_agg(jsonb_build_array(id,category,title,author_count,latest,exact)::text,'|' ORDER BY "+order+"),'')) snapshot,",
       "(SELECT coalesce(jsonb_agg(jsonb_build_object(",
       "'targetId',b.id,'kind',$5::text,'category',b.category,'title',b.title,'authorCount',b.author_count,'facts',"+exploreFacts,
       ") ORDER BY "+order+"),'[]') FROM bounded b "+exploreFactsSql(byList?"NULL::uuid":"b.metadata_entity","b.category")+") items FROM matches",
-    ].join(" "),[query.categories,query.author??null,query.query,query.limit,byList?"collection":"entity",cursor.offset]);
+    ].join(" "),[query.categories,query.author??null,query.query,query.limit,byList?"collection":"entity",cursor.offset,...(bounds??[])]);
     if(cursor.snapshot!==undefined&&cursor.snapshot!==result.snapshot)throw new ExploreCursorChanged();
     await client.query("COMMIT");
     const nextOffset=cursor.offset+result.items.length;
     const nextCursor=nextOffset<result.total
       ?Buffer.from(JSON.stringify([cursor.scope,nextOffset,result.snapshot])).toString("base64url")
       :null;
-    return {version:"explore/v1",mode:query.mode,list:{scope:"worldwide",total:result.total,unmapped:result.total,items:result.items,nextCursor}};
+    return {version:"explore/v1",mode:query.mode,list:{scope:bounds?"map-area":"worldwide",total:result.total,unmapped:bounds?0:result.total,items:result.items,nextCursor}};
   }catch(error){
     await client.query("ROLLBACK");
     throw error;
