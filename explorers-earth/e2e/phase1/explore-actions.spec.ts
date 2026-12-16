@@ -1,4 +1,5 @@
-import {base,test,expect} from "./fixtures";
+import {base,test,expect,origin} from "./fixtures";
+import {signIn} from "./google";
 
 test("[X18] expand public opinions without duplicating authors or changing Saved",async({session})=>{
   const owner=await session("owner");
@@ -91,4 +92,89 @@ test("[X25] widen an empty profile search only after the visitor asks",async({se
   await expect(page.getByRole("searchbox",{name:"Search recommendations"})).toHaveValue("Café");
   await expect(page.getByRole("button",{name:"places",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByRole("button",{name:"Search worldwide"})).toBeVisible();
+});
+
+test("[X20] preview a recommender and return from their public list",async({session,accounts})=>{
+  const guest=await session("guest");
+  const page=await guest.newPage();
+  await page.goto("/explore");
+  await page.getByRole("button",{name:"books",exact:true}).click();
+  const result=page.getByRole("button",{name:"Explore reading fixture",exact:true});
+  await expect(result).toBeVisible();
+  await page.getByRole("searchbox",{name:"Recommended by"}).fill("Maya Explorer");
+  await page.getByRole("button",{name:"Preview Maya Explorer",exact:true}).click();
+  const preview=page.getByRole("region",{name:"Public profile preview"});
+  await expect(preview.getByRole("link",{name:"Open public profile"})).toHaveAttribute("href","/"+accounts.owner.handle);
+  await expect(page.getByRole("button",{name:"Clear Maya Explorer"})).toHaveCount(0);
+  await expect(result).toBeVisible();
+  await preview.getByRole("button",{name:"Show their recommendations"}).click();
+  await expect(page.getByRole("button",{name:"Clear Maya Explorer"})).toBeVisible();
+  await result.click();
+  await expect(page.getByText("Maya’s reading note")).toBeVisible();
+  await page.getByRole("link",{name:"Explore reading list",exact:true}).click();
+  await expect(page).toHaveURL(new RegExp("/"+accounts.owner.handle+"/books/explore-reading-list$"));
+  await page.goBack();
+  await expect(page.getByRole("button",{name:"books",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("button",{name:"Clear Maya Explorer"})).toBeVisible();
+  await expect(page.getByText("Maya’s reading note")).toBeVisible();
+  await page.getByRole("link",{name:"Maya Explorer",exact:true}).click();
+  await expect(page).toHaveURL(new RegExp("/"+accounts.owner.handle+"$"));
+  await page.goBack();
+  await expect(page.getByText("Maya’s reading note")).toBeVisible();
+  await page.getByRole("button",{name:"Also recommended by 1 other"}).click();
+  await page.getByRole("button",{name:"Show recommendations by Alex Explorer"}).click();
+  await expect(page.getByRole("button",{name:"Clear Alex Explorer"})).toBeVisible();
+  await result.click();
+  await expect(page.getByText("Alex’s reading note")).toBeVisible();
+  await expect(page.getByText("Maya’s reading note")).toBeHidden();
+});
+
+test("[X27] revalidate a previously public recommendation after its profile is hidden",async({session,accounts})=>{
+  const owner=await session("owner");
+  const guest=await session("guest");
+  const page=await guest.newPage();
+  await page.goto("/explore");
+  const card=page.getByRole("button",{name:"Explore reading fixture",exact:true});
+  await page.getByRole("searchbox",{name:"Recommended by"}).fill("Maya Explorer");
+  await page.getByRole("button",{name:/Maya Explorer · @/}).click();
+  const fetchDetail=page.waitForResponse(response=>new URL(response.url()).pathname.startsWith(base+"/public/explore/targets/"));
+  await card.click();
+  const detailUrl=new URL((await fetchDetail).url());
+  await expect(page.getByText("Maya’s reading note")).toBeVisible();
+  const me=await owner.request.get(base+"/me");
+  const {account}=await me.json();
+  const denied=await owner.request.patch(base+"/account",{headers:{Origin:origin,"X-Expected-Profile":accounts.owner.accountId},
+    data:{expectedRevision:account.revision,publicProfile:false}});
+  expect(denied.ok()).toBe(true);
+  expect((await guest.request.get(detailUrl.pathname+detailUrl.search)).status()).toBe(404);
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("This recommendation is unavailable.");
+  await expect(page.getByText("Maya’s reading note")).toHaveCount(0);
+  await page.getByRole("button",{name:"Back to results"}).click();
+  await expect(card).toHaveCount(0);
+  await page.getByRole("button",{name:"Clear Maya Explorer"}).click();
+  await card.click();
+  await expect(page.getByText("Alex’s reading note")).toBeVisible();
+  await expect(page.getByText("Maya’s reading note")).toHaveCount(0);
+  await expect(page.getByText("1 recommender",{exact:true})).toBeVisible();
+});
+
+test("[X22] resume an Explore save after Google sign-in and require confirmation",async({session,accounts})=>{
+  const guest=await session("guest");
+  const page=await guest.newPage();
+  await page.goto("/explore");
+  const item=page.getByRole("button",{name:"Explore reading fixture",exact:true});
+  await item.click();
+  const save=page.getByRole("button",{name:"Save item",exact:true});
+  await signIn(page,save,accounts.callbackCode,origin+"/explore");
+  await expect(page.getByRole("heading",{name:"Explore reading fixture",exact:true})).toBeVisible();
+  const saved=async()=> {
+    const result=await page.request.get(base+"/viewer/saved");
+    expect(result.ok()).toBe(true);
+    return (await result.json()).items;
+  };
+  expect(await saved()).toEqual([]);
+  await page.getByRole("button",{name:"Confirm save",exact:true}).click();
+  await expect(page.getByRole("link",{name:"View saved"})).toBeVisible();
+  expect(await saved()).toEqual([expect.objectContaining({title:"Explore reading fixture"})]);
 });

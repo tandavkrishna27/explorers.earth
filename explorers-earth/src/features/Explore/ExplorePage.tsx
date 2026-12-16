@@ -41,7 +41,7 @@ function ExplorePlaceMap({groups,camera,onCamera,onSelect}:{groups:MapGroup[];ca
     </GoogleMap>}
   </div>;
 }
-function ExploreDetail({target,mode,author,confirmSave,onBack}:{target:string;mode:"items"|"lists";author:string|null;confirmSave:boolean;onBack:()=>void}){
+function ExploreDetail({target,mode,author,confirmSave,onBack,onProfile}:{target:string;mode:"items"|"lists";author:string|null;confirmSave:boolean;onBack:()=>void;onProfile:(profile:Profile)=>void}){
   const [detail,setDetail]=useState<Detail>();
   const [error,setError]=useState(false);
   const [expanded,setExpanded]=useState(!author);
@@ -83,7 +83,11 @@ function ExploreDetail({target,mode,author,confirmSave,onBack}:{target:string;mo
       </button>}
       <ul id="explore-opinions" className="grid gap-2">
         {(expanded||!authorIsPresent?detail.recommendations:detail.recommendations.filter(row=>row.id===author)).map(row=><li key={row.id} className="rounded-xl border p-3">
-          {row.handle?<Link className="font-semibold underline" to={"/"+encodeURIComponent(row.handle)}>{row.name}</Link>:<span>{row.name}</span>}
+          {row.handle?<div className="flex flex-wrap items-center justify-between gap-2">
+            <Link className="font-semibold underline" to={"/"+encodeURIComponent(row.handle)}>{row.name}</Link>
+            {row.id!==author&&<button type="button" className="min-h-11 underline"
+              onClick={()=>onProfile(row)}>Show recommendations by {row.name}</button>}
+          </div>:<span>{row.name}</span>}
           {row.note&&<div className="my-2 break-words" dangerouslySetInnerHTML={{__html:row.note}}/>}
           {row.listPath&&<Link className="block underline" to={row.listPath}>{row.listTitle}</Link>}
         </li>)}
@@ -93,13 +97,17 @@ function ExploreDetail({target,mode,author,confirmSave,onBack}:{target:string;mo
   </div>;
 }
 
+type ExploreHistory={state:typeof initialExplore;profile:Profile|null;target?:string;camera:Camera;
+  listViewport?:string;mapQuery:{viewport:string;zoom:number};sort:string};
+
 export default function ExplorePage(){
   const {t}=useTranslation();
   const location=useLocation();
   const navigate=useNavigate();
+  const history=useRef<ExploreHistory|undefined>(location.state?.explore);
   const pending=location.state?.save?pendingChoice(location.state.save):undefined;
   const restored=pending?.kind==="target"&&/^[a-f0-9-]{36}$/i.test(pending.id)?pending:undefined;
-  const [state,dispatch]=useReducer(reduceExplore,{...initialExplore,layout:"list",
+  const [state,dispatch]=useReducer(reduceExplore,history.current?.state??{...initialExplore,layout:"list",
     mode:new URLSearchParams(location.search).get("tab")==="lists"?"lists":"items"});
   const [confirmSave,setConfirmSave]=useState(false);
   useEffect(()=>{
@@ -112,9 +120,9 @@ export default function ExplorePage(){
   const [selectedGroup,setSelectedGroup]=useState<MapGroup>();
   const [previewIndex,setPreviewIndex]=useState(0);
   const markerOrigin=useRef<HTMLButtonElement|null>(null);
-  const camera=useRef(initialCamera);
+  const camera=useRef(history.current?.camera??initialCamera);
   const [sheet,setSheet]=useState<SheetHeight>("half");
-  const [detailTarget,setDetailTarget]=useState<string>();
+  const [detailTarget,setDetailTarget]=useState(history.current?.target);
   const detailTrigger=useRef<{target:string;button:HTMLButtonElement}|null>(null);
   const sheetDrag=useRef<number|null>(null);
   function openDetail(target:string,trigger:HTMLButtonElement){
@@ -123,8 +131,8 @@ export default function ExplorePage(){
     setDetailTarget(target);
     setSheet("expanded");
   }
-  const [mapQuery,setMapQuery]=useState({viewport:"-180,-85,180,85",zoom:2});
-  const [listViewport,setListViewport]=useState<string>();
+  const [mapQuery,setMapQuery]=useState(history.current?.mapQuery??{viewport:"-180,-85,180,85",zoom:2});
+  const [listViewport,setListViewport]=useState(history.current?.listViewport);
   const [mapRetry,setMapRetry]=useState(0);
   const [mapError,setMapError]=useState(false);
   const [mapTruncated,setMapTruncated]=useState(false);
@@ -132,9 +140,11 @@ export default function ExplorePage(){
   const [profiles,setProfiles]=useState<Profile[]>([]);
   const [profileResultTerm,setProfileResultTerm]=useState("");
   const [profileSearchError,setProfileSearchError]=useState(false);
-  const [selectedProfile,setSelectedProfile]=useState<Profile|null>(null);
+  const [selectedProfile,setSelectedProfile]=useState<Profile|null>(history.current?.profile??null);
+  const [previewProfile,setPreviewProfile]=useState<Profile>();
+  const profilePreviewButton=useRef<HTMLButtonElement|null>(null);
   const [total,setTotal]=useState(0);
-  const [sort,setSort]=useState("relevant");
+  const [sort,setSort]=useState(history.current?.sort??"relevant");
   const [nextCursor,setNextCursor]=useState<string|null>(null);
   const [loadingMore,setLoadingMore]=useState(false);
   const [moreError,setMoreError]=useState("");
@@ -237,6 +247,19 @@ export default function ExplorePage(){
     setMapQuery(current=>current.viewport===viewport&&current.zoom===zoom?current:{viewport,zoom});
   }
 
+  function showRecommendations(profile:Profile){
+    setSelectedProfile(profile);
+    setPreviewProfile(undefined);
+    setProfileQuery("");
+    dispatch({type:"setAuthor",author:profile.id});
+  }
+
+  useEffect(()=>{
+    const explore:ExploreHistory={state,profile:selectedProfile,target:detailTarget,camera:camera.current,listViewport,mapQuery,sort};
+    if(JSON.stringify(location.state?.explore)===JSON.stringify(explore))return;
+    navigate(location.pathname+location.search,{replace:true,state:{...location.state,explore},preventScrollReset:true});
+  },[state,selectedProfile,detailTarget,listViewport,mapQuery,sort,location.pathname,location.search,location.state,navigate]);
+
   const filter=(category:ExploreCategory)=>{
     const categories=state.categories.includes(category)?state.categories.filter(item=>item!==category):[...state.categories,category];
     if(categories.length&&!categories.includes("places"))setListViewport(undefined);
@@ -257,7 +280,7 @@ export default function ExplorePage(){
     <div className="mt-4 space-y-2">
       <label className="block">{t("explore.recommendedBy","Recommended by")}
         <input className="mt-1 block w-full min-w-0 rounded-lg border px-2 py-2" type="search" maxLength={80} value={profileQuery}
-          onChange={event=>setProfileQuery(event.target.value)}/>
+          onChange={event=>{setPreviewProfile(undefined);setProfileQuery(event.target.value);}}/>
       </label>
       {selectedProfile&&<button className="rounded-full border px-3 py-1" type="button" onClick={()=>{
         setSelectedProfile(null);dispatch({type:"clearAuthor"});
@@ -266,9 +289,23 @@ export default function ExplorePage(){
         <p role="status">{profileSearchError?"Profile search is unavailable.":"No public profiles match."}</p>}
       {!!profiles.length&&profileResultTerm===profileQuery.trim()&&<ul className="flex flex-wrap gap-2">{profiles.map(profile=><li key={profile.id}>
         <button className="rounded-lg border px-3 py-1" type="button" onClick={()=>{
-          setSelectedProfile(profile);setProfileQuery("");dispatch({type:"setAuthor",author:profile.id});
+          showRecommendations(profile);
         }}>{profile.name} · @{profile.handle}</button>
+        <button type="button" className="min-h-11 px-2 underline" aria-label={"Preview "+profile.name}
+          aria-expanded={previewProfile?.id===profile.id}
+          onClick={event=>{profilePreviewButton.current=event.currentTarget;setPreviewProfile(profile);}}>Preview</button>
       </li>)}</ul>}
+      {previewProfile&&<section className="rounded-xl border p-3" aria-label="Public profile preview" onKeyDown={event=>{
+        if(event.key==="Escape"){setPreviewProfile(undefined);profilePreviewButton.current?.focus();}
+      }}>
+        <h2 className="font-semibold">{previewProfile.name}</h2>
+        <p>@{previewProfile.handle}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link className="underline" to={"/"+encodeURIComponent(previewProfile.handle)}>Open public profile</Link>
+          <button type="button" className="min-h-11 underline" onClick={()=>showRecommendations(previewProfile)}>Show their recommendations</button>
+          <button type="button" className="min-h-11" onClick={()=>{setPreviewProfile(undefined);profilePreviewButton.current?.focus();}}>Close preview</button>
+        </div>
+      </section>}
     </div>
     <div className="my-4 flex flex-wrap gap-2" aria-label={t("explore.categories","Categories")}>
       {exploreCategories.map(category=><button type="button" key={category} aria-pressed={state.categories.includes(category)}
@@ -352,7 +389,7 @@ export default function ExplorePage(){
       </div>
     </div>}
     <div id="explore-result-body" className={state.layout==="map"&&sheet==="collapsed"?"hidden lg:block":undefined}>
-    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} confirmSave={confirmSave} onBack={()=>{
+    {detailTarget?<ExploreDetail key={detailTarget} target={detailTarget} mode={state.mode} author={state.author} confirmSave={confirmSave} onProfile={showRecommendations} onBack={()=>{
       setDetailTarget(undefined);
       setConfirmSave(false);
       if(restored)navigate(location.pathname,{replace:true});

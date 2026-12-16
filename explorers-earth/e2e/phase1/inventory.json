@@ -76,7 +76,10 @@
   {"id":"X09","stage":"M6","spec":"explore-search.spec.ts","variant":"combine Books, a title and a public profile in either order","project":"chromium","fixture":"owner"},
   {"id":"X11","stage":"M6","spec":"explore-search.spec.ts","variant":"keep the latest public profile suggestions after a delayed response","project":"chromium","fixture":"owner"},
   {"id":"X18","stage":"M6","spec":"explore-actions.spec.ts","variant":"expand public opinions without duplicating authors or changing Saved","project":"chromium","fixture":"owner"},
+  {"id":"X20","stage":"M6","spec":"explore-actions.spec.ts","variant":"preview a recommender and return from their public list","project":"chromium","fixture":"owner"},
+  {"id":"X22","stage":"M6","spec":"explore-actions.spec.ts","variant":"resume an Explore save after Google sign-in and require confirmation","project":"chromium","fixture":"owner"},
   {"id":"X25","stage":"M6","spec":"explore-actions.spec.ts","variant":"widen an empty profile search only after the visitor asks","project":"chromium","fixture":"owner"},
   {"id":"X26","stage":"M6","spec":"explore-actions.spec.ts","variant":"retry map and detail independently without clearing results","project":"chromium","fixture":"owner"},
+  {"id":"X27","stage":"M6","spec":"explore-actions.spec.ts","variant":"revalidate a previously public recommendation after its profile is hidden","project":"chromium","fixture":"owner"},
   {"id":"T02","stage":"M5","spec":"journeys-guides.spec.ts","variant":"copy a Guide and revoke its scanned restricted link","project":"chromium","fixture":"owner"}
 ]
