@@ -123,7 +123,7 @@ it("pages and exports all 60 days and rejects a continuation after a revision ch
   expect(copy.details).toMatchObject({estimatedBudget:"135.75",budgetCurrency:"USD"});
   const allCopied=[];
   const sourceIds=new Set<string>();
-  let originalPage=source;
+  let originalPage=(await get("collections/"+guide.collectionId+"/guide/plan",host).expect(200)).body.plan;
   for(;;){
     for(const day of originalPage.sections)sourceIds.add(day.id);
     if(originalPage.nextCursor===null)break;
