@@ -268,7 +268,7 @@ The requester read starts as a test-only read through the existing requester log
 
 #### E2 · Move Inbox to chat and inline tickets
 
-The per-ticket founder composer groups the text field, audience and action. Private notes save directly. Public replies still require preview and confirmation. The phone-width browser flow confirms both actions and unchanged requester visibility. The continuous chat composer and independent chat lifecycle remain pending.
+The per-ticket founder composer groups the text field, audience and action. Private notes save directly. Public replies still require preview and confirmation. The phone-width browser flow confirms both actions and unchanged requester visibility. The opt-in founder preview now shows inline cards for the verified requester's tickets, with keyboard jumps and links to each ticket's existing actions. The browser test verifies targeted replies at phone width, a separate guest, and private-note isolation. Founder history pagination, standalone chat composition and independent chat lifecycle remain pending.
 
 **Files** `UI/support/Inbox.tsx` · `UI/support/Thread.tsx` · `API/inbox.ts` · `SH/inbox.ts` · `+UI/support/Composer.tsx`
 

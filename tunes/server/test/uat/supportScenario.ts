@@ -56,9 +56,10 @@ export async function supportScenario({db,fixture}:Fixture) {
     const guest = await db.query("SELECT id FROM ops.tickets WHERE reference=$1",[submitted.reference]);
     async function submitAnotherTicket() {
       const report = {topic:"complaint", subject:"Duplicate club listing", body:"I see two entries for my club."};
-      const {reference} = await support.submitTicket(creator.caller,creator.intent,{...report,requestKey:randomUUID()});
+      const {intent: secondIntent} = await support.context(creator.caller,"dashboard");
+      const {reference} = await support.submitTicket(creator.caller,secondIntent,{...report,requestKey:randomUUID()});
       const ticket = await db.query("SELECT id FROM ops.tickets WHERE reference=$1",[reference]);
-      return {...report,id:ticket.rows[0].id as string,read:()=>support.readThread(creator.caller,creator.intent,reference)};
+      return {...report,id:ticket.rows[0].id as string,read:()=>support.readThread(creator.caller,secondIntent,reference)};
     }
     return {
       submitAnotherTicket,keys,close,forOrigin,primary:{...complaint,id:primary.rows[0].id as string},guest:{...report,id:guest.rows[0].id as string},
