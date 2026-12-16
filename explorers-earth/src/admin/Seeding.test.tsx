@@ -40,7 +40,7 @@ it('opens a read-only preview, requires evidence and the exact username and reje
   fireEvent.click(button('Confirm approval'));
   await screen.findByText(/preview has changed/i);
   expect(requests.filter(r => r.route === '/seeding/review').map(r => r.json)).toEqual([{
-    action: 'approve', draftId: draft.draftId, digest: draft.digest, revision: 2, requestKey: expect.any(String), confirmation: 'alpine',
+    action: 'approve', rightsConfirmed: true, draftId: draft.draftId, digest: draft.digest, revision: 2, requestKey: expect.any(String), confirmation: 'alpine',
   }]);
 });
 

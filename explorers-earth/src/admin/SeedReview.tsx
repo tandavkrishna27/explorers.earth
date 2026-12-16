@@ -100,6 +100,7 @@ function Confirmation({ draft, action, close, refresh }: {
     const { draftId, revision, digest } = draft;
     try {
       await post('/seeding/review', { draftId, revision, digest, requestKey, confirmation, action,
+        ...(action === 'approve' ? { rightsConfirmed: verified } : {}),
         ...(reason.trim() ? { reason: reason.trim() } : {}) });
       refresh();
     } catch (error) {

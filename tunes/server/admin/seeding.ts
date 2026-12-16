@@ -11,7 +11,9 @@ const uuid=z.string().uuid();
 const revision=z.number().int().positive().max(2147483647);
 const reviewInput=z.object({draftId:uuid,revision,digest:z.string().regex(/^[a-f0-9]{64}$/),requestKey:uuid,
   action:z.enum(["approve","request_changes","publish","withdraw"]),confirmation:z.string().min(1).max(30),
-  reason:z.string().trim().min(1).max(1000).optional()}).strict();
+  rightsConfirmed:z.literal(true).optional(),
+  reason:z.string().trim().min(1).max(1000).optional()}).strict()
+  .refine(x=>(x.action==="approve")===(x.rightsConfirmed===true));
 const limit=z.number().int().min(1).max(10000);
 const branch=z.object({placeId:z.string().trim().min(1).max(300),username:z.string().trim().min(1).max(30)}).strict();
 const settingsInput=z.object({version:revision,paused:z.boolean().optional(),
@@ -136,12 +138,16 @@ export function seedAdmin(pool:Pool){
       }
       const row=await reviewRow(db,d.id);
       if(row.claimed||row.revision!==x.revision||row.digest!==x.digest||row.username!==x.confirmation)throw stale();
+      const approval={draftId:d.id,revision:x.revision,digest:x.digest,rightsConfirmed:true,grantVersion:ctx.grantVersion};
       const status={approve:"approved",request_changes:"changes_requested",publish:"published",withdraw:"withdrawn"}[x.action];
       if(x.action==="withdraw"){
         if(!row.published)throw stale();
         await db.query("UPDATE ops.seed_publications SET withdrawn_at=clock_timestamp() WHERE draft_id=$1",[d.id]);
       }else if(x.action==="publish"){
-        if(row.status!=="approved")throw stale();
+        // The state flag alone does not establish that this founder reviewed this edition.
+        if(row.status!=="approved"||!(await db.query(`SELECT FROM ops.seed_commands
+          WHERE principal=$1 AND operation='approve' AND response->'approval'=$2::jsonb LIMIT 1`,
+          [ctx.grantId,JSON.stringify(approval)])).rowCount)throw stale();
         await publishFixture(db,row,d.client_id);
       }else{
         if(row.status!=="submitted"||x.action==="request_changes"&&!x.reason)throw stale();
@@ -152,7 +158,7 @@ export function seedAdmin(pool:Pool){
         [d.client_id,d.id,x.revision,status,ctx.grantId]);
       await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,draft_id,revision,reason) VALUES($1,$2,'success',$3,$4,$5)",
         [ctx.grantId,x.action,d.id,x.revision,x.reason]);
-      return {ok:true};
+      return x.action==="approve"?{ok:true,approval}:{ok:true};
     });
   });
   const endpoints:AdminEndpoint[]=[
