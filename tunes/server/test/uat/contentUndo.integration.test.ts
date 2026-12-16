@@ -299,4 +299,46 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
       await pilot.close();
     }
   },120_000);
+  it("creates private list and guide drafts and undoes a creation from its exact actions", async()=>{
+    const fixture=state();
+    const {db}=fixture;
+    const account=fixture.fixture.linked;
+    const pilot=await launchPilot(fixture,false,true,undefined,false,false,true);
+    try{
+      const page=await pilot.context.newPage();
+      page.setDefaultTimeout(8000);
+      const accountContent=pilot.origin+"/super-admin/accounts/"+account+"/content";
+      await page.goto(accountContent);
+      await page.getByRole("button",{name:"Continue with Google",exact:true}).click();
+      await page.getByRole("button",{name:"Test founder",exact:true}).click();
+      await page.getByRole("navigation",{name:"Workspace",exact:true}).waitFor();
+      for(const [category,kind] of [["books","list"],["guides","guide"]] as const){
+        await page.goto(accountContent);
+        await page.getByRole("button",{name:"Create list or guide",exact:true}).click();
+        const form=page.getByRole("region",{name:"Create list or guide",exact:true});
+        const slug="founder-private-"+kind;
+        await form.getByLabel("Category",{exact:true}).selectOption(category);
+        await form.getByLabel("Title",{exact:true}).fill("Founder private "+kind);
+        await form.getByLabel("URL slug",{exact:true}).fill(slug);
+        await form.getByRole("button",{name:"Preview private draft",exact:true}).click();
+        await form.getByLabel("Confirmation",{exact:true}).fill("river-club");
+        await form.getByRole("button",{name:"Create private draft",exact:true}).click();
+        await form.getByText("Private "+kind+" draft created.",{exact:true}).waitFor();
+        const {rows:[draft]}=await db.query("SELECT id,visibility,publication_state FROM public.collections WHERE account_id=$1 AND slug=$2",[account,slug]);
+        expect(draft).toMatchObject({visibility:"private",publication_state:"draft"});
+        expect((await db.query("SELECT 1 FROM public.guest_collections WHERE id=$1",[draft.id])).rowCount).toBe(0);
+        await form.getByRole("link",{name:"Open draft actions",exact:true}).click();
+        expect(new URL(page.url()).pathname).toBe("/super-admin/accounts/"+account+"/content/"+kind+"/"+draft.id);
+        const actions=page.getByRole("region",{name:"Content actions",exact:true});
+        await actions.getByRole("button",{name:"Undo draft creation",exact:true}).click();
+        await actions.getByRole("button",{name:"Preview change",exact:true}).click();
+        await actions.getByLabel("Confirmation",{exact:true}).fill("river-club");
+        await actions.getByRole("button",{name:"Apply change",exact:true}).click();
+        await actions.getByText("Draft archived.",{exact:true}).waitFor();
+        expect((await db.query("SELECT archived_at IS NOT NULL AS archived FROM public.collections WHERE id=$1",[draft.id])).rows[0])
+          .toEqual({archived:true});
+      }
+    }finally{await pilot.close();}
+  },60_000);
+
 });

@@ -124,7 +124,7 @@ export async function seedPilotData(db: pg.Pool, fixture: Base) {
       (snapshot_day,definition_version,metric,dimension,bucket,value,coverage,captured_at)
       SELECT (statement_timestamp() AT TIME ZONE 'UTC')::date-days_ago,2,metric,'total','all',
         value,coverage,statement_timestamp()
-      FROM (VALUES(1,'users',12,'partial'),(1,'accounts',3,'complete'),(2,'users',0,'partial')) j(days_ago,metric,value,coverage)
+      FROM (VALUES(1,'users',12,'partial'),(1,'accounts',3,'complete'),(1,'organicCreated',2,'complete'),(1,'seededCreated',1,'complete'),(1,'unknownOrigin',0,'complete'),(1,'handovers',1,'complete'),(2,'users',0,'partial')) j(days_ago,metric,value,coverage)
       ON CONFLICT DO NOTHING`);
     await client.query("SELECT ops.capture_metrics('test')");
     await client.query("COMMIT");

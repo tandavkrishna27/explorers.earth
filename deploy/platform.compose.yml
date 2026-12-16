@@ -53,7 +53,7 @@
         "MUSIC_RUNTIME_DATABASE_PASSWORD_FILE": "/run/secrets/runtime",
         "MUSIC_IMAGE_DIGEST": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "MUSIC_IMAGE_COMMIT": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-        "MUSIC_MIGRATION_MARKER": "0102_super_admin_requester_conversation_pagination",
+        "MUSIC_MIGRATION_MARKER": "0104_super_admin_growth_breakdowns",
         "MUSIC_GATE_ATTESTATION_KEY": "synthetic-only-not-a-release-key-123456789",
         "MUSIC_GATE_ATTESTATION_PATH": "/deployment-gates/gate.json"
       },

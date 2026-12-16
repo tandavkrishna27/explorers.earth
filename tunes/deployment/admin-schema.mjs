@@ -52,6 +52,8 @@ const versions = new Map([
   ["0100_super_admin_requester_ordering_foundation", [requesterOrdering, "e8247f45409720f729d75ed2211fa440fdba323644545d543fcc2a15767395d1"]],
   ["0101_super_admin_live_requester_positions", [requesterOrdering, "355cd195949147ca52133062c7b17c12369cc2aa7d6e688a0dcf5365cdf173d9"]],
   ["0102_super_admin_requester_conversation_pagination", [requesterOrdering, "5b849beba261e908a9fbb9bed5f8abd938f8a21da2da521ba3968c0a845dd693"]],
+  ["0103_super_admin_content_creation", [requesterOrdering, "eaf9ad851db13e88e994940bb6847d766cb65ae9badd44f8081f8de228401ffd"]],
+  ["0104_super_admin_growth_breakdowns", [requesterOrdering, "8e041deb33d22d6500ee0beb198bd7514a4a73c992897707155fdedcb0a3aafb"]],
 ]);
 
 export function adminTables(marker) {
