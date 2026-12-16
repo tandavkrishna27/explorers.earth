@@ -1,5 +1,7 @@
 # Explorers.earth Super Admin v1 Implementation Plan
 
+**16 December · H2a and H5–H7 preparation.** The [account access inventory](../../architecture/account-access-inventory.md) tracks membership reads and writes before Identity cutover. The [lifecycle policy](../../../tunes/shared/admin/lifecyclePolicy.ts) and account preview exercise restrictions, cancellation and worker decisions against synthetic data. Keep ownership writes disabled pending claim integration. The existing owner cleanup path still affects login identity. Require account-only cleanup and race tests before enabling founder schedules. No permanent user deletion.
+
 > **Reviewed 15 December 2026.** Local founder pilot built. Release qualification and founder acceptance remain pending. [Read the independent review and coordination guide](./2026-12-15-super-admin-review.md). Use one writer per change and independent review before integration.
 
 **Goal:** Give the founder an isolated workspace at `/super-admin` to understand operations and safely manage users, accounts, content and support. Deliver the first useful read-only slice before enabling changes.

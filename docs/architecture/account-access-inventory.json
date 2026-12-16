@@ -1,0 +1,508 @@
+{
+  "fixtures/db/music-runtime-table-manifest.json": {
+    "memberships": [
+      150
+    ],
+    "bindings": [
+      444
+    ]
+  },
+  "scripts/replatform-local.ts": {
+    "memberships": [
+      620
+    ],
+    "bindings": [
+      621
+    ]
+  },
+  "tunes/deployment/account-lifecycle-inventory.sql": {
+    "memberships": [
+      8,
+      11,
+      13,
+      14
+    ],
+    "bindings": []
+  },
+  "tunes/migrations/0022_explorers_identity.sql": {
+    "memberships": [
+      105,
+      112,
+      118,
+      153,
+      160,
+      163
+    ],
+    "bindings": [
+      113,
+      160,
+      164
+    ]
+  },
+  "tunes/migrations/0076_super_admin_workspace.sql": {
+    "memberships": [
+      200,
+      202,
+      205,
+      337,
+      467,
+      471,
+      480,
+      488,
+      501
+    ],
+    "bindings": [
+      206,
+      468,
+      1018
+    ]
+  },
+  "tunes/migrations/0077_super_admin_visibility.sql": {
+    "memberships": [
+      120,
+      122,
+      125
+    ],
+    "bindings": [
+      126
+    ]
+  },
+  "tunes/migrations/0079_super_admin_decisions.sql": {
+    "memberships": [
+      217
+    ],
+    "bindings": []
+  },
+  "tunes/migrations/0080_super_admin_moderation.sql": {
+    "memberships": [
+      138,
+      291
+    ],
+    "bindings": []
+  },
+  "tunes/scripts/apps-browser-fixture.ts": {
+    "memberships": [],
+    "bindings": [
+      477
+    ]
+  },
+  "tunes/scripts/apps-browser-support.ts": {
+    "memberships": [],
+    "bindings": [
+      233,
+      420
+    ]
+  },
+  "tunes/scripts/apps-canonical-admission.ts": {
+    "memberships": [],
+    "bindings": [
+      41
+    ]
+  },
+  "tunes/scripts/guides-browser-support.ts": {
+    "memberships": [],
+    "bindings": [
+      533,
+      900
+    ]
+  },
+  "tunes/scripts/guides-resource-worker.ts": {
+    "memberships": [],
+    "bindings": [
+      224
+    ]
+  },
+  "tunes/scripts/lifecycle-browser-support.ts": {
+    "memberships": [],
+    "bindings": [
+      111
+    ]
+  },
+  "tunes/scripts/places-browser-support.ts": {
+    "memberships": [],
+    "bindings": [
+      90
+    ]
+  },
+  "tunes/scripts/public-parity-owned-composition.ts": {
+    "memberships": [
+      195,
+      626
+    ],
+    "bindings": [
+      189
+    ]
+  },
+  "tunes/scripts/public-parity-resource-worker.ts": {
+    "memberships": [
+      87
+    ],
+    "bindings": [
+      80,
+      84,
+      87
+    ]
+  },
+  "tunes/server/application/accountDeletionGrace.ts": {
+    "memberships": [],
+    "bindings": [
+      34
+    ]
+  },
+  "tunes/server/application/accountLifecycle.ts": {
+    "memberships": [
+      35,
+      71
+    ],
+    "bindings": []
+  },
+  "tunes/server/application/accountLifecycleMaintenance.ts": {
+    "memberships": [
+      108
+    ],
+    "bindings": []
+  },
+  "tunes/server/application/authorization.ts": {
+    "memberships": [
+      25
+    ],
+    "bindings": []
+  },
+  "tunes/server/auth/accountRecovery.ts": {
+    "memberships": [
+      103
+    ],
+    "bindings": []
+  },
+  "tunes/server/auth/canonicalApp.ts": {
+    "memberships": [],
+    "bindings": [
+      168
+    ]
+  },
+  "tunes/server/auth/initialAccount.ts": {
+    "memberships": [
+      22
+    ],
+    "bindings": [
+      13,
+      23,
+      37
+    ]
+  },
+  "tunes/server/auth/recoveryProof.ts": {
+    "memberships": [],
+    "bindings": [
+      31
+    ]
+  },
+  "tunes/server/db/music-runtime-role.ts": {
+    "memberships": [
+      12
+    ],
+    "bindings": [
+      66,
+      310,
+      822
+    ]
+  },
+  "tunes/server/middleware/explorersPrincipal.ts": {
+    "memberships": [
+      23
+    ],
+    "bindings": [
+      21
+    ]
+  },
+  "tunes/server/test/admin/F3.integration.test.ts": {
+    "memberships": [
+      91,
+      113
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/admin/H1.integration.test.ts": {
+    "memberships": [
+      15
+    ],
+    "bindings": [
+      13
+    ]
+  },
+  "tunes/server/test/admin/S1.integration.test.ts": {
+    "memberships": [
+      103,
+      104
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/admin/S2.integration.test.ts": {
+    "memberships": [
+      45,
+      47
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/admin/fixtures.ts": {
+    "memberships": [
+      42
+    ],
+    "bindings": [
+      43
+    ]
+  },
+  "tunes/server/test/admin/moderation.integration.test.ts": {
+    "memberships": [
+      240
+    ],
+    "bindings": [
+      239
+    ]
+  },
+  "tunes/server/test/admin/seedDrafts.integration.test.ts": {
+    "memberships": [
+      26
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/contracts/app-enrichment-api.test.ts": {
+    "memberships": [
+      8,
+      10,
+      15,
+      30
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/contracts/apps-browser-support.test.ts": {
+    "memberships": [],
+    "bindings": [
+      35
+    ]
+  },
+  "tunes/server/test/contracts/apps-canonical-admission.test.ts": {
+    "memberships": [],
+    "bindings": [
+      9,
+      45,
+      46
+    ]
+  },
+  "tunes/server/test/contracts/apps-fixture-composition.test.ts": {
+    "memberships": [],
+    "bindings": [
+      66
+    ]
+  },
+  "tunes/server/test/contracts/canonical-handler-custody.test.ts": {
+    "memberships": [],
+    "bindings": [
+      45
+    ]
+  },
+  "tunes/server/test/contracts/guides-browser-support.test.ts": {
+    "memberships": [],
+    "bindings": [
+      613,
+      689,
+      772,
+      772,
+      1135,
+      1152,
+      1225,
+      1261,
+      1804
+    ]
+  },
+  "tunes/server/test/contracts/lifecycle-browser-support.test.ts": {
+    "memberships": [],
+    "bindings": [
+      613
+    ]
+  },
+  "tunes/server/test/contracts/music-e2e-state-restore.test.ts": {
+    "memberships": [
+      137
+    ],
+    "bindings": [
+      140
+    ]
+  },
+  "tunes/server/test/contracts/public-parity-owned-composition.test.ts": {
+    "memberships": [
+      33
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/contracts/taxonomy-assignment-command.test.ts": {
+    "memberships": [
+      38
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/contracts/taxonomy-assignment-owner-read.test.ts": {
+    "memberships": [
+      38,
+      49
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/contracts/taxonomy-catalog-read.test.ts": {
+    "memberships": [
+      10,
+      13,
+      25
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/contracts/taxonomy-catalog-route.test.ts": {
+    "memberships": [
+      7
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/explorers-account-provision.integration.test.ts": {
+    "memberships": [
+      20
+    ],
+    "bindings": [
+      19,
+      29
+    ]
+  },
+  "tunes/server/test/explorers-analytics-events.integration.test.ts": {
+    "memberships": [
+      18
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/explorers-auth.integration.test.ts": {
+    "memberships": [],
+    "bindings": [
+      100
+    ]
+  },
+  "tunes/server/test/explorers-authorization.integration.test.ts": {
+    "memberships": [
+      56,
+      60
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/explorers-lifecycle.integration.test.ts": {
+    "memberships": [],
+    "bindings": [
+      1081
+    ]
+  },
+  "tunes/server/test/explorers-owner-content.integration.test.ts": {
+    "memberships": [
+      287,
+      293,
+      302
+    ],
+    "bindings": [
+      287
+    ]
+  },
+  "tunes/server/test/explorers-recovery-callback.integration.test.ts": {
+    "memberships": [],
+    "bindings": [
+      127,
+      145
+    ]
+  },
+  "tunes/server/test/explorers/guides.integration.test.ts": {
+    "memberships": [
+      86
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/explorers/listLinks.integration.test.ts": {
+    "memberships": [
+      82
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/explorers/people.integration.test.ts": {
+    "memberships": [
+      111
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/explorers/platform-recovery.integration.test.ts": {
+    "memberships": [
+      320,
+      364
+    ],
+    "bindings": [
+      320,
+      366
+    ]
+  },
+  "tunes/server/test/explorers/publicVisibility.integration.test.ts": {
+    "memberships": [
+      404,
+      471
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/explorers/samples.integration.test.ts": {
+    "memberships": [
+      43
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/helpers/appEnrichmentWorkerPgHarness.ts": {
+    "memberships": [
+      54,
+      109
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/helpers/taxonomyRealCatalogPgHarness.ts": {
+    "memberships": [
+      103
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/music/account-music-repository.test.ts": {
+    "memberships": [
+      46,
+      215
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/uat/combined.integration.test.ts": {
+    "memberships": [
+      139
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/uat/decisions.integration.test.ts": {
+    "memberships": [
+      75
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/uat/pilotData.ts": {
+    "memberships": [
+      44,
+      52
+    ],
+    "bindings": [
+      45,
+      53
+    ]
+  },
+  "tunes/shared/explorersSchema.ts": {
+    "memberships": [
+      35,
+      35
+    ],
+    "bindings": [
+      42,
+      42
+    ]
+  }
+}
