@@ -17,30 +17,50 @@ const description = {
 const active = (row:GeoRow) => !['Other','Unknown'].includes(row.name);
 const ramp = ['#cfdffd','#92b5ff','#4a82eb','#2454cf','#143681'];
 
-function Atlas({rows,selected,select}:{rows:GeoRow[];selected?:GeoRow;select:(row?:GeoRow)=>void}) {
-  const [map,setMap] = useState<Record<string,unknown> | null>();
-  const [position,set] = useState<{center:[number,number];zoom:number}>({center:[0,0],zoom:1});
-  const countries = new Map(rows.filter(active).map(row => [row.name,row]));
-  const max = Math.max(1,...Array.from(countries.values()).map(row => row.count));
+type AtlasData = { topology: object; countries: Set<string> };
+
+function useAtlas(enabled: boolean) {
+  const [atlas,setAtlas] = useState<AtlasData | null>();
   useEffect(() => {
+    if (!enabled || atlas !== undefined) return;
     const abort = new AbortController();
     fetch(mapUrl,{credentials:'omit',referrerPolicy:'no-referrer',signal:abort.signal,mode:'same-origin'})
       .then(async response => {
         if (!response.ok) throw new Error('Map unavailable');
-        const atlas = await response.json();
-        if (atlas.type !== 'Topology' || !atlas.objects?.countries) throw new Error('Map unavailable');
-        if (!abort.signal.aborted) setMap(atlas);
+        const topology = await response.json();
+        const geometries = topology.objects?.countries?.geometries;
+        if (topology.type !== 'Topology' || !Array.isArray(geometries)) throw new Error('Map unavailable');
+        const countries = new Set<string>();
+        for (const geography of geometries) {
+          const code = countryCodeForGeography(geography);
+          if (code) countries.add(code);
+        }
+        if (!abort.signal.aborted) setAtlas({topology,countries});
       })
-      .catch(() => { if (!abort.signal.aborted) setMap(null); });
+      .catch(() => { if (!abort.signal.aborted) setAtlas(null); });
     return () => abort.abort();
-  }, []);
-  if (map === null) return <p role="status">Map unavailable. Use the country table below.</p>;
-  if (!map) return <p role="status">Loading map…</p>;
+  }, [enabled,atlas]);
+  return atlas;
+}
+
+function mapGesture(event: SVGElement) {
+  const input = event as unknown as Event;
+  // Leave single-finger swipes to the page. A pinch can still zoom the map.
+  return input.type !== 'wheel' &&
+    (input.type !== 'touchstart' || (input as TouchEvent).touches.length > 1);
+}
+
+function Atlas({topology,rows,selected,select}:{
+  topology:object; rows:GeoRow[]; selected?:GeoRow; select:(row?:GeoRow)=>void;
+}) {
+  const [position,set] = useState<{center:[number,number];zoom:number}>({center:[0,0],zoom:1});
+  const countries = new Map(rows.map(row => [row.name,row]));
+  const max = Math.max(1,...rows.map(row => row.count));
   return <div className="m-atlas">
     <div className="between">
       <div className="row"><small>Low</small><div className="m-ramp">{ramp.map(color =>
         <span key={color} style={{backgroundColor:color}}/>)}</div><small>High · {amount(max)}</small></div>
-      <div className="row">
+      <div className="row m-map-tools" role="group" aria-label="Map controls">
         <button className="icon" aria-label="Zoom out" disabled={position.zoom <= 1}
           onClick={() => set({...position,zoom:Math.max(1,position.zoom/1.5)})}><Minus size={16}/></button>
         <button className="icon" aria-label="Zoom in" disabled={position.zoom >= 5}
@@ -50,9 +70,9 @@ function Atlas({rows,selected,select}:{rows:GeoRow[];selected?:GeoRow;select:(ro
     </div>
     <ComposableMap aria-label="Country distribution" width={860} height={405} projection="geoEqualEarth" projectionConfig={{scale:154}}>
       <ZoomableGroup zoom={position.zoom} center={position.center} maxZoom={5}
-        filterZoomEvent={event => (event as unknown as Event).type !== 'wheel'}
+        filterZoomEvent={mapGesture}
         onMoveEnd={({coordinates,zoom}) => set({center:coordinates,zoom})}>
-        <Geographies geography={map}>{({geographies}) => geographies.map(geo => {
+        <Geographies geography={topology}>{({geographies}) => geographies.map(geo => {
           const code = countryCodeForGeography(geo);
           const row = code ? countries.get(code) : undefined;
           const chosen = !!row && selected === row;
@@ -78,6 +98,9 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
   const [tableOnly,setTable] = useState(false);
   const layer = report.filter.layer ?? 'views';
   const {rows,total,known} = report;
+  const canLoadMap = total !== null && total > 0 && rows.some(active);
+  const atlas = useAtlas(canLoadMap);
+  const mapRows = atlas && canLoadMap ? rows.filter(row => atlas.countries.has(row.name)) : [];
   // Only the latest aggregate may supply counts, trends and eligible countries.
   const selected = rows.find(row => row.name === country && active(row));
   const select = (row?:GeoRow) => setCountry(row?.name);
@@ -98,9 +121,7 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
   return <section className="panel stack">
     <div className="between">
       <h2>{names[layer]} by country</h2>
-      {!!total && <button className="m-switch" aria-pressed={tableOnly} onClick={() => setTable(!tableOnly)}>
-        {tableOnly ? 'Show map' : 'Table only'}
-      </button>}
+      {mapRows.length > 0 && <button aria-pressed={tableOnly} onClick={() => setTable(!tableOnly)}>Table only</button>}
     </div>
     <p className="muted">{description[layer]}</p>
     <div className="m-stats">
@@ -114,7 +135,10 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
     </div>
     {total === null ? <p role="status">Unavailable for this selection.</p> : total === 0 ?
       <p role="status">No observations for these filters.</p> : <>
-      {!tableOnly && rows.some(active) && <Atlas rows={rows} selected={selected} select={select}/>}
+      {canLoadMap && atlas === null && <p role="status">Map unavailable. Use the country table below.</p>}
+      {canLoadMap && atlas === undefined && <p role="status">Loading map…</p>}
+      {!tableOnly && atlas && mapRows.length > 0 &&
+        <Atlas topology={atlas.topology} rows={mapRows} selected={selected} select={select}/>}
       {!known && <p>Country data is missing for all observations.</p>}
       <div aria-live="polite">
         {selected && <div className="m-selected stack tight">

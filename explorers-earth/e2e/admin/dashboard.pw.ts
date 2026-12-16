@@ -271,6 +271,83 @@ test('preserves exact POST origin for native Google sign-in and authenticated re
   expect(origins.every(value => value === origin)).toBe(true);
 });
 
+test('the map fits around the phone breakpoint and the country table survives an atlas failure', async ({ page, context }) => {
+  await fixture(context);
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto(base + '/analytics/maps');
+  const map = page.getByLabel('Country distribution');
+  const controls = page.getByRole('group', { name: 'Map controls' });
+  for (const width of [700, 701, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(map).toBeVisible();
+    await expect(controls).toBeVisible();
+    expect(await map.evaluate(element => element.getBoundingClientRect().right)).toBeLessThanOrEqual(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.route('**/countries-110m-*.json', route => route.fulfill({ status: 503 }));
+  await page.reload();
+  await expect(page.getByText('Map unavailable. Use the country table below.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Table only' })).toHaveCount(0);
+  await page.getByRole('table').getByRole('button', { name: 'India' }).click();
+  await expect(page.getByRole('heading', { name: 'India · 1,250 views' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test.describe('maps on a touch-enabled phone', () => {
+  test.use({ viewport: { width: 390, height: 650 }, isMobile: true, hasTouch: true });
+
+  test('one finger scrolls the page from the map and taps can zoom and select', async ({ page, context }) => {
+    await fixture(context);
+    await page.goto(base + '/analytics/maps');
+    const map = page.getByLabel('Country distribution');
+    await page.getByRole('button', { name: 'Zoom in' }).tap();
+    await expect(page.getByRole('button', { name: 'Zoom out' })).toBeEnabled();
+    await map.scrollIntoViewIfNeeded();
+
+    const group = map.locator('.rsm-zoomable-group');
+    const transform = await group.getAttribute('transform');
+    const { x, y, width, height } = (await map.boundingBox())!;
+    const startX = Math.round(x + width / 2);
+    const startY = Math.round(y + height * 0.8);
+    const before = await page.evaluate(() => window.scrollY);
+    const input = await context.newCDPSession(page);
+    await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y: startY }] });
+    for (const distance of [12, 32, 56, 85, 115]) {
+      await input.send('Input.dispatchTouchEvent', {
+        type: 'touchMove', touchPoints: [{ x: startX, y: startY - distance }],
+      });
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+    }
+    await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(before + 25);
+    await expect(group).toHaveAttribute('transform', transform!);
+
+    await page.getByRole('button', { name: 'Reset' }).tap();
+    await map.getByRole('button', { name: 'India · 1,250' }).tap();
+    await expect(page.getByRole('heading', { name: 'India · 1,250 views' })).toBeVisible();
+  });
+});
+
+test('map toggle is absent when the report has no country in the atlas', async ({ page, context }) => {
+  await fixture(context);
+  await page.route(origin + api + '/analytics/geo', async route => {
+    await route.fulfill({
+      json: { asOf: at, period, filter: { layer: 'views' }, total: 55, known: 55,
+        rows: [{ name: 'SG', count: 55 }], sources: [], version: 1, retention: 'within' },
+      headers: { 'X-Admin-Session': session.sessionId, 'X-Admin-Generation': session.generation },
+    });
+  });
+  const atlas = page.waitForResponse(response => /countries-110m-.*\.json$/.test(response.url()));
+  await page.goto(base + '/analytics/maps');
+  await atlas;
+  await expect(page.getByRole('button', { name: 'Singapore' })).toBeVisible();
+  await expect(page.getByText('Loading map…')).toHaveCount(0);
+  await expect(page.getByLabel('Country distribution')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Table only' })).toHaveCount(0);
+});
+
 for (const width of [390, 1430]) {
   test('connected reports and support at ' + width + 'px', async ({ page, context }) => {
     const unexpected = await fixture(context, true);
@@ -289,11 +366,25 @@ for (const width of [390, 1430]) {
     await expect(page).toHaveURL(/analytics\/traffic\?.*range=7/);
     await page.getByRole('link', { name: 'Map views' }).click();
     await expect(page.getByRole('heading', { name: 'Views by country' })).toBeVisible();
-    if (width > 700) {
-      await expect(page.getByLabel('Country distribution')).toBeVisible();
-      await page.getByRole('button', { name: 'Zoom in' }).click();
-      await page.getByRole('button', { name: 'Reset' }).click();
-    }
+    const map = page.getByLabel('Country distribution');
+    const zoomOut = page.getByRole('button', { name: 'Zoom out' });
+    await expect(map).toBeVisible();
+    await expect(zoomOut).toBeDisabled();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect(zoomOut).toBeEnabled();
+    await map.getByRole('button', { name: 'India · 1,250' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'India · 1,250 views' })).toBeVisible();
+    await page.getByRole('button', { name: 'Reset' }).click();
+    await expect(zoomOut).toBeDisabled();
+    await expect(page.getByRole('heading', { name: 'India · 1,250 views' })).toHaveCount(0);
+    const tableOnly = page.getByRole('button', { name: 'Table only' });
+    await expect(tableOnly).toHaveAttribute('aria-pressed', 'false');
+    await tableOnly.click();
+    await expect(map).toHaveCount(0);
+    await expect(page.getByRole('table')).toBeVisible();
+    await expect(tableOnly).toHaveAttribute('aria-pressed', 'true');
+    await tableOnly.click();
+    await expect(map).toBeVisible();
     await page.getByRole('button', { name: 'Country', exact: true }).click();
     await page.getByRole('button', { name: 'India', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'India · 1,250 views' })).toBeVisible();

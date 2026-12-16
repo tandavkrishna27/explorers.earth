@@ -37,14 +37,15 @@
 .metrics thead { background: var(--bg); color: var(--muted); }
 .metrics table button { padding: 0 5px; color: var(--accent); }
 .metrics table button[aria-pressed=true] { background: var(--tint); }
-.metrics .m-atlas { padding: 15px; border-radius: 14px; background: #f7faff; }
-.metrics .m-atlas > svg { display: block; width: 100%; max-height: 470px; margin: 10px auto; }
+.metrics .m-atlas { min-width: 0; padding: 15px; border-radius: 14px; background: #f7faff; }
+.metrics .m-atlas > svg { display: block; width: 100%; height: auto; max-height: 470px; margin: 10px auto; touch-action: pan-y; }
 .metrics .m-atlas path[role=button]:focus-visible { stroke: var(--green); stroke-width: 3px; }
 .metrics .m-ramp { display: flex; gap: 2px; }
 .metrics .m-ramp span { height: 10px; width: 20px; border-radius: 2px; }
 .metrics .m-selected { padding: 14px; border-radius: 12px; background: var(--tint); }
 @media(max-width: 700px) {
-  .metrics .m-atlas, .metrics .m-switch { display: none; }
+  .metrics .m-atlas { padding: 10px; }
+  .metrics .m-map-tools { gap: 8px; }
   .metrics .m-status, .metrics .m-stat { padding: 13px; }
   .metrics .m-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
   .metrics .m-stat > strong { font-size: 23px; }
