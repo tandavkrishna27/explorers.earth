@@ -158,14 +158,25 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
-    const subjects=['R01','R02','R03'].includes(entry.id);
+    const experienceCatalog=['E02','E03','E06'].includes(entry.id);
+    const subjects=experienceCatalog||['R01','R02','R03'].includes(entry.id);
     const accessRehearsal=subjects||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
     if(subjects){
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog});
+    if(experienceCatalog){
+      // Synthetic records exist only in this isolated browser database.
+      for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){
+        const {rows:[{id}]}=await db.query("INSERT INTO entities(kind,title,origin) VALUES('experience',$1,'manual') RETURNING id",[title]);
+        await db.query(`INSERT INTO experience_entity_details(entity_id,family,form,reusable,approved_at,source_ref,artwork_key,artwork_version,rights_ref,summary,duration_qty,duration_unit)
+          VALUES($1,'outdoor',$2,$2='shared',now(),'browser-test','hampta-pass',1,'fixture','Reviewed route',5,'day')`,[id,form]);
+        if(form==='shared') await db.query(`INSERT INTO experience_terms(entity_id,locale,role,normalized,label,source_ref)
+          VALUES($1,'en','alias','hamta','Hamta','browser-test')`,[id]);
+      }
+    }
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
     if (claims) {

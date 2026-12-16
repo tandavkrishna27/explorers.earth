@@ -50,7 +50,11 @@ describe("runtime route/event/job inventory", () => {
     // The viewer bell adds a private page and a read acknowledgement.
     // Sharing adds three owner actions, three recipient checks and three proof routes.
     // Claims add a public offer and five claimant-only operations.
-    expect(inventory.routes).toHaveLength(257);
+    expect(inventory.routes).toHaveLength(261);
+    for(const path of ['/api/explorers/v1/experience-catalog','/api/explorers/v1/experience-catalog/providers']){
+      expect(inventory.routes).toContainEqual(expect.objectContaining({method:'GET',path,classification:'canonical-explorers-owner'}));
+      expect(inventory.routes).toContainEqual(expect.objectContaining({method:'ALL',path,classification:'tombstone'}));
+    }
     const claims = inventory.routes.filter(route=>route.source === "tunes/server/routes/phase1Claims.ts");
     const claimGet = (suffix:string)=>claims.find(route=>route.method==="GET" && route.path==="/api/explorers/v1/claims/"+suffix);
     expect(claimGet("current")!.line).toBeLessThan(claimGet(":id")!.line);
@@ -121,7 +125,7 @@ describe("runtime route/event/job inventory", () => {
     // tunes/server/routes/canonicalRetiredSurfaceRoutes.ts, which answers 410 on every
     // method for a retired path and calls next() for everything else.
     expect(inventory.routes.filter((route) => route.method === "ALL"
-      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(20); // 20 = 16 + WP6 places nearby + WP8 link preview, image import, app search
+      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(22); // Includes the two catalog method guards.
     // Decision D2. GET reports the address and must not write; POST performs it, which is
     // also what RFC 8058 one-click unsubscribe sends. Both are public: the authority is
     // the purpose-bound HMAC in the token, not the caller.

@@ -111,7 +111,8 @@
     "0079_phase1_purge",
     "0080_phase1_retirement",
     "0081_phase1_categories",
-    "0082_phase1_subjects"
+    "0082_phase1_subjects",
+    "0083_phase1_catalog"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0082_phase1_subjects" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0083_phase1_catalog" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -81,6 +81,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0079_phase1_purge",
   "0080_phase1_retirement",
   "0081_phase1_categories",
+  "0082_phase1_subjects",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -167,6 +168,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0079_phase1_purge",
   "0080_phase1_retirement",
   "0081_phase1_categories",
+  "0082_phase1_subjects",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

@@ -73,6 +73,10 @@ const revisionTriggers = Object.freeze([
   Object.freeze({table:'creator_accounts',name:'creator_accounts_content_revision_lifecycle',enabled:'O',type:17,function:'explorers_content_revision_lifecycle'}),
 ]);
 export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
+  Object.freeze({"table":"experience_entity_details","name":"phase1_experience_identity","enabled":"O","type":23}),
+  Object.freeze({"table":"experience_media","name":"experience_asset_guard","enabled":"O","type":23}),
+  Object.freeze({"table":"media_assets","name":"experience_asset_reverse","enabled":"O","type":19}),
+  Object.freeze({"table":"experience_assignments","name":"experience_provider_reverse","enabled":"O","type":27}),
   Object.freeze({table:"phase1_subject_state",name:"phase1_guard_cutover",enabled:"O",type:19}),
   Object.freeze({"table":"recommendations","name":"phase1_guard_parent","enabled":"O","type":19}),
   Object.freeze({"table":"collection_items","name":"phase1_guard_member","enabled":"O","type":19}),

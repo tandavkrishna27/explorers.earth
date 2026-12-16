@@ -62,7 +62,7 @@ export function mediaUploadProblem(input: MediaUploadInput): { code: string; mes
   return null;
 }
 
-type MediaScope = {actor:CommandActor;targetId:string};
+type MediaScope = {actor:CommandActor;targetId:string;experienceCatalog?:boolean};
 
 // Read the exact attachment and its policy in the same database snapshot.
 async function collectionPolicy(db:Pick<Pool,"query">,scope:MediaScope,op:"edit"|"read",id?:string,purpose="collection"){
@@ -82,6 +82,16 @@ async function collectionPolicy(db:Pick<Pool,"query">,scope:MediaScope,op:"edit"
 }
 
 async function checkAttachment(db:Pool,scope:MediaScope,record:{purpose:string;id:string;account_id:string}) {
+  if(scope.experienceCatalog && record.purpose==="experience"){
+    const {catalogCoverGate}=await import("./phase1/catalog");
+    const allowed=await db.query(`SELECT FROM public.experience_media m
+      JOIN public.experience_entity_details d ON d.target_id=m.parent_id
+      JOIN public.media_assets asset ON asset.id=m.media_id
+      JOIN public.creator_accounts a ON a.id=m.account_id
+      WHERE d.target_id=$1 AND m.media_id=$2 AND ${catalogCoverGate}`,[scope.targetId,record.id]);
+    if(!allowed.rowCount) throw new MediaUnavailable();
+    return;
+  }
   const p=await collectionPolicy(db,scope,"read",record.id,record.purpose);
   if(p.ownerId!==record.account_id) throw new MediaUnavailable();
 }

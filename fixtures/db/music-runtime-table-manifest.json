@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0082_phase1_subjects",
+    "expectedId": "0083_phase1_catalog",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -85,7 +85,8 @@
       "0079_phase1_purge.sql",
       "0080_phase1_retirement.sql",
       "0081_phase1_categories.sql",
-      "0082_phase1_subjects.sql"
+      "0082_phase1_subjects.sql",
+      "0083_phase1_catalog.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -851,6 +852,72 @@
       "managedBy": "unmanaged-raw-sql",
       "family": "security-audit",
       "lifecycle": "revoke-delete"
+    },
+    {
+      "name": "experience_assignments",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_entity_details",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "retain-policy"
+    },
+    {
+      "name": "experience_families",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "retain-policy"
+    },
+    {
+      "name": "experience_locations",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_media",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "media",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_recommendation_context",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_steps",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "experience_terms",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "retain-policy"
+    },
+    {
+      "name": "packing_items",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "person_profile_matches",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "place_profile_matches",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
     }
   ],
   "systemReferences": [

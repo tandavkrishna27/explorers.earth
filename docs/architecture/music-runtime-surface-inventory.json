@@ -694,7 +694,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 42
+      "line": 44
     },
     {
       "method": "ALL",
@@ -704,7 +704,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 43
+      "line": 45
     },
     {
       "method": "POST",
@@ -714,7 +714,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 44
+      "line": 46
     },
     {
       "method": "ALL",
@@ -724,7 +724,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 48
+      "line": 50
     },
     {
       "method": "GET",
@@ -734,7 +734,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 49
+      "line": 51
     },
     {
       "method": "ALL",
@@ -744,99 +744,139 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 54
+      "line": 56
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/catalog/taxonomy",
+      "path": "/api/explorers/v1/experience-catalog",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 59
+      "line": 75
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/catalog/taxonomy",
+      "path": "/api/explorers/v1/experience-catalog",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 60
-    },
-    {
-      "method": "GET",
-      "path": "/api/explorers/v1/catalog/games",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 61
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/catalog/games",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 66
-    },
-    {
-      "method": "GET",
-      "path": "/api/explorers/v1/catalog/movie-genres",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 67
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/catalog/movie-genres",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 68
-    },
-    {
-      "method": "GET",
-      "path": "/api/explorers/v1/catalog/books",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 69
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/catalog/books",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 74
-    },
-    {
-      "method": "GET",
-      "path": "/api/explorers/v1/catalog/movies",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
       "line": 76
     },
     {
+      "method": "GET",
+      "path": "/api/explorers/v1/experience-catalog/providers",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 77
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/experience-catalog/providers",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 78
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/catalog/taxonomy",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 81
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/catalog/taxonomy",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 82
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/catalog/games",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 83
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/catalog/games",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 88
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/catalog/movie-genres",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 89
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/catalog/movie-genres",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 90
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/catalog/books",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 91
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/catalog/books",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 96
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/catalog/movies",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersCatalogRoutes.ts",
+      "line": 98
+    },
+    {
       "method": "ALL",
       "path": "/api/explorers/v1/catalog/movies",
       "classification": "tombstone",
@@ -844,7 +884,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersCatalogRoutes.ts",
-      "line": 77
+      "line": 99
     },
     {
       "method": "GET",

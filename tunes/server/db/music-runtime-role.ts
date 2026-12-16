@@ -3,7 +3,19 @@ import type { Pool } from "pg";
 const capabilityRole = "music_runtime";
 const safeRoleName = /^[a-z_][a-z0-9_]{1,62}$/;
 const safePassword = /^[A-Za-z0-9_-]{43,256}$/;
-const subjectReadOnly = ["live_endorsements","phase1_subject_state","recommendation_subjects","subject_entities"];
+const subjectReadOnly = [
+  "experience_assignments",
+  "experience_entity_details",
+  "experience_families",
+  "experience_locations",
+  "experience_media",
+  "experience_recommendation_context",
+  "experience_steps",
+  "experience_terms",
+  "packing_items",
+  "person_profile_matches",
+  "place_profile_matches",
+  "live_endorsements","phase1_subject_state","recommendation_subjects","subject_entities"];
 const phase1StagedTables = [
   "phase1_subject_quarantine",
   "access_grants",
@@ -25,6 +37,8 @@ const phase1StagedTables = [
 ];
 const phase1OwnerOnlyFunctions = [
   "phase1_check_subject_coverage()",
+  "phase1_experience_asset()",
+  "phase1_experience_identity()",
   "phase1_guard_subject()",
   "phase1_sync_subject_trigger()",
   "guard_phase1_claim()",
@@ -48,6 +62,7 @@ const phase1RuntimeFunctions = [
   "phase1_claim_state(text,text)",
   "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
   "phase1_legacy_edit(text,uuid)",
+  "phase1_lock_experience(uuid)",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
   "phase1_release_publisher(uuid,uuid)",
@@ -112,6 +127,14 @@ const expectedRuntimeTables = [
   "email_templates",
   "entities",
   "entity_identifiers",
+  "experience_assignments",
+  "experience_entity_details",
+  "experience_families",
+  "experience_locations",
+  "experience_media",
+  "experience_recommendation_context",
+  "experience_steps",
+  "experience_terms",
   "explorers_analytics_receipts",
   "game_entity_details",
   "guest_interactions",
@@ -136,8 +159,10 @@ const expectedRuntimeTables = [
   "music_reactivation_tokens",
   "music_request_quota",
   "music_schema_migrations",
+  "packing_items",
   "page_contents",
   "person_entity_details",
+  "person_profile_matches",
   "person_suppression_actions",
   "phase1_delivery_state",
   "phase1_policy_exceptions",
@@ -150,6 +175,7 @@ const expectedRuntimeTables = [
   "place_pin_draft_chunks",
   "place_pin_draft_items",
   "place_pin_drafts",
+  "place_profile_matches",
   "place_recommendation_context",
   "places_chunk_validation_dirty",
   "places_collection_mutation_state",
@@ -328,8 +354,11 @@ const expectedRuntimeFunctions = [
   "phase1_default_policy()",
   "phase1_dispatch(text,jsonb)",
   "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
+  "phase1_experience_asset()",
+  "phase1_experience_identity()",
   "phase1_guard_subject()",
   "phase1_legacy_edit(text,uuid)",
+  "phase1_lock_experience(uuid)",
   "phase1_membership_trigger()",
   "phase1_mirror(text,uuid)",
   "phase1_mirror_trigger()",
@@ -1075,6 +1104,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
+        'phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
@@ -1094,10 +1124,14 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "content_targets.content_targets_immutable",
     "creator_accounts.phase1_mirror_parent",
     "entities.phase1_mirror_parent",
+    "experience_assignments.experience_provider_reverse",
+    "experience_entity_details.phase1_experience_identity",
+    "experience_media.experience_asset_guard",
     "guide_collection_details.phase1_mirror_membership",
     "guide_sections.phase1_mirror_membership",
     "live_endorsements.phase1_guard_live",
     "live_endorsements.phase1_live_guard",
+    "media_assets.experience_asset_reverse",
     "phase1_subject_state.phase1_guard_cutover",
     "place_collection_details.phase1_mirror_membership",
     "profile_claims.profile_claims_approval",

@@ -24,6 +24,7 @@ const ABANDONED = `(
           AND NOT EXISTS (SELECT 1 FROM recommendation_book_covers WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM recommendation_movie_media WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM recommendation_app_screenshots WHERE media_id=m.id)
+          AND NOT EXISTS (SELECT 1 FROM experience_media WHERE media_id=m.id AND revoked_at IS NULL)
           AND NOT EXISTS (SELECT 1 FROM recommendation_place_photos WHERE media_id=m.id)))`;
 
 /**
@@ -162,6 +163,7 @@ export class MediaRepository {
         + (SELECT count(*) FROM guide_section_photos WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_media WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_app_screenshots WHERE media_id=$1 AND account_id=$2)
+        + (SELECT count(*) FROM experience_media WHERE media_id=$1 AND account_id=$2 AND revoked_at IS NULL)
         + (SELECT count(*) FROM recommendation_place_photos WHERE media_id=$1 AND account_id=$2))::text AS count`, [id, accountId]);
       if (Number(refs.rows[0]?.count) > 0) { await client.query("ROLLBACK"); return undefined; }
       const changed = await client.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready' RETURNING id", [id, accountId]);

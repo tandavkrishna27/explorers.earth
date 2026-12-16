@@ -1,3 +1,5 @@
+import {searchCatalog,searchProviders} from '../application/phase1/catalog';
+import {catalogQuery,providerQuery} from '../../shared/phase1/catalog';
 import {MovieCatalog} from '../services/movieCatalog';
 import {randomUUID} from 'node:crypto';
 import type {Express,Request,Response} from 'express';
@@ -53,7 +55,27 @@ export function registerLinkPreviewRoutes(app:Pick<Express,'post'|'get'|'all'>,d
  });
  app.all('/api/explorers/v1/catalog/apps',unsupportedMethod);
 }
-export function setupExplorersCatalogRoutes(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,books:BookCatalog,movies?:MovieCatalog,linkPreview:LinkPreviewRouteService=createLinkPreviewService(pool)){
+export function setupExplorersCatalogRoutes(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,books:BookCatalog,movies?:MovieCatalog,linkPreview:LinkPreviewRouteService=createLinkPreviewService(pool),experienceCatalog=false){
+ const lookup=(providers:boolean)=>async(req:Request,res:Response)=>{
+   res.set('Cache-Control','private, no-store');
+   if(!experienceCatalog) return res.sendStatus(404);
+   try {
+     const actor=await requireActor(req,auth,pool);
+     if(actor.credential.kind!=='web-session') return res.sendStatus(403);
+     const viewer={userId:actor.userId,sessionId:actor.credential.sessionId,sessionVersion:actor.credential.sessionVersion};
+     const invalid=()=>res.status(400).json({error:{code:'INVALID_INPUT',message:'Check the search fields.',requestId:randomUUID()}});
+     if(providers){
+       const query=providerQuery.safeParse(req.query);
+       return query.success ? res.json(await searchProviders(pool,viewer,query.data)) : invalid();
+     }
+     const query=catalogQuery.safeParse(req.query);
+     return query.success ? res.json(await searchCatalog(pool,viewer,query.data)) : invalid();
+   } catch(error){sendActorError(req,res,error);}
+ };
+ app.get('/api/explorers/v1/experience-catalog',lookup(false));
+ app.all('/api/explorers/v1/experience-catalog',unsupportedMethod);
+ app.get('/api/explorers/v1/experience-catalog/providers',lookup(true));
+ app.all('/api/explorers/v1/experience-catalog/providers',unsupportedMethod);
  const service=new CatalogService(pool,books,movies);
  const taxonomy=new TaxonomyCatalogService(pool,config.secret);
  app.get('/api/explorers/v1/catalog/taxonomy',async(req,res)=>{res.set('Cache-Control','no-store');try{return res.json(await taxonomy.read(await requireActor(req,auth,pool),req.query));}catch(error){if(error instanceof TaxonomyCatalogFailure)return res.status(error.status).json({error:{code:error.code,message:error.message,requestId:randomUUID()}});sendActorError(req,res,error);}});

@@ -1,4 +1,7 @@
 [
+  {"id":"E02","stage":"M4","spec":"journeys-host.spec.ts","variant":"aliases and unassigned provider suggestions","project":"chromium","fixture":"owner"},
+  {"id":"E03","stage":"M4","spec":"journeys-host.spec.ts","variant":"host defaults exclude originals","project":"chromium","fixture":"owner"},
+  {"id":"E06","stage":"M4","spec":"journeys-host.spec.ts","variant":"catalog artwork falls back to family","project":"chromium","fixture":"owner"},
   {"id":"R01","stage":"M3","spec":"journeys-content.spec.ts","variant":"edit reorder archive and restore","project":"chromium","fixture":"owner"},
   {"id":"R02","stage":"M3","spec":"journeys-content.spec.ts","variant":"exact repeat and distinct manual item","project":"chromium","fixture":"owner"},
   {"id":"R03","stage":"M3","spec":"journeys-content.spec.ts","variant":"independent authors and lists","project":"chromium","fixture":"owner"},

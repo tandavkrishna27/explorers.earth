@@ -1,3 +1,4 @@
+import { CatalogPreview } from "../features/Experiences/CatalogSearch";
 import { UnpublishCategoryDialog } from "../features/Settings/components/UnpublishCategoryDialog";
 import { NavigationStatus } from "../features/navigation/NavigationStatus";
 import { useCategoryNavigation } from "../features/navigation/CategoryNavigationProvider";
@@ -927,6 +928,8 @@ const RecommendationsHub = () => {
           {t("dashboard.categoryPages.hub.subtitle")}
         </p>
       </div>
+
+      {import.meta.env.VITE_PHASE1_CATALOG === "true" && <CatalogPreview />}
 
       {/* Two columns: the shared 720px column is too narrow for three hub cards. */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">

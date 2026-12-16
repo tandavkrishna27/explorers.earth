@@ -39,6 +39,11 @@ describe.sequential("M2.7 scoped cleanup",()=>{
   }
   it("publisher_only_preserves_login and lease_resume_after_crash",async()=>{
     const {a,id,user,email,key,op,media}=await fixture();
+    const activity=(await db.owner.query("INSERT INTO entities(kind,title,origin) VALUES('experience','Class','manual') RETURNING id")).rows[0].id;
+    const parent=(await db.owner.query("INSERT INTO experience_entity_details(entity_id,form,family) VALUES($1,'original','classes') RETURNING target_id",[activity])).rows[0].target_id;
+    await db.owner.query("INSERT INTO experience_assignments(entity_id,provider_id,status,source_ref) VALUES($1,$2,'assigned','fixture')",[activity,a]);
+    await db.owner.query("UPDATE media_assets SET purpose='experience' WHERE id=$1",[media]);
+    await db.owner.query("INSERT INTO experience_media(parent_id,account_id,media_id,slot,position,rights_ref) VALUES($1,$2,$3,'cover',0,'fixture')",[parent,a,media]);
     const request="SELECT phase1_retire_publisher($1,$2,$3)";
     await expect(db.runtime.query(request,[a,user,op])).rejects.toMatchObject({code:"42501"});
     await db.owner.query(request,[a,user,op]);
@@ -79,7 +84,7 @@ describe.sequential("M2.7 scoped cleanup",()=>{
     expect(await runMediaCleanupMaintenance(db.runtime,store)).toBe(0);
     expect(removed).toEqual([key]);
     await expect(db.owner.query("INSERT INTO profile_media(account_id,slot,media_id) VALUES($1,'profile',$2)",[a,media])).rejects.toMatchObject({code:"23514"});
-    for(const table of ["claim_authorities","profile_claims","profile_editions","collections"])
+    for(const table of ["claim_authorities","profile_claims","profile_editions","collections","experience_media"])
       expect((await db.owner.query("SELECT 1 FROM "+table+" WHERE account_id=$1",[a])).rowCount).toBe(0);
     expect((await db.owner.query("SELECT 1 FROM claim_proofs WHERE claim_id=$1",[id])).rowCount).toBe(0);
     await retry(); await run(); await run();

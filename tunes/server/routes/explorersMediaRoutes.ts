@@ -23,7 +23,7 @@ const failure = (status: number, code: string, message: string) => ({ status, bo
 
 export function setupExplorersMediaRoutes(app: Express, pool: Pool, auth: ExplorersAuth, config: ExplorersAuthConfig,
   service = new MediaService(pool),beforeMediaCommand?:express.RequestHandler,avatarFetcher = new GoogleAvatarFetcher(),
-  placePhotos = new PlacePhotoFetcher(), gameCovers = new GameCoverFetcher(), scopedMedia=false): void {
+  placePhotos = new PlacePhotoFetcher(), gameCovers = new GameCoverFetcher(), scopedMedia=false, experienceCatalog=false): void {
   app.post("/api/explorers/v1/media", async (request, response, next) => {
     if (request.get("origin") !== config.baseURL) {
       const result = failure(403, "FORBIDDEN", "Origin is not trusted");
@@ -160,7 +160,7 @@ export function setupExplorersMediaRoutes(app: Express, pool: Pool, auth: Explor
       let scope;
       if (targetId !== undefined) {
         if (!scopedMedia || typeof targetId!=="string" || !uuid.test(targetId)) throw new MediaUnavailable();
-        scope={targetId,actor:await requireViewer(request,auth,pool,targetId)};
+        scope={targetId,experienceCatalog,actor:await requireViewer(request,auth,pool,targetId)};
         response.setHeader("Cache-Control","private, no-store");
       } else if (request.headers.cookie) {
         try { actor = await requireActor(request, auth, pool); }
