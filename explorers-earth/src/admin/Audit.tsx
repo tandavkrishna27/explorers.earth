@@ -5,7 +5,7 @@ import type { ContentPage } from '../../../tunes/shared/admin/records';
 import type { Page } from '../../../tunes/shared/admin/contracts';
 import { Coverage, Header, Pages, Waiting } from './Common';
 import { itemPath, label, MemoryContext, useMemory, usePages, useRead, utc } from './ui';
-import { useAdmin } from './session';
+import { canSeed, useAdmin } from './session';
 import { auditHref } from './auditTarget';
 
 export type AuditRow = {
@@ -71,6 +71,7 @@ function AuditLinks({ event }: { event: AuditRow }) {
 }
 
 export function Audit() {
+  const { session } = useAdmin();
   const { key, search } = useLocation();
   const root = useRef<HTMLDivElement>(null);
   const memory = useContext(MemoryContext);
@@ -99,6 +100,8 @@ export function Audit() {
       expanded: Array.from(e.currentTarget.querySelectorAll('details[open]'), el => el.getAttribute('data-event') ?? 'filters') });
   }}>
     <Header title="Audit" resource={audit} />
+    {canSeed(session) && session.capabilities.includes('audit') &&
+      <div><Link to="/seeding/review-history">View Seeding review history</Link></div>}
     <div className="tabs">{Object.entries(tabs)
       .map(([key, title]) => <button key={key} aria-current={key === filter ? 'page' : undefined}
         onClick={() => { pages.reset(); select(key); }}>{title}</button>)}</div>

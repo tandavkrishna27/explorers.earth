@@ -15,6 +15,11 @@ export type SeedPublicationState={
   accountId:string|null;
 };
 type Snapshot={source?:string;profile:SeedWrite["payload"];content:SeedContent};
+export type SeedReviewEvidence={
+  id:string; revision:number; event:"approved"|"changes_requested"|"published"; at:string; name:string;
+};
+export type SeedReviewHistory={items:SeedReviewEvidence[]; more:boolean};
+export type SeedHistoricalEdition={event:SeedReviewEvidence; edition:Snapshot};
 export type SeedRow=Snapshot & SeedPublicationState & {draftId:string;revision:number;status:string;digest:string;username:string;updatedAt:string;
  runId:string|null;previous?:Snapshot;published:boolean;claimed:boolean;guestPath?:string|null};
 export type SeedLocation={placeId:string;username:string;label:string;address:string;mapsUrl:string;primary:boolean};

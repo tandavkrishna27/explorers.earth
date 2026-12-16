@@ -3,8 +3,9 @@ import { Link, NavLink, Route, Routes, useSearchParams } from 'react-router-dom'
 import { seedCategories, seedPageSize, seedStatuses, type SeedEditionSummary, type SeedPage, type SeedWorkspace, type SeedRow } from '../../../tunes/shared/admin/seedWorkspace';
 import { Avatar, Header, Notice, Select, Waiting } from './Common';
 import { categories, label, useMemory, useRead, utc } from './ui';
-import { SeedReview, GuestPreview } from './SeedReview';
+import { GuestPreview, HistoricalEdition, ReviewHistory, SeedReview } from './SeedReview';
 import { seedDraftPath, useSeedWorkspace, type Controls } from './seedWorkspace';
+import { canSeed, useAdmin } from './session';
 
 function EditionCounts({ edition, title }: { edition: SeedEditionSummary; title: string }) {
   return <details>
@@ -159,6 +160,8 @@ function Runs({ runs }: { runs: SeedWorkspace['runs'] }) {
 }
 
 export function Seeding() {
+  const { session } = useAdmin();
+  const reviewHistory = canSeed(session) && session.capabilities.includes('audit');
   const { resource, pending, update, message } = useSeedWorkspace();
   const data = resource.data;
   return <div className="stack">
@@ -169,6 +172,7 @@ export function Seeding() {
       <NavLink end to="/seeding">Review queue</NavLink>
       <NavLink to="/seeding/opportunities">Suggested profiles</NavLink>
       <NavLink to="/seeding/runs">Run history</NavLink>
+      {reviewHistory && <NavLink to="/seeding/review-history">Edition review history</NavLink>}
       <NavLink to="/seeding/accounts">Seeded accounts</NavLink>
     </nav>
     {message && <p className="callout" role="status">{message}</p>}
@@ -177,6 +181,10 @@ export function Seeding() {
       <Route path="accounts" element={<Queue accounts paused={data.paused} />} />
       <Route path="opportunities" element={<SuggestedProfiles items={data.opportunities} pending={pending} update={update} />} />
       <Route path="runs" element={<Runs runs={data.runs} />} />
+      {reviewHistory && <>
+        <Route path="review-history" element={<ReviewHistory />} />
+        <Route path="review-history/:eventId" element={<HistoricalEdition />} />
+      </>}
       <Route path="preview/:username" element={<GuestPreview />} />
       <Route path="*" element={<Notice title="Page unavailable" />} />
     </Routes>}

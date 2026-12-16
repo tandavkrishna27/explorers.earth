@@ -78,7 +78,7 @@ Each task is one review and commit boundary. The assertion is the required behav
 
 - A1 used reduced viewport sizes and double pixel density. Native browser zoom still needs manual verification.
 - A2 preserves the time of a stale service observation while marking current health unknown. A missing report alone cannot establish whether the operator configured monitoring.
-- A3 resolves older public item events on demand by exact ID and type through the existing authorized content query. Private or missing targets stay unavailable. No new owner ID is stored. Keep the event contract extension open for later destinations.
+- A3 resolves older public item events on demand by exact ID and type through the existing authorized content query. Private or missing targets stay unavailable. Test sessions with Audit and Seeding can open the latest founder edition reviews from Audit, then view the exact historical approval, change request or publication. Global Seeding events, run links and ambiguous withdrawal evidence remain open.
 - B1 reused the existing record and history APIs. The original reader already passed the two-membership assertion. The pilot fixture failed until the additional membership was added. The UI shows session count only. Individual session metadata remains outside the reader. Review any extension with Identity before exposing more. Ownership writes remain off.
 - Automated checks passed for 171 frontend tests, 493 server and contract tests, 21 browser tests and 9 PostgreSQL integration tests including the eight-scenario walkthrough. The frontend type check passed and the backend baseline reported 137 existing diagnostics. Founder acceptance and deployment remain separate.
 
@@ -508,6 +508,8 @@ The December 16 product changes authorize a gated founder content-operations wor
 
 
 ### Implementation evidence · 16 December
+
+- The public and creator regression run on e3c13b29 and 0100 passed 442 checks across 27 files. A3 then passed the exact Seeding history tests and the built-browser route from Audit to the original published edition after withdrawal from a newer draft. The history list filters out unrelated events before its 50-row limit. The exact lookup rejects a wrong session and preserves Audit filters on Back.
 
 - 0100 passed four E1 PostgreSQL checks. Two owner connections proved that a pending write holds its conversation, an unrelated conversation advances independently, and retry after rollback gets a fresh position. Normal replies and acknowledgements continued while assignment ran. The requester, founder and public runtime roles each lacked access. Erasure removed the exact ticket positions. PostgreSQL 15.19 backup and restore preserved retained positions and all 99 earlier journal rows.
 

@@ -136,17 +136,70 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await page.getByRole("link",{name:"Back to queue"}).click();
      expect(await query.inputValue()).toBe("@"+username);
      expect(page.url()).not.toContain(username);
+
+     // Prepare a newer working edition without changing the live publication.
+     // The later withdrawal reviews revision 6 but withdraws revision 5.
+     const revisedName="Travel Ana revised";
+     const revised=await call("update_seed_profile",{...meta(5),identity,
+       payload:{...payload,name:revisedName},
+       content:{lists:[{...list,items:[{...list.items[0],note:"Revised-only note"}]}],guides:[guide]}});
+     expect(revised.revision).toBe(6);
+     const {reviewUrl:revisedReviewUrl}=await call("submit_for_review",{...meta(6),runId:randomUUID()});
+     await page.goto(route(revisedReviewUrl));
+     await page.getByRole("heading",{name:revisedName,exact:true}).waitFor();
+     await page.getByText(/Review revision 6$/).waitFor();
+     await page.getByText("Published revision 5",{exact:true}).waitFor();
+
      await page.goto(pilot.origin+"/super-admin/settings/seeding");
      await button("Pause seeding").click();
      await button("Resume seeding").waitFor();
      expect((await client.callTool({name:"get_seed_status",arguments:{draftId}})).isError).toBe(true);
      await openProfile();
      await guest.getByRole("link",{name:"Claim this profile"}).click();
-     await page.goto(route(reviewUrl));
+     await page.goto(route(revisedReviewUrl));
      await button("Withdraw from test").click();
      await page.getByLabel("Confirmation").fill(username);
      await button("Confirm withdrawal").click();
-     await page.getByText(/^Withdrawn revision [0-9]+$/).waitFor();
+     await page.getByText("Withdrawn revision 5",{exact:true}).waitFor();
+
+     // Open the original published edition using the founder Audit shortcut.
+     await page.goto(route("/super-admin/audit"));
+     const auditTitle=page.getByRole("heading",{name:"Audit",exact:true});
+     const historyTitle=page.getByRole("heading",{name:"Edition review history",exact:true});
+     await auditTitle.waitFor();
+     await button("Support").click();
+     await page.getByText("Filter events",{exact:true}).click();
+     const auditFilter=page.getByLabel("Ticket ID",{exact:true});
+     await auditFilter.waitFor();
+     const historyLink=page.getByRole("link",{name:"View Seeding review history",exact:true});
+     await historyLink.click();
+     await historyTitle.waitFor();
+     const originalName="Travel Ana · Revision 5";
+     const publishedRow=page.getByText(/^Published ·/).locator("..");
+     const approvedRow=page.getByText(/^Approved ·/).locator("..");
+     await approvedRow.getByRole("link",{name:originalName,exact:true}).waitFor();
+     expect(await page.getByText(/^Withdrawn ·/).count()).toBe(0);
+     expect(await page.getByRole("link",{name:/Travel Ana revised/}).count()).toBe(0);
+     await publishedRow.getByRole("link",{name:originalName,exact:true}).click();
+     await page.waitForURL(/\/super-admin\/seeding\/review-history\/[0-9a-f-]{36}$/i);
+     await page.getByRole("heading",{name:"Travel Ana",exact:true}).waitFor();
+     await page.getByText(/^Published · Revision 5 ·/).waitFor();
+     await page.getByText(/^My places · Places ·/).click();
+     await page.getByText("Go early",{exact:true}).waitFor();
+     expect(await page.getByText("Revised-only note",{exact:true}).count()).toBe(0);
+     expect(await page.getByRole("heading",{name:revisedName,exact:true}).count()).toBe(0);
+     expect(await page.getByRole("button",{name:/^(Approve|Request changes|Publish in test|Withdraw from test)$/}).count()).toBe(0);
+     expect(await page.getByRole("link",{name:/^(View test publication|Open visitor view)$/}).count()).toBe(0);
+     expect(await page.getByRole("link",{name:"Back to edition review history",exact:true}).getAttribute("href"))
+       .toBe("/super-admin/seeding/review-history");
+     await page.goBack();
+     await historyTitle.waitFor();
+     await publishedRow.getByRole("link",{name:originalName,exact:true}).waitFor();
+     await page.goBack();
+     await auditTitle.waitFor();
+     await auditFilter.waitFor();
+     expect(await button("Support").getAttribute("aria-current")).toBe("page");
+     await historyLink.waitFor();
      await guest.getByLabel("Email").fill("visitor@example.invalid");
      await guest.getByLabel("Message").fill("Outdated request");
      await guest.getByRole("button",{name:"Send request"}).click();

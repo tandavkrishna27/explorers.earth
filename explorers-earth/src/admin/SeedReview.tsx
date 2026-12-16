@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import type { SeedRow } from '../../../tunes/shared/admin/seedWorkspace';
+import type { SeedHistoricalEdition, SeedReviewHistory, SeedRow } from '../../../tunes/shared/admin/seedWorkspace';
 import { AdminError, post } from './api';
 import { Avatar, Modal, Notice, Waiting } from './Common';
 import { label, useRead, utc } from './ui';
@@ -8,11 +8,11 @@ import { seedDraftPath, type DraftDestination } from './seedWorkspace';
 
 type Edition = Pick<SeedRow, 'profile' | 'content' | 'source'>;
 
-function Snapshot({ edition, username }: { edition: Edition; username: string }) {
+function Snapshot({ edition, username }: { edition: Edition; username?: string }) {
   const { profile, content } = edition;
   return <section className="panel stack">
     <div className="row"><Avatar name={profile.name} />
-      <div><h2>{profile.name}</h2><p>@{username} · {label(profile.accountType)}</p></div>
+      <div><h2>{profile.name}</h2><p>{username && '@' + username + ' · '}{label(profile.accountType)}</p></div>
     </div>
     {profile.bio && <p>{profile.bio}</p>}
     <div className="stack tight">
@@ -65,6 +65,36 @@ function Changes({ draft }: { draft: SeedRow }) {
       {after.has(key) && <ins>{after.get(key)}</ins>}
     </div>)}
   </details>;
+}
+
+const historyPath = '/seeding/review-history';
+
+export function ReviewHistory() {
+  const resource = useRead<SeedReviewHistory>(historyPath);
+  if (!resource.data) return <Waiting resource={resource} />;
+  const { items, more } = resource.data;
+  return <section className="panel stack">
+    <h2>Edition review history</h2>
+    {!items.length && <p>No founder edition reviews yet.</p>}
+    {items.map(event => <div className="between rule" key={event.id}>
+      <Link to={historyPath + '/' + event.id}>{event.name} · Revision {event.revision}</Link>
+      <span>{label(event.event)} · {utc(event.at)}</span>
+    </div>)}
+    {more && <p>Showing the 50 most recent edition reviews.</p>}
+  </section>;
+}
+
+export function HistoricalEdition() {
+  const { eventId = '' } = useParams();
+  const valid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(eventId);
+  const resource = useRead<SeedHistoricalEdition>(valid ? historyPath + '/' + eventId : null);
+  return <>
+    <Link to={historyPath}>Back to edition review history</Link>
+    {!valid ? <Notice title="Record unavailable" /> : !resource.data ? <Waiting resource={resource} /> : <>
+      <p>{label(resource.data.event.event)} · Revision {resource.data.event.revision} · {utc(resource.data.event.at)}</p>
+      <Snapshot edition={resource.data.edition} username={resource.data.edition.profile.username} />
+    </>}
+  </>;
 }
 
 export function GuestPreview() {

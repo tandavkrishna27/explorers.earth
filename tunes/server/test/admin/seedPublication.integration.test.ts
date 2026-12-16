@@ -3,6 +3,7 @@ import {describe,it,expect,beforeEach} from "vitest";
 import {workspaceDatabase} from "./workspaceDatabase";
 import {editionFixture} from "./seedContentFixture";
 import {createSeedExecutor} from "../../mcp/seedTools";
+import {createAdminContext} from "../../admin/context";
 import {seedAdmin} from "../../admin/seeding";
 import {seedRunReceiptLimit} from "../../../shared/admin/seedWorkspace";
 import {readSeedGuest,claimFixture} from "../../application/seedPublication";
@@ -153,7 +154,7 @@ describe("SEED4–7 private rehearsal",()=>{
    expect(await readSeedGuest(db,row.username)).toBeNull();
  });
  it("retains the approved edition until withdrawal and invalidates earlier claim links",async()=>{
-   const {db,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db);
+   const {db,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db,true);
    const first=input();
    await exec(id,"create_seed_profile",first);
    await exec(id,"submit_for_review",meta(1));
@@ -198,6 +199,22 @@ describe("SEED4–7 private rehearsal",()=>{
    expect((await admin.queue(ctx(),filters)).rows[0]).toMatchObject({publicationStatus:"withdrawn",
      publishedRevision:1,withdrawnAt:expect.any(String),guestPath:null});
    expect((await admin.queue(ctx(),{...filters,ownership:"claimed"})).total).toBe(0);
+
+   const history=await admin.reviewHistory(ctx());
+   expect(history.more).toBe(false);
+   expect(history.items.map(event=>[event.event,event.revision])).toEqual([["published",1],["approved",1]]);
+   const publishedEvent=history.items[0];
+   expect(Object.keys(publishedEvent).sort()).toEqual(["at","event","id","name","revision"]);
+   const historical=await admin.historicalEdition(ctx(),publishedEvent.id);
+   expect(historical.event).toEqual(publishedEvent);
+   expect(historical.edition.profile.name).toBe(first.payload.name);
+   expect(historical.edition.content.lists).toHaveLength(7);
+
+   const {rows:[withdrawn]}=await db.query("SELECT id FROM ops.seed_review_events WHERE event_type='withdrawn'");
+   for(const eventId of [withdrawn.id,row.draftId,randomUUID()]){
+     await expect(admin.historicalEdition(ctx(),eventId)).rejects.toMatchObject({status:404});
+   }
+   await expect(seedAdmin(db).reviewHistory(ctx())).rejects.toMatchObject({status:403});
  });
  it("serializes competing claims and a replacement publication without exposing a private edit",async()=>{
    const {db,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db);
@@ -258,5 +275,47 @@ describe("SEED4–7 private rehearsal",()=>{
    expect((await admin.queue(ctx(),{...filters,ownership:"claimed"})).total).toBe(0);
    await db.query("UPDATE ops.admin_sessions SET revoked_at=now()");
    await expect(admin.detail(ctx(),last.rows[0].draftId)).rejects.toThrow();
+ });
+ it("filters founder history before the deterministic 50-event bound and rechecks the exact session",async()=>{
+   const {db,reader,fixture,ctx}=state(),admin=seedAdmin(db,true),disabled=seedAdmin(db);
+   await createSeedExecutor(db)(id,"create_seed_profile",input());
+   const {draftId}=await selected();
+   const {grantId}=fixture.founder;
+   const foreignGrant=randomUUID(),foreignEvent=randomUUID(),submittedEvent=randomUUID();
+   const eventId=(n:number)=>"a3a30000-0000-4000-8000-"+String(n).padStart(12,"0");
+
+   await db.query(`INSERT INTO ops.admin_grants(id,environment,google_issuer,google_subject_digest,
+     verified_email_digest,verified_email_ciphertext,pin_key_version,verified_at,provisioned_at,provision_ref)
+     SELECT $2,'production',google_issuer,google_subject_digest,verified_email_digest,
+       verified_email_ciphertext,pin_key_version,verified_at,provisioned_at,$3
+     FROM ops.admin_grants WHERE id=$1`,[grantId,foreignGrant,randomUUID()]);
+   await db.query(`INSERT INTO ops.seed_review_events(id,client_id,draft_id,revision,event_type,founder_grant_id,occurred_at)
+     SELECT ('a3a30000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,
+       $1,$2,1,'approved',$3,'2026-12-01T00:00:00Z'::timestamptz
+     FROM generate_series(1,52) AS numbers(n)`,[id,draftId,grantId]);
+   // Newer timestamps catch filtering after LIMIT. The production event uses
+   // a valid test edition but a grant from the other environment.
+   await db.query(`INSERT INTO ops.seed_review_events(id,client_id,draft_id,revision,event_type,founder_grant_id,occurred_at)
+     VALUES ($1,$3,$4,1,'published',$5,'2026-12-02T00:00:00Z'),
+            ($2,$3,$4,1,'submitted',NULL,'2026-12-02T00:00:00Z')`,
+     [foreignEvent,submittedEvent,id,draftId,foreignGrant]);
+
+   const history=await admin.reviewHistory(ctx());
+   expect(history.more).toBe(true);
+   expect(history.items.map(event=>event.id)).toEqual(Array.from({length:50},(_,i)=>eventId(52-i)));
+   expect((await admin.historicalEdition(ctx(),eventId(1))).event).toMatchObject({id:eventId(1),revision:1});
+   for(const target of [foreignEvent,submittedEvent,draftId]){
+     await expect(admin.historicalEdition(ctx(),target)).rejects.toMatchObject({status:404});
+   }
+   await expect(admin.historicalEdition(ctx(),"a".repeat(1024))).rejects.toMatchObject({status:422});
+
+   expect(disabled.endpoints.some(endpoint=>endpoint.path.startsWith("/seeding/review-history"))).toBe(false);
+   await expect(disabled.reviewHistory(ctx())).rejects.toMatchObject({status:403});
+   await expect(disabled.historicalEdition(ctx(),eventId(52))).rejects.toMatchObject({status:403});
+
+   const wrongSession=createAdminContext(reader,{...fixture.founder,tokenDigest:Buffer.alloc(32,0x3a),
+     requestId:randomUUID(),now:new Date(),signal:new AbortController().signal});
+   await expect(admin.reviewHistory(wrongSession)).rejects.toMatchObject({status:403});
+   await expect(admin.historicalEdition(wrongSession,eventId(52))).rejects.toMatchObject({status:403});
  });
 });

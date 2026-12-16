@@ -164,7 +164,9 @@ export async function launchPilot({fixture,db,reader,aggregate,command}:PilotFix
     app.use("/super-admin",(req,res)=>req.method==="GET"?res.type("html").send(html):res.status(404).end());
     const testProvider=simulatedProvider(app,origin,subject,email,seeding?"/hub/pilot-identity":"/pilot-identity");
     const service=createAdminApp({config,command,reader,aggregate,ready:async()=>true,
-      endpoints:[...workspaceEndpoints(config,command),...(seeding?seedAdmin(db).endpoints:[])],testProvider});
+      endpoints:[...workspaceEndpoints(config,command),...(seeding?seedAdmin(
+        db,config.capabilities.includes("seeding")&&config.capabilities.includes("audit")
+      ).endpoints:[])],testProvider});
     const intake=shared?.forOrigin(origin)??seedIntake?.support;
     if(intake)app.use(seedGuestRouter(db,origin,intake));
     app.use((req,res,next)=>req.path.startsWith(adminApi+"/")?service(req,res,next):res.status(404).end());

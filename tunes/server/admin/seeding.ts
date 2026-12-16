@@ -5,7 +5,7 @@ import {AdminError,type AdminEndpoint} from "./endpoints";
 import {snapshot,rehearsal,reviewRow,publishFixture,checkEdition} from "../application/seedPublication";
 import {commandReceipt} from "../mcp/seedTools";
 import {linkSeedLocation,unlinkSeedLocation,dismissSeedOpportunity,listSeedSuggestions} from "../application/seedOpportunities";
-import {seedPageSize,seedPauseReasons,seedRunReceiptLimit,seedStatuses,type SeedPage,type SeedPauseChange,type SeedRun,type SeedWorkspace} from "../../shared/admin/seedWorkspace";
+import {seedPageSize,seedPauseReasons,seedRunReceiptLimit,seedStatuses,type SeedHistoricalEdition,type SeedPage,type SeedPauseChange,type SeedReviewEvidence,type SeedReviewHistory,type SeedRun,type SeedWorkspace} from "../../shared/admin/seedWorkspace";
 
 const uuid=z.string().uuid();
 const revision=z.number().int().positive().max(2147483647);
@@ -26,7 +26,19 @@ const settingsInput=z.object({version:revision,paused:z.boolean().optional(),pau
   (pauseReason===undefined || change.paused!==undefined));
 const stale=()=>new AdminError(409,"stale_record");
 
-export function seedAdmin(pool:Pool){
+// A withdrawal event recorded the current draft revision, which can differ
+// from the withdrawn publication. Only events that prove the reviewed
+// edition belong in this history.
+const reviewEvidence=`SELECT r.id,r.draft_id,r.revision,r.event_type AS event,r.occurred_at AS at,e.payload->>'name' AS name
+  FROM ops.seed_review_events r
+  JOIN ops.admin_grants g ON g.id=r.founder_grant_id AND g.environment='test'
+  JOIN ops.seed_editions e ON (e.client_id,e.draft_id,e.revision)=(r.client_id,r.draft_id,r.revision)
+  WHERE r.event_type IN ('approved','changes_requested','published')`;
+type ReviewEvidenceRow=Omit<SeedReviewEvidence,"at"> & {draft_id:string;at:Date};
+const evidence=({id,revision,event,at,name}:ReviewEvidenceRow):SeedReviewEvidence =>
+  ({id,revision,event,at:at.toISOString(),name});
+
+export function seedAdmin(pool:Pool,reviewHistoryEnabled=false){
   async function guarded<T>(ctx:AdminContext,change:boolean,work:(db:PoolClient)=>Promise<T>){
     if(ctx.environment!=="test")throw new AdminError(403,"forbidden");
     const {parameters}=adminAuthority(ctx);
@@ -124,6 +136,25 @@ export function seedAdmin(pool:Pool){
     const row=await reviewRow(db,id);
     await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,draft_id,revision) VALUES($1,'detail','read',$2,$3)",[ctx.grantId,id,row.revision]);
     return row;
+  });
+  const reviewHistory=(ctx:AdminContext)=>guarded<SeedReviewHistory>(ctx,false,async db=>{
+    if(!reviewHistoryEnabled)throw new AdminError(403,"forbidden");
+    const {rows}=await db.query<ReviewEvidenceRow>(
+      reviewEvidence+" ORDER BY r.occurred_at DESC,r.id DESC LIMIT 51");
+    await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,'review_history','read')",[ctx.grantId]);
+    return {items:rows.slice(0,50).map(evidence),more:rows.length>50};
+  });
+  const historicalEdition=(ctx:AdminContext,eventId:string)=>guarded<SeedHistoricalEdition>(ctx,false,async db=>{
+    if(!reviewHistoryEnabled)throw new AdminError(403,"forbidden");
+    if(!uuid.safeParse(eventId).success)throw new AdminError(422,"invalid_input");
+    const {rows:[row]}=await db.query<ReviewEvidenceRow>(reviewEvidence+" AND r.id=$1",[eventId]);
+    if(!row)throw new AdminError(404,"unavailable");
+    // Draft IDs are unique across clients. The reviewed edition's composite
+    // key has already been resolved by the immutable review event join.
+    const {profile,content,identity}=await snapshot(db,row.draft_id,row.revision);
+    await db.query(`INSERT INTO ops.seed_audit(principal,operation,outcome,draft_id,revision)
+      VALUES($1,'historical_edition','read',$2,$3)`,[ctx.grantId,row.draft_id,row.revision]);
+    return {event:evidence(row),edition:{profile,content,source:identity.url}};
   });
   const preview=(ctx:AdminContext,username:string)=>guarded(ctx,false,async db=>{
     const {rows:[p]}=await db.query("SELECT * FROM ops.seed_publications WHERE username=$1 AND withdrawn_at IS NULL FOR SHARE",[username]);
@@ -249,8 +280,12 @@ export function seedAdmin(pool:Pool){
   const endpoints:AdminEndpoint[]=[
     {method:"POST",path:"/seeding/query",handler:queue},
     {method:"GET",path:"/seeding/drafts/:id",handler:(ctx,_,p)=>detail(ctx,p.id)},
+    ...(reviewHistoryEnabled ? [
+      {method:"GET",path:"/seeding/review-history",handler:reviewHistory},
+      {method:"GET",path:"/seeding/review-history/:eventId",handler:(ctx,_,p)=>historicalEdition(ctx,p.eventId)},
+    ] satisfies AdminEndpoint[] : []),
     {method:"GET",path:"/seeding/preview/:username",handler:(ctx,_,p)=>preview(ctx,p.username)},
     {method:"GET",path:"/seeding",handler:workspace},{method:"POST",path:"/seeding/review",handler:review},
     {method:"POST",path:"/seeding/settings",handler:settings}];
-  return {queue,detail,preview,workspace,review,settings,endpoints};
+  return {queue,detail,preview,workspace,review,settings,reviewHistory,historicalEdition,endpoints};
 }

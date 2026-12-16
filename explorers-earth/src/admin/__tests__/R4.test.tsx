@@ -2,7 +2,7 @@ import { auditHref } from '../auditTarget';
 import type { AuditRow } from '../Audit';
 import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { at, group, list, openApp, river } from './fixtures';
+import { at, group, list, openApp, river, session } from './fixtures';
 afterEach(() => vi.unstubAllGlobals());
 const guest = {
   observedAt: at, guestVisible: false, url: null, qrUrl: null, eligibleParents: [],
@@ -83,4 +83,23 @@ it('resolves a public list by exact ID and type only on request', async () => {
   expect(await screen.findByRole('link',{name:'View list'}))
     .toHaveAttribute('href','/super-admin/accounts/' + river.id + '/content/list/' + list.id);
   expect(requests.find(r => r.route === '/content/query')?.json).toEqual({type:'list',itemId:list.id});
+});
+
+it.each([
+  { environment: "test", addSeeding: true, retainAudit: true, visible: true },
+  { environment: "test", addSeeding: false, retainAudit: true, visible: false },
+  { environment: "test", addSeeding: true, retainAudit: false, visible: false },
+  { environment: "production", addSeeding: true, retainAudit: true, visible: false },
+])("requires a test workspace with both grants for the Seeding history link",async options=>{
+  const capabilities=session.capabilities.filter(value=>options.retainAudit||value!=="audit");
+  if(options.addSeeding)capabilities.push("seeding");
+  const {requests}=openApp("/audit",{
+    "/session":{...session,environment:options.environment,capabilities},"/audit":group([]),
+  });
+  if(options.retainAudit)await screen.findByRole("heading",{name:"Audit",exact:true});
+  else await screen.findByText("Unavailable");
+  const link=screen.queryByRole("link",{name:"View Seeding review history"});
+  if(options.visible)expect(link).toHaveAttribute("href","/super-admin/seeding/review-history");
+  else expect(link).toBeNull();
+  expect(requests.some(request=>request.route.startsWith("/seeding/review-history"))).toBe(false);
 });

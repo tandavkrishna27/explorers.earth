@@ -185,3 +185,20 @@ it('links run receipts to reviewable draft revisions and identifies superseded a
   expect(await screen.findByText('Alpine Club')).toBeVisible();
   expect(requests.filter(r => r.route === detailPath).map(r => r.init.method)).toEqual(['GET']);
 });
+
+it("opens the exact audited historical edition without current draft actions",async()=>{
+  const event={id:river.id,event:"published",revision:1,at,name:"Original Alpine Club"};
+  const historyPath="/seeding/review-history";
+  const editionPath=historyPath+"/"+event.id;
+  const {requests}=openApp(historyPath,{
+    ...api,[historyPath]:{items:[event],more:false},
+    [editionPath]:{event,edition:{profile:{...draft.profile,name:event.name,username:"first-alpine"},content:draft.content}},
+  });
+  fireEvent.click(await screen.findByRole("link",{name:"Original Alpine Club · Revision 1"}));
+  expect(await screen.findByRole("heading",{name:event.name})).toBeVisible();
+  expect(screen.getByText(/@first-alpine/)).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Approve"})).toBeNull();
+  expect(requests.filter(request=>request.route.includes("/review-history")).map(request=>request.route))
+    .toEqual([historyPath,editionPath]);
+  expect(requests.some(request=>request.route.startsWith("/seeding/drafts/"))).toBe(false);
+});
