@@ -148,6 +148,10 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
     if (route.method === "POST" && route.path === "/api/explorers/v1/publisher") return "explorers-publisher";
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/phase1Recommend.ts" &&
+      route.path === "/api/explorers/v1/experience-recommendations" &&
+      (route.method === "GET" || route.method === "POST")) return "explorers-owner";
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/phase1Claims.ts") {
     switch (route.method + " " + route.path) {
       case "GET /api/explorers/v1/public/profiles/:id/claim-offer": return "public";

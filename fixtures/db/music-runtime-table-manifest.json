@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0083_phase1_catalog",
+    "expectedId": "0084_phase1_recommend",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -86,7 +86,8 @@
       "0080_phase1_retirement.sql",
       "0081_phase1_categories.sql",
       "0082_phase1_subjects.sql",
-      "0083_phase1_catalog.sql"
+      "0083_phase1_catalog.sql",
+      "0084_phase1_recommend.sql"
     ],
     "controlTables": [
       "music_schema_migrations",

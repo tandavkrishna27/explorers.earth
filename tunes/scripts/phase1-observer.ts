@@ -158,7 +158,8 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
-    const experienceCatalog=['E02','E03','E06'].includes(entry.id);
+    const experienceRecommend=['E01','E02'].includes(entry.id);
+    const experienceCatalog=['E01','E02','E03','E06'].includes(entry.id);
     const subjects=experienceCatalog||['R01','R02','R03'].includes(entry.id);
     const accessRehearsal=subjects||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
@@ -166,7 +167,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){

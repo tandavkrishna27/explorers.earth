@@ -117,6 +117,8 @@ describe.sequential('M1 command receipts',()=>{
     'SELECT ON TABLE public.phase1_subject_quarantine',
     'SELECT ON TABLE public.live_endorsements',
     'EXECUTE ON FUNCTION public.phase1_sync_subject(uuid)',
+    'EXECUTE ON FUNCTION public.phase1_create_experience(uuid,uuid,text,jsonb)',
+    'EXECUTE ON FUNCTION public.phase1_recommend_context(uuid,uuid,uuid,jsonb,text,boolean)',
     'EXECUTE ON FUNCTION public.complete_phase1_command(uuid,uuid,bigint)',
     'EXECUTE ON FUNCTION public.phase1_claim(text,text,text,uuid,jsonb)',
     'EXECUTE ON FUNCTION public.phase1_release_publisher(uuid,uuid)',

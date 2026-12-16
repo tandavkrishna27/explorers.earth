@@ -1,14 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   catalogPage, providerPage, providerSuggestion,
-  type CatalogItem, type CatalogQuery, type CatalogSelection, type ProviderItem,
+  type CatalogItem, type CatalogQuery, type CatalogSelection, type ProviderItem, type ProviderSuggestion,
 } from "../../../../tunes/shared/phase1/catalog";
 import { isCanonicalMediaPath } from "../../lib/canonicalMedia";
 import useAuthStore from "../../store/store";
 import { request } from "../Phase1/shareEntry";
 
-const button = "min-h-11 rounded-xl border border-current/30 px-4 py-2 text-sm font-medium aria-pressed:bg-dashboard aria-pressed:underline disabled:opacity-50";
-const field = "block w-full rounded-xl bg-transparent border border-current/30 px-3 py-2 min-h-11";
+export const button = "min-h-11 rounded-xl border border-current/30 px-4 py-2 text-sm font-medium aria-pressed:bg-dashboard aria-pressed:underline disabled:opacity-50";
+export const field = "block w-full rounded-xl bg-transparent border border-current/30 px-3 py-2 min-h-11";
 type Intent = CatalogQuery["intent"];
 
 // Static SVG exports of docs/product/ux/experience-art.js, including its family fallbacks.
@@ -18,7 +18,7 @@ const covers = new Map([
 ]);
 const families = new Set(["tours", "outdoor", "food", "classes", "wellness", "visits", "events", "nature"]);
 
-function Artwork({ item: { artwork, fallbackArtwork, familyArtwork, family, targetId } }: { item: CatalogItem }) {
+export function Artwork({ item: { artwork, fallbackArtwork, familyArtwork, family, targetId } }: { item: CatalogItem }) {
   const [index, setIndex] = useState(0);
   const sources = [];
   const media = "/api/explorers/v1/" + artwork + "/content";
@@ -96,7 +96,7 @@ export function CatalogSearch({ intent, onSelect, onCreate }: SearchProps) {
   </>;
 }
 
-function ProviderLookup() {
+export function ProviderLookup({ onChange }: { onChange?: (choice?: ProviderSuggestion | { profileId: string }) => void }) {
   const [name, setName] = useState("");
   const [profile, setProfile] = useState<ProviderItem>();
   const [kind, setKind] = useState("manual");
@@ -105,7 +105,7 @@ function ProviderLookup() {
   const path = "experience-catalog/providers?" + new URLSearchParams({ q: name.trim() });
   if (profile || suggested) return <div className="space-x-2">
     <output aria-label="Selected provider">{profile ? profile.name + " @" + profile.handle : "Suggested only · " + value}</output>
-    <button type="button" className={button} onClick={() => { setProfile(undefined); setSuggested(false); }}>Clear provider</button>
+    <button type="button" className={button} onClick={() => { setProfile(undefined); setSuggested(false); onChange?.(); }}>Clear provider</button>
   </div>;
   const valid = providerSuggestion.safeParse({ kind, value }).success;
   return <>
@@ -115,7 +115,7 @@ function ProviderLookup() {
     </label>
     {name.trim() && <Results<ProviderItem> key={path} path={path} parse={providerPage.parse}
       row={item => <button type="button" className={button + " block"} key={item.profileId}
-        onClick={() => setProfile(item)}>{item.name} @{item.handle} {item.venue}</button>} />}
+        onClick={() => { setProfile(item); onChange?.({ profileId: item.profileId }); }}>{item.name} @{item.handle} {item.venue}</button>} />}
     <details className="space-y-2">
       <summary className="cursor-pointer">Suggest a missing provider</summary>
       <select className={field} aria-label="Suggestion source" value={kind} onChange={event => setKind(event.target.value)}>
@@ -125,7 +125,7 @@ function ProviderLookup() {
       <input className={field} aria-label="Provider suggestion" maxLength={500} value={value}
         placeholder={kind === "site" || kind === "maps" ? "https://" : "Name or handle"}
         onChange={event => setValue(event.target.value)} />
-      <button type="button" className={button} disabled={!valid} onClick={() => setSuggested(true)}>Use suggestion</button>
+      <button type="button" className={button} disabled={!valid} onClick={() => { setSuggested(true); onChange?.(providerSuggestion.parse({ kind, value })); }}>Use suggestion</button>
     </details>
   </>;
 }

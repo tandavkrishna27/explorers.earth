@@ -112,7 +112,8 @@
     "0080_phase1_retirement",
     "0081_phase1_categories",
     "0082_phase1_subjects",
-    "0083_phase1_catalog"
+    "0083_phase1_catalog",
+    "0084_phase1_recommend"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

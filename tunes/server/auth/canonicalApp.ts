@@ -1,3 +1,4 @@
+import {setupPhase1Recommend} from "../routes/phase1Recommend";
 import {setupPhase1Claims} from "../routes/phase1Claims";
 import type {ClaimProvider} from "../application/phase1/claimProof";
 import {setupPhase1Sharing} from "../routes/phase1Sharing";
@@ -62,7 +63,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { experienceRecommend?:boolean; experienceCatalog?:boolean; claims?:ClaimProvider; sharing?:SharingKeys; accessRehearsal?:boolean; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -173,6 +174,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
     }
   });
 
+  setupPhase1Recommend(app,pool,auth,config,!!(options.accessRehearsal && options.experienceCatalog && options.experienceRecommend));
   setupPhase1Claims(app,pool,auth,config,options.accessRehearsal ? options.claims : undefined);
   setupPhase1Identity(app, pool, auth, config);
   setupPhase1Access(app, pool, auth, config, options.accessRehearsal === true, !!options.sharing);

@@ -44,6 +44,8 @@ describe.sequential("M2.7 scoped cleanup",()=>{
     await db.owner.query("INSERT INTO experience_assignments(entity_id,provider_id,status,source_ref) VALUES($1,$2,'assigned','fixture')",[activity,a]);
     await db.owner.query("UPDATE media_assets SET purpose='experience' WHERE id=$1",[media]);
     await db.owner.query("INSERT INTO experience_media(parent_id,account_id,media_id,slot,position,rights_ref) VALUES($1,$2,$3,'cover',0,'fixture')",[parent,a,media]);
+    const privateId=(await db.owner.query("INSERT INTO entities(kind,title,origin) VALUES('experience','Private','manual') RETURNING id")).rows[0].id;
+    await db.owner.query("SELECT phase1_create_experience($1,$2,'outdoor',$3)",[a,privateId,{summary:'private',steps:['home']}]);
     const request="SELECT phase1_retire_publisher($1,$2,$3)";
     await expect(db.runtime.query(request,[a,user,op])).rejects.toMatchObject({code:"42501"});
     await db.owner.query(request,[a,user,op]);
@@ -75,6 +77,8 @@ describe.sequential("M2.7 scoped cleanup",()=>{
     await db.owner.query("DROP TABLE fixture_media_dependency");
     await retry(); await run();
     expect(await state()).toEqual({state:"running",prepared:true});
+    expect((await db.owner.query("SELECT reviewed_title,summary,EXISTS(SELECT FROM experience_steps WHERE parent_id=d.target_id) AS steps FROM experience_entity_details d WHERE entity_id=$1",[privateId])).rows)
+      .toEqual([{reviewed_title:"Removed experience",summary:null,steps:false}]);
     expect(removed).toEqual([key]);
     expect((await db.owner.query("SELECT id FROM collections WHERE account_id=$1 AND category='experiences'",[a])).rowCount).toBe(0);
     const token=randomBytes(32).toString("base64url");

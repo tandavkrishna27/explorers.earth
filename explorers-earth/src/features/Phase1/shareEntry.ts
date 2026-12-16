@@ -22,6 +22,6 @@ export async function request(path:string,body?:unknown,proof?:string,method="PO
     })},
     body:JSON.stringify(body),
   });
-  if(!response.ok) throw Error("Unavailable");
+  if(!response.ok) throw Object.assign(Error("Unavailable"), {status:response.status});
   return response.status===204 ? {} : response.json();
 }

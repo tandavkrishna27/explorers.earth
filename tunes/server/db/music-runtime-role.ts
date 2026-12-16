@@ -54,6 +54,8 @@ const phase1OwnerOnlyFunctions = [
   "retire_phase1_commands(integer)",
 ];
 const phase1RuntimeFunctions = [
+  "phase1_create_experience(uuid,uuid,text,jsonb)",
+  "phase1_recommend_context(uuid,uuid,uuid,jsonb,text,boolean)",
   "phase1_sync_subject(uuid)",
   "complete_phase1_command(uuid,uuid,bigint)",
   "phase1_bell(text,text,uuid,integer,uuid)",
@@ -351,6 +353,7 @@ const expectedRuntimeFunctions = [
   "phase1_check_subject_coverage()",
   "phase1_claim(text,text,text,uuid,jsonb)",
   "phase1_claim_state(text,text)",
+  "phase1_create_experience(uuid,uuid,text,jsonb)",
   "phase1_default_policy()",
   "phase1_dispatch(text,jsonb)",
   "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
@@ -364,6 +367,7 @@ const expectedRuntimeFunctions = [
   "phase1_mirror_trigger()",
   "phase1_policy(text,uuid,text,text,bytea)",
   "phase1_public(text,uuid)",
+  "phase1_recommend_context(uuid,uuid,uuid,jsonb,text,boolean)",
   "phase1_release_publisher(uuid,uuid)",
   "phase1_retire_publisher(uuid,text,uuid)",
   "phase1_share(text,text,text,uuid,jsonb)",

@@ -1,3 +1,4 @@
+import { ExperiencesPage } from "../features/Experiences/ExperiencesPage";
 import { CatalogPreview } from "../features/Experiences/CatalogSearch";
 import { UnpublishCategoryDialog } from "../features/Settings/components/UnpublishCategoryDialog";
 import { NavigationStatus } from "../features/navigation/NavigationStatus";
@@ -929,7 +930,10 @@ const RecommendationsHub = () => {
         </p>
       </div>
 
-      {import.meta.env.VITE_PHASE1_CATALOG === "true" && <CatalogPreview />}
+      {import.meta.env.VITE_PHASE1_CATALOG === "true" && <>
+        {import.meta.env.VITE_PHASE1_RECOMMEND === "true" && <ExperiencesPage />}
+        {(import.meta.env.VITE_PHASE1_RECOMMEND !== "true" || import.meta.env.VITE_PHASE1_CATALOG_PREVIEW === "true") && <CatalogPreview />}
+      </>}
 
       {/* Two columns: the shared 720px column is too narrow for three hub cards. */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
