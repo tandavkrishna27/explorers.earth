@@ -206,6 +206,15 @@ The analytics specification defines the event sources, deduplication and coverag
 - [ ] Repeat the command and require green with the new case executed.
 - [ ] Review the scoped diff and commit with `git commit -m "D1 Define growth and engagement facts"`.
 
+
+##### D1a implementation order from the owning-command review
+
+1. Record the first transition to complete inside the existing account update transaction, after the account, category, presentation and media writes. Sample provisioning runs after that transaction. Preserve the first observation on retries or a later transition.
+2. Record the first owner-created recommendation after validation and list membership writes in the existing idempotent recommendation transaction. Exclude both sample recommendations and sample lists. Provider-backed catalog entities can still carry an original owner recommendation.
+3. Record first guest publication when an owner command changes canonical guest eligibility. Compare eligible content before and after relevant profile and category updates, collection creation and restoration, recommendation changes, and attachment. Current public state alone cannot distinguish earlier founder writes from the owner transition. Use durable origin wherever claimed samples or seeded content would otherwise pass the current flags.
+4. Give the app runtime a narrow, permission-checked local write boundary. Keep reporting reads and worker processing outside the owner transaction. Use one database clock sample for synchronous occurrence and observation, and ensure retained origin evidence follows account erasure.
+5. Set a fixed coverage start for the new producers. Assess activation only for fully observed cohorts and keep existing live sign-in and account creation definitions independent of later handovers. Cover duplicate, failed and delayed commands before enabling summary capture.
+
 #### D2 · Deliver Overview, Growth, Content and Traffic
 
 **Files** `SH/metrics.ts` · `API/metrics/index.ts` · `API/metrics/period.ts` · `UI/metrics/Analytics.tsx` · `+DB/admin_report_series.sql`
