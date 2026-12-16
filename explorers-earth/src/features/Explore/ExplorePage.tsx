@@ -3,7 +3,7 @@ import {AdvancedMarker,Map as GoogleMap,type MapCameraChangedEvent} from "@vis.g
 import {GoogleMapsProvider} from "../../components/GoogleMapsProvider";
 import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {Link} from "react-router-dom";
-import {ChevronDown,ChevronUp} from "lucide-react";
+import {BookOpen,ChevronDown,ChevronUp,Compass,Film,Gamepad2,MapPin,Route,ShoppingBag,Smartphone,Users} from "lucide-react";
 import {useTranslation} from "react-i18next";
 import VisitorMenu from "../Authentication/VisitorMenu";
 import {exploreCategories,type ExploreCategory} from "../../../../tunes/shared/phase1/explore";
@@ -11,9 +11,10 @@ import {initialExplore,reduceExplore} from "./exploreState";
 import {request} from "../Phase1/shareEntry";
 
 type Profile={id:string;handle:string;name:string};
-type Result={targetId:string;title:string;category:ExploreCategory;authorCount:number};
+type Result={targetId:string;title:string;category:ExploreCategory;authorCount:number;facts?:string[]};
+const categoryIcon={places:MapPin,movies:Film,books:BookOpen,games:Gamepad2,guides:Route,apps:Smartphone,products:ShoppingBag,people:Users,experiences:Compass};
 type Opinion={id:string;name:string;handle:string;note:string|null;listTitle:string;listPath:string|null};
-type Detail={title:string;category:ExploreCategory;authorCount:number;recommendations:Opinion[]};
+type Detail={title:string;category:ExploreCategory;authorCount:number;facts:string[];recommendations:Opinion[]};
 type MapGroup={id:string;latitude:number;longitude:number;targetIds:string[];items:{targetId:string;title:string}[]};
 
 type Camera={center:{lat:number;lng:number};zoom:number};
@@ -66,6 +67,7 @@ function ExploreDetail({target,mode,author,onBack}:{target:string;mode:"items"|"
     {detail&&<>
       <p className="capitalize text-dashboard-muted">{detail.category}</p>
       <h2 ref={heading} tabIndex={-1} className="break-words text-xl font-semibold">{detail.title}</h2>
+      {!!detail.facts?.length&&<p className="text-dashboard-muted">{detail.facts.join(" · ")}</p>}
       <p>{detail.authorCount} {detail.authorCount===1?"recommender":"recommenders"}</p>
       {authorIsPresent&&others.length>0&&<button type="button" className="flex min-h-11 flex-wrap items-center gap-2 justify-self-start rounded-xl border px-3"
         aria-expanded={expanded} aria-controls="explore-opinions" onClick={()=>setExpanded(value=>!value)}>
@@ -313,12 +315,18 @@ export default function ExplorePage(){
       <button type="button" className="underline" onClick={()=>setRetry(value=>value+1)}>{t("explore.retry","Try again")}</button></p>}
     {status==="ready"&&!total&&<p className="mt-4">{t("explore.noResults","No recommendations match these filters.")}</p>}
     <ul className="mt-5 grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr))]">
-      {items.map(item=><li className="rounded-2xl border p-4" key={item.targetId}>
+      {items.map(item=>{
+        const Icon=categoryIcon[item.category];
+        return <li className="rounded-2xl border p-4" key={item.targetId}>
         <h2 className="font-semibold"><button type="button" id={"explore-result-"+item.targetId} className="text-left underline"
           onClick={event=>openDetail(item.targetId,event.currentTarget)}>{item.title}</button></h2>
-        <p className="capitalize">{t("explore.category."+item.category,item.category)}</p>
+        <div className="my-1 flex items-center gap-2">
+          <Icon aria-hidden="true" className="size-4"/>
+          <p className="capitalize">{t("explore.category."+item.category,item.category)}</p>
+        </div>
+        {!!item.facts?.length&&<p className="break-words text-sm text-dashboard-muted">{item.facts.join(" · ")}</p>}
         <p>{t("explore.recommendationCount","Recommended by {{count}}",{count:item.authorCount})}</p>
-      </li>)}
+      </li>;})}
     </ul>
     {moreError&&<p role="alert" className="mt-4">{moreError}{" "}<button type="button" className="underline"
       onClick={()=>setRetry(value=>value+1)}>Reload results</button></p>}

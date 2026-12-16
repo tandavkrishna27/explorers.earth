@@ -69,3 +69,25 @@ export const tripBlocksInput=z.strictObject({
   expectedRevision:revision,expectedPlanRevision:revision,blocks:planSection.shape.blocks,
 });
 export type TripBlocksInput=z.output<typeof tripBlocksInput>;
+
+export type TripHostedDate={
+  targetId:string;title:string;handle:string|null;startsAt:string;endsAt:string;
+};
+
+export function tripDateConflict(
+  trip:{startDate:string|null;endDate:string|null;timeZone:string|null}, hosted:TripHostedDate, dayOrder?:number,
+){
+  if(!trip.startDate||!trip.endDate||!trip.timeZone)return null;
+  try{
+    const format=new Intl.DateTimeFormat("en-CA",{timeZone:trip.timeZone,year:"numeric",month:"2-digit",day:"2-digit"});
+    const date=(time:number)=>{
+      const parts=format.formatToParts(time);
+      return ["year","month","day"].map(type=>parts.find(part=>part.type===type)?.value).join("-");
+    };
+    const first=date(Date.parse(hosted.startsAt)),last=date(Date.parse(hosted.endsAt)-1);
+    if(first<trip.startDate||last>trip.endDate)return "outside-trip";
+    if(dayOrder===undefined)return null;
+    const day=new Date(Date.parse(trip.startDate+"T00:00:00Z")+dayOrder*86400000).toISOString().slice(0,10);
+    return day<first||day>last?"different-day":null;
+  }catch{return null;}
+}

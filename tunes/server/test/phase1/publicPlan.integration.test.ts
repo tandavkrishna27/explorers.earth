@@ -16,6 +16,7 @@ beforeAll(async()=>{
   await p.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'books',true,0),($1,'guides',true,1) ON CONFLICT (account_id,category) DO UPDATE SET is_public=true",[account]);
   await p.query("INSERT INTO collections(id,account_id,category,title,slug,display_order,visibility,publication_state) VALUES($1,$4,'guides','Guide','guide',0,'public','published'),($2,$4,'books','First','first',0,'public','published'),($3,$4,'books','Second','second',1,'public','published')",[guide,source,second,account]);
   await p.query("INSERT INTO entities(id,kind,title,origin) VALUES($1,'book','Book','manual')",[book]);
+  await p.query("INSERT INTO book_entity_details(entity_id,authors,year_text) VALUES($1,ARRAY['An author'],'2025')",[book]);
   await p.query("INSERT INTO recommendations(id,account_id,category,entity_id,publication_state) VALUES($1,$2,'books',$3,'published')",[rec,account,book]);
   await p.query("INSERT INTO collection_items(collection_id,recommendation_id,account_id,category,display_order) VALUES($1,$3,$4,'books',0),($2,$3,$4,'books',0)",[source,second,rec,account]);
   await p.query("INSERT INTO content_targets(profile_id,kind) VALUES($1,'profile') ON CONFLICT (profile_id) DO NOTHING",[account]);
@@ -84,7 +85,7 @@ it("shows one detail opinion per public profile and removes revoked paths",async
   await sql.query("UPDATE resource_access SET audience='public' WHERE target_id=$1",[row.id]);
   await sql.query("UPDATE recommendations SET note=$2 WHERE id=$1",[rec,{version:1,format:"quill-html",html:"<p>Worth reading</p>"}]);
   const first=await readExploreDetail(db.runtime,target,"items",account);
-  expect(first).toMatchObject({title:"Book",authorCount:1,recommendations:[{id:account,name:"Maya",note:"<p>Worth reading</p>"}]});
+  expect(first).toMatchObject({title:"Book",authorCount:1,facts:["An author","2025"],recommendations:[{id:account,name:"Maya",note:"<p>Worth reading</p>"}]});
   expect(await readExploreDetail(db.runtime,target,"items",randomUUID())).toBeNull();
   expect(await readExploreDetail(db.runtime,row.id,"lists")).toMatchObject({title:"First",recommendations:[{note:null,listTitle:"First",listPath:"/parity/books/first"}]});
   await sql.query("UPDATE resource_access SET audience='private' WHERE target_id=$1",[row.id]);
@@ -98,7 +99,7 @@ it("counts a book once per author and omits it after its last public list is hid
   const initial=await readExploreItems(db.runtime,query);
   const lists=await readExploreItems(db.runtime,exploreQuery.parse({mode:"lists",categories:["books"]}));
   expect(lists.list).toMatchObject({total:1,items:[{title:"Second",kind:"collection"}]});
-  expect(initial.list).toMatchObject({total:1,items:[{targetId:target,title:"Book",authorCount:1}]});
+  expect(initial.list).toMatchObject({total:1,items:[{targetId:target,title:"Book",authorCount:1,facts:["An author","2025"]}]});
   await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id IN (SELECT id FROM content_targets WHERE collection_id=ANY($1::uuid[]))",[[source,second]]);
   expect((await readExploreItems(db.runtime,query)).list).toMatchObject({total:0,items:[]});
 });

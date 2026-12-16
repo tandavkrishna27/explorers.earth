@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {useParams} from "react-router-dom";
+import {Link,useParams} from "react-router-dom";
 import {request} from "../Phase1/shareEntry";
 import {ParticipationPanel} from "../Participation/ParticipationPanel";
 import {ScheduledStart} from "../shared/ScheduledStart";
@@ -12,7 +12,7 @@ export type TripSummary={
 };
 
 type PublicDay={id:string;title:string;displayOrder:number;description:string|null;
-  items:{localId:string;kind:string;timeLabel:string|null;text?:string;place?:{name:string;tips:string|null;geometry:{location:{lat:number;lng:number}}|null};snapshot?:{title:string}}[];
+  items:{localId:string;kind:string;timeLabel:string|null;path?:string;scheduleConflict?:"outside-trip"|"different-day";text?:string;place?:{name:string;tips:string|null;geometry:{location:{lat:number;lng:number}}|null};snapshot?:{title:string}}[];
   stays:{name:string}[];activities:{name:string}[];
   transport:{fromLocalId:string;toLocalId:string;mode:string;estimatedMinutes:number|null}[];
   budget:{localId:string;name:string;budgetAmount:string|null;budgetCurrency:string|null}[];
@@ -54,7 +54,10 @@ function PublicItinerary({targetId}:{targetId:string}){
         {day.description&&<p className="mt-2 whitespace-pre-wrap">{day.description}</p>}
         <ol className="my-2 grid gap-2">{day.items.map(item=><li key={item.localId}>
           {item.timeLabel&&<time className="mr-2 text-dashboard-muted">{item.timeLabel}</time>}
-          {names.get(item.localId)}
+          {item.path?<Link className="underline" to={item.path}>{names.get(item.localId)}</Link>:names.get(item.localId)}
+          {item.scheduleConflict&&<p className="text-sm">
+            {item.scheduleConflict==="outside-trip"?"The hosted date falls outside this Trip.":"The hosted date is on a different itinerary day."}
+          </p>}
           {item.place?.tips&&<p className="text-sm">{item.place.tips}</p>}
           {item.place?.geometry&&<a className="ml-2 underline" href={"https://www.google.com/maps/search/?api=1&query="+
             encodeURIComponent(item.place.geometry.location.lat+","+item.place.geometry.location.lng)}>Open map</a>}

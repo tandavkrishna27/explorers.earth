@@ -143,6 +143,11 @@ it("keeps public source credit and exact scoped references only while independen
   const orderedTrip=(await get(tripPath,a).expect(200)).body;
   const choices=(await get("trips/"+trip.tripId+"/recommendations?query=Bali",a).expect(200)).body.items;
   expect(choices).toContainEqual(expect.objectContaining({collectionId:lists[0].id,recommendationId:rec.id,title:"Reading for Bali"}));
+  const {rows:[saved]}=await sql.query("INSERT INTO saved(user_id,target_id) VALUES($1,$2) RETURNING id",[a.userId,subject.target_id]);
+  await sql.query("INSERT INTO saved_sources(saved_id,target_id,recommendation_id) VALUES($1,$2,$3)",[saved.id,subject.target_id,rec.id]);
+  await sql.query("INSERT INTO saved_source_paths(saved_id,recommendation_id,collection_id) VALUES($1,$2,$3)",[saved.id,rec.id,lists[0].id]);
+  const savedChoices=(await get("trips/"+trip.tripId+"/recommendations?query=Bali&source=saved",a).expect(200)).body.items;
+  expect(savedChoices).toEqual([expect.objectContaining({collectionId:lists[0].id,recommendationId:rec.id})]);
   const add=(collectionId:string)=>post("trips/"+trip.tripId+"/days/"+orderedTrip.sections[0].id+"/recommendations",a).send({
     collectionId,recommendationId:rec.id,expectedRevision:trip.tripRevision,expectedPlanRevision:orderedTrip.collectionRevision,
   });

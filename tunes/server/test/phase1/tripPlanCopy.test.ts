@@ -1,3 +1,4 @@
+import {tripDateConflict} from "../../../shared/phase1/trips";
 import {randomUUID} from "node:crypto";
 import {expect,it} from "vitest";
 import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
@@ -75,4 +76,14 @@ it("produces genuinely independent blank days and checks date-only input",()=>{
     {startDate:"2030-02-30",endDate:"2030-03-02",timeZone:"Asia/Makassar"}
   ]) expect(tripInput.safeParse({...base,...dates}).success).toBe(false);
   expect(tripInput.safeParse({...base,startDate:"2030-01-10",endDate:"2030-01-10",timeZone:"Asia/Makassar"}).success).toBe(true);
+});
+
+it("compares public hosted dates in the Trip zone, including midnight and a different itinerary day",()=>{
+  const hosted={targetId:"fixture",title:"Walk",handle:null,
+    startsAt:"2035-01-09T22:00:00.000Z",endsAt:"2035-01-10T16:00:00.000Z"};
+  const trip={startDate:"2035-01-10",endDate:"2035-01-11",timeZone:"Asia/Makassar"};
+  expect(tripDateConflict(trip,hosted,0)).toBeNull();
+  expect(tripDateConflict(trip,hosted,1)).toBe("different-day");
+  expect(tripDateConflict({...trip,startDate:"2035-01-11"},hosted)).toBe("outside-trip");
+  expect(tripDateConflict({...trip,timeZone:"America/Los_Angeles"},hosted)).toBe("outside-trip");
 });

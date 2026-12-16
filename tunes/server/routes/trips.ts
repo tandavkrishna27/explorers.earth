@@ -69,7 +69,16 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
       const viewer=await requireViewer(req,auth,pool,{query:String(req.query.query),source:query.data.source});
       await readTrip(pool,viewer,id.data.id);
       const {source,query:term}=query.data;
-      res.json({items:source==="recommendations"?await searchTripRecommendations(pool,term):await searchTripLinks(pool,viewer,term,source)});
+      if(source==="recommendations"){
+        res.json({items:await searchTripRecommendations(pool,term)});
+        return;
+      }
+      const items=await searchTripLinks(pool,viewer,term,source);
+      if(source==="saved"){
+        const opinions=await searchTripRecommendations(pool,term,viewer.userId);
+        items.push(...opinions);
+      }
+      res.json({items});
     }catch(error){
       if(error instanceof CommandError)return void res.status(error.status).json({error:{code:error.code}});
       sendActorError(req,res,error);

@@ -12,9 +12,12 @@ import {useTranslation} from "react-i18next";
 import {request} from "../Phase1/shareEntry";
 import {explorersApiClient} from "../../lib/explorersApiClient";
 
+import {tripDateConflict,type TripHostedDate} from "../../../../tunes/shared/phase1/trips";
+
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
 type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
+  hostedDates?: (TripHostedDate & {sectionId:string;localId:string})[];
   timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
 
 export default function TripsPage(){
@@ -99,7 +102,8 @@ export default function TripsPage(){
       const next:TripPlan=await request("trips/"+trip.tripId+"/plan?"+query);
       setPlan(current=>current?.tripId===trip.tripId&&current.tripRevision===trip.tripRevision&&
         current.collectionRevision===trip.collectionRevision&&current.nextOrder===trip.nextOrder
-        ?{...current,nextOrder:next.nextOrder,sections:[...current.sections,...next.sections]}:current);
+        ?{...current,nextOrder:next.nextOrder,hostedDates:[...(current.hostedDates??[]),...(next.hostedDates??[])],
+          sections:[...current.sections,...next.sections]}:current);
     }catch(error){
       if((error as {status?:number}).status===409){
         try{
@@ -171,6 +175,12 @@ export default function TripsPage(){
       <ol className="space-y-3">{plan.sections.map(day=><li key={day.id} className="rounded-xl border border-dashboard p-4">
         <h3 className="font-semibold">{day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1})}</h3>
         {day.description&&<p>{day.description}</p>}
+        {(plan.hostedDates??[]).filter(hosted=>hosted.sectionId===day.id).map(hosted=>{
+          const conflict=tripDateConflict(plan,hosted,day.displayOrder);
+          return conflict&&<p key={hosted.localId} role="status" className="my-2 rounded-lg border p-2">
+            {hosted.title} {conflict==="outside-trip"?"falls outside the Trip dates.":"takes place on a different itinerary day."}
+          </p>;
+        })}
         <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>
         <TripDayContent trip={plan} day={day} onSaved={setPlan}/>
         <details><summary>Day options</summary>
@@ -244,6 +254,7 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const attempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
+  const conflicts=(trip.hostedDates??[]).filter(hosted=>tripDateConflict({startDate:date,endDate:end,timeZone:zone},hosted));
   async function save(){
     setBusy(true);setError("");
     try{
@@ -271,6 +282,10 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
       <label>{t("trips.departure","Departure time (optional)")} <input type="time" value={time} onChange={event=>{setTime(event.target.value);setOffset("");}}/></label>
       {time&&<label>{t("trips.offset","UTC offset for repeated local times")} <input placeholder="+08:00" value={offset} onChange={event=>setOffset(event.target.value)}/></label>}
     </>}
+    {conflicts.length>0&&<div role="status" className="rounded-lg border p-3">
+      <p>These hosted experiences fall outside the proposed Trip dates. Extend the date range or adjust the itinerary.</p>
+      <ul>{[...new Set(conflicts.map(hosted=>hosted.title))].map(title=><li key={title}>{title}</li>)}</ul>
+    </div>}
     {!!error&&<p role="alert">{error}</p>}
     {trip.startsAt&&<label><input type="checkbox" checked={confirmChange} onChange={event=>setConfirmChange(event.target.checked)}/> Keep existing places and notify participants if the schedule changes</label>}
     <div className="flex gap-4">
@@ -416,6 +431,8 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
       const changed=updated.sections.find(section=>section.id===day.id);
       if(!changed)throw Error("Trip day changed");
       onSaved({...trip,collectionRevision:updated.collectionRevision,
+        hostedDates:[...(trip.hostedDates??[]).filter(hosted=>hosted.sectionId!==day.id),
+          ...(updated.hostedDates??[]).filter(hosted=>hosted.sectionId===day.id)],
         sections:trip.sections.map(section=>section.id===day.id?changed:section)});
       setChoices(undefined);
       setSearch("");
@@ -432,6 +449,7 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
         expectedRevision:trip.tripRevision,expectedPlanRevision:trip.collectionRevision,blocks:parsed,
       },undefined,"PUT");
       onSaved({...trip,collectionRevision:receipt.collectionRevision,
+        hostedDates:trip.hostedDates?.filter(hosted=>hosted.sectionId!==day.id||parsed.items.some(item=>item.localId===hosted.localId)),
         sections:trip.sections.map(row=>row.id===day.id?{...row,blocks:parsed}:row)});
       return true;
     }catch{

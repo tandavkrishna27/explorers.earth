@@ -21,3 +21,25 @@ export async function readHosted(db:Pick<Pool,"query">,targetId:string){
   const {rows:[row]}=await db.query(query,[targetId]);
   return row??null;
 }
+
+type TripHostedDateRow=Omit<import("../../shared/phase1/trips").TripHostedDate,"startsAt"|"endsAt"> &
+  {startsAt:Date;endsAt:Date};
+
+export async function readTripHostedDates(db:Pick<Pool,"query">,targetIds:string[]){
+  if(!targetIds.length)return [];
+  const {rows}=await db.query<import("../../shared/phase1/trips").TripHostedDateRow>([
+    'SELECT p.target_id AS "targetId",',
+    "coalesce(s.details->>'title',o.overrides->>'title') AS title,a.handle,",
+    'coalesce(s.starts_at,r.starts_at) AS "startsAt",coalesce(s.ends_at,r.ends_at) AS "endsAt"',
+    "FROM public.participation_targets p",
+    "LEFT JOIN public.experience_sessions s ON s.id=p.session_id",
+    "JOIN public.experience_runs r ON r.id=coalesce(p.run_id,s.run_id)",
+    "JOIN public.experience_offerings o ON o.id=r.offering_id",
+    "JOIN public.creator_accounts a ON a.id=o.account_id",
+    "CROSS JOIN LATERAL public.phase1_seat_facts(p.target_id) f",
+    "WHERE p.target_id=ANY($1::uuid[])",
+    "AND p.status='active' AND f.eligible AND f.published AND f.audience='public'",
+    "ORDER BY p.target_id",
+  ].join(" "),[targetIds]);
+  return rows.map(row=>({...row,startsAt:row.startsAt.toISOString(),endsAt:row.endsAt.toISOString()}));
+}

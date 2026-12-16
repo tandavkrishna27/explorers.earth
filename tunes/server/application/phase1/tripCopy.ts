@@ -1,10 +1,10 @@
 import type {Pool,PoolClient} from "pg";
 import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
-import {tripReceipt,type TripInput,type TripPlanContinuation} from "../../../shared/phase1/trips";
+import {tripReceipt,tripDateConflict,type TripInput,type TripPlanContinuation} from "../../../shared/phase1/trips";
 import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "./tripPlanCopy";
 import {amountText,readGuideDetails} from "../../repositories/guideRepository";
 import {entryVisibility,publicGuideEndorsement} from "../../publicProfile/publicGuidesProjection";
-import {readHosted} from "../../publicProfile/publicHostingProjection";
+import {readHosted,readTripHostedDates} from "../../publicProfile/publicHostingProjection";
 import {authorize} from "./access";
 import {CommandError,runCommand,type CommandActor} from "./command";
 
@@ -143,8 +143,29 @@ async function visibleTripReference(db:Pick<Pool,"query">,binding:TripReferenceB
     await publicGuideEndorsement(db,collectionId,recommendationId,category)===targetId;
 }
 
+type TripDateSection={id:string;blocks:unknown;referenceBindings?:Record<string,TripReferenceBinding>};
+async function itineraryHostedDates(pool:Pick<Pool,"query">,sections:TripDateSection[]){
+  const entries=sections.flatMap(day=>{
+    const blocks=guideReadableBlocksSchema.safeParse(day.blocks);
+    if(!blocks.success)throw new CommandError("CONFLICT");
+    return blocks.data.items.flatMap(item=>{
+      if(item.kind!=="experience")return [];
+      const binding=day.referenceBindings?.[item.localId];
+      return binding?.targetId===item.targetId&&!binding.sourceRequired
+        ?[{targetId:item.targetId,sectionId:day.id,localId:item.localId}]:[];
+    });
+  });
+  const hosted=new Map((await readTripHostedDates(pool,[...new Set(entries.map(item=>item.targetId))]))
+    .map(host=>[host.targetId,host]));
+  return entries.flatMap(entry=>{
+    const date=hosted.get(entry.targetId);
+    return date?[{...date,...entry}]:[];
+  });
+}
+
 export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor,id:string,page?:TripPlanContinuation){
   const trip=await readTrip(pool,actor,id,page);
+  trip.hostedDates=await itineraryHostedDates(pool,trip.sections);
   for(const day of trip.sections){
     const bindings:Record<string,TripReferenceBinding>=day.referenceBindings??{};
     delete day.referenceBindings;
@@ -180,6 +201,8 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
   const {rows:[row]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
   if(!row?.plan)throw new CommandError("NOT_FOUND");
   const sections=[];
+  const hostedDates=await itineraryHostedDates(pool,row.plan.sections);
+  const hostedByEntry=new Map(hostedDates.map(hosted=>[hosted.sectionId+":"+hosted.localId,hosted]));
   const linked: {binding:TripReferenceBinding|undefined;targetId:string}[]=[];
   for(const day of row.plan.sections){
     const parsed=guideReadableBlocksSchema.safeParse(day.blocks);
@@ -192,7 +215,12 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
         const binding:TripReferenceBinding|undefined=day.referenceBindings?.[item.localId];
         if(!await publicTripLink(pool,binding,item.targetId))continue;
         linked.push({binding,targetId:item.targetId});
-        items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,snapshot:item.snapshot});
+        const hosted=item.kind==="experience"?hostedByEntry.get(day.id+":"+item.localId):undefined;
+        const conflict=hosted?tripDateConflict(row.plan,hosted,day.displayOrder):null;
+        items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,
+          snapshot:hosted?{title:hosted.title}:item.snapshot,
+          ...(hosted?.handle&&{path:"/"+encodeURIComponent(hosted.handle)+"/experiences/hosted/"+hosted.targetId}),
+          ...(conflict&&{scheduleConflict:conflict})});
       }else if(item.kind==="place"){
         items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,place:{name:item.place.name,tips:item.place.tips,geometry:item.place.geometry}});
       }else{

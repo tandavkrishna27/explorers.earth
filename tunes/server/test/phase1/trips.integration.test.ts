@@ -181,7 +181,6 @@ it("links a public hosted date and whole lists while protecting private Saved co
   const publicLists=(await get(choices("itinerary books","lists"),host).expect(200)).body.items;
   expect(publicLists).toEqual([expect.objectContaining({kind:"list",targetId:publicList})]);
   await post(add,host).send({...versions,targetId:privateList,fromSaved:false}).expect(404);
-  await post(add,host).send({...versions,targetId:publicList,fromSaved:true}).expect(404);
   const hosted=(await post(add,host).send({...versions,targetId,fromSaved:false}).expect(200)).body;
   await post(add,host).send({...versions,targetId:privateList,fromSaved:true}).expect(409);
   const savedLink=(await post(add,host).send({...versions,expectedPlanRevision:hosted.collectionRevision,
@@ -200,6 +199,16 @@ it("links a public hosted date and whole lists while protecting private Saved co
   const published=(await get(publicPlan).expect(200)).body.sections[0].items;
   expect(published.map((item:{snapshot:{title:string}})=>item.snapshot.title)).toEqual(["Walk","Public itinerary books"]);
   expect(JSON.stringify(published)).not.toContain(privateList);
+  expect(published[0]).toMatchObject({path:"/maya/experiences/hosted/"+targetId});
+  expect(published[0]).not.toHaveProperty("scheduleConflict");
+  expect((await get(base+"/plan",host).expect(200)).body.hostedDates).toContainEqual(expect.objectContaining({
+    targetId,startsAt:"2035-01-09T22:00:00.000Z",endsAt:"2035-01-10T02:00:00.000Z",
+  }));
+  const current=(await get(base+"/plan",host).expect(200)).body;
+  await patch(base,host).send({title:"Picker Trip",expectedTripRevision:current.tripRevision,expectedCollectionRevision:current.collectionRevision,
+    schedule:{startDate:"2035-01-09",endDate:"2035-01-09",timeZone:"Asia/Makassar",
+      departure:{date:"2035-01-09",time:"05:00",zone:"Asia/Makassar"}}}).expect(200);
+  expect((await get(publicPlan).expect(200)).body.sections[0].items[0]).toMatchObject({scheduleConflict:"outside-trip"});
   expect((await sql.query("SELECT count(*)::int AS count FROM participations WHERE target_id=$1",[targetId])).rows[0].count).toBe(0);
   await sql.query("UPDATE resource_access SET audience='private' WHERE target_id IN ($1,$2)",[targetId,publicList]);
   await get(publicPlan).expect(200).expect(response=>expect(response.body.sections[0].items).toEqual([]));

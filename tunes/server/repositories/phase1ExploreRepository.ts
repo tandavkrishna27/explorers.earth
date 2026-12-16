@@ -48,6 +48,34 @@ const checkedPaths=[
 ].join(" ");
 
 /** Anonymous list-only qualification. Map coordinates require a qualified geographic source. */
+
+function exploreFactsSql(entity:string,category:string){
+  return [
+    "LEFT JOIN public.place_entity_details place ON place.entity_id="+entity+" AND "+category+"='places'",
+    "LEFT JOIN public.book_entity_details book ON book.entity_id="+entity+" AND "+category+"='books'",
+    "LEFT JOIN public.movie_entity_details movie ON movie.entity_id="+entity+" AND "+category+"='movies'",
+    "LEFT JOIN public.game_entity_details game ON game.entity_id="+entity+" AND "+category+"='games'",
+    "LEFT JOIN public.app_entity_details app ON app.entity_id="+entity+" AND "+category+"='apps'",
+    "LEFT JOIN public.product_entity_details product ON product.entity_id="+entity+" AND "+category+"='products'",
+    "LEFT JOIN public.person_entity_details person ON person.entity_id="+entity+" AND "+category+"='people'",
+    "LEFT JOIN public.experience_entity_details experience ON experience.entity_id="+entity+" AND "+category+"='experiences'",
+  ].join(" ");
+}
+const exploreFacts=[
+  "array_remove(ARRAY[CASE",
+  "WHEN place.entity_id IS NOT NULL THEN place.formatted_address",
+  "WHEN book.entity_id IS NOT NULL THEN nullif(array_to_string(book.authors[1:3], ', '),'')",
+  "WHEN movie.entity_id IS NOT NULL THEN CASE movie.media_type WHEN 'tv' THEN 'TV series' ELSE 'Movie' END",
+  "WHEN game.entity_id IS NOT NULL THEN game.release_year::text",
+  "WHEN app.entity_id IS NOT NULL THEN coalesce(nullif(array_to_string(app.platforms[1:4],', '),''),app.developer)",
+  "WHEN product.entity_id IS NOT NULL THEN product.brand",
+  "WHEN person.entity_id IS NOT NULL AND person.suppressed_at IS NULL THEN person.headline",
+  "WHEN experience.approved_at<=now() AND experience.archived_at IS NULL THEN initcap(replace(experience.family,'-',' '))",
+  "END,CASE WHEN book.entity_id IS NOT NULL THEN book.year_text WHEN movie.entity_id IS NOT NULL THEN movie.year_text",
+  "WHEN game.entity_id IS NOT NULL THEN nullif(array_to_string(game.platforms[1:4],', '),'')",
+  "WHEN app.entity_id IS NOT NULL THEN app.price_tier END],NULL)",
+].join(" ");
+
 export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
   if(query.area||query.bounds||query.sort==="nearest"||query.sort==="upcoming")
     throw new RangeError("Explore query is outside the list qualification scope");
@@ -66,14 +94,14 @@ export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
     const {rows:[result]}=await client.query([
       "WITH paths AS MATERIALIZED ("+checkedPaths+"),",
       "matches AS MATERIALIZED (SELECT "+target+" id,category,min("+title+") title,",
-      "count(DISTINCT account_id)::int author_count,max(published_at) latest,",
+      "(min(entity_id::text))::uuid metadata_entity,count(DISTINCT account_id)::int author_count,max(published_at) latest,",
       "bool_or(lower("+title+")=lower($3)) exact FROM paths",
       "WHERE ("+target+" IS NOT NULL) AND ($3='' OR strpos(lower("+title+"),lower($3))>0) GROUP BY "+target+",category),",
       "bounded AS (SELECT * FROM matches ORDER BY "+order+" LIMIT $4 OFFSET $6)",
       "SELECT count(*)::int AS total, md5(coalesce(string_agg(jsonb_build_array(id,category,title,author_count,latest,exact)::text,'|' ORDER BY "+order+"),'')) snapshot,",
       "(SELECT coalesce(jsonb_agg(jsonb_build_object(",
-      "'targetId',id,'kind',$5::text,'category',category,'title',title,'authorCount',author_count",
-      ") ORDER BY "+order+"),'[]') FROM bounded) items FROM matches",
+      "'targetId',b.id,'kind',$5::text,'category',b.category,'title',b.title,'authorCount',b.author_count,'facts',"+exploreFacts,
+      ") ORDER BY "+order+"),'[]') FROM bounded b "+exploreFactsSql(byList?"NULL::uuid":"b.metadata_entity","b.category")+") items FROM matches",
     ].join(" "),[query.categories,query.author??null,query.query,query.limit,byList?"collection":"entity",cursor.offset]);
     if(cursor.snapshot!==undefined&&cursor.snapshot!==result.snapshot)throw new ExploreCursorChanged();
     await client.query("COMMIT");
@@ -98,19 +126,21 @@ function publicNote(input:unknown){
 export async function readExploreDetail(pool:Pick<Pool,"query">,targetId:string,mode:"items"|"lists",author?:string){
   const {rows}=await pool.query<{
     title:string;category:string;account_id:string;handle:string;author_name:string;
-    recommendation_id:string;list_id:string;list_title:string;slug:string;note:unknown;author_total:number;
+    recommendation_id:string;list_id:string;list_title:string;slug:string;note:unknown;author_total:number;facts:string[];
   }>(
     "WITH paths AS ("+checkedPaths+"),"+
     " matches AS (SELECT *,row_number() OVER(PARTITION BY account_id ORDER BY published_at DESC,recommendation_id,list_id) rank "+
     " FROM paths WHERE CASE WHEN $4='lists' THEN list_target=$3 ELSE target_id=$3 END),"+
     " authors AS (SELECT *,count(*) OVER()::int author_total FROM matches WHERE rank=1) "+
-    "SELECT * FROM authors ORDER BY (account_id=$5) DESC NULLS LAST,published_at DESC,account_id LIMIT 25",
+    "SELECT authors.*,"+exploreFacts+" AS facts FROM authors "+
+    exploreFactsSql(mode==="items"?"authors.entity_id":"NULL::uuid","authors.category")+
+    " ORDER BY (account_id=$5) DESC NULLS LAST,published_at DESC,account_id LIMIT 25",
     [[],null,targetId,mode,author??null]);
   if(!rows.length||(author&&rows[0].account_id!==author))return null;
   const primary=rows[0];
   return {
     targetId,category:primary.category,title:mode==="lists"?primary.list_title:primary.title,
-    authorCount:primary.author_total,
+    authorCount:primary.author_total,facts:primary.facts,
     recommendations:rows.map(row=>({
       id:row.account_id,name:row.author_name,handle:row.handle,
       note:mode==="items"?publicNote(row.note):null,
@@ -131,13 +161,18 @@ export async function readExploreProfiles(pool:Pick<Pool,"query">,query:string){
   return {profiles:rows};
 }
 
-export async function searchTripRecommendations(pool:Pick<Pool,"query">,query:string){
+export async function searchTripRecommendations(pool:Pick<Pool,"query">,query:string,savedBy?:string){
+  const scope=savedBy===undefined?"": " AND EXISTS(SELECT FROM public.saved b JOIN public.saved_sources s ON s.saved_id=b.id "+
+    " WHERE b.user_id=$4 AND b.target_id=public_choices.target_id AND s.recommendation_id=public_choices.recommendation_id "+
+    " AND (s.direct_source OR EXISTS(SELECT FROM public.saved_source_paths p "+
+    " WHERE p.saved_id=b.id AND p.recommendation_id=s.recommendation_id AND p.collection_id=public_choices.list_id)))";
   const {rows}=await pool.query(
     "WITH public_choices AS ("+checkedPaths+") "+
     'SELECT list_id AS "collectionId",recommendation_id AS "recommendationId",'+
     'list_title AS "listTitle",title,category,handle FROM public_choices '+
-    "WHERE strpos(lower(title),lower($3))>0 ORDER BY lower(title)=lower($3) DESC,title,list_title,list_id,recommendation_id LIMIT 20",
-    [[],null,query]);
+    "WHERE strpos(lower(title),lower($3))>0 AND category<>'experiences'"+scope+
+    " ORDER BY lower(title)=lower($3) DESC,title,list_title,list_id,recommendation_id LIMIT 20",
+    savedBy===undefined?[[],null,query]:[[],null,query,savedBy]);
   return rows;
 }
 
