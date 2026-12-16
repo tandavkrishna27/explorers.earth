@@ -15,7 +15,12 @@ export default function TripsPage(){
   const [query]=useSearchParams();
   const {t}=useTranslation();
   const navigate=useNavigate();
-  const guideId=query.get("guide");
+  const linkedGuideId=query.get("guide");
+  const [selectedGuideId,setSelectedGuideId]=useState("");
+  const guideId=linkedGuideId??selectedGuideId;
+  const [guideChoices,setGuideChoices]=useState<{id:string;title:string}[]>([]);
+  const [guideListFailed,setGuideListFailed]=useState(false);
+  const [showGuidePicker,setShowGuidePicker]=useState(false);
   const [title,setTitle]=useState("");
   const [start,setStart]=useState("");
   const [end,setEnd]=useState("");
@@ -40,6 +45,18 @@ export default function TripsPage(){
     return ()=>{current=false;};
   },[tripId]);
 
+  useEffect(()=>{
+    if(!showGuidePicker||linkedGuideId||tripId)return;
+    const controller=new AbortController();
+    setGuideListFailed(false);
+    explorersApiClient.getAllMyCollections({category:"guides",status:"active",limit:50},controller.signal)
+      .then(result=>{
+        if(controller.signal.aborted)return;
+        setGuideChoices(result.items.filter(guide=>!guide.isSample));
+      },()=>{if(!controller.signal.aborted)setGuideListFailed(true);});
+    return ()=>controller.abort();
+  },[showGuidePicker,linkedGuideId,tripId]);
+
   async function create(){
     if(busy||!title.trim())return;
     setBusy(true);
@@ -56,7 +73,8 @@ export default function TripsPage(){
       const {payload,key}=attempt.current;
       const result=await request("trips",payload,undefined,"POST",key);
       navigate(path+"/"+result.tripId);
-    }catch{
+    }catch(error){
+      if((error as {status?:number}).status===409)attempt.current=undefined;
       setFailed(true);
     }finally{setBusy(false);}
   }
@@ -112,6 +130,23 @@ export default function TripsPage(){
       {guideId&&<p>{t("trips.independentCopy","Start with an independent copy of this Guide.")}</p>}
       <form className="grid gap-4" onSubmit={event=>{event.preventDefault();void create();}}>
         <label>{t("trips.title","Trip title")}<input className="block w-full rounded border border-dashboard p-2" value={title} onChange={event=>setTitle(event.target.value)} required maxLength={200}/></label>
+        {!linkedGuideId&&<div className="grid gap-2">
+          <label>
+            <input type="checkbox" checked={showGuidePicker} onChange={event=>{
+              setShowGuidePicker(event.target.checked);
+              if(!event.target.checked)setSelectedGuideId("");
+            }}/>
+            {" "}{t("trips.useMyGuide","Start from one of my Guides")}
+          </label>
+          {showGuidePicker&&<label>{t("trips.chooseGuide","Choose a Guide")}
+            <select className="block w-full rounded border border-dashboard p-2" value={selectedGuideId} required
+              onChange={event=>setSelectedGuideId(event.target.value)}>
+              <option value="">{t("trips.selectGuide","Select a Guide")}</option>
+              {guideChoices.map(guide=><option key={guide.id} value={guide.id}>{guide.title}</option>)}
+            </select>
+          </label>}
+          {showGuidePicker&&guideListFailed&&<p role="alert">{t("trips.guideListError","Couldn’t load your Guides. Close and reopen the picker to try again.")}</p>}
+        </div>}
         <label>{t("trips.start","Start date")}<input className="block rounded border border-dashboard p-2" type="date" value={start} onChange={event=>setStart(event.target.value)}/></label>
         {!!start&&<>
           <label>{t("trips.end","End date")}<input className="block rounded border border-dashboard p-2" type="date" min={start} value={end} onChange={event=>setEnd(event.target.value)} required/></label>

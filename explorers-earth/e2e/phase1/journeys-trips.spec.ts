@@ -24,4 +24,18 @@ test("[T08] create and time a private Trip departure",async({session})=>{
   await expect(page).toHaveURL(new RegExp("/recommendations/guides/[0-9a-f-]+$"));
   await expect(page.getByRole("heading",{name:"Bali sunrise",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Edit schedule"})).toHaveCount(0);
+
+  const guideId=new URL(page.url()).pathname.split("/").pop();
+  await page.goto("/recommendations/guides/trips");
+  await page.getByLabel("Trip title").fill("Return to Bali");
+  await page.getByLabel("Start from one of my Guides").check();
+  const picker=page.getByLabel("Choose a Guide");
+  await expect(picker.locator("option").filter({hasText:"Bali sunrise"})).toHaveCount(1);
+  await picker.selectOption({label:"Bali sunrise"});
+  await page.getByRole("button",{name:"Create trip",exact:true}).click();
+  await expect(page.getByRole("heading",{name:"Return to Bali",exact:true})).toBeVisible();
+  const tripId=new URL(page.url()).pathname.split("/").pop();
+  const copiedPlan=await (await owner.request.get(base+"/trips/"+tripId+"/plan")).json();
+  expect(copiedPlan.sourceGuideId).toBe(guideId);
+  expect(copiedPlan.itineraryId).not.toBe(guideId);
 });
