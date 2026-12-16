@@ -21,6 +21,7 @@ type Options={
   copyNote?:(sectionId:string,localId:string)=>boolean;
   /** Section descriptions are off by default because they can contain operational instructions. */
   copyDescription?:(sectionId:string)=>boolean;
+  omitSourceDetails?:boolean;
   /** Supply the already-authorized recipient-owned asset or omit the photo. */
   photoForRecipient?:(mediaId:string)=>string|undefined;
   newId?:()=>string;
@@ -46,6 +47,7 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
 
     const localIds=new Map<string,string>();
     const references:CopiedRef[]=[];
+    const sourceEntries=new Set<string>();
     function allocate(localId:string){
       if(localIds.has(localId)) throw new TripCopyNeedsReview("Duplicate local ID in a source section.");
       const id=newId();
@@ -75,6 +77,7 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
         const localId=allocate(item.localId);
         items.push({kind:selection.kind,localId,timeLabel:item.timeLabel,targetId:selection.targetId,
           snapshot:{title:selection.title}});
+        if(options.omitSourceDetails&&selection.source)sourceEntries.add(item.localId);
         references.push({
           localId,targetId:selection.targetId,sourceListId:selection.source?.collectionId??null,
           sourceRecommendationId:selection.source?.recommendationId??null,sourceRequired:!!selection.source
@@ -89,17 +92,20 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
     const packingList=resetChecklist(blocks.packingList);
     const preTasks=resetChecklist(blocks.preTasks);
     const transport={segments:blocks.transport.segments.flatMap(leg=>{
+      if(sourceEntries.has(leg.fromLocalId)||sourceEntries.has(leg.toLocalId))return [];
       const fromLocalId=localIds.get(leg.fromLocalId);
       const toLocalId=localIds.get(leg.toLocalId);
       return fromLocalId&&toLocalId?[{...leg,fromLocalId,toLocalId}]:[];
     })};
     const budget={entries:blocks.budget.entries.flatMap(entry=>{
+      if(sourceEntries.has(entry.localId))return [];
       const localId=localIds.get(entry.localId);
       return localId?[{...entry,localId}]:[];
     })};
     const copy=guideReadableBlocksSchema.safeParse({
       ...blocks,version:references.length?"guide-section-blocks/v3":blocks.version,
-      items,stay,activities,packingList,preTasks,transport,budget
+      items,stay,activities,packingList,preTasks,transport,budget,
+      mapDetails:sourceEntries.size?null:blocks.mapDetails
     });
     if(!copy.success) throw new TripCopyNeedsReview("A copied section exceeds its plan limits.");
     return {id:newId(),title:section.title,description:options.copyDescription?.(section.id)?section.description:null,

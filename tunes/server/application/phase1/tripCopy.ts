@@ -3,6 +3,7 @@ import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared
 import {tripReceipt,type TripInput,type TripPlanContinuation} from "../../../shared/phase1/trips";
 import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "./tripPlanCopy";
 import {amountText,readGuideDetails} from "../../repositories/guideRepository";
+import {entryVisibility,publicGuideEndorsement} from "../../publicProfile/publicGuidesProjection";
 import {readHosted} from "../../publicProfile/publicHostingProjection";
 import {authorize} from "./access";
 import {CommandError,runCommand,type CommandActor} from "./command";
@@ -66,19 +67,37 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
   const {rows}=await client.query(
     "SELECT id,title,description,blocks FROM guide_sections WHERE collection_id=$1 AND archived_at IS NULL ORDER BY display_order,id LIMIT 201",
     [guide.id]);
-  const resolved=new Map<string,Resolved>();
+  const resolved=new Map<string,Resolved & {source?:{collectionId:string;recommendationId:string}}>();
+  const sectionIds=rows.map(row=>row.id);
+  const permitted=copyOwnGuide?new Set((await entryVisibility(client,sectionIds))
+    .filter(ref=>ref.visible).map(ref=>ref.section_id+"/"+ref.local_id)):null;
   const sections=[];
   for(const row of rows){
     const blocks=guideReadableBlocksSchema.safeParse(row.blocks);
     if(!blocks.success) throw new CommandError("CONFLICT");
     for(const item of blocks.data.items){
-      if(item.kind==="listItem") throw new CommandError("CONFLICT");
+      if(item.kind==="listItem"){
+        const {collectionId,recommendationId,category}=item.ref;
+        const targetId=copyOwnGuide&&collectionId
+          ?await publicGuideEndorsement(client,collectionId,recommendationId,category):undefined;
+        if(!collectionId||!targetId)throw new CommandError("CONFLICT");
+        const selected=await selection(client,actor,targetId);
+        if(selected.kind!=="catalogItem")throw new CommandError("CONFLICT");
+        resolved.set(row.id+"/"+item.localId,{...selected,source:{collectionId,recommendationId}});
+      }
       if("targetId" in item){
-        const checked=await client.query(
-          "SELECT target_id FROM guide_entry_refs WHERE section_id=$1 AND local_id=$2 AND NOT source_required",
+        const {rows:[binding]}=await client.query(
+          "SELECT target_id,source_required,source_list_id,source_recommendation_id FROM guide_entry_refs "+
+          "WHERE section_id=$1 AND local_id=$2 FOR SHARE",
           [row.id,item.localId]);
-        if(checked.rows[0]?.target_id!==item.targetId) throw new CommandError("CONFLICT");
-        resolved.set(row.id+"/"+item.localId,await selection(client,actor,item.targetId));
+        if(binding?.target_id!==item.targetId) throw new CommandError("CONFLICT");
+        const key=row.id+"/"+item.localId;
+        if(binding.source_required&&(!permitted?.has(key)||!binding.source_list_id||!binding.source_recommendation_id))
+          throw new CommandError("CONFLICT");
+        const selected=await selection(client,actor,item.targetId);
+        if(selected.kind!==item.kind)throw new CommandError("CONFLICT");
+        const source=binding.source_required?{collectionId:binding.source_list_id,recommendationId:binding.source_recommendation_id}:undefined;
+        resolved.set(key,{...selected,source});
       }
     }
     sections.push({...row,blocks:blocks.data});
@@ -92,6 +111,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     selectReference:(sectionId,localId)=>resolved.get(sectionId+"/"+localId),
     copyNote:()=>preserveNotes,
     copyDescription:()=>preserveNotes,
+    omitSourceDetails:copyOwnGuide,
   })};
 }
 

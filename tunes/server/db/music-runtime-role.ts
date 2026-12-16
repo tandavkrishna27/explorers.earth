@@ -51,6 +51,7 @@ const phase1OwnerOnlyFunctions = [
   "phase1_trip_identity()",
   "phase1_trip_principal(text)",
   "phase1_guide_block_entries(jsonb)",
+  "phase1_guard_guide_copy_credit()",
   "phase1_guard_guide_entry_ref()",
   "phase1_redact_guide_entry_ref()",
   "phase1_validate_guide_entry_refs()",
@@ -441,6 +442,7 @@ const expectedRuntimeFunctions = [
   "phase1_enqueue(uuid,uuid,uuid,bigint,text,jsonb)",
   "phase1_experience_asset()",
   "phase1_experience_identity()",
+  "phase1_guard_guide_copy_credit()",
   "phase1_guard_guide_entry_ref()",
   "phase1_guard_pool()",
   "phase1_guard_subject()",
@@ -1223,7 +1225,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
         'lock_copy_member','order_copy_member','guard_copy_entry','lock_copy_reference','order_copy_reference','guard_copy_source','phase1_detach_saved',
-        'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_protect_commitment_visibility','phase1_drop_trip_before_copy','phase1_guard_trip_copy','phase1_mirror_collection_delete','phase1_sync_trip_pool','phase1_trip_identity','phase1_guide_section_entry_registry','phase1_guide_entry_registry','phase1_guard_guide_entry_ref','phase1_redact_guide_entry_ref','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
+        'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_protect_commitment_visibility','phase1_drop_trip_before_copy','phase1_guard_trip_copy','phase1_guard_guide_copy_credit','phase1_mirror_collection_delete','phase1_sync_trip_pool','phase1_trip_identity','phase1_guide_section_entry_registry','phase1_guide_entry_registry','phase1_guard_guide_entry_ref','phase1_redact_guide_entry_ref','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
@@ -1240,6 +1242,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "collection_media.phase1_mirror_membership",
     "collections.phase1_drop_trip_before_copy",
     "collections.phase1_guard_trip_copy",
+    "collections.phase1_guard_guide_copy_credit",
     "collections.phase1_live_list",
     "collections.phase1_mirror_collection_delete",
     "collections.phase1_mirror_parent",

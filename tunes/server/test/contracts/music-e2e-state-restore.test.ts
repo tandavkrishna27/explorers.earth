@@ -221,6 +221,7 @@ describe("Music E2E transactional state restore", () => {
       "0092_phase1_guide_v3",
       "0093_phase1_trips",
       "0094_phase1_trip_plan_pages",
+      "0095_phase1_guide_copy_credit",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },

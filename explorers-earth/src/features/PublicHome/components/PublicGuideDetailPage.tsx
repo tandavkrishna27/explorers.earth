@@ -81,6 +81,9 @@ const normalizeRenderableGuide = (value: unknown) => {
 
   return {
     ...value,
+    Source_Credit: isNonNullObject(value.Source_Credit)&&hasNonEmptyString(value.Source_Credit.title)&&
+      hasNonEmptyString(value.Source_Credit.author)&&hasNonEmptyString(value.Source_Credit.handle)&&
+      hasNonEmptyString(value.Source_Credit.slug)?value.Source_Credit:undefined,
     slug: publicGuideSlug({ slug: value.slug, documentId: value.documentId }),
     Guide_Media: Array.isArray(value.Guide_Media)
       ? value.Guide_Media.filter((media) => isNonNullObject(media) && typeof media.url === "string")
@@ -795,6 +798,10 @@ const PublicGuideDetailPage = memo(() => {
                     }}>
                       {guide.Title}
                     </h1>
+                    {guide.Source_Credit&&<a className="text-sm text-white underline"
+                      href={"/"+encodeURIComponent(guide.Source_Credit.handle)+"/guides/"+encodeURIComponent(guide.Source_Credit.slug)}>
+                      {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",title:guide.Source_Credit.title,author:guide.Source_Credit.author})}
+                    </a>}
                     <SaveAction kind="collection" id={guide.documentId} />
                     {/* Total Days Badge - Immediately Right of Title - Smaller */}
                     {guide.Number_Of_Days && (

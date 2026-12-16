@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0094_phase1_trip_plan_pages" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0095_phase1_guide_copy_credit" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -93,6 +93,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0091_phase1_commitments",
   "0092_phase1_guide_v3",
   "0093_phase1_trips",
+  "0094_phase1_trip_plan_pages",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -191,6 +192,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0091_phase1_commitments",
   "0092_phase1_guide_v3",
   "0093_phase1_trips",
+  "0094_phase1_trip_plan_pages",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

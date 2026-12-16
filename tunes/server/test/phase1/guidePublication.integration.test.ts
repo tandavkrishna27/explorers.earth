@@ -77,8 +77,8 @@ it("copy_guide_without_trip creates independent private section and entry identi
   await post("copies",a).send(input).expect(404);
   const {body:{draftId}}=await copy().expect(200);
   expect((await copy().expect(200)).body).toEqual({draftId});
-  const {rows:[draft]}=await sql.query("SELECT visibility,publication_state,trip_copy FROM collections WHERE id=$1",[draftId]);
-  expect(draft).toEqual({visibility:"private",publication_state:"draft",trip_copy:null});
+  const {rows:[draft]}=await sql.query("SELECT visibility,publication_state,trip_copy,guide_copy_source_id FROM collections WHERE id=$1",[draftId]);
+  expect(draft).toEqual({visibility:"private",publication_state:"draft",trip_copy:null,guide_copy_source_id:source.collectionId});
   const draftPath="collections/"+draftId+"/guide/plan";
   const draftPlan=(await get(draftPath,host).expect(200)).body.plan;
   expect(draftPlan.sections[0].id).not.toBe(source.affectedSectionIds[0]);
@@ -89,4 +89,75 @@ it("copy_guide_without_trip creates independent private section and entry identi
   await patch(draftPath,host).send({expectedRevision:draftPlan.collectionRevision,expectedLegacyRevision:draftPlan.legacyRevision,
     changes:[{type:"title",title:"My private copy",description:null}]}).expect(200);
   expect((await get(sourcePath,host).expect(200)).body.plan.sections[0].title).toBe("Day 1");
+});
+
+it("keeps public source credit and exact scoped references only while independently visible",async()=>{
+  const {host,a,post,get,sql,db}=await fixture();
+  const {body:source}=await post("guides",host).send({title:"Source Guide",description:null,
+    details:{...emptyGuideDetails,guideType:"collection"},sections:[]}).expect(200);
+  const {rows:[book]}=await sql.query("INSERT INTO entities(kind,title,origin) VALUES('book','Reading for Bali','manual') RETURNING id");
+  const {rows:[rec]}=await sql.query("INSERT INTO recommendations(account_id,category,entity_id,publication_state) VALUES($1,'books',$2,'published') RETURNING id",[host.accountId,book.id]);
+  const {rows:lists}=await sql.query("INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) VALUES "+
+    "($1,'books','Selected list','selected-list','public','published',0),($1,'books','Other list','other-list','public','published',1) RETURNING id",[host.accountId]);
+  await sql.query("UPDATE account_category_settings SET is_public=true WHERE account_id=ANY($1::uuid[]) AND category IN ('guides','books')",[[host.accountId,a.accountId]]);
+  await sql.query("UPDATE creator_accounts SET handle='bali-copy',onboarding_status='complete',public_profile=true WHERE id=$1",[a.accountId]);
+  await sql.query("INSERT INTO collection_items(collection_id,account_id,category,recommendation_id,display_order) "+
+    "SELECT id,$2,'books',$3,0 FROM collections WHERE id=ANY($1::uuid[])",[lists.map(list=>list.id),host.accountId,rec.id]);
+  const {rows:[subject]}=await sql.query("SELECT target_id FROM recommendation_subjects WHERE recommendation_id=$1",[rec.id]);
+  const client=await sql.connect();
+  try{
+    await client.query("BEGIN");
+    const blocks={...guideEmptySectionBlocks,version:"guide-section-blocks/v3",items:[
+      {kind:"catalogItem",localId:"one",timeLabel:"06:15",targetId:subject.target_id,snapshot:{title:"Reading for Bali"},tip:"Source-only tip"},
+    ]};
+    const {rows:[section]}=await client.query("INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,blocks) "+
+      "VALUES($1,$2,0,$3,'Reading',$4) RETURNING id",[source.collectionId,host.accountId,blocks.version,blocks]);
+    await client.query("INSERT INTO guide_entry_refs(section_id,local_id,target_id,source_list_id,source_recommendation_id,source_required) "+
+      "VALUES($1,'one',$2,$3,$4,true)",[section.id,subject.target_id,lists[0].id,rec.id]);
+    const legacyBlocks={...guideEmptySectionBlocks,items:[{
+      kind:"listItem",localId:"legacy-book",timeLabel:null,
+      ref:{collectionId:lists[0].id,recommendationId:rec.id,category:"books"},
+      snapshot:{title:"Legacy title",collectionTitle:"Selected list",geometry:null},
+    }]};
+    await client.query("INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,blocks) "+
+      "VALUES($1,$2,1,$3,'Legacy reading',$4)",[source.collectionId,host.accountId,legacyBlocks.version,legacyBlocks]);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+  async function publish(id:string){
+    const {rows:[row]}=await sql.query("UPDATE collections SET visibility='public',publication_state='published' WHERE id=$1 RETURNING slug",[id]);
+    await sql.query("UPDATE resource_access SET audience='public',published_at=now() WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[id]);
+    return row.slug;
+  }
+  const sourceSlug=await publish(source.collectionId);
+  await sql.query("UPDATE resource_access SET audience='public',published_at=now() WHERE target_id IN "+
+    "(SELECT id FROM content_targets WHERE profile_id=ANY($1::uuid[]) OR collection_id=ANY($2::uuid[]) OR recommendation_id=$3 OR entity_id=$4)",
+    [[host.accountId,a.accountId],lists.map(list=>list.id),rec.id,book.id]);
+  const {body:{plan:observed}}=await get("collections/"+source.collectionId+"/guide/plan",host).expect(200);
+  const input={sourceId:source.collectionId,revision:observed.collectionRevision,legacyRevision:observed.legacyRevision};
+  const {body:{draftId}}=await post("copies",a).send(input).expect(200);
+  const copySlug=await publish(draftId);
+  const view=async()=> (await publicGuidesProjection(db.runtime,"bali-copy",1,undefined,copySlug)).guides[0];
+  let result=await view();
+  expect(result.Source_Credit).toMatchObject({title:"Source Guide",slug:sourceSlug,handle:"maya"});
+  expect(result.guide_sections.map((day:{Plan_Items:unknown[]})=>day.Plan_Items.length)).toEqual([1,1]);
+  expect(JSON.stringify(result)).not.toContain("Source-only tip");
+  await sql.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[lists[0].id]);
+  result=await view();
+  expect(result.guide_sections.map((day:{Plan_Items:unknown[]})=>day.Plan_Items)).toEqual([[],[]]);
+  const {body:{plan:ownerPlan}}=await get("collections/"+draftId+"/guide/plan",a).expect(200);
+  expect(ownerPlan.sections[0].blocks.items[0].snapshot.title).toBe("Unavailable item");
+  await post("copies",a).send(input).expect(409);
+  await sql.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[source.collectionId]);
+  expect((await view()).Source_Credit).toBeUndefined();
+  await post("copies",a).send(input).expect(404);
+  await sql.query("DELETE FROM collection_items WHERE collection_id=$1 AND recommendation_id=$2",[lists[0].id,rec.id]);
+  const removed=(await view()).guide_sections[0];
+  expect(removed.Plan_Items).toEqual([]);
+  const {rows:[binding]}=await sql.query("SELECT source_required,source_list_id FROM guide_entry_refs "+
+    "WHERE section_id=(SELECT id FROM guide_sections WHERE collection_id=$1 AND display_order=0)",[draftId]);
+  expect(binding).toEqual({source_required:true,source_list_id:null});
+  await sql.query("DELETE FROM collections WHERE id=$1",[source.collectionId]);
+  const {rows:[copy]}=await sql.query("SELECT guide_is_copy,guide_copy_source_id FROM collections WHERE id=$1",[draftId]);
+  expect(copy).toEqual({guide_is_copy:true,guide_copy_source_id:null});
+  expect((await view()).Source_Credit).toBeUndefined();
 });

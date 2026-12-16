@@ -57,8 +57,10 @@ function translate(error:unknown):never{
 }
 
 type Section=Create["sections"][number];
+type CopiedRef={localId:string;sourceListId:string|null;sourceRecommendationId:string|null;sourceRequired:boolean};
 
-async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,section:Section,existingId?:string){
+
+async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,section:Section,existingId?:string,copiedRefs:readonly CopiedRef[]=[]){
   const {client}=tx;
   if(section.blocks.version===GUIDE_SECTION_BLOCK_VERSION){
     const revision=await legacyRevision(client,accountId);
@@ -83,8 +85,15 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
       // Keep the tombstone or source binding and reject attempts to substitute a live snapshot.
       const {rows:[row]}=await client.query("SELECT blocks FROM guide_sections WHERE id=$1",[existingId]);
       const oldEntry=row?.blocks.items.find((item:{localId:string})=>item.localId===entry.localId);
-      if(!oldEntry||!commandDigest(oldEntry,{}).equals(commandDigest(entry,{})))
-        throw new CommandError("FORBIDDEN");
+      if(!oldEntry)throw new CommandError("FORBIDDEN");
+      const digest=commandDigest(entry,{});
+      if(!commandDigest(oldEntry,{}).equals(digest)){
+        const placeholder={kind:oldEntry.kind,localId:oldEntry.localId,timeLabel:oldEntry.timeLabel,
+          targetId:oldEntry.targetId,snapshot:{title:"Unavailable item"}};
+        if(!saved.source_required||!commandDigest(placeholder,{}).equals(digest))
+          throw new CommandError("FORBIDDEN");
+        entry.snapshot=oldEntry.snapshot;
+      }
       selected.push({id:entry.localId,targetId:entry.targetId});
       continue;
     }
@@ -118,7 +127,10 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
   }
   for(const entry of selected){
     if(!prior.has(entry.id)){
-      await client.query("INSERT INTO guide_entry_refs(section_id,local_id,target_id) VALUES($1,$2,$3)",[id,entry.id,entry.targetId]);
+      const binding=copiedRefs.find(ref=>ref.localId===entry.id);
+      await client.query("INSERT INTO guide_entry_refs(section_id,local_id,target_id,source_list_id,source_recommendation_id,source_required) "+
+        "VALUES($1,$2,$3,$4,$5,$6)",[id,entry.id,entry.targetId,binding?.sourceListId??null,
+        binding?.sourceRecommendationId??null,binding?.sourceRequired??false]);
     }
   }
   await syncSectionPhotos(client,id,accountId,{...blocks,version:GUIDE_SECTION_BLOCK_VERSION,items:blocks.items.flatMap(item=>"targetId" in item?[]:[item])});
@@ -141,25 +153,27 @@ export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,
         return {collectionId:receipt.resultRef,collectionRevision:receipt.revision,affectedSectionIds:rows.map(row=>row.id as string)};
       },
     },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
+      let copiedRefs:readonly CopiedRef[][]=[];
       if(copiedFrom){
         const plan=copiedFrom.kind==="trip"
           ?await tripExportPlan(tx.client,actor,copiedFrom.id,copiedFrom.revision,copiedFrom.planRevision)
           :await tripPlan(tx.client,actor,accountId,{title:input.title,source:{kind:"guide",guideId:copiedFrom.id,
             expectedRevision:copiedFrom.revision,expectedLegacyRevision:copiedFrom.legacyRevision}},true);
+        copiedRefs=plan.sections.map(section=>section.references);
         input={...input,title:plan.title??input.title,
           details:guideCollectionDetailsSchema.parse({...emptyGuideDetails,...plan.details}),
           sections:plan.sections.map(section=>({title:section.title,description:section.description,blocks:section.blocks}))};
       }
       const collectionId=tx.actionId;
       const stem=input.title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,150).replace(/-$/,"")||"guide";
-      await tx.client.query("INSERT INTO collections(id,account_id,category,title,description,slug,display_order) "+
-        "SELECT $1,$2,'guides',$3,$4,$5,coalesce(max(display_order)+1,0) FROM collections WHERE account_id=$2 AND category='guides'",
-        [collectionId,accountId,input.title,input.description,stem+"-"+collectionId.slice(0,12)]);
+      await tx.client.query("INSERT INTO collections(id,account_id,category,title,description,slug,display_order,guide_copy_source_id,guide_is_copy) "+
+        "SELECT $1,$2,'guides',$3,$4,$5,coalesce(max(display_order)+1,0),$6,$6::uuid IS NOT NULL FROM collections WHERE account_id=$2 AND category='guides'",
+        [collectionId,accountId,input.title,input.description,stem+"-"+collectionId.slice(0,12),copiedFrom?.kind==="guide"?copiedFrom.id:null]);
       const details={...input.details,numberOfDays:input.details.guideType==="itinerary"?input.sections.length:input.details.numberOfDays};
       if(details.guideType==="itinerary"&&(input.sections.length<1||input.sections.length>60)) throw new CommandError("INVALID_INPUT");
       await writeGuideDetails(tx.client,collectionId,accountId,await legacyRevision(tx.client,accountId),details);
-      for(const section of input.sections){
-        await storeSection(tx,actor,accountId,collectionId,section);
+      for(const [index,section] of input.sections.entries()){
+        await storeSection(tx,actor,accountId,collectionId,section,undefined,copiedRefs[index]);
       }
       if(input.coverMediaId) await attachGuideCover(tx.client,collectionId,accountId,await legacyRevision(tx.client,accountId),input.coverMediaId);
       return {resultRef:collectionId,revision:await collectionRevision(tx.client,accountId,collectionId)};

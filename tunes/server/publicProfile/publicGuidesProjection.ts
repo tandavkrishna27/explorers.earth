@@ -45,26 +45,39 @@ const mediaUrl = (mediaId: string | null) => (mediaId ? `/api/explorers/v1/media
  * rather than partially rendered. A public page showing half a day's itinerary, with no
  * indication that the rest was not understood, is worse than showing one day fewer.
  */
-type EntryVisibility = {section_id:string;local_id:string;target_key:string;visible:boolean};
-async function entryVisibility(db:Pick<Pool,"query">,sectionIds:string[]) {
- if(!sectionIds.length) return [];
- const sql=[
- "SELECT ref.section_id,ref.local_id,ref.target_key,CASE",
-   " WHEN ref.target_id IS NULL THEN false",
-   " WHEN ref.source_required THEN EXISTS(",
+const publicEndorsementScope=(list:string,recommendation:string)=>[
    "  SELECT FROM public.live_endorsements l",
    "  JOIN public.collection_items ci ON ci.collection_id=l.collection_id AND ci.recommendation_id=l.recommendation_id",
    "  JOIN public.recommendations r ON r.id=ci.recommendation_id",
    "  JOIN public.collections c ON c.id=ci.collection_id AND c.account_id=r.account_id AND c.category=r.category",
    "  JOIN public.creator_accounts a ON a.id=r.account_id",
    "  JOIN public.account_category_settings s ON s.account_id=a.id AND s.category=c.category",
-   "  WHERE l.collection_id=ref.source_list_id AND l.recommendation_id=ref.source_recommendation_id AND l.target_id=ref.target_id",
+   "  WHERE l.collection_id="+list+" AND l.recommendation_id="+recommendation+" AND l.target_id=ref.target_id",
    "   AND c.visibility='public' AND c.publication_state='published' AND NOT c.is_sample AND c.archived_at IS NULL",
    "   AND r.publication_state='published' AND r.archived_at IS NULL AND NOT r.is_sample",
    "   AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public",
    "   AND (public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",
    "   AND (public.phase1_policy('recommendation',r.id,NULL,NULL,NULL)->>'publiclyVisible')::boolean",
    "   AND public.phase1_public('entity',r.entity_id)",
+].join("\n");
+
+export async function publicGuideEndorsement(db:Pick<Pool,"query">,collectionId:string,recommendationId:string,category:string){
+ const {rows:[row]}=await db.query<{target_id:string}>(
+  "SELECT ref.target_id FROM public.live_endorsements ref "+
+  "JOIN public.recommendations scoped ON scoped.id=ref.recommendation_id "+
+  "WHERE ref.collection_id=$1 AND ref.recommendation_id=$2 AND scoped.category=$3 "+
+  "AND EXISTS ("+publicEndorsementScope("ref.collection_id","ref.recommendation_id")+")",[collectionId,recommendationId,category]);
+ return row?.target_id;
+}
+
+type EntryVisibility = {section_id:string;local_id:string;target_key:string;visible:boolean;source_required:boolean};
+export async function entryVisibility(db:Pick<Pool,"query">,sectionIds:string[]) {
+ if(!sectionIds.length) return [];
+ const sql=[
+ "SELECT ref.section_id,ref.local_id,ref.target_key,ref.source_required,CASE",
+   " WHEN ref.target_id IS NULL THEN false",
+   " WHEN ref.source_required THEN EXISTS(",
+   publicEndorsementScope("ref.source_list_id","ref.source_recommendation_id"),
    " )",
    " ELSE public.phase1_guide_catalog_title(ref.target_id) IS NOT NULL OR EXISTS(",
    "  SELECT FROM public.phase1_seat_facts(ref.target_id) f",
@@ -130,6 +143,16 @@ async function sections(db: PoolClient, accountId: string, collectionId: string,
  return {sections: projected,ids,visibility,nextCursor: hasMore ? `o${offset + limit}` : null};
 }
 
+async function guideSourceCredit(db:Pick<Pool,"query">,guideId:string){
+ const {rows:[row]}=await db.query<{title:string;slug:string;handle:string;display_name:string}>(
+  "SELECT c.title,c.slug,a.handle,a.display_name FROM collections copy "+
+  "JOIN collections c ON c.id=copy.guide_copy_source_id AND c.category='guides' "+
+  "JOIN creator_accounts a ON a.id=c.account_id "+
+  "JOIN account_category_settings s ON s.account_id=a.id AND s.category='guides' "+
+  "WHERE copy.id=$1 AND "+gate+" AND "+guideGate,[guideId]);
+ return row?{title:row.title,slug:row.slug,handle:row.handle,author:row.display_name}:null;
+}
+
 function projectGuide(row: any, account: {id: string; handle: string}) {
  return {
   documentId: row.id,
@@ -189,6 +212,7 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
  let observed: any;
  let result: any;
  let refs:{ids:string[];visibility:EntryVisibility[]}|undefined;
+ let credit:{id:string;value:Awaited<ReturnType<typeof guideSourceCredit>>}|undefined;
  try {
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await db.query("SET LOCAL statement_timeout='2000ms'");
@@ -206,8 +230,10 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
    // guides does not render their days and fetching them would make the page unbounded.
    const page = slug ? await sections(db, observed.id, row.id, 12, offset) : {sections: [],ids:[],visibility:[],nextCursor: null};
    if(page.ids.length) refs=page;
+   if(slug)credit={id:row.id,value:await guideSourceCredit(db,row.id)};
    guides.push({
     ...projectGuide(row, observed),
+    ...(credit?.value?{Source_Credit:credit.value}:{}),
     guide_sections: page.sections,
     guide_sections_next_cursor: page.nextCursor,
     // Strapi kept a parent-level summary; it is derived here rather than stored twice.
@@ -225,5 +251,6 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
  }
  if(!sameScope(observed,await scope(pool,username))) return undefined;
  if(refs&&JSON.stringify(refs.visibility)!==JSON.stringify(await entryVisibility(pool,refs.ids))) return undefined;
+ if(credit&&JSON.stringify(credit.value)!==JSON.stringify(await guideSourceCredit(pool,credit.id))) return undefined;
  return result;
 }
