@@ -1,8 +1,28 @@
+import {createHash} from "node:crypto";
 import type {Pool} from "pg";
 import type {z} from "zod";
 import type {exploreQuery} from "../../shared/phase1/explore";
 
 type Query=z.output<typeof exploreQuery>;
+export class ExploreCursorChanged extends Error {}
+
+function listCursor(query:Query){
+  const scope=createHash("sha256").update(JSON.stringify([
+    query.mode,[...query.categories].sort(),query.author??null,query.query,query.sort,query.limit,
+  ])).digest("hex");
+  if(!query.cursor)return {scope,offset:0};
+  let fields:unknown;
+  try{
+    const raw=Buffer.from(query.cursor,"base64url");
+    if(raw.toString("base64url")!==query.cursor)throw new Error();
+    fields=JSON.parse(raw.toString("utf8"));
+  }catch{throw new RangeError("Invalid Explore cursor");}
+  if(!Array.isArray(fields)||fields.length!==3||fields[0]!==scope||
+    !Number.isSafeInteger(fields[1])||fields[1]<1||typeof fields[2]!=="string"||!/^[0-9a-f]{32}$/.test(fields[2]))
+    throw new RangeError("Invalid Explore cursor");
+  return {scope,offset:fields[1] as number,snapshot:fields[2] as string};
+}
+
 
 const checkedPaths=[
   "SELECT l.target_id,r.account_id,r.category,r.created_at published_at,c.id list_id,c.title list_title,r.id recommendation_id,e.title,a.handle,",
@@ -25,8 +45,9 @@ const checkedPaths=[
 
 /** Anonymous list-only qualification. Map coordinates require a qualified geographic source. */
 export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
-  if(query.area||query.cursor||query.bounds||query.sort==="nearest"||query.sort==="upcoming")
+  if(query.area||query.bounds||query.sort==="nearest"||query.sort==="upcoming")
     throw new RangeError("Explore query is outside the list qualification scope");
+  const cursor=listCursor(query);
   const client=await pool.connect();
   try{
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
@@ -44,13 +65,19 @@ export async function readExploreItems(pool:Pick<Pool,"connect">,query:Query){
       "count(DISTINCT account_id)::int author_count,max(published_at) latest,",
       "bool_or(lower("+title+")=lower($3)) exact FROM paths",
       "WHERE ("+target+" IS NOT NULL) AND ($3='' OR strpos(lower("+title+"),lower($3))>0) GROUP BY "+target+",category),",
-      "bounded AS (SELECT * FROM matches ORDER BY "+order+" LIMIT $4)",
-      "SELECT count(*)::int AS total, (SELECT coalesce(jsonb_agg(jsonb_build_object(",
+      "bounded AS (SELECT * FROM matches ORDER BY "+order+" LIMIT $4 OFFSET $6)",
+      "SELECT count(*)::int AS total, md5(coalesce(string_agg(jsonb_build_array(id,category,title,author_count,latest,exact)::text,'|' ORDER BY "+order+"),'')) snapshot,",
+      "(SELECT coalesce(jsonb_agg(jsonb_build_object(",
       "'targetId',id,'kind',$5::text,'category',category,'title',title,'authorCount',author_count",
       ") ORDER BY "+order+"),'[]') FROM bounded) items FROM matches",
-    ].join(" "),[query.categories,query.author??null,query.query,query.limit,byList?"collection":"entity"]);
+    ].join(" "),[query.categories,query.author??null,query.query,query.limit,byList?"collection":"entity",cursor.offset]);
+    if(cursor.snapshot!==undefined&&cursor.snapshot!==result.snapshot)throw new ExploreCursorChanged();
     await client.query("COMMIT");
-    return {version:"explore/v1",mode:query.mode,list:{scope:"worldwide",total:result.total,unmapped:result.total,items:result.items,nextCursor:null}};
+    const nextOffset=cursor.offset+result.items.length;
+    const nextCursor=nextOffset<result.total
+      ?Buffer.from(JSON.stringify([cursor.scope,nextOffset,result.snapshot])).toString("base64url")
+      :null;
+    return {version:"explore/v1",mode:query.mode,list:{scope:"worldwide",total:result.total,unmapped:result.total,items:result.items,nextCursor}};
   }catch(error){
     await client.query("ROLLBACK");
     throw error;

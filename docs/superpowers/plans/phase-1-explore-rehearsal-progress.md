@@ -4,4 +4,4 @@ The gated list reads public recommendations and eligible lists from live sources
 
 The map state tests cover independent previews and selection, keeping the named area while panning, restoring the viewport after list view, and ignoring stale responses.
 
-The rehearsal still needs approved geography and region consent, map rendering and clusters, exact details and actions, cursor invalidation, remaining category and scale fixtures, browser UAT, and release qualification. The current query deliberately qualifies only Worldwide text results and has no pagination. Its default and production setup leave the surface disabled.
+The rehearsal still needs approved geography and region consent, map rendering and clusters, exact details and actions, cursor invalidation, remaining category and scale fixtures, browser UAT, and release qualification. The current query qualifies Worldwide text results with relevance, recommendation count, or recency sorting. Pagination keeps the active filters and rejects a continuation if the visible result set changes. Its default and production setup leave the surface disabled.

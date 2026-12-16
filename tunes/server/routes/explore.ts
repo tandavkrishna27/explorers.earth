@@ -4,14 +4,15 @@ import type {Pool} from "pg";
 import {z} from "zod";
 import {exploreCategory,exploreQuery} from "../../shared/phase1/explore";
 import {requestIdFor} from "../http/requestId";
-import {readExploreItems,readExploreProfiles} from "../repositories/phase1ExploreRepository";
+import {ExploreCursorChanged,readExploreItems,readExploreProfiles} from "../repositories/phase1ExploreRepository";
 
 const listQuery=z.strictObject({
   mode:z.enum(["items","lists"]).optional(),
   categories:z.string().max(100).optional(),
   author:z.uuid().optional(),
   query:z.string().max(180).optional(),
-  sort:z.enum(["relevant","most-recommended","recent"]).optional()
+  sort:z.enum(["relevant","most-recommended","recent"]).optional(),
+  cursor:z.string().min(1).max(512).regex(/^[a-zA-Z0-9_-]+$/).optional()
 });
 
 async function isAvailable(pool:Pool){
@@ -52,8 +53,12 @@ export function setupExplore(app:Express,pool:Pool,enabled:boolean){
       if(!await isAvailable(pool))return void res.sendStatus(404);
       const query=exploreQuery.parse({...raw.data,categories:[...new Set(categories.data)]});
       res.json(await readExploreItems(pool,query));
-    }catch{
-      res.status(503).json({error:{code:"UNAVAILABLE",message:"Explore is temporarily unavailable.",requestId}});
+    }catch(error){
+      if(error instanceof ExploreCursorChanged){
+        res.status(409).json({error:{code:"CONFLICT",message:"Recommendations changed. Reload the results.",requestId}});
+      }else if(error instanceof RangeError){
+        res.status(422).json({error:{code:"INVALID_INPUT",message:"Choose valid search filters.",requestId}});
+      }else res.status(503).json({error:{code:"UNAVAILABLE",message:"Explore is temporarily unavailable.",requestId}});
     }
   });
 }

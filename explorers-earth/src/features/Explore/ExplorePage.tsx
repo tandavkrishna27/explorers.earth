@@ -1,4 +1,4 @@
-import {useEffect,useReducer,useState} from "react";
+import {useEffect,useReducer,useRef,useState} from "react";
 import {Link} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {exploreCategories,type ExploreCategory} from "../../../../tunes/shared/phase1/explore";
@@ -15,21 +15,52 @@ export default function ExplorePage(){
   const [profiles,setProfiles]=useState<Profile[]>([]);
   const [selectedProfile,setSelectedProfile]=useState<Profile|null>(null);
   const [total,setTotal]=useState(0);
+  const [sort,setSort]=useState("relevant");
+  const [nextCursor,setNextCursor]=useState<string|null>(null);
+  const [loadingMore,setLoadingMore]=useState(false);
+  const [moreError,setMoreError]=useState("");
+  const pageParams=new URLSearchParams({mode:state.mode,query:state.search,categories:state.categories.join(","),sort});
+  if(state.author)pageParams.set("author",state.author);
+  const searchKey=pageParams.toString();
+  const latestSearch=useRef(searchKey);
+  latestSearch.current=searchKey;
   const [retry,setRetry]=useState(0);
   const [status,setStatus]=useState<"loading"|"ready"|"error">("loading");
   useEffect(()=>{
     let current=true;
-    const params=new URLSearchParams({mode:state.mode,query:state.search,categories:state.categories.join(",")});
-    if(state.author)params.set("author",state.author);
     setStatus("loading");
-    request("public/explore?"+params.toString()).then(result=>{
+    setItems([]);
+    setNextCursor(null);
+    setMoreError("");
+    request("public/explore?"+searchKey).then(result=>{
       if(!current)return;
       setItems(result.list.items);
       setTotal(result.list.total);
+      setNextCursor(result.list.nextCursor);
       setStatus("ready");
     },()=>{if(current)setStatus("error");});
     return ()=>{current=false;};
-  },[state.mode,state.search,state.categories,state.author,retry]);
+  },[searchKey,retry]);
+
+  async function loadMore(){
+    if(!nextCursor||loadingMore)return;
+    const query=new URLSearchParams(searchKey);
+    query.set("cursor",nextCursor);
+    setLoadingMore(true);
+    setMoreError("");
+    try{
+      const result=await request("public/explore?"+query);
+      if(latestSearch.current!==searchKey)return;
+      setItems(current=>[...current,...result.list.items]);
+      setNextCursor(result.list.nextCursor);
+    }catch(error){
+      if(latestSearch.current!==searchKey)return;
+      if((error as {status?:number}).status===409){
+        setNextCursor(null);
+        setMoreError("Recommendations changed. Reload the results to continue.");
+      }else setMoreError("Couldn’t load more results. Try again.");
+    }finally{setLoadingMore(false);}
+  }
   useEffect(()=>{
     let current=true;
     setProfiles([]);
@@ -85,6 +116,13 @@ export default function ExplorePage(){
         {mode==="items"?t("explore.items","Items"):t("explore.lists","Lists")}
       </button>)}
     </div>
+    <label className="my-3 flex items-center gap-2">{t("explore.sort","Sort")}
+      <select aria-label={t("explore.sort","Sort")} className="rounded-lg border bg-dashboard px-3 py-2" value={sort} onChange={event=>setSort(event.target.value)}>
+        <option value="relevant">{t("explore.sortRelevant","Most relevant")}</option>
+        <option value="most-recommended">{t("explore.sortRecommended","Most recommended")}</option>
+        <option value="recent">{t("explore.sortRecent","Recently recommended")}</option>
+      </select>
+    </label>
     {status==="loading"&&<p className="mt-4" role="status">{t("explore.loading","Loading recommendations…")}</p>}
     {status==="error"&&<p className="mt-4" role="alert">{t("explore.error","Couldn’t load recommendations.")}{" "}
       <button type="button" className="underline" onClick={()=>setRetry(value=>value+1)}>{t("explore.retry","Try again")}</button></p>}
@@ -96,5 +134,9 @@ export default function ExplorePage(){
         <p>{t("explore.recommendationCount","Recommended by {{count}}",{count:item.authorCount})}</p>
       </li>)}
     </ul>
+    {moreError&&<p role="alert" className="mt-4">{moreError}{" "}<button type="button" className="underline"
+      onClick={()=>setRetry(value=>value+1)}>Reload results</button></p>}
+    {nextCursor&&<button className="my-4 min-h-11 rounded-lg border px-4" type="button" disabled={loadingMore}
+      onClick={()=>void loadMore()}>{loadingMore?"Loading…":"Load more results"}</button>}
   </main>;
 }

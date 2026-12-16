@@ -1,4 +1,4 @@
-import {readExploreItems,readExploreProfiles} from "../../repositories/phase1ExploreRepository";
+import {ExploreCursorChanged,readExploreItems,readExploreProfiles} from "../../repositories/phase1ExploreRepository";
 import {exploreQuery} from "../../../shared/phase1/explore";
 import {randomUUID} from "node:crypto";
 import {afterAll,beforeAll,expect,it} from "vitest";
@@ -57,6 +57,25 @@ it("revoked_source_hides_tip_photo_fare while another path remains public",async
   expect(hidden.Plan_Budget.entries).toEqual([]);
   expect(hidden.Plan_Budget.subtotals).toEqual({});
   expect(hidden.Transport.segments).toEqual([]);
+});
+
+it("pages a stable worldwide list and invalidates it when a source is hidden",async()=>{
+  const targetForList=async(id:string)=>(await db.owner.query("SELECT target_id FROM resource_access WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[id])).rows[0].target_id;
+  const hidden=await targetForList(source);
+  await db.owner.query("UPDATE resource_access SET audience='public' WHERE target_id=$1",[hidden]);
+  const query=exploreQuery.parse({mode:"lists",categories:["books"],limit:1});
+  const first=await readExploreItems(db.runtime,query);
+  expect(first.list.total).toBe(2);
+  expect(first.list.items).toHaveLength(1);
+  expect(first.list.nextCursor).toBeTruthy();
+  const cursor=first.list.nextCursor!;
+  const secondPage=await readExploreItems(db.runtime,{...query,cursor});
+  expect(secondPage.list.items).toHaveLength(1);
+  expect(secondPage.list.items[0].targetId).not.toBe(first.list.items[0].targetId);
+  expect(secondPage.list.nextCursor).toBeNull();
+  await expect(readExploreItems(db.runtime,{...query,query:"other",cursor})).rejects.toBeInstanceOf(RangeError);
+  await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id=$1",[hidden]);
+  await expect(readExploreItems(db.runtime,{...query,cursor})).rejects.toBeInstanceOf(ExploreCursorChanged);
 });
 
 it("counts a book once per author and omits it after its last public list is hidden",async()=>{

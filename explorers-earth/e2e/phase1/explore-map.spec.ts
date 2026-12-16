@@ -11,6 +11,11 @@ test("[X01] open the gated worldwide Explore list",async({session})=>{
   await page.getByRole("button",{name:"Lists",exact:true}).click();
   await expect(page.getByRole("button",{name:"books",exact:true})).toHaveAttribute("aria-pressed","true");
   await expect(page.getByText("No recommendations match these filters.")).toBeVisible();
+  const sorted=page.waitForResponse(response=>new URL(response.url()).searchParams.get("sort")==="recent"&&
+    new URL(response.url()).pathname===base+"/public/explore");
+  await page.getByLabel("Sort",{exact:true}).selectOption("recent");
+  expect((await sorted).ok()).toBe(true);
+  await expect(page.getByRole("button",{name:"books",exact:true})).toHaveAttribute("aria-pressed","true");
   const result=await owner.request.get(base+"/public/explore");
   expect((await result.json()).list.scope).toBe("worldwide");
 });
