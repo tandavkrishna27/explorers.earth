@@ -20,4 +20,8 @@ test("[T08] create and time a private Trip departure",async({session})=>{
   await expect(page.locator("time").first()).toHaveAttribute("datetime",/^2035-01-09T22:00:00/);
   await page.reload();
   await expect(page.getByRole("heading",{name:"Bali sunrise"})).toBeVisible();
+  await page.getByRole("button",{name:"Save itinerary as a new Guide"}).click();
+  await expect(page).toHaveURL(new RegExp("/recommendations/guides/[0-9a-f-]+$"));
+  await expect(page.getByRole("heading",{name:"Bali sunrise",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:"Edit schedule"})).toHaveCount(0);
 });

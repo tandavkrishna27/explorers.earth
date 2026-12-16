@@ -1,9 +1,10 @@
+import {copyGuide,exportTripGuide} from "../application/phase1/planWriter";
 import type { Express } from "express";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { saveInput, removeInput, copyInput, copyEdit } from "../../shared/phase1/saved";
 import { AuthorizationError } from "../application/authorization";
-import { commandActor } from "../application/phase1/command";
+import { CommandError, commandActor } from "../application/phase1/command";
 import { copyList, readCopies, updateCopy } from "../application/phase1/copies";
 import { readSaved, removeSaved, saveTarget } from "../application/phase1/saved";
 import type { ExplorersAuth, ExplorersAuthConfig } from "../auth/betterAuth";
@@ -12,7 +13,7 @@ import { requestIdFor } from "../http/requestId";
 import { sendActorError } from "../middleware/explorersPrincipal";
 import { requireViewer } from "../middleware/viewer";
 
-export function setupPhase1Saved(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean) {
+export function setupPhase1Saved(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean,guideCopies=false,tripExports=false) {
   const options = {enabled,auth,config,pool};
   const params = z.strictObject({targetId:z.uuid().toLowerCase()});
   app.get("/api/explorers/v1/viewer/saved",async(req,res)=>{
@@ -45,8 +46,16 @@ export function setupPhase1Saved(app:Express,pool:Pool,auth:ExplorersAuth,config
     execute:({actor,params,body,requestId})=>removeSaved(actor,params.targetId,body,pool,requestId)
   }));
   app.post("/api/explorers/v1/copies",phase1Command({
-    ...options,params:z.strictObject({}),body:copyInput,
-    execute:({actor,body,requestId})=>copyList(actor,body.sourceId,body.revision,pool,requestId)
+    ...options,enabled:enabled||guideCopies||tripExports,params:z.strictObject({}),body:copyInput,
+    execute:({actor,body,requestId})=>{
+      if(body.sourceKind==="trip"&&body.planRevision!==undefined){
+        if(!tripExports)throw new CommandError("NOT_FOUND");
+        return exportTripGuide(pool,actor,body.sourceId,body.revision,body.planRevision,requestId);
+      }
+      if(body.legacyRevision!==undefined&&guideCopies) return copyGuide(pool,actor,body.sourceId,body.revision,body.legacyRevision,requestId);
+      if(!enabled||body.legacyRevision!==undefined)throw new CommandError("NOT_FOUND");
+      return copyList(actor,body.sourceId,body.revision,pool,requestId);
+    }
   }));
   app.put("/api/explorers/v1/copies/:draftId",phase1Command({
     ...options,params:z.strictObject({draftId:z.uuid().toLowerCase()}),body:copyEdit,

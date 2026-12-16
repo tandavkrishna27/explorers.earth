@@ -1,4 +1,5 @@
-import {useCallback, useMemo, useState, useEffect} from 'react';
+import {request} from "../../Phase1/shareEntry";
+import {useCallback, useMemo, useState, useEffect, useRef} from 'react';
 import {useNavigate, useParams, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
@@ -133,6 +134,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     : <p>{t("dashboard.guides.noMappedStops",{defaultValue:"Add a place with a map location to see it here."})}</p>}
   </div>} />;
  const access = useCollectionReview(collectionId);
+ const [copyingGuide,setCopyingGuide]=useState(false);
+ const copyAttempt=useRef<{input:{sourceId:string;revision:number;legacyRevision:number};key:string}|undefined>(undefined);
  const setStatus = async (next: 'draft' | 'public'): Promise<void | false> => {
   if (!adapter.list || sample.publishDisabled || plan.incomplete) return false;
   if(import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&next==="public"&&g.details.guideType==="itinerary"&&
@@ -167,6 +170,26 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
      <a className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2"
       href={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>{t("trips.fromGuide","Create trip")}</a>}
+    {import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&!sample.isSample&&
+     <button type="button" disabled={copyingGuide} className="min-h-[44px] rounded-lg border border-dashboard px-3"
+       onClick={async()=>{
+        setCopyingGuide(true);
+        try{
+         if(copyAttempt.current?.input.sourceId!==collectionId){
+          const {plan}=await request("collections/"+collectionId+"/guide/plan");
+          copyAttempt.current={key:crypto.randomUUID(),input:{sourceId:collectionId,revision:plan.collectionRevision,legacyRevision:plan.legacyRevision}};
+         }
+         const {input,key}=copyAttempt.current;
+         const {draftId}=await request("copies",input,undefined,"POST",key);
+         copyAttempt.current=undefined;
+         navigate("/recommendations/guides/"+draftId);
+        }catch(error){
+         const status=(error as {status?:number}).status;
+         if(status&&status<500)copyAttempt.current=undefined;
+         toast.error(t("guides.copyFailed",{defaultValue:"Couldn’t copy this Guide. Check the latest plan and try again."}));
+         setCopyingGuide(false);
+        }
+       }}>{t("guides.copyAction",{defaultValue:"Make a copy"})}</button>}
     <PublishPill kind="guide" value={guide.Visibility ? 'public' : 'draft'} privateComingSoon disabled={sample.publishDisabled || plan.incomplete} disabledReason={sample.publishReason} onChange={setStatus} />
    </header>
    {sample.isSample && <div className="mt-3"><SampleListBanner part="bar" collection={guide} listId={collectionId} listTitle={guide.Title}

@@ -193,7 +193,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   setupCommitments(app,pool,auth,config,participationEnabled,options.logisticsKeys);
   setupParticipation(app,pool,auth,config,participationEnabled,options.logisticsKeys);
   setupHosting(app,pool,auth,config,hostingEnabled,options.logisticsKeys);
-  setupPhase1Saved(app,pool,auth,config,options.accessRehearsal===true && options.saved===true);
+  setupPhase1Saved(app,pool,auth,config,options.accessRehearsal===true && options.saved===true,options.accessRehearsal===true&&options.guidePlanWriter===true,options.accessRehearsal===true&&options.trips===true&&options.guidePlanWriter===true);
   setupPhase1Connections(app,pool,auth,config,connectionsEnabled,options.experienceCatalog===true,hostingEnabled);
   setupPhase1Recommend(app,pool,auth,config,!!(options.accessRehearsal && options.experienceCatalog && options.experienceRecommend),connectionsEnabled);
   setupPhase1Claims(app,pool,auth,config,options.accessRehearsal ? options.claims : undefined);

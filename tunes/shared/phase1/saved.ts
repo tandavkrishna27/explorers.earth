@@ -20,7 +20,12 @@ export const removeInput = z.strictObject({
   confirm: z.literal(true).optional(), recommendationId: id.optional(), collectionId: id.optional()
 }).refine(value => value.confirm ? !value.recommendationId && !value.collectionId : !!value.recommendationId);
 
-export const copyInput = z.strictObject({sourceId:id,revision});
+export const copyInput = z.strictObject({
+  sourceId:id,revision,legacyRevision:revision.optional(),
+  sourceKind:z.literal("trip").optional(),planRevision:revision.optional(),
+}).refine(value=>value.sourceKind==="trip"
+  ?value.planRevision!==undefined&&value.legacyRevision===undefined
+  :value.planRevision===undefined);
 export const copyEdit = z.strictObject({
   revision, entryId:id.optional(), note:note.optional(), remove:z.literal(true).optional(),
   order:z.array(id).max(1000).optional()

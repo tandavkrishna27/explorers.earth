@@ -31,7 +31,7 @@ async function selection(client:PoolClient,actor:CommandActor,targetId:string){
 }
 
 type Resolved=Awaited<ReturnType<typeof selection>>;
-async function tripPlan(client:PoolClient,actor:CommandActor,accountId:string,input:TripInput){
+export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:string,input:TripInput,copyOwnGuide=false){
   const source=input.source;
   if(source.kind==="blank") return {sections:blankTripPlan()};
   if(source.kind==="saved"){
@@ -53,7 +53,7 @@ async function tripPlan(client:PoolClient,actor:CommandActor,accountId:string,in
     return {sections:[{id:globalThis.crypto.randomUUID(),title:"",description:null,blocks,references}]};
   }
   const {rows:[guide]}=await client.query(
-    "SELECT c.id,c.account_id,c.revision::float8,coalesce(state.revision,0)::float8 AS legacy "+
+    "SELECT c.id,c.account_id,c.title,c.revision::float8,coalesce(state.revision,0)::float8 AS legacy "+
     "FROM collections c LEFT JOIN account_category_content_state state ON state.account_id=c.account_id AND state.category='guides' "+
     "WHERE c.id=$1 AND c.category='guides' AND NOT c.is_sample AND c.archived_at IS NULL FOR SHARE OF c",[source.guideId]);
   if(!guide) throw new CommandError("NOT_FOUND");
@@ -86,8 +86,13 @@ async function tripPlan(client:PoolClient,actor:CommandActor,accountId:string,in
   const original=await readGuideDetails(client,guide.id,guide.account_id);
   const {guideType,multiCity,estimatedBudget,budgetCurrency,budgetType,budgetTier,bestTimeToVisit,categories,tags,place}=original??{};
   const details={guideType,multiCity,estimatedBudget,budgetCurrency,budgetType,budgetTier,bestTimeToVisit,categories,tags,place};
-  if(!sections.length) return {details,sections:blankTripPlan()};
-  return {details,sections:copyTripPlan(sections,{selectReference:(sectionId,localId)=>resolved.get(sectionId+"/"+localId)})};
+  if(!sections.length) return {title:guide.title as string,details,sections:blankTripPlan()};
+  const preserveNotes=copyOwnGuide&&guide.account_id===accountId;
+  return {title:guide.title as string,details,sections:copyTripPlan(sections,{
+    selectReference:(sectionId,localId)=>resolved.get(sectionId+"/"+localId),
+    copyNote:()=>preserveNotes,
+    copyDescription:()=>preserveNotes,
+  })};
 }
 
 export async function listTrips(pool:Pick<Pool,"query">,actor:CommandActor){
@@ -100,6 +105,49 @@ export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId
   const {rows:[row]}=await pool.query("SELECT public.phase1_read_trip($1,$2) AS trip",[actor.sessionId,tripId]);
   if(!row?.trip)throw new CommandError("NOT_FOUND");
   return row.trip;
+}
+
+export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:string,revision:number,planRevision:number){
+  const trip=await readTrip(client,actor,id);
+  if(trip.tripRevision!==revision||trip.collectionRevision!==planRevision||trip.nextOrder!==null||
+    trip.sections.length!==trip.sectionCount) throw new CommandError("CONFLICT");
+  const sections=[];
+  const references=new Map<string,Resolved>();
+  for(const day of trip.sections){
+    const blocks=guideReadableBlocksSchema.safeParse(day.blocks);
+    if(!blocks.success) throw new CommandError("CONFLICT");
+    for(const item of blocks.data.items){
+      if(item.kind==="listItem")throw new CommandError("CONFLICT");
+      if("targetId" in item){
+        const checked=await selection(client,actor,item.targetId);
+        if(checked.kind!==item.kind)throw new CommandError("CONFLICT");
+        references.set(day.id+"/"+item.localId,checked);
+      }
+    }
+    sections.push({id:day.id,title:day.title,description:null,blocks:blocks.data});
+  }
+  const details=trip.details;
+  try{
+    return {
+      title:trip.title as string,
+      details:{
+        guideType:details?.guide_type??"itinerary",
+        multiCity:details?.multi_city??false,
+        budgetTier:details?.budget_tier??null,
+        budgetType:details?.budget_type??null,
+        budgetCurrency:details?.budget_currency??null,
+        estimatedBudget:details?.estimated_budget==null?null:String(details.estimated_budget),
+        bestTimeToVisit:details?.best_time_to_visit??null,
+        categories:details?.categories??[],
+        tags:details?.tags??[],
+        place:details?.place_snapshot??null,
+      },
+      sections:sections.length?copyTripPlan(sections,{selectReference:(sectionId,localId)=>references.get(sectionId+"/"+localId)}):blankTripPlan(),
+    };
+  }catch(error){
+    if(error instanceof TripCopyNeedsReview)throw new CommandError("CONFLICT");
+    throw error;
+  }
 }
 
 export async function createTrip(pool:Pool,actor:CommandActor,input:TripInput,requestId:string){

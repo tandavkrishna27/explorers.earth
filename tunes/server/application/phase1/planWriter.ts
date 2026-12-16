@@ -1,10 +1,13 @@
 import type {Pool,PoolClient} from "pg";
 import type {z} from "zod";
 import type {createPlan,updatePlan} from "../../../shared/phase1/planWriter";
-import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
+import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,guideCollectionDetailsSchema,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
 import {attachGuideCover,countGuideSections,createGuideSection,syncSectionPhotos,updateGuideSection,writeGuideDetails} from "../../repositories/guideRepository";
 import {RecommendationFailure} from "../../repositories/explorersRecommendationRepository";
 import {authorize} from "./access";
+import {tripExportPlan,tripPlan} from "./tripCopy";
+import {TripCopyNeedsReview} from "./tripPlanCopy";
+import {emptyGuideDetails} from "../guides";
 import {readHosted} from "../../publicProfile/publicHostingProjection";
 import {CommandError,commandDigest,runCommand,type CommandActor,type CommandTx} from "./command";
 
@@ -40,6 +43,7 @@ async function collectionRevision(db:PoolClient,accountId:string,collectionId:st
 }
 
 function translate(error:unknown):never{
+  if(error instanceof TripCopyNeedsReview)throw new CommandError("CONFLICT");
   if(error instanceof RecommendationFailure){
     const status=error.status;
     if(status===409) throw new CommandError("CONFLICT");
@@ -121,11 +125,13 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
   return id;
 }
 
-export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,requestId:string){
+type CopySource={id:string;revision:number}&({kind:"guide";legacyRevision:number}|{kind:"trip";planRevision:number});
+
+export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,requestId:string,copiedFrom?:CopySource){
   const accountId=await guideAccount(pool,actor);
   try {
     return await runCommand({
-      actor,pool,requestId,payload:input,scopeId:phase1GuideScope,operation:"guide.create",
+      actor,pool,requestId,payload:copiedFrom??input,scopeId:copiedFrom?.id??phase1GuideScope,operation:copiedFrom?.kind==="trip"?"trip.export":copiedFrom?"guide.copy":"guide.create",
       expectedVersions:{},
       async authorize(client){if(await guideAccount(client,actor)!==accountId)throw new CommandError("NOT_FOUND");},
       async readResult({client},receipt){
@@ -135,6 +141,15 @@ export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,
         return {collectionId:receipt.resultRef,collectionRevision:receipt.revision,affectedSectionIds:rows.map(row=>row.id as string)};
       },
     },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
+      if(copiedFrom){
+        const plan=copiedFrom.kind==="trip"
+          ?await tripExportPlan(tx.client,actor,copiedFrom.id,copiedFrom.revision,copiedFrom.planRevision)
+          :await tripPlan(tx.client,actor,accountId,{title:input.title,source:{kind:"guide",guideId:copiedFrom.id,
+            expectedRevision:copiedFrom.revision,expectedLegacyRevision:copiedFrom.legacyRevision}},true);
+        input={...input,title:plan.title??input.title,
+          details:guideCollectionDetailsSchema.parse({...emptyGuideDetails,...plan.details}),
+          sections:plan.sections.map(section=>({title:section.title,description:section.description,blocks:section.blocks}))};
+      }
       const collectionId=tx.actionId;
       const stem=input.title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,150).replace(/-$/,"")||"guide";
       await tx.client.query("INSERT INTO collections(id,account_id,category,title,description,slug,display_order) "+
@@ -187,4 +202,16 @@ export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:
       return {resultRef:collectionId,revision};
     });
   }catch(error){return translate(error);}
+}
+
+export async function copyGuide(pool:Pool,actor:CommandActor,id:string,revision:number,legacyRevision:number,requestId:string){
+  const result=await createGuidePlan(pool,actor,{title:"Guide",description:null,sections:[],details:emptyGuideDetails},
+    requestId,{kind:"guide",id,revision,legacyRevision});
+  return {draftId:result.collectionId};
+}
+
+export async function exportTripGuide(pool:Pool,actor:CommandActor,id:string,revision:number,planRevision:number,requestId:string){
+  const result=await createGuidePlan(pool,actor,{title:"Trip",description:null,sections:[],details:emptyGuideDetails},
+    requestId,{kind:"trip",id,revision,planRevision});
+  return {draftId:result.collectionId};
 }

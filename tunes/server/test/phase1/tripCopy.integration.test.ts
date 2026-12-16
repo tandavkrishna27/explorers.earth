@@ -54,3 +54,38 @@ it("a date-only Trip obtains a view-only pool after an explicit zoned departure"
   expect(rows).toEqual([{mode:"view",cutoff_at:new Date("2035-01-09T22:00:00.000Z")}]);
   await patch("trips/"+body.tripId,host).send(edit).expect(409);
 });
+
+it("export_strips_team_and_logistics and opens an independent private Guide",async()=>{
+  const {host,a,post,get,patch,sql}=await fixture();
+  const {body:sourceGuide}=await post("guides",host).send({
+    title:"Bali on a budget",description:null,
+    details:{...emptyGuideDetails,guideType:"itinerary",estimatedBudget:"135.75",budgetCurrency:"USD"},
+    sections:[{title:"Ubud",description:null,blocks:guideEmptySectionBlocks}],
+  }).expect(200);
+  const {body:{plan:source}}=await get("collections/"+sourceGuide.collectionId+"/guide/plan",host).expect(200);
+  const trip=(await post("trips",host).send({title:"Bali friends trip",source:{
+    kind:"guide",guideId:sourceGuide.collectionId,expectedRevision:source.collectionRevision,
+    expectedLegacyRevision:source.legacyRevision,
+  }}).expect(200)).body;
+  await patch("trips/"+trip.tripId,host).send({
+    title:"Bali friends trip",expectedTripRevision:trip.tripRevision,expectedCollectionRevision:trip.collectionRevision,
+    schedule:{startDate:"2035-01-10",endDate:"2035-01-11",timeZone:"Asia/Makassar",
+      departure:{date:"2035-01-10",time:"06:00",zone:"Asia/Makassar"}},
+  }).expect(200);
+  const plan=(await get("trips/"+trip.tripId+"/plan",host).expect(200)).body;
+  const input={sourceKind:"trip",sourceId:trip.tripId,revision:plan.tripRevision,planRevision:plan.collectionRevision};
+  await post("copies",a).send(input).expect(404);
+  await post("copies",host).send({...input,revision:trip.tripRevision}).expect(409);
+  const key=globalThis.crypto.randomUUID();
+  const {draftId}=(await post("copies",host,key).send(input).expect(200)).body;
+  expect((await post("copies",host,key).send(input).expect(200)).body).toEqual({draftId});
+  const guide=(await get("collections/"+draftId+"/guide/plan",host).expect(200)).body.plan;
+  expect(guide.sections).toHaveLength(plan.sectionCount);
+  expect(guide.sections[0].id).not.toBe(plan.sections[0].id);
+  expect(guide.details).toMatchObject({startDate:null,estimatedBudget:"135.75",budgetCurrency:"USD"});
+  expect(guide.sections[0].title).toBe("Ubud");
+  const {rows:[copy]}=await sql.query("SELECT title,visibility,publication_state,trip_copy FROM collections WHERE id=$1",[draftId]);
+  expect(copy).toEqual({title:"Bali friends trip",visibility:"private",publication_state:"draft",trip_copy:null});
+  const {rows:[{n}]}=await sql.query("SELECT count(*)::int AS n FROM trips WHERE itinerary_id=$1",[draftId]);
+  expect(n).toBe(0);
+});

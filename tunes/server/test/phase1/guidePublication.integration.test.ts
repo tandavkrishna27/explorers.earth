@@ -62,3 +62,31 @@ it("allows a Theme Guide with written advice and no mapped stop",async()=>{
   const {rows:[target]}=await sql.query("SELECT p.target_id,p.revision::int FROM resource_access p JOIN content_targets t ON t.id=p.target_id WHERE t.collection_id=$1",[guide.collectionId]);
   await patch("targets/"+target.target_id+"/access",host).send({expectedRevision:target.revision,audience:"public"}).expect(200);
 });
+
+it("copy_guide_without_trip creates independent private section and entry identities",async()=>{
+  const {host,a,post,get,patch,sql}=await fixture();
+  const {body:source}=await post("guides",host).send({title:"Bali plan",description:null,
+    details:{...emptyGuideDetails,guideType:"itinerary"},
+    sections:[{title:"Day 1",description:null,blocks:{...guideEmptySectionBlocks,
+      items:[{kind:"note",localId:"note",text:"Ordinary planning note",timeLabel:null}]}}]}).expect(200);
+  const sourcePath="collections/"+source.collectionId+"/guide/plan";
+  const latest=(await get(sourcePath,host).expect(200)).body.plan;
+  const input={sourceId:source.collectionId,revision:latest.collectionRevision,legacyRevision:latest.legacyRevision};
+  const key=globalThis.crypto.randomUUID();
+  const copy=()=>post("copies",host,key).send(input);
+  await post("copies",a).send(input).expect(404);
+  const {body:{draftId}}=await copy().expect(200);
+  expect((await copy().expect(200)).body).toEqual({draftId});
+  const {rows:[draft]}=await sql.query("SELECT visibility,publication_state,trip_copy FROM collections WHERE id=$1",[draftId]);
+  expect(draft).toEqual({visibility:"private",publication_state:"draft",trip_copy:null});
+  const draftPath="collections/"+draftId+"/guide/plan";
+  const draftPlan=(await get(draftPath,host).expect(200)).body.plan;
+  expect(draftPlan.sections[0].id).not.toBe(source.affectedSectionIds[0]);
+  expect(draftPlan.sections[0].blocks.items[0]).toMatchObject({text:"Ordinary planning note"});
+  expect(draftPlan.sections[0].blocks.items[0].localId).not.toBe("note");
+  const {rows:[receipts]}=await sql.query("SELECT count(*)::int AS n FROM command_receipts WHERE operation='guide.copy' AND scope_id=$1",[source.collectionId]);
+  expect(receipts.n).toBe(1);
+  await patch(draftPath,host).send({expectedRevision:draftPlan.collectionRevision,expectedLegacyRevision:draftPlan.legacyRevision,
+    changes:[{type:"title",title:"My private copy",description:null}]}).expect(200);
+  expect((await get(sourcePath,host).expect(200)).body.plan.sections[0].title).toBe("Day 1");
+});

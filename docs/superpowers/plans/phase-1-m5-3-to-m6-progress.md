@@ -11,4 +11,11 @@ Explore is reserved for new handles in the shared validator. Its query and geome
 - Frontend Guide and route regression tests passed 125 cases. PostgreSQL verified that revoking one Guide source removes its recommendation, tip, cost and travel leg even while another list remains public.
 - Mobile Chromium T01 passed Theme creation and itineraries of 1, 7, 25 and 60 days, including invalid lengths and reopening.
 - Trip integration and schema tests passed 97 cases. Separate deployment and restore contract checks passed 156 cases. Explore query contract passed three cases.
-- Still open are cross-day stays and standalone expenses in the complete editor, server-side itinerary publication eligibility and QR parity, Trip export and full Trip participation, public Explore, the remaining end-to-end journeys, manual UAT and release qualification. Approved legal wording is still deferred as agreed.
+## Guide copying and Trip export
+
+- Owners can make an independent, private Guide draft. Replaying a copy request returns the same draft, and the copy gets new section and local entry identifiers. The owner’s planning notes are preserved. A private source cannot be copied by another account.
+- A Trip owner can export the loaded itinerary as a separate Guide. It preserves planning fields including budget and itinerary order. The Trip's dates, attendance pool and grants stay with the Trip. The browser omits export for an incomplete itinerary and the server rejects partial export. The current Trip reader returns up to 15 days.
+- Chromium passed the Guide creation and phone layout journey, ordered map pins and retry, QR download and scan followed by revocation, and zoned Trip departure followed by export. T02 and T08 cover part of their acceptance rows. The Trip browser run also logged a category content-snapshot 503 outside the asserted export path.
+- PostgreSQL passed the seven Guide publication, copying, Trip and export checks. These checks used disposable local fixtures.
+
+Open for M5 are durable Guide copy source credit, safe handling of source-specific entries during a copy, complete Trip plan paging, and the public and participant-facing Trip workspace. Cross-day stays and standalone expenses, the remaining browser scenarios, manual UAT and release qualification are also open. Legal wording remains deferred as agreed.

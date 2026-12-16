@@ -23,6 +23,7 @@ export default function TripsPage(){
   const [plan,setPlan]=useState<TripPlan>();
   const [items,setItems]=useState<Pick<TripPlan,"tripId"|"title"|"startDate"|"endDate">[]>([]);
   const [busy,setBusy]=useState(false);
+  const exportAttempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
   const [failed,setFailed]=useState(false);
   const attempt=useRef<{payload:unknown;key:string;form:string}|undefined>(undefined);
 
@@ -60,6 +61,23 @@ export default function TripsPage(){
     }finally{setBusy(false);}
   }
 
+  async function exportGuide(trip:TripPlan){
+    if(busy)return;
+    setBusy(true);
+    setFailed(false);
+    const input={sourceKind:"trip",sourceId:trip.tripId,revision:trip.tripRevision,planRevision:trip.collectionRevision};
+    const fingerprint=JSON.stringify(input);
+    if(exportAttempt.current?.fingerprint!==fingerprint)exportAttempt.current={fingerprint,key:crypto.randomUUID()};
+    try{
+      const {draftId}=await request("copies",input,undefined,"POST",exportAttempt.current.key);
+      navigate("/recommendations/guides/"+draftId);
+    }catch{
+      setFailed(true);
+    }finally{
+      setBusy(false);
+    }
+  }
+
   if(!tripsEnabled())return null;
   return <main className="mx-auto max-w-3xl space-y-5 p-5 text-dashboard">
     <Link to="/recommendations/guides" className="underline">{t("trips.back","Guides and Trips")}</Link>
@@ -69,6 +87,10 @@ export default function TripsPage(){
       {plan.startDate&&<p>{plan.startDate} – {plan.endDate} · {plan.timeZone}</p>}
       {plan.startsAt&&plan.timeZone&&<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone} offset={plan.departureOffset??undefined}/>}
       <TripSchedule key={plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>
+      {import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&plan.sectionCount===plan.sections.length&&
+        <button type="button" disabled={busy} className="underline" onClick={()=>void exportGuide(plan)}>
+          {t("trips.exportGuide","Save itinerary as a new Guide")}
+        </button>}
       <h2 className="text-lg font-medium">{t("trips.itinerary","Itinerary")}</h2>
       <ol className="space-y-3">{plan.sections.map(day=><li key={day.id} className="rounded-xl border border-dashboard p-4">
         <h3 className="font-semibold">{day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1})}</h3>
@@ -76,7 +98,10 @@ export default function TripsPage(){
         {tripDayOutsideSchedule(plan,day.displayOrder)&&
           <span className="text-sm">{t("trips.unscheduled","Unscheduled")}</span>}
       </li>)}</ol>
-      {plan.sectionCount>plan.sections.length&&<p role="status">{t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}</p>}
+      {plan.sectionCount>plan.sections.length&&<p role="status">
+        {t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}
+        {" "}{t("trips.partialExport","Export is available when the full itinerary can be loaded.")}
+      </p>}
     </> : !failed&&<p role="status">{t("trips.loading","Loading trip…")}</p> : <>
       <h1 className="text-2xl font-semibold">{t("trips.trips","Trips")}</h1>
       {!!items.length&&<ul className="space-y-2">{items.map(item=><li key={item.tripId}>

@@ -91,7 +91,7 @@ async function run(args:string[]) {
           VITE_PHASE1_CONNECTIONS:ids.some(id=>["R04","R05","R07"].includes(id))?"true":"false",
           VITE_PHASE1_EXPLORE:ids.includes("X01")?"true":"false",
           VITE_PHASE1_TRIPS:ids.includes("T08")?"true":"false",
-          VITE_PHASE1_GUIDE_WRITER:ids.includes("T01")?"true":"false",
+          VITE_PHASE1_GUIDE_WRITER:["T01","T02","T08"].some(id=>ids.includes(id))?"true":"false",
           VITE_PHASE1_TIMELINE:ids.includes("E07")?"true":"false",
           VITE_PHASE1_HOST:ids.some(id=>["E03","E04","E05","E06","E07"].includes(id))?"true":"false",
           VITE_PHASE1_RECOMMEND:ids.some(id=>["E01","E02","E03","E04","E05","E06","E07"].includes(id))?"true":"false",
