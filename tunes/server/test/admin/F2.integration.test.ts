@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0086_super_admin_content_history";
+const head = "0087_super_admin_content_actions";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -30,7 +30,7 @@ async function isolated(work: (pool: pg.Pool) => Promise<void>) {
 describe.sequential("F2 private migrations on PostgreSQL 15", () => {
   it("installs from empty, serializes two starters and verifies repeat readiness", () => isolated(async pool => {
     const starts = await Promise.all([migrateMusicDatabase(pool), migrateMusicDatabase(pool)]);
-    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,86]);
+    expect(starts.map(s => s.appliedIds.length).sort((a,b) => a-b)).toEqual([0,migrations.length]);
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
     expect(tables).toEqual(adminTables(head));
@@ -71,9 +71,12 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     const browsing = migrations.filter(m => m.id < "0086");
     const throughBrowsing = await migrateMusicDatabase(pool, options(browsing));
     expect(throughBrowsing.appliedIds).toEqual(["0085_super_admin_content_browsing"]);
-    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0086' ORDER BY id";
+    const contentHistory = migrations.filter(m => m.id < "0087");
+    expect((await migrateMusicDatabase(pool, options(contentHistory))).appliedIds).toEqual(["0086_super_admin_content_history"]);
+    const historicalJournal = "SELECT * FROM music_schema_migrations WHERE id < '0087' ORDER BY id";
     const beforeHistory = (await pool.query(historicalJournal)).rows;
     const upgraded = await migrateMusicDatabase(pool);
+    await expect(verifyMusicDatabase(pool, options(contentHistory))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(browsing))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(seedReview))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(content))).rejects.toThrow(/future migration/);

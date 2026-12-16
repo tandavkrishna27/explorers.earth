@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import type { ContentDetail, ContentPage } from '../../../../tunes/shared/admin/records';
 import { Coverage, Facts, Notice, Pages, ResultLink, Waiting } from '../Common';
+import { ContentActions } from '../ContentActions';
 import { ModerationPanel } from '../ModerationPanel';
 import { useAdmin } from '../session';
 import { categories, itemPath, label, useMemory, usePages, useRead, utc } from '../ui';
@@ -35,10 +37,17 @@ export function SavedValues({ values, inspectionId }: { values: Record<string, u
 
 type ItemProps = { accountId: string; id: string; type: string; inspectionId?: string; refresh: () => void };
 
-export function ItemDetail({ accountId, id, type, inspectionId, refresh }: ItemProps) {
+export function ItemDetail(props: ItemProps) {
+  const location = useLocation();
+  const key = JSON.stringify([location.key, props.accountId, props.id, props.type, props.inspectionId]);
+  return <ItemDetailView key={key} {...props} />;
+}
+
+function ItemDetailView({ accountId, id, type, inspectionId, refresh }: ItemProps) {
+  const [updatedVersion, setUpdatedVersion] = useState<string>();
   const { pathname, search, state } = useLocation();
   const [scopedVersion] = useMemory<string | undefined>('category-revision:' + pathname + search, undefined);
-  const savedVersion = (inspectionId ? scopedVersion : undefined) ?? state?.version;
+  const savedVersion = updatedVersion ?? (inspectionId ? scopedVersion : undefined) ?? state?.version;
   const { session } = useAdmin();
   const validType = type === 'list' || type === 'guide' || type === 'recommendation';
   const resolve = useRead<ContentPage>(!validType || savedVersion ? null : '/content/query', { accountId, itemId: id, type, inspectionId });
@@ -58,6 +67,9 @@ export function ItemDetail({ accountId, id, type, inspectionId, refresh }: ItemP
       </Notice> : <Notice title="Record unavailable" />}
     <ModerationPanel accountId={accountId} type={type} targetId={id} record={exact}
       inspecting={!!inspectionId} refresh={refresh} />
+    {!inspectionId && (type === 'list' || type === 'guide') && session.capabilities.includes('contentUndo') &&
+      <ContentActions accountId={accountId} id={id} type={type} version={version} record={exact}
+        showVersion={current => { setUpdatedVersion(current); request.retry(); }} />}
   </div>;
 }
 

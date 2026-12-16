@@ -1,3 +1,4 @@
+import { createContentActions } from "./contentActions";
 import { createDecisions } from "./decisions";
 import type { Pool } from "pg";
 import { createInbox } from "./inbox";
@@ -13,6 +14,7 @@ export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoin
   configureRecordReads({publicOrigin:config.origin,privateInspection:has("privateInspection"),
     media:config.mediaS3?productionAdminMedia(config.mediaS3):config.mediaRoot?localAdminMedia(config.mediaRoot):undefined});
   const routes=[
+    ...(has("contentUndo")?createContentActions(command,config.keys):[]),
     ...(has("decisions")?createDecisions(command,config.keys,has("moderation")).endpoints:[]),
     ...(has("support")&&config.supportKeys?createInbox(command,config.supportKeys).endpoints:[]),
     ...recordEndpoints.filter(e=>has("records")&&(!e.path.startsWith("/inspections")||has("privateInspection"))),

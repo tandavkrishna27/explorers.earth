@@ -1,0 +1,122 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { workspaceDatabase } from "../admin/workspaceDatabase";
+import { launchPilot } from "./pilotHost";
+import { adminApi } from "../../admin/auth/attempts";
+
+const built = existsSync(resolve("../explorers-earth/dist/super-admin/index.html"));
+
+describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
+  const state = workspaceDatabase();
+  it("edits, archives and undoes while refusing newer versions and reused URLs", async () => {
+    const fixture=state();
+    const {db}=fixture;
+    const account=fixture.fixture.linked;
+    const list=randomUUID(),media=randomUUID();
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[account]);
+    await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,'books',true,0)",[account]);
+    await db.query(`INSERT INTO public.collections(id,account_id,category,title,description,slug,display_order,visibility,publication_state)
+      VALUES($1,$2,'books','Original title','Original description','undo-test-list',0,'public','published')`,[list,account]);
+    await db.query(`INSERT INTO public.media_assets(id,account_id,purpose,status,mime_type,byte_size,ready_at,content_sha256)
+      VALUES($1,$2,'collection','ready','image/png',10,now(),sha256('undo fixture'))`,[media,account]);
+    await db.query(`INSERT INTO public.media_objects(media_id,variant,storage_environment,object_key,mime_type,byte_size,content_sha256)
+      VALUES($1,'original','local','local/'||$1::uuid::text,'image/png',10,sha256('undo fixture'))`,[media]);
+    await db.query("INSERT INTO public.collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)",[list,account,media]);
+    const pilot=await launchPilot(fixture,false,true,undefined,false,false,true);
+    try {
+      const opened=pilot.context.waitForEvent("page");
+      await pilot.guide.getByRole("link",{name:"Open dashboard",exact:true}).click();
+      const page=await opened;
+      page.setDefaultTimeout(8000);
+      const itemUrl=pilot.origin+"/super-admin/accounts/"+account+"/content/list/"+list;
+      await page.goto(itemUrl);
+      await page.getByRole("button",{name:"Continue with Google",exact:true}).click();
+      await page.getByRole("button",{name:"Test founder",exact:true}).click();
+      await page.getByRole("navigation",{name:"Workspace",exact:true}).waitFor();
+      await page.goto(itemUrl);
+      const controls=page.getByRole("region",{name:"Content actions",exact:true});
+      const button=(name:string)=>controls.getByRole("button",{name,exact:true});
+      const row=async()=> (await db.query<{
+        title:string; description:string; archived_at:Date|null; visibility:string; publication_state:string;
+      }>("SELECT title,description,archived_at,visibility,publication_state FROM public.collections WHERE id=$1",[list])).rows[0];
+      async function prepare(name:string,title?:string,description?:string) {
+        await button(name).click();
+        if (title!==undefined) await controls.getByLabel("Title",{exact:true}).fill(title);
+        if (description!==undefined) await controls.getByLabel("Description",{exact:true}).fill(description);
+        await button("Preview change").click();
+        await controls.getByLabel("Confirmation",{exact:true}).fill("river-club");
+      }
+      async function apply(status:number) {
+        const response=page.waitForResponse(r=>new URL(r.url()).pathname===adminApi+"/content/history/commit");
+        await button("Apply change").click();
+        const http=await response;
+        expect(http.status(),await http.text()).toBe(status);
+        return http;
+      }
+
+      await prepare("Edit list","Revised title","Revised description");
+      const first=await apply(200);
+      await controls.getByText("Content updated.",{exact:true}).waitFor();
+      expect(await row()).toMatchObject({title:"Revised title",description:"Revised description"});
+      // A duplicate request reconciles the original result instead of applying twice.
+      const request=first.request();
+      const headers=await request.allHeaders();
+      const replay=await page.evaluate(async({path,body,proof})=>{
+        const response=await fetch(path,{method:"POST",headers:proof,body:JSON.stringify(body)});
+        return {status:response.status,body:await response.json()};
+      },{path:adminApi+"/content/history/commit",body:request.postDataJSON(),proof:{
+        "Content-Type":"application/json","X-Admin-Session":headers["x-admin-session"],
+        "X-Admin-Generation":headers["x-admin-generation"],"X-Admin-CSRF":headers["x-admin-csrf"],
+      }});
+      expect(replay.status).toBe(200);
+      expect(replay.body).toEqual(await first.json());
+      expect((await db.query("SELECT count(*)::int AS total FROM ops.content_revisions WHERE target_id=$1",[list])).rows[0].total).toBe(1);
+
+      await prepare("Undo last change");
+      await apply(200);
+      await controls.getByText("Change undone.",{exact:true}).waitFor();
+      expect(await row()).toMatchObject({title:"Original title",description:"Original description",archived_at:null});
+
+      await prepare("Edit list","Should stay pending");
+      await db.query("UPDATE public.collections SET title='Creator updated',revision=revision+1 WHERE id=$1",[list]);
+      await apply(409);
+      await controls.getByRole("alert").waitFor();
+      expect(await row()).toMatchObject({title:"Creator updated",archived_at:null});
+      await button("Load current version").click();
+
+      await prepare("Archive list");
+      await apply(200);
+      await controls.getByText("Content archived.",{exact:true}).waitFor();
+      expect((await row()).archived_at).not.toBeNull();
+
+      await page.getByRole("link",{name:"Audit",exact:true}).click();
+      await page.locator("main summary").filter({hasText:"Archive content · Applied"}).click();
+      await page.getByRole("button",{name:"Find content actions",exact:true}).click();
+      await page.getByRole("link",{name:"Open content actions",exact:true}).click();
+      await controls.getByText("Content is archived.",{exact:true}).waitFor();
+      await prepare("Undo last change");
+      const blocker=randomUUID();
+      await db.query(`INSERT INTO public.collections(id,account_id,category,title,slug,display_order)
+        VALUES($1,$2,'books','Reused URL','undo-test-list',1)`,[blocker,account]);
+      await apply(409);
+      await controls.getByRole("alert").waitFor();
+      expect((await row()).archived_at).not.toBeNull();
+      await db.query("DELETE FROM public.collections WHERE id=$1",[blocker]);
+
+      await prepare("Undo last change");
+      await db.query("UPDATE public.media_objects SET deleted_at=clock_timestamp() WHERE media_id=$1",[media]);
+      await apply(409);
+      expect((await row()).archived_at).not.toBeNull();
+      await db.query("UPDATE public.media_objects SET deleted_at=NULL WHERE media_id=$1",[media]);
+      await prepare("Undo last change");
+      await apply(200);
+      await controls.getByText("Change undone.",{exact:true}).waitFor();
+      expect(await row()).toMatchObject({title:"Creator updated",archived_at:null,visibility:"public",publication_state:"published"});
+      expect(pilot.externalRequests()).toBe(0);
+    } finally {
+      await pilot.close();
+    }
+  },120_000);
+});

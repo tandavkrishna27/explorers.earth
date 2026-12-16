@@ -77,7 +77,8 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,reader,aggregate,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false){
+export async function launchPilot({fixture,db,reader,aggregate,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false,contentUndo=false){
+  if(contentUndo&&(manual||!decisions))throw Error("Automated content undo rehearsal only");
   const seeding=!!seedMode;
   const shared=typeof seedMode==="object"?seedMode:null;
   if(seeding && (!decisions || moderation || (shared ? supportKeys!==shared.keys : manual || !!supportKeys)))throw Error("Isolated seeding rehearsal required");
@@ -139,7 +140,7 @@ export async function launchPilot({fixture,db,reader,aggregate,command}:PilotFix
       reader:"postgresql://ops_reader_login:demo@postgres:5432/fixture",
       command:"postgresql://ops_command_login:distinct@postgres:5432/fixture",
       supportKeys, capabilities:["records","analytics","operations","audit","privateInspection",
-        ...(decisions ? ["decisions"] : []),...(supportKeys ? ["support"] : []),...(moderation ? ["moderation"] : []),...(seeding ? ["seeding"] : [])]});
+        ...(decisions ? ["decisions"] : []),...(contentUndo ? ["contentUndo"] : []),...(supportKeys ? ["support"] : []),...(moderation ? ["moderation"] : []),...(seeding ? ["seeding"] : [])]});
     const html=readFileSync(resolve(bundle,"index.html"));
     const revision=process.env.MUSIC_C10_STANDALONE_POSTGRES_COMMIT;
     if(!revision||!/^[a-f0-9]{40}$/.test(revision))throw Error("Expected a test commit");

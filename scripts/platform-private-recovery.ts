@@ -75,7 +75,8 @@ const PRIVATE_CELLS = `
   UNION ALL SELECT id, 'tickets.subject_ciphertext', subject_ciphertext, NULL, NULL FROM ops.tickets
   UNION ALL SELECT ticket_id, 'ticket_contacts.guest_name_ciphertext', guest_name_ciphertext, NULL, NULL FROM ops.ticket_contacts
   UNION ALL SELECT ticket_id, 'ticket_contacts.reply_address_ciphertext', reply_address_ciphertext, NULL, NULL FROM ops.ticket_contacts
-  UNION ALL SELECT id, 'ticket_messages.body_ciphertext', body_ciphertext, NULL, NULL FROM ops.ticket_messages`;
+  UNION ALL SELECT id, 'ticket_messages.body_ciphertext', body_ciphertext, NULL, NULL FROM ops.ticket_messages
+  UNION ALL SELECT id, 'content_revisions.before_ciphertext', before_ciphertext, NULL, NULL FROM ops.content_revisions`;
 
 async function keysAvailable(client: PoolClient, environment: OpsEnvironment, keyFile?: string): Promise<boolean> {
   await client.query(`DECLARE protected_cells NO SCROLL CURSOR FOR SELECT * FROM (${PRIVATE_CELLS}) cells WHERE value IS NOT NULL`);

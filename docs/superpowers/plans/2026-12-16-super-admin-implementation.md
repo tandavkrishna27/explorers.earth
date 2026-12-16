@@ -170,7 +170,7 @@ PostgreSQL verified migration from the prior head, runtime role isolation, the a
 
 #### C2 · Add founder content commands
 
-The transaction helper can now store a snapshot for a pending decision and checks both the decision version and the current item version. It derives media references from the captured graph and rolls back with the change. This helper still needs to be integrated into the existing private command dispatcher. Keep application roles away from direct access to snapshot tables.
+The content command pilot connects list and guide title and description edits and archive to the private snapshot store. It uses a confirmed, versioned decision and commits the snapshot, retained media, mutation and audit receipt in one transaction. The command role receives permission to execute the scoped routine, and direct snapshot table privileges remain denied. Recommendation writes, creation, publication changes and production rollout remain open. The pilot requires a fresh founder session and an exact public list or guide for edit and archive. It rejects archives that would discard existing pin state. Successful retries return the original receipt.
 
 **Files** `API/decisions.ts` · `UI/DecisionReview.tsx` · `UI/accounts/ItemDetail.tsx` · `+SH/contentDecision.ts` · `+API/contentCommands.ts` · `+DB/admin_content_commands.sql`
 
@@ -182,7 +182,7 @@ The transaction helper can now store a snapshot for a pending decision and check
 
 #### C3 · Implement undo and retire routine hide controls
 
-Bind undo to the versions recorded immediately after the original change. A before-state snapshot alone cannot establish whether the item or its parents changed later. Require the persisted post-change versions and a single successful reversal linked to the original action.
+The list and guide pilot records the post-change graph and allows one successful reversal per action. Undo checks the current graph, expiry, media references and availability, and the original URL before applying. Archived items can reopen from their Audit event. The built dashboard rehearsal covers edit, archive, undo, repeat requests and conflicts from a creator edit, a reused public URL, or missing original media metadata. The guide command test confirms publication is preserved after undo. The pilot leaves existing visibility hold controls and production behavior in place.
 
 **Files** `API/contentHistory.ts` · `API/contentCommands.ts` · `UI/ModerationPanel.tsx` · `UI/HoldReviews.tsx` · `UI/Audit.tsx` · `+DB/admin_content_undo.sql`
 

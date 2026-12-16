@@ -94,7 +94,7 @@ describePostgres("platform recovery round trip", () => {
     expect(globals.status, globals.stderr).toBe(0);
     const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
     const manifest = {
-      roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: "0086_super_admin_content_history", "0086_super_admin_content_history",
+      roles: [...PERMITTED_RESTORE_ROLES], migrationMarker: "0087_super_admin_content_actions",
       migratorRole: target().username, runtimeLoginRole: "explorers_runtime",
     };
     const db = await admin.connect();
@@ -134,6 +134,8 @@ describePostgres("platform recovery round trip", () => {
     const attempt = encryptedFixture(keys, "auth_attempts.verifier_ciphertext", 2);
     const preview = encryptedFixture(keys, "actions.preview_ciphertext");
     const pending = encryptedFixture(keys, "actions.preview_ciphertext", 2);
+    const revision = encryptedFixture(keys, "content_revisions.before_ciphertext", 2);
+    const revisionOwner = randomUUID();
     const seedClient = randomUUID();
     const seedRequest = { requestKey: randomUUID(), runId: randomUUID(), externalKey: "example:river", expectedRevision: 0,
       payload: { accountType: "creator", name: "River", sources: [{ field: "name", url: "https://example.org/river" }] } };
@@ -171,6 +173,11 @@ describePostgres("platform recovery round trip", () => {
             now()+interval '4 minutes','account',$6::uuid::text,$6::uuid,'1')`,
           [action.id, grant.id, session, action.value, randomBytes(32), randomUUID()]);
       }
+      await db.query("INSERT INTO public.creator_accounts(id) VALUES ($1)", [revisionOwner]);
+      await db.query(`INSERT INTO ops.content_revisions
+        (id,account_id,action_id,target_type,target_id,target_version,before_ciphertext,captured_at,expires_at)
+        VALUES ($1,$2,$3,'list',$4,'1',$5,now(),now()+interval '720 hours')`,
+        [revision.id, revisionOwner, preview.id, randomUUID(), revision.value]);
       await db.query(`UPDATE ops.actions SET receipt_state='pending',requested_at=now(),
         verified_at=(SELECT verified_at FROM ops.admin_sessions WHERE id=session_id) WHERE id=$1`, [pending.id]);
     } finally { db.release(); }
@@ -180,7 +187,8 @@ describePostgres("platform recovery round trip", () => {
         return typeof value === "string" ? value : JSON.stringify(value);
       },
     }, sourceState.currentId!))!;
-    expect(Object.keys(privateSchema.tableRowCounts)).toHaveLength(34);
+    expect(Object.keys(privateSchema.tableRowCounts)).toHaveLength(36);
+    expect(privateSchema.tableRowCounts["ops.content_revisions"]).toBe(1);
     expect(privateSchema.tableRowCounts["ops.actions"]).toBe(2);
     expect(privateSchema.tableRowCounts["ops.seed_receipts"]).toBe(1);
     const manifest = {
@@ -259,6 +267,9 @@ describePostgres("platform recovery round trip", () => {
 
       // The authority's simulated reconciliation occurs outside the drill.
       await restoredPool.query(`UPDATE ops.actions SET receipt_state='rejected',completed_at=now(),preview_ciphertext=NULL WHERE id=$1`, [pending.id]);
+      writeFileSync(keyFile, JSON.stringify({ ...keys, encryption: { "1": keys.encryption["1"] } }), { mode: 0o600 });
+      await expect(quarantinePrivateRestore(restoredPool, local, keyFile)).rejects.toThrow(/key verification/);
+      writeFileSync(keyFile, JSON.stringify(keys), { mode: 0o600 });
       await restoredPool.query(`INSERT INTO ops.job_runs(environment,job_key,state,started_at) VALUES ('test','fixture','running',now())`);
       await expect(quarantinePrivateRestore(restoredPool, local, keyFile)).rejects.toThrow(/reconciliation/);
       await restoredPool.query("UPDATE ops.job_runs SET state='failed',finished_at=now() WHERE job_key='fixture'");
@@ -277,6 +288,8 @@ describePostgres("platform recovery round trip", () => {
         for (const role of ["music_runtime","ops_reader","ops_command","ops_support","ops_retention"]) {
           await actor.query(`SET ROLE ${role}`);
           await expect(actor.query("SELECT * FROM ops.admin_grants")).rejects.toMatchObject({ code: "42501" });
+          await expect(actor.query("SELECT before_ciphertext FROM ops.content_revisions")).rejects.toMatchObject({ code: "42501" });
+          await expect(actor.query("DELETE FROM ops.content_revisions")).rejects.toMatchObject({ code: "42501" });
           await expect(actor.query("UPDATE ops.audit_events SET actor='system'")).rejects.toMatchObject({ code: "42501" });
           if (role === "ops_retention") await actor.query("SELECT ops.expire_admin_attempts()");
           else await expect(actor.query("SELECT ops.expire_admin_attempts()")).rejects.toMatchObject({ code: "42501" });
@@ -342,19 +355,19 @@ describePostgres("platform recovery round trip", () => {
       expect((await restored.query("SELECT to_regnamespace('ops') AS n")).rows[0].n).toBeNull();
       const before = await proveRestoredDatabase(restored, manifest);
       expect(before).toEqual({ rows: 71, currentId: "0071_explorers_samples",
-        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity", "0083_super_admin_seed_content", "0084_super_admin_seed_review", "0085_super_admin_content_browsing", "0086_super_admin_content_history"] });
+        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity", "0083_super_admin_seed_content", "0084_super_admin_seed_review", "0085_super_admin_content_browsing", "0086_super_admin_content_history", "0087_super_admin_content_actions"] });
 
       await migrateRestoredForward(url(targetName), migratorRole);
       const upgraded = await inspectMusicDatabase(restored);
       expect(upgraded.ready).toBe(true);
-      expect(upgraded.currentId).toBe("0086_super_admin_content_history");
+      expect(upgraded.currentId).toBe("0087_super_admin_content_actions");
       expect(upgraded.schemaChecksum).toMatch(/^[a-f0-9]{64}$/);
       expect(upgraded.schemaChecksum).not.toBe(manifest.schemaChecksum);
       const restoredJournal = await restored.query("SELECT schema_checksum FROM music_schema_migrations WHERE id=$1",
         [manifest.migrationMarker]);
       expect(restoredJournal.rows).toEqual([{ schema_checksum: manifest.schemaChecksum }]);
       const proof = await quarantinePrivateRestore(restored, { environment: "local", migratorRole });
-      expect(proof).toMatchObject({ migrationMarker: "0086_super_admin_content_history", keysVerified: true, unreconciled: 0 });
+      expect(proof).toMatchObject({ migrationMarker: "0087_super_admin_content_actions", keysVerified: true, unreconciled: 0 });
       await provisionMusicRuntimeLogin(restored, { loginRole, password });
       await restorePrivateRoles(restored, migratorRole);
       const runtime = new URL(url(targetName)); runtime.username = loginRole; runtime.password = password;
@@ -441,7 +454,7 @@ describePostgres("platform recovery round trip", () => {
         .toEqual([{ rolname: owner }]);
       const password = createHash("sha256").update(name).digest("base64url");
       await expect(quarantinePrivateRestore(ownerPool, { environment: "local", migratorRole: owner })).resolves.toMatchObject({
-        migrationMarker: "0086_super_admin_content_history", sessionsRemaining: 0, keysVerified: true,
+        migrationMarker: "0087_super_admin_content_actions", sessionsRemaining: 0, keysVerified: true,
       });
       await provisionMusicRuntimeLogin(ownerPool, { loginRole: login, password });
       await restorePrivateRoles(ownerPool, owner);

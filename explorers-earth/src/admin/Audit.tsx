@@ -4,7 +4,7 @@ import { Link, useLocation } from 'react-router-dom';
 import type { ContentPage } from '../../../tunes/shared/admin/records';
 import type { Page } from '../../../tunes/shared/admin/contracts';
 import { Coverage, Header, Pages, Waiting } from './Common';
-import { label, MemoryContext, useMemory, usePages, useRead, utc } from './ui';
+import { itemPath, label, MemoryContext, useMemory, usePages, useRead, utc } from './ui';
 import { useAdmin } from './session';
 import { auditHref } from './auditTarget';
 
@@ -18,6 +18,7 @@ export type AuditRow = {
 const decisionNames = new Map([
   ['change_handle', 'Change username'], ['change_type', 'Change account type'],
   ['verify', 'Verify account'], ['revoke_verification', 'Revoke verification'],
+  ['content_edit', 'Edit content'], ['content_archive', 'Archive content'], ['content_undo', 'Undo content change'],
 ]);
 
 const tabs = { all: 'All events', actions: 'Decisions', pending: 'Pending results', access: 'Access history', support: 'Support' };
@@ -31,7 +32,16 @@ function AuditLinks({ event }: { event: AuditRow }) {
   // Older item events retain only the item ID. Resolve a public owner on
   // demand to avoid a content query per audit row or implicit inspection.
   const [requested, request] = useState(false);
-  const searchable = session.capabilities.includes('audit') && session.capabilities.includes('records')
+  const contentAction = session.capabilities.includes('contentUndo') &&
+    ['content_edit','content_archive','content_undo'].includes(event.action ?? '') &&
+    ['list','guide'].includes(event.target ?? '') && uuid().safeParse(event.id).success;
+  const located = useRead<{ accountId: string; id: string; type: 'list' | 'guide' }>(
+    contentAction && requested ? '/content/history/locate' : null,{ eventId: event.id });
+  const destination = located.data;
+  const contentHref = destination && destination.id === event.targetId && destination.type === event.target &&
+    uuid().safeParse(destination.accountId).success
+    ? itemPath({id:destination.id, type:destination.type, owner:{id:destination.accountId}}) : undefined;
+  const searchable = !contentAction && session.capabilities.includes('audit') && session.capabilities.includes('records')
     && event.accountId == null && ['list','guide','recommendation'].includes(event.target ?? '')
     && uuid().safeParse(event.targetId).success;
   const result = useRead<ContentPage>(searchable && requested ? '/content/query' : null,
@@ -44,7 +54,10 @@ function AuditLinks({ event }: { event: AuditRow }) {
     ? 'This destination is not available yet.'
     : 'The exact record or the required access is unavailable.';
   return <>
-    {href ? <p><Link to={href}>{href.startsWith('/inbox/') ? 'View related ticket'
+    {contentAction ? contentHref ? <p><Link to={contentHref}>Open content actions</Link></p>
+      : !requested ? <button onClick={() => request(true)}>Find content actions</button>
+      : located.data ? <p>{unavailable}</p> : <Waiting resource={located} />
+      : href ? <p><Link to={href}>{href.startsWith('/inbox/') ? 'View related ticket'
       : href === '/settings' ? 'View settings' : 'View ' + event.target}</Link></p>
       : searchable && !requested ? <button onClick={() => request(true)}>Find public {event.target}</button>
       : searchable && !result.data ? <Waiting resource={result} />
