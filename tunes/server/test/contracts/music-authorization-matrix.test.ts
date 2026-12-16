@@ -27,7 +27,7 @@ describe("generated full Music authorization matrix", () => {
       "/api/explorers/v1/invitations/:id/exchange","/api/explorers/v1/links/exchange","/api/explorers/v1/targets/:id/view",
     ]);
     const signedIn=matrix.routes.filter(entry => entry.requiresOwnGoogleSession);
-    expect(signedIn).toHaveLength(32);
+    expect(signedIn).toHaveLength(34);
     expect(signedIn.filter(row=>row.decision==="explorers-participant")).toHaveLength(5);
     expect(signedIn.filter(row=>row.decision==="explorers-saved")).toHaveLength(3);
     expect(matrix.routes).toContainEqual(expect.objectContaining({

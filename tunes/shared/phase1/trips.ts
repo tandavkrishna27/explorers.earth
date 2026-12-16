@@ -1,5 +1,6 @@
 import {z} from "zod";
 
+import {planSection} from "./planWriter";
 import {localTime} from "./runs";
 
 const id=z.uuid();
@@ -63,3 +64,8 @@ export const tripParticipationInput=z.strictObject({
   capacity:z.int().min(1).max(10000).nullable(),
 });
 export type TripParticipationInput=z.output<typeof tripParticipationInput>;
+
+export const tripBlocksInput=z.strictObject({
+  expectedRevision:revision,expectedPlanRevision:revision,blocks:planSection.shape.blocks,
+});
+export type TripBlocksInput=z.output<typeof tripBlocksInput>;

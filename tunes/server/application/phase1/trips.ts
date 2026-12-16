@@ -1,5 +1,6 @@
+import {guideEmptySectionBlocks} from "../../../shared/explorersGuideContract";
 import type {Pool} from "pg";
-import {tripReceipt,type TripUpdate,type TripParticipationInput} from "../../../shared/phase1/trips";
+import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput} from "../../../shared/phase1/trips";
 import {CommandError,runCommand,type CommandActor} from "./command";
 import {readTrip} from "./tripCopy";
 import {resolveSchedule} from "./schedule";
@@ -78,20 +79,28 @@ export async function configureTripParticipation(pool:Pool,actor:CommandActor,ta
 
 export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,dayId:string,input:{
   expectedRevision:number;expectedPlanRevision:number;title:string;description:string|null;
-},requestId:string){
+}|TripBlocksInput|{expectedRevision:number;expectedPlanRevision:number;change:"add"|"up"|"remove"},requestId:string){
+  const editsBlocks="blocks" in input;
+  const changesDays="change" in input;
   return runCommand({
-    pool,actor,requestId,scopeId:tripId,operation:"trip.edit.day",payload:{...input,dayId},
+    pool,actor,requestId,scopeId:tripId,operation:changesDays?"trip.days.change":editsBlocks?"trip.edit.blocks":"trip.edit.day",payload:{...input,dayId},
     expectedVersions:{trip:input.expectedRevision,collection:input.expectedPlanRevision},
     async authorize(client){await readTrip(client,actor,tripId);},
     async readResult({client},receipt){
       const current=await readTrip(client,actor,tripId);
       if(current.collectionRevision!==receipt.revision)throw new CommandError("CONFLICT");
-      return {collectionRevision:receipt.revision};
+      return {collectionRevision:receipt.revision,dayId:receipt.resultRef};
     },
   },{logins:[actor.userId]},async({client,actionId})=>{
-    const {rows:[row]}=await client.query("SELECT public.phase1_edit_trip_day($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",
-      [actor.sessionId,actor.userId,actionId,tripId,dayId,input.expectedRevision,input.expectedPlanRevision,input.title,input.description]);
+    const args=[actor.sessionId,actor.userId,actionId,tripId,dayId,input.expectedRevision,input.expectedPlanRevision];
+    const selectedDay=changesDays&&input.change==="add"?actionId:dayId;
+    args[4]=selectedDay;
+    const {rows:[row]}=changesDays
+      ?await client.query("SELECT public.phase1_change_trip_days($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[...args,input.change,guideEmptySectionBlocks])
+      :editsBlocks
+      ?await client.query("SELECT public.phase1_edit_trip_blocks($1,$2,$3,$4,$5,$6,$7,$8)::float8 AS revision",[...args,input.blocks])
+      :await client.query("SELECT public.phase1_edit_trip_day($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[...args,input.title,input.description]);
     if(!row?.revision)throw new CommandError("NOT_FOUND");
-    return {resultRef:dayId,revision:row.revision};
+    return {resultRef:selectedDay,revision:row.revision};
   });
 }

@@ -3297,6 +3297,26 @@
       "line": 53
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/trips/:id/days/:dayId/order",
+      "classification": "canonical-explorers-publisher",
+      "ownerSource": "verified-google-session",
+      "policy": "active-session+trusted-origin+explicit-intent+claim-check",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/trips.ts",
+      "line": 60
+    },
+    {
+      "method": "PUT",
+      "path": "/api/explorers/v1/trips/:id/days/:dayId/blocks",
+      "classification": "canonical-explorers-publisher",
+      "ownerSource": "verified-google-session",
+      "policy": "active-session+trusted-origin+explicit-intent+claim-check",
+      "lifecycle": "block-or-deactivate",
+      "source": "tunes/server/routes/trips.ts",
+      "line": 66
+    },
+    {
       "method": "PATCH",
       "path": "/api/explorers/v1/trips/targets/:id/participation",
       "classification": "canonical-explorers-publisher",
@@ -3304,7 +3324,7 @@
       "policy": "active-session+trusted-origin+explicit-intent+claim-check",
       "lifecycle": "request",
       "source": "tunes/server/routes/trips.ts",
-      "line": 60
+      "line": 70
     },
     {
       "method": "POST",
@@ -3314,7 +3334,7 @@
       "policy": "active-session+trusted-origin+explicit-intent+claim-check",
       "lifecycle": "request",
       "source": "tunes/server/routes/trips.ts",
-      "line": 64
+      "line": 74
     },
     {
       "method": "GET",
@@ -3324,7 +3344,7 @@
       "policy": "active-session+trusted-origin+explicit-intent+claim-check",
       "lifecycle": "request",
       "source": "tunes/server/routes/trips.ts",
-      "line": 72
+      "line": 82
     },
     {
       "method": "GET",
@@ -3334,7 +3354,17 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/trips.ts",
-      "line": 84
+      "line": 94
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/public/trips/:id/plan",
+      "classification": "public",
+      "ownerSource": "none",
+      "policy": "explicit-public-contract",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/trips.ts",
+      "line": 106
     },
     {
       "method": "GET",
@@ -3344,7 +3374,7 @@
       "policy": "active-session+trusted-origin+explicit-intent+claim-check",
       "lifecycle": "request",
       "source": "tunes/server/routes/trips.ts",
-      "line": 96
+      "line": 122
     },
     {
       "method": "GET",
@@ -3354,7 +3384,7 @@
       "policy": "active-session+trusted-origin+explicit-intent+claim-check",
       "lifecycle": "request",
       "source": "tunes/server/routes/trips.ts",
-      "line": 97
+      "line": 123
     },
     {
       "method": "GET",

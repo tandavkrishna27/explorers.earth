@@ -3,8 +3,8 @@ import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripInput,tripParticipationInput,tripPlanPageQuery,tripUpdate} from "../../shared/phase1/trips";
-import {createTrip,listTrips,presentTripPlan} from "../application/phase1/tripCopy";
+import {tripBlocksInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripUpdate} from "../../shared/phase1/trips";
+import {createTrip,listTrips,presentTripPlan,publicTripPlan} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
 import {phase1Command} from "../http/phase1Command";
@@ -57,6 +57,16 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     }),
     execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
   }));
+  app.post("/api/explorers/v1/trips/:id/days/:dayId/order",limit,phase1Command({
+    pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:z.strictObject({
+      expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),change:z.enum(["add","up","remove"]),
+    }),
+    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+  }));
+  app.put("/api/explorers/v1/trips/:id/days/:dayId/blocks",limit,phase1Command({
+    pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:tripBlocksInput,
+    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+  }));
   app.patch("/api/explorers/v1/trips/targets/:id/participation",limit,phase1Command({
     pool,auth,config,enabled,params,body:tripParticipationInput,
     execute:({actor,params,body,requestId})=>configureTripParticipation(pool,actor,params.id,body,requestId)
@@ -90,6 +100,22 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
       res.json(await tripSummary(pool,parsed.data.id));
     }catch(error){
       if(error instanceof CommandError) return void res.status(error.status).json({error:{code:error.code}});
+      sendActorError(req,res,error);
+    }
+  });
+  app.get("/api/explorers/v1/public/trips/:id/plan",readLimit,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    try{
+      if(!enabled)throw new CommandError("NOT_FOUND");
+      const id=params.safeParse(req.params);
+      const query=tripPlanPageQuery.safeParse(req.query);
+      if(!id.success||!query.success)throw new CommandError("INVALID_INPUT");
+      const plan=await publicTripPlan(pool,id.data.id,query.data?.afterOrder);
+      if(query.data&&(query.data.tripRevision!==plan.tripRevision||query.data.collectionRevision!==plan.collectionRevision))
+        throw new CommandError("CONFLICT");
+      res.json(plan);
+    }catch(error){
+      if(error instanceof CommandError)return void res.status(error.status).json({error:{code:error.code}});
       sendActorError(req,res,error);
     }
   });

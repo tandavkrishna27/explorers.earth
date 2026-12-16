@@ -1,10 +1,12 @@
+import {createDeliveryWorker,type Message} from "../../workers/phase1Delivery";
+import {guideEmptySectionBlocks} from "../../../shared/explorersGuideContract";
 import {expect,it} from "vitest";
 import {attendanceSuite} from "./attendanceFixture";
 
 const fixture=attendanceSuite();
 
 it("keeps public Trip seats separate from Experience seats and enforces capacity",async()=>{
-  const {host,a,b,post,get,patch,sql,decide}=await fixture();
+  const {app,host,a,b,post,get,patch,sql,decide}=await fixture();
   const {body:trip}=await post("trips",host).send({title:"Bali with friends",source:{kind:"blank"}}).expect(200);
   const target="trips/targets/"+trip.targetId;
   const status="participation/"+trip.targetId+"/status";
@@ -25,6 +27,25 @@ it("keeps public Trip seats separate from Experience seats and enforces capacity
   await patch(target+"/participation",host).send(settings).expect(200);
   const publicTrip=(await get("public/trips/"+trip.targetId).expect(200)).body;
   expect(publicTrip).toMatchObject({title:"Bali with friends",mode:"instant",capacity:1});
+  const ownedPlan=(await get("trips/"+trip.tripId+"/plan",host).expect(200)).body;
+  const request=(await import("supertest")).default;
+  const put=request(app).put("/api/explorers/v1/trips/"+trip.tripId+"/days/"+ownedPlan.sections[0].id+"/blocks")
+    .set("Origin","http://127.0.0.1:51474").set("Cookie",host.cookie).set("Idempotency-Key",crypto.randomUUID());
+  await put.send({expectedRevision:ownedPlan.tripRevision,expectedPlanRevision:ownedPlan.collectionRevision,
+    blocks:{...guideEmptySectionBlocks,items:[{kind:"note",localId:"early",timeLabel:"06:15",text:"Watch the sunrise"}]}}).expect(200);
+  const updated=(await get("trips/"+trip.tripId+"/plan",host).expect(200)).body;
+  const orderPath="trips/"+trip.tripId+"/days/";
+  const order={expectedRevision:updated.tripRevision,expectedPlanRevision:updated.collectionRevision};
+  const added=(await post(orderPath+trip.tripId+"/order",host).send({...order,change:"add"}).expect(200)).body;
+  const moved=(await post(orderPath+added.dayId+"/order",host).send({
+    ...order,expectedPlanRevision:added.collectionRevision,change:"up",
+  }).expect(200)).body;
+  const reordered=(await get("public/trips/"+trip.targetId+"/plan").expect(200)).body;
+  expect(reordered.sections.map((day:{id:string})=>day.id)).toEqual([added.dayId,ownedPlan.sections[0].id]);
+  await post(orderPath+added.dayId+"/order",host).send({...order,expectedPlanRevision:moved.collectionRevision,change:"remove"}).expect(200);
+  const itinerary=(await get("public/trips/"+trip.targetId+"/plan").expect(200)).body;
+  expect(itinerary.sections[0].items).toEqual([{kind:"note",localId:"early",timeLabel:"06:15",text:"Watch the sunrise"}]);
+  expect(itinerary.sections[0].referenceBindings).toBeUndefined();
   expect((await get(status,host).expect(200)).body.nextActions).toEqual([]);
   const {scheduleRevision,accessRevision}=(await get(status,a).expect(200)).body;
   const expected={expectedScheduleRevision:scheduleRevision,expectedAccessRevision:accessRevision};
@@ -85,7 +106,7 @@ it("lets an invited editor edit only the selected Trip day and reserves scheduli
 });
 
 it("opens an invited Trip only to the invited participant after acceptance",async()=>{
-  const {host,a,b,post,get,patch,sql,sharing}=await fixture();
+  const {host,a,b,post,get,patch,sql,sharing,db}=await fixture();
   const {body:trip}=await post("trips",host).send({title:"Private sunrise",source:{kind:"blank"}}).expect(200);
   const target="trips/targets/"+trip.targetId;
   await patch("trips/"+trip.tripId,host).send({title:"Private sunrise",expectedTripRevision:trip.tripRevision,
@@ -101,7 +122,21 @@ it("opens an invited Trip only to the invited participant after acceptance",asyn
     expectedRevision:access.revision,role:"participant",email:a.userId+"@example.invalid",
   }).expect(200);
   const {rows:[inv]}=await sql.query("SELECT * FROM invitations WHERE id=$1",[id]);
-  const {token}=sharing.open(inv.address_ciphertext,inv.key_version,id,inv.generation);
+  const opened=sharing.open(inv.address_ciphertext,inv.key_version,id,inv.generation);
+  const {token}=opened;
+  await sql.query("UPDATE phase1_delivery_state SET paused=false,epoch=gen_random_uuid()");
+  const deliveries:Message[]=[];
+  const delivery=await db.deliveryLogin();
+  const worker=createDeliveryWorker(delivery,{deduplicates:true,async send(message){deliveries.push(message);return "sent";},
+    invitation:{origin:"https://example.invalid",open:()=>opened}},
+    {EXPLORERS_MAINTENANCE_PAUSED:"RUNNING"});
+  const {rows:emailBefore}=await sql.query("SELECT state,outcome,next_at FROM deliveries WHERE invite_id=$1",[id]);
+  expect(emailBefore).toHaveLength(1);
+  for(let attempt=0;attempt<3&&!deliveries.some(message=>message.invitationUrl);attempt++)await worker.tick();
+  const {rows:emailAfter}=await sql.query("SELECT state,outcome FROM deliveries WHERE invite_id=$1",[id]);
+  expect(emailAfter).toEqual([{state:"delivered",outcome:null}]);
+  expect(deliveries).toContainEqual(expect.objectContaining({to:a.userId+"@example.invalid",
+    invitationUrl:expect.stringContaining("/recommendations/invite#")}));
   await get(target,a).expect(404);
   await post("invitations/"+id+"/preview",b).send({token}).expect(404);
   expect((await post("invitations/"+id+"/preview",a).send({token}).expect(200)).body.title).toBe("Private sunrise");

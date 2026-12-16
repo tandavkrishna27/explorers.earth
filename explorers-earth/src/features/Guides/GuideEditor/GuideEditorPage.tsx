@@ -218,7 +218,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         onDeleteDay={(id) => void plan.deleteDay(id)} onMoveDay={(id, to, from) => void plan.moveDay(id, to, from)} />
       ) : (
        <PlanDetails key={section+selected} section={section} day={g.sections.find(day=>day.id===selected)}
-        details={g.details} readOnly={readOnly} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
+        details={g.details} readOnly={readOnly} saveDay={(id,blocks)=>blocks.version==="guide-section-blocks/v2"?plan.saveSectionBlocks(id,blocks):Promise.resolve(false)} saveDetails={plan.saveDetails}/>
       )}
       {!readOnly && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
        {t('dashboard.wp9.addDay', {defaultValue: '+ Add day'})}</button>}

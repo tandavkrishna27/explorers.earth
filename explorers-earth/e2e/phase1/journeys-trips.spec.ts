@@ -1,4 +1,5 @@
 import {base,test,expect,command} from "./fixtures";
+import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
 
 test("[T08] create and time a private Trip departure",async({session})=>{
   const owner=await session("owner");
@@ -57,14 +58,22 @@ test("[T08] create and time a private Trip departure",async({session})=>{
   await page.getByLabel("Day title").fill("A new stop");
   await page.getByRole("button",{name:"Save day",exact:true}).click();
   await expect(page.getByRole("heading",{name:"A new stop"})).toBeVisible();
+  await page.getByText("Edit itinerary details",{exact:true}).click();
+  await page.getByLabel("Place name or note").fill("Bring water");
+  await page.getByRole("button",{name:"Add itinerary entry"}).click();
+  await expect(page.getByText("Bring water",{exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByText("Edit itinerary details",{exact:true}).click();
+  await expect(page.getByText("Bring water",{exact:true})).toBeVisible();
 
-  await page.goto("/recommendations/guides?new=1");
-  const dialog=page.getByRole("dialog",{name:"New guide"});
-  await dialog.getByLabel("Title").fill("Sixty days in Bali");
-  await dialog.getByLabel("Days").fill("60");
-  await dialog.getByRole("button",{name:"Create guide"}).click();
-  await expect(page.getByRole("heading",{name:"Sixty days in Bali",exact:true})).toBeVisible();
-  await page.getByRole("link",{name:"Create trip",exact:true}).click();
+  const guide=await command(owner.request,"post","/guides",{
+    title:"Sixty days in Bali",description:null,
+    details:{guideType:"itinerary",multiCity:false,numberOfDays:60,estimatedBudget:null,budgetCurrency:null,budgetType:null,
+      budgetTier:null,startDate:null,bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null},
+    sections:Array.from({length:60},()=>({title:"",description:null,blocks:guideEmptySectionBlocks})),
+  });
+  expect(guide.ok()).toBe(true);
+  await page.goto("/recommendations/guides/trips?guide="+(await guide.json()).collectionId);
   await page.getByLabel("Trip title").fill("Sixty-day Trip");
   await page.getByRole("button",{name:"Create trip",exact:true}).click();
   await expect(page.getByRole("status").filter({hasText:"Showing 15 of 60 days"})).toBeVisible();

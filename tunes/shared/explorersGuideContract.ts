@@ -440,6 +440,7 @@ export const guideAggregateDtoSchema=z.object({
 });
 
 export const guidePlanSectionSchema=guideSectionDtoSchema.extend({blocks:guideReadableBlocksSchema});
+export type GuidePlanSection=z.infer<typeof guidePlanSectionSchema>;
 export const guidePlanPageSchema=z.object({
  publication:z.object({dayCount:z.number().int().nonnegative(),stopCount:z.number().int().nonnegative(),canPublish:z.boolean(),reason:z.literal("MAPPED_STOP_REQUIRED").nullable()}).strict().optional(),
  collectionId:z.string().uuid(),collectionRevision:revision,legacyRevision:z.number().int().nonnegative().safe(),

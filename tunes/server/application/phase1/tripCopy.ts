@@ -157,6 +157,56 @@ export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor
   return trip;
 }
 
+async function publicTripLink(db:Pick<Pool,"query">,binding:TripReferenceBinding|undefined,targetId:string){
+  if(!await visibleTripReference(db,binding,targetId))return false;
+  if(binding?.sourceRequired)return true;
+  const {rows:[row]}=await db.query(
+    "SELECT public.phase1_guide_catalog_title($1) IS NOT NULL OR "+
+    "coalesce((public.phase1_policy('target',$1,NULL,NULL,NULL)->>'publiclyVisible')::boolean,false) OR "+
+    "EXISTS(SELECT FROM public.phase1_seat_facts($1) f WHERE f.audience='public' AND f.published AND f.eligible) AS visible",[targetId]);
+  return row?.visible===true;
+}
+
+export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,afterOrder?:number){
+  const {rows:[row]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
+  if(!row?.plan)throw new CommandError("NOT_FOUND");
+  const sections=[];
+  const linked: {binding:TripReferenceBinding|undefined;targetId:string}[]=[];
+  for(const day of row.plan.sections){
+    const parsed=guideReadableBlocksSchema.safeParse(day.blocks);
+    if(!parsed.success)throw new CommandError("CONFLICT");
+    const blocks=parsed.data;
+    const items=[];
+    for(const item of blocks.items){
+      if(item.kind==="listItem")continue;
+      if("targetId" in item){
+        const binding:TripReferenceBinding|undefined=day.referenceBindings?.[item.localId];
+        if(!await publicTripLink(pool,binding,item.targetId))continue;
+        linked.push({binding,targetId:item.targetId});
+        items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,snapshot:item.snapshot});
+      }else if(item.kind==="place"){
+        items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,place:{name:item.place.name,tips:item.place.tips,geometry:item.place.geometry}});
+      }else{
+        items.push(item);
+      }
+    }
+    const available=new Set([...items.map(item=>item.localId),...blocks.stay.accommodations.map(stay=>stay.localId),
+      ...blocks.activities.activities.map(activity=>activity.localId)]);
+    sections.push({id:day.id,title:day.title,displayOrder:day.displayOrder,description:day.description,items,
+      stays:blocks.stay.accommodations.map(stay=>({name:stay.name})),
+      activities:blocks.activities.activities.map(activity=>({name:activity.name})),
+      transport:blocks.transport.segments.filter(leg=>available.has(leg.fromLocalId)&&available.has(leg.toLocalId)),
+      budget:blocks.budget.entries.filter(entry=>available.has(entry.localId)),
+      packingList:blocks.packingList.items.map(item=>item.label),preTasks:blocks.preTasks.items.map(item=>item.label)});
+  }
+  const {rows:[current]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
+  if(!current?.plan)throw new CommandError("NOT_FOUND");
+  if(JSON.stringify(current.plan)!==JSON.stringify(row.plan))throw new CommandError("CONFLICT");
+  for(const item of linked)if(!await publicTripLink(pool,item.binding,item.targetId))throw new CommandError("CONFLICT");
+  return {sections,nextOrder:row.plan.nextOrder,sectionCount:row.plan.sectionCount,
+    tripRevision:row.plan.tripRevision,collectionRevision:row.plan.collectionRevision};
+}
+
 export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:string,revision:number,planRevision:number){
   const trip=await readTrip(client,actor,id);
   if(!trip.canManage)throw new CommandError("NOT_FOUND");

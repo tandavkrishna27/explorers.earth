@@ -1,3 +1,5 @@
+import {guideReadableBlocksSchema,type GuidePlanSection} from "../../../../tunes/shared/explorersGuideContract";
+import PlanDetails from "./GuideEditor/PlanDetails";
 import {QRCodeSVG} from "qrcode.react";
 import {SharePanel} from "../Phase1/SharePanel";
 import {ParticipationPanel} from "../Participation/ParticipationPanel";
@@ -12,7 +14,7 @@ import {explorersApiClient} from "../../lib/explorersApiClient";
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
 type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
-  timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null}[]};
+  timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
 
 export default function TripsPage(){
   const {tripId}=useParams();
@@ -112,6 +114,22 @@ export default function TripsPage(){
     }
   }
 
+  async function changeDay(trip:TripPlan,dayId:string,change:"add"|"up"|"remove"){
+    if(busy)return;
+    setBusy(true);
+    setFailed(false);
+    const path="trips/"+trip.tripId;
+    try{
+      await request(path+"/days/"+dayId+"/order",{expectedRevision:trip.tripRevision,
+        expectedPlanRevision:trip.collectionRevision,change});
+      setPlan(await request(path+"/plan"));
+    }catch{
+      setFailed(true);
+    }finally{
+      setBusy(false);
+    }
+  }
+
   async function exportGuide(trip:TripPlan){
     if(busy)return;
     setBusy(true);
@@ -144,11 +162,20 @@ export default function TripsPage(){
         <button type="button" disabled={busy} className="underline" onClick={()=>void exportGuide(plan)}>
           {t("trips.exportGuide","Save itinerary as a new Guide")}
         </button>}
-      <h2 className="text-lg font-medium">{t("trips.itinerary","Itinerary")}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-medium">{t("trips.itinerary","Itinerary")}</h2>
+        {plan.sectionCount<60&&<button className="min-h-11 underline" type="button" disabled={busy}
+          onClick={()=>void changeDay(plan,plan.tripId,"add")}>Add day</button>}
+      </div>
       <ol className="space-y-3">{plan.sections.map(day=><li key={day.id} className="rounded-xl border border-dashboard p-4">
         <h3 className="font-semibold">{day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1})}</h3>
         {day.description&&<p>{day.description}</p>}
         <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>
+        <TripDayContent trip={plan} day={day} onSaved={setPlan}/>
+        <details><summary>Day options</summary>
+          <button type="button" disabled={busy||day.displayOrder===0} onClick={()=>void changeDay(plan,day.id,"up")}>Move day up</button>
+          {" "}<button type="button" disabled={busy||plan.sectionCount<=1} onClick={()=>{if(window.confirm("Remove this day from the Trip?"))void changeDay(plan,day.id,"remove");}}>Remove day</button>
+        </details>
         {tripDayOutsideSchedule(plan,day.displayOrder)&&
           <span className="text-sm">{t("trips.unscheduled","Unscheduled")}</span>}
       </li>)}</ol>
@@ -354,4 +381,89 @@ function TripDayEditor({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections"
     <button disabled={busy}>Save day</button>
     <button type="button" onClick={()=>setEditing(false)}>Close</button>
   </form>;
+}
+
+function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections"][number];onSaved:(plan:TripPlan)=>void}){
+  const [panel,setPanel]=useState<"itinerary"|"stay"|"transport"|"budget"|"tips"|"checklists">("itinerary");
+  const [error,setError]=useState(false);
+  const [saving,setSaving]=useState(false);
+  async function saveDay(_id:string,blocks:unknown){
+    if(saving)return false;
+    setSaving(true);
+    setError(false);
+    try{
+      const parsed=guideReadableBlocksSchema.parse(blocks);
+      const receipt=await request("trips/"+trip.tripId+"/days/"+day.id+"/blocks",{
+        expectedRevision:trip.tripRevision,expectedPlanRevision:trip.collectionRevision,blocks:parsed,
+      },undefined,"PUT");
+      onSaved({...trip,collectionRevision:receipt.collectionRevision,
+        sections:trip.sections.map(row=>row.id===day.id?{...row,blocks:parsed}:row)});
+      return true;
+    }catch{
+      setError(true);
+      return false;
+    }finally{setSaving(false);}
+  }
+  function withItems(items:GuidePlanSection["blocks"]["items"]){
+    const ids=new Set([...items,...day.blocks.stay.accommodations,...day.blocks.activities.activities,
+      ...day.blocks.packingList.items,...day.blocks.preTasks.items].map(item=>item.localId));
+    void saveDay(day.id,{...day.blocks,items,budget:{entries:day.blocks.budget.entries.filter(row=>ids.has(row.localId))},
+      transport:{segments:day.blocks.transport.segments.filter(leg=>ids.has(leg.fromLocalId)&&ids.has(leg.toLocalId))}});
+  }
+  return <details className="mt-3">
+    <summary className="cursor-pointer">Edit itinerary details</summary>
+    <div className="grid gap-3 py-3">
+      <div className="flex flex-wrap gap-3">{(["itinerary","stay","transport","budget","tips","checklists"] as const).map(tab=>
+        <button type="button" key={tab} aria-pressed={tab===panel} className="min-h-11 capitalize underline" onClick={()=>setPanel(tab)}>{tab}</button>)}</div>
+      {error&&<p role="alert">Couldn’t save these changes. Refresh the Trip and try again.</p>}
+      {panel==="itinerary"&&<>
+        <ol className="grid gap-2">{day.blocks.items.map((item,index)=><li key={item.localId} className="flex flex-wrap items-center gap-2">
+          <span>{item.timeLabel&&item.timeLabel+" · "}{item.kind==="note"?item.text:item.kind==="place"?item.place.name:item.snapshot.title}</span>
+          {index>0&&<button type="button" disabled={saving} aria-label={"Move entry "+(index+1)+" up"} onClick={()=>{
+            const items=[...day.blocks.items];[items[index-1],items[index]]=[items[index],items[index-1]];
+            withItems(items);
+          }}>Move up</button>}
+          <label>Time <input type="time" key={String(item.timeLabel)} defaultValue={item.timeLabel??""} disabled={saving}
+            onBlur={event=>{const timeLabel=event.target.value||null;if(timeLabel!==item.timeLabel)
+              withItems(day.blocks.items.map(row=>row.localId===item.localId?{...row,timeLabel}:row));}}/></label>
+          <button type="button" disabled={saving} onClick={()=>withItems(day.blocks.items.filter(row=>row.localId!==item.localId))}>Remove</button>
+        </li>)}</ol>
+        <form className="grid gap-2" onSubmit={event=>{
+          event.preventDefault();
+          const form=event.currentTarget;
+          const data=new FormData(form),text=String(data.get("note")??"").trim(),timeLabel=String(data.get("time")??"")||null;
+          if(!text)return;
+          const id=crypto.randomUUID();
+          const item=data.get("kind")==="place"
+            ?{kind:"place" as const,localId:id,timeLabel,place:{localId:id,placeId:id,name:text,formattedAddress:null,
+              geometry:null,types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,
+              budgetAmount:null,budgetCurrency:null,source:"manual" as const,verified:false}}
+            :{kind:"note" as const,localId:id,timeLabel,text};
+          void saveDay(day.id,{...day.blocks,items:[...day.blocks.items,item]}).then(saved=>{if(saved)form.reset();});
+        }}>
+          <label>Entry type <select name="kind"><option value="note">Note</option><option value="place">Place</option></select></label>
+          <label>Place name or note <input name="note" required maxLength={500}/></label>
+          <label>Time <input name="time" type="time"/></label>
+          <button disabled={saving} className="justify-self-start underline">Add itinerary entry</button>
+        </form>
+      </>}
+      {panel==="checklists"&&(["packingList","preTasks"] as const).map(key=><section key={key}>
+        <h4>{key==="packingList"?"Packing list":"Before the Trip"}</h4>
+        <ul>{day.blocks[key].items.map(item=><li key={item.localId}><label>
+          <input type="checkbox" checked={item.done} disabled={saving} onChange={event=>void saveDay(day.id,{...day.blocks,
+            [key]:{items:day.blocks[key].items.map(row=>row.localId===item.localId?{...row,done:event.target.checked}:row)}})}/>
+          {item.label}
+        </label></li>)}</ul>
+        <form onSubmit={event=>{
+          event.preventDefault();
+          const form=event.currentTarget,label=String(new FormData(form).get("label")??"").trim();
+          if(label)void saveDay(day.id,{...day.blocks,[key]:{items:[...day.blocks[key].items,{localId:crypto.randomUUID(),label,done:false}]}})
+            .then(saved=>{if(saved)form.reset();});
+        }}><input name="label" aria-label={key==="packingList"?"Packing item":"Pre-trip task"} required maxLength={500}/>
+          <button disabled={saving}>Add</button>
+        </form>
+      </section>)}
+      {panel!=="itinerary"&&panel!=="checklists"&&<PlanDetails section={panel} day={day} saveDay={saveDay}/>}
+    </div>
+  </details>;
 }

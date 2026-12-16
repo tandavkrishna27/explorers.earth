@@ -1,22 +1,22 @@
 import {sumCosts} from "../../../../../tunes/shared/phase1/planBudget";
 import {useState,type FormEvent} from "react";
-import {guideSectionBlocksSchema,travelModeSchema,type GuideCollectionDetails,type GuideDayPlace,type GuideSectionDto,type GuideSectionBlocks} from "../../../../../tunes/shared/explorersGuideContract";
+import {guideReadableBlocksSchema,travelModeSchema,type GuideCollectionDetails,type GuideDayPlace,type GuidePlanSection} from "../../../../../tunes/shared/explorersGuideContract";
 import type {PlanSection} from "./PlanChips";
 
 type Props={
  section:Exclude<PlanSection,"itinerary">;
- day?:GuideSectionDto;
- details:GuideCollectionDetails;
+ day?:Pick<GuidePlanSection,"id"|"blocks"|"title">;
+ details?:GuideCollectionDetails;
  readOnly?:boolean;
- saveDay:(id:string,blocks:GuideSectionBlocks)=>Promise<boolean>;
- saveDetails:(details:GuideCollectionDetails)=>Promise<boolean>;
+ saveDay:(id:string,blocks:GuidePlanSection["blocks"])=>Promise<boolean>;
+ saveDetails?:(details:GuideCollectionDetails)=>Promise<boolean>;
 };
 const control="min-h-[40px] rounded-md border border-dashboard bg-transparent px-2 py-1";
 const button="min-h-[40px] rounded-md border border-dashboard px-3 text-sm";
 const emptyBudget={priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null};
 
-function nameOf(item:GuideSectionBlocks["items"][number]){
- return item.kind==="place"?item.place.name:item.kind==="listItem"?item.snapshot.title:item.text;
+function nameOf(item:GuidePlanSection["blocks"]["items"][number]){
+ return item.kind==="place"?item.place.name:item.kind==="note"?item.text:item.snapshot.title;
 }
 
 function plainAdvice(value:unknown):string {
@@ -53,8 +53,8 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
    setMessage("Unable to save. Your edits are still here.");
   } finally {setBusy(false);}
  };
- const update=(next:GuideSectionBlocks)=>{
-  const checked=guideSectionBlocksSchema.safeParse(next);
+ const update=(next:unknown)=>{
+  const checked=guideReadableBlocksSchema.safeParse(next);
   if(!day||!checked.success){
    setMessage(checked.success?"Choose a day first.":checked.error.issues[0]?.message??"Check your entries.");
    return;
@@ -127,7 +127,7 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
    {section==="budget"&&<>
     {supported.length<entries.length&&<p role="status">Check legacy currency amounts before including them in a subtotal.</p>}
     {Object.keys(totals).length>0&&<p>Day subtotal · {Object.entries(totals).map(([code,amount])=>code+" "+amount).join(" · ")}</p>}
-    <form className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>void run(()=>saveDetails({...details,
+    {details&&saveDetails&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>void run(()=>saveDetails({...details,
      estimatedBudget:read(data,"estimate")||null,budgetCurrency:read(data,"currency").toUpperCase()||null,
      budgetType:(read(data,"basis")||null) as GuideCollectionDetails["budgetType"]})))}>
      <label className="grid">Guide estimate <input name="estimate" inputMode="decimal" defaultValue={details.estimatedBudget??""} className={control}/></label>
@@ -136,7 +136,7 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
       <option value="">Unspecified</option><option value="total">Whole plan</option><option value="per-person">Per person</option>
      </select></label>
      <button className={button}>Save estimate</button>
-    </form>
+    </form>}
     {blocks&&charges.map(charge=>{
      const existing=blocks.budget.entries.find(entry=>entry.localId===charge.localId);
      return <form key={charge.localId} className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>{
@@ -152,14 +152,14 @@ export default function PlanDetails({section,day,details,readOnly,saveDay,saveDe
     })}
    </>}
    {section==="tips"&&<>
-    <form onSubmit={e=>submit(e,data=>{
+    {details&&saveDetails&&<form onSubmit={e=>submit(e,data=>{
      const advice=read(data,"advice");
      if(advice===plainAdvice(details.tipsNotes).trim())return;
      void run(()=>saveDetails({...details,tipsNotes:advice?[{type:"paragraph",children:[{type:"text",text:advice}]}]:null}));
     })}>
      <label className="grid">Guide advice<textarea name="advice" defaultValue={plainAdvice(details.tipsNotes)} className={control}/></label>
      <button className={button}>Save advice</button>
-    </form>
+    </form>}
     {blocks?.items.map(item=>item.kind==="place"&&<form key={item.localId} onSubmit={e=>submit(e,data=>{
      update({...blocks,items:blocks.items.map(entry=>entry.kind==="place"&&entry.localId===item.localId?
       {...entry,place:{...entry.place,tips:read(data,"tip")||null}}:entry)});
