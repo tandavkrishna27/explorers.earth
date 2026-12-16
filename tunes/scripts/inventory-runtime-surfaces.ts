@@ -174,7 +174,7 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
               ? "claimant+trusted-origin+one-time-identity-proof" : "claimant+origin-on-mutation";
             else if (classification === "canonical-explorers-recipient") policy = "recipient-proof-or-grant-or-target-owner+origin";
             else if (classification === "canonical-explorers-viewer" && path.startsWith("/api/explorers/v1/participation/")) policy = method === "GET" ? "confirmed-or-owner" : "participant-or-owner+origin";
-            else if (classification === "canonical-explorers-viewer") policy = (path.startsWith("/api/explorers/v1/viewer/notifications") || path.startsWith("/api/explorers/v1/viewer/saved"))
+            else if (classification === "canonical-explorers-viewer") policy = (path.startsWith("/api/explorers/v1/viewer/notifications") || path.startsWith("/api/explorers/v1/viewer/saved") || path === "/api/explorers/v1/viewer/timeline")
               ? "own-login+live-target-access+origin-on-mutation" : "own-session+lifecycle-state-only";
             else if (classification === "canonical-explorers-publisher") policy = "active-session+trusted-origin+explicit-intent+claim-check";
             else if (classification === "canonical-explorers-owner") policy = "better-auth-session+google-provider+active-initial-account-binding";

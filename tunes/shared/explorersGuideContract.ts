@@ -246,7 +246,7 @@ const tags=z.array(filled(100)).max(50);
 // partially-understood object, which is the failure the ticket calls out. Each block is
 // present and complete - an empty section is empty arrays, never a missing key, so a reader
 // never has to distinguish "no places" from "this version had no timeline".
-export const guideSectionBlocksSchema=z.object({
+const guideBaseSectionBlocks=z.object({
  version:guideSectionBlockVersionSchema,
  items:z.array(guideDayItemSchema).max(GUIDE_DAY_ITEM_LIMIT),
  transport:guideTransportSchema,
@@ -257,7 +257,8 @@ export const guideSectionBlocksSchema=z.object({
  packingList:guideChecklistSchema,
  preTasks:guideChecklistSchema,
  tags,
-}).strict()
+}).strict();
+export const guideSectionBlocksSchema=guideBaseSectionBlocks
  // Transport must route between entries this section actually contains, or a reordered day
  // silently keeps a segment to a place that is no longer in it.
  .superRefine((v,ctx)=>{
@@ -272,6 +273,27 @@ export const guideSectionBlocksSchema=z.object({
    ctx.addIssue({code:'custom',message:'Budget entry refers to an entry this section does not contain',path:['budget']});
   if(new TextEncoder().encode(JSON.stringify(v)).length>262144)ctx.addIssue({code:'custom',message:'Section too large',path:['items']});
  });
+
+export const GUIDE_SECTION_BLOCK_V3='guide-section-blocks/v3' as const;
+const targetEntry=(kind:'catalogItem'|'experience'|'list')=>z.object({
+ kind:z.literal(kind),localId:itemLocalId,timeLabel:label,targetId:z.string().uuid(),
+ snapshot:z.object({title:filled(500)}).strict(),tip:text(2000).nullable().optional(),
+}).strict();
+const guideSectionBlocksV3=guideBaseSectionBlocks.extend({
+ version:z.literal(GUIDE_SECTION_BLOCK_V3),
+ items:z.array(z.union([guideDayItemSchema,targetEntry('catalogItem'),targetEntry('experience'),targetEntry('list')])).max(GUIDE_DAY_ITEM_LIMIT),
+}).superRefine((v,ctx)=>{
+ const ids=[...v.items,...v.activities.activities,...v.stay.accommodations,...v.packingList.items,...v.preTasks.items].map(item=>item.localId);
+ const present=new Set(ids);
+ if(present.size!==ids.length) ctx.addIssue({code:'custom',message:'Duplicate section entry',path:['items']});
+ for(const segment of v.transport.segments)if(!present.has(segment.fromLocalId)||!present.has(segment.toLocalId))
+  ctx.addIssue({code:'custom',message:'Transport references an unavailable entry',path:['transport']});
+ for(const expense of v.budget.entries)if(!present.has(expense.localId))
+  ctx.addIssue({code:'custom',message:'Budget references an unavailable entry',path:['budget']});
+ if(new TextEncoder().encode(JSON.stringify(v)).length>262144)
+  ctx.addIssue({code:'custom',message:'Section too large',path:['items']});
+});
+export const guideReadableBlocksSchema=z.union([guideSectionBlocksSchema,guideSectionBlocksV3]);
 
 export const guideEmptySectionBlocks:GuideSectionBlocks=Object.freeze({
  version:GUIDE_SECTION_BLOCK_VERSION,items:[],transport:{segments:[]},stay:{accommodations:[]},
@@ -416,6 +438,22 @@ export const guideAggregateDtoSchema=z.object({
  // lingering cursor there is how a reader ends up looping forever.
  if(v.nextCursor!==null&&v.sections.length===v.sectionCount)ctx.addIssue({code:'custom',message:'A complete page cannot continue',path:['nextCursor']});
 });
+
+export const guidePlanSectionSchema=guideSectionDtoSchema.extend({blocks:guideReadableBlocksSchema});
+export const guidePlanPageSchema=z.object({
+ collectionId:z.string().uuid(),collectionRevision:revision,legacyRevision:z.number().int().nonnegative().safe(),
+ details:guideCollectionDetailsSchema,coverMediaId:z.string().uuid().nullable(),
+ sections:z.array(guidePlanSectionSchema).max(GUIDE_SECTION_PAGE_LIMIT),
+ sectionCount:z.number().int().nonnegative().max(GUIDE_SECTION_LIMIT),
+ nextCursor:z.string().min(1).max(4096).nullable(),
+}).strict().superRefine((data,ctx)=>{
+ const ids=new Set(data.sections.map(section=>section.id));
+ if(ids.size!==data.sections.length||data.sections.length>data.sectionCount||
+ data.sections.some((section,index)=>section.collectionId!==data.collectionId||
+   (index>0&&section.displayOrder<=data.sections[index-1].displayOrder)))
+   ctx.addIssue({code:'custom',message:'Invalid Guide page',path:['sections']});
+});
+export type GuidePlanPage=z.infer<typeof guidePlanPageSchema>;
 
 // ---- writes ----------------------------------------------------------------------------
 

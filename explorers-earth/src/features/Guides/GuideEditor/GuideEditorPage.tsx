@@ -111,7 +111,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  };
  // WP11 (mocks v3): a sample guide keeps reorder but shows no Add, day/item menus, My lists or sharing.
  const sample = useSampleState(guide);
- const readOnly = sample.isSample;
+ const readOnly = sample.isSample || plan.incomplete;
  const {replace} = plan;
  const collectionId = initial.collectionId;
  const reread = useCallback(() => void GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
@@ -136,6 +136,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  return (
   <div className="mx-auto max-w-6xl px-4 pb-28 text-dashboard">
    {access.dialog}
+   {plan.incomplete && <p role="status">{t("dashboard.guides.incomplete", {defaultValue:"The Guide changed while loading. Reload to continue editing."})}</p>}
    <BackToOrigin />
    {sample.isSample && <div className="mt-2"><SampleListBanner part="badge" collection={guide} listId={collectionId} /></div>}
    <header className="mt-2 flex items-start gap-3">

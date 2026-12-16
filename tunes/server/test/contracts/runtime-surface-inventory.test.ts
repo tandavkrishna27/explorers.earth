@@ -50,7 +50,7 @@ describe("runtime route/event/job inventory", () => {
     // The viewer bell adds a private page and a read acknowledgement.
     // Sharing adds three owner actions, three recipient checks and three proof routes.
     // Claims add a public offer and five claimant-only operations.
-    expect(inventory.routes).toHaveLength(284);
+    expect(inventory.routes).toHaveLength(291);
     for(const method of ['GET','POST']){
       expect(inventory.routes).toContainEqual(expect.objectContaining({method,path:'/api/explorers/v1/experience-recommendations',classification:'canonical-explorers-owner'}));
     }
@@ -165,6 +165,7 @@ describe("runtime route/event/job inventory", () => {
   it("discovers every bounded recommendation owner command and fail-closed method boundary", () => {
     const routes=inventoryRuntimeSurfaces(repositoryRoot).routes.filter(route=>route.source === "tunes/server/routes/explorersRecommendationRoutes.ts");
     const ownerCommands=[
+      ['GET','/api/explorers/v1/collections/:id/guide/plan'],
       ['POST','/api/explorers/v1/collections/:id/memberships/:recommendationId'],
       ['DELETE','/api/explorers/v1/collections/:id/memberships/:recommendationId'],
       // WP10. Links between two of the owner's lists.

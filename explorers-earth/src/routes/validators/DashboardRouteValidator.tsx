@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { timelineEnabled, timelinePath } from "../../features/Participation/timelineNavigation";
 import useDeviceDetection from "../../hooks/useDeviceDetection";
 
 interface DashboardRouteValidatorProps {
@@ -43,7 +44,7 @@ const DashboardRouteValidator = ({
 
     // Check if current path matches any valid pattern
     const currentPath = location.pathname;
-    const isValidRoute = validRoutePatterns.some((pattern) =>
+    const isValidRoute = (timelineEnabled() && currentPath === timelinePath) || validRoutePatterns.some((pattern) =>
       pattern.test(currentPath)
     );
 

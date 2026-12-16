@@ -13,6 +13,7 @@ import type { Actor } from '../application/actor';
 import { RecommendationService } from '../application/recommendations';
 import { CatalogService } from '../application/catalog';
 import { OwnerContentService } from '../application/ownerContent';
+import {PlanReader} from "../application/phase1/planReader";
 import { GuideService } from '../application/guides';
 import { RecommendationFailure } from '../repositories/explorersRecommendationRepository';
 import { requireActor, sendActorError } from '../middleware/explorersPrincipal';
@@ -24,7 +25,7 @@ import {authorizeOperation} from '../application/authorization';
 export function setupExplorersRecommendationRoutes(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,books?:BookCatalog,coverImporter=new BookCoverImportService(pool,new MediaService(pool)),movies?:MovieCatalog,movieImporter=new MovieMediaImportService(pool,new MediaService(pool)),routerFactory:typeof Router=Router,connectionsEnabled=false) {
   const service=new RecommendationService(pool,connectionsEnabled),catalog=new CatalogService(pool,books,movies);
   const ownerContent=new OwnerContentService(pool,config.secret);
-  const guides=new GuideService(pool);
+  const guides=new GuideService(pool),plans=new PlanReader(pool,config.secret);
   const routes=routerFactory({caseSensitive:true,strict:true});
   const unsupported=(_request:Request,response:Response)=>response.set('Cache-Control','no-store').status(405).json({error:{code:'INVALID_INPUT',message:'Method is not supported',requestId:randomUUID()}});
   const mutation=(work:(actor:Actor,id:string,body:unknown,context:RequestContext)=>Promise<unknown>,name:string,status=200)=>async(request:Request,response:Response)=>{
@@ -76,6 +77,7 @@ export function setupExplorersRecommendationRoutes(app:Express,pool:Pool,auth:Ex
   // ordered sections. Registration order matters here - 'sections/order' comes before
   // 'sections/:sectionId', or Express matches the literal 'order' as a section id and a
   // reorder silently becomes an update of a section that does not exist.
+  routes.get('/api/explorers/v1/collections/:id/guide/plan',read((a,id,q)=>plans.readPlan(a,id,q),'plan'));
   routes.get('/api/explorers/v1/collections/:id/guide',read((a,id,q)=>guides.getAggregate(a,id,q),'guide'));
   routes.put('/api/explorers/v1/collections/:id/guide',mutation((a,id,b,c)=>guides.setDetails(a,id,b,c),'guide'));
   routes.patch('/api/explorers/v1/collections/:id/guide/sections/order',mutation((a,id,b,c)=>guides.reorderSections(a,id,b,c),'guide'));

@@ -48,10 +48,10 @@ function Workspace() {
   </section>;
 }
 
-export function ExperiencesPage() {
+export function ExperiencesPage({ hostId, runId }: { hostId?: string | null; runId?: string | null } = {}) {
   const generation = useAuthStore(state => state.generation);
   return <>
     <Workspace key={generation} />
-    {import.meta.env.VITE_PHASE1_HOST === "true" && <HostEditor key={"host-" + generation} />}
+    {import.meta.env.VITE_PHASE1_HOST === "true" && <HostEditor key={JSON.stringify([generation, hostId, runId])} hostId={hostId} runId={runId} />}
   </>;
 }

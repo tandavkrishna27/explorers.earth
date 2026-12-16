@@ -2,7 +2,7 @@ import {useCallback, useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import {explorersApiClient, ExplorersApiError} from '../../../lib/explorersApiClient';
-import {GuidesClient, type GuideObservation} from '../api/guidesClient';
+import {GuideRefreshRequired, GuidesClient, type GuideObservation} from '../api/guidesClient';
 import type {GuideAggregateDto, GuideDayItem, GuideDayItemInput, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
 
 type Call = (id: string, revision: number, key: string) => Promise<unknown>;
@@ -37,22 +37,36 @@ export function useGuidePlan(initial: GuideObservation) {
  tr.current = t;
  const movedTo = (day: number) => t('dashboard.wp9.movedToDay', {defaultValue: 'Moved to Day {{day}}', day});
  const [observation, setObservation] = useState(initial);
+ const [incomplete, setIncomplete] = useState(Boolean(initial.aggregate.nextCursor));
  const current = useRef(initial);
  const queue = useRef<Promise<unknown>>(Promise.resolve());
  const sections = () => current.current.aggregate.sections;
  const dayNumber = (sectionId: string) => sections().findIndex((s) => s.id === sectionId) + 1;
- const replace = useCallback((next: GuideObservation) => {current.current = next; setObservation(next);}, []);
+ const replace = useCallback((next: GuideObservation) => {current.current = next; setObservation(next); setIncomplete(Boolean(next.aggregate.nextCursor));}, []);
 
  const send = useCallback((call: Call, done?: {message: string; undo?: () => void}): Promise<boolean> => {
   const next = queue.current.then(async () => {
    try {
+    if(current.current.aggregate.nextCursor) replace(await GuidesClient.observeWholeGuide(current.current.collectionId));
     const updated = await GuidesClient.run(GuidesClient.prepareIntent(current.current), call);
+    if(updated.aggregate.nextCursor) throw new ExplorersApiError(409, 'CONFLICT', 'Guide is still loading');
     replace(updated);
     if (done) toast.success(done.message, done.undo ? {action: {label: tr.current('dashboard.wp9.undo', {defaultValue: 'Undo'}), onClick: done.undo}} : undefined);
     return true;
    } catch (failure) {
+    if(failure instanceof GuideRefreshRequired){
+     setIncomplete(true);
+     const refresh=async()=>{
+      try {replace(await GuidesClient.observeWholeGuide(current.current.collectionId));}
+      catch {setIncomplete(true);}
+     };
+     toast.error(tr.current('dashboard.guides.savedRefreshFailed',{defaultValue:failure.message}),
+      {action:{label:tr.current('dashboard.wp9.retry',{defaultValue:'Retry'}),onClick:()=>void refresh()}});
+     return false;
+    }
     if (failure instanceof ExplorersApiError && failure.status === 409) {
-     try {replace(await GuidesClient.observeWholeGuide(current.current.collectionId));} catch {/* keep the last good guide */}
+     try {replace(await GuidesClient.observeWholeGuide(current.current.collectionId));}
+     catch {setIncomplete(true);}
     }
     setObservation(current.current);
     toast.error(tr.current('dashboard.wp9.saveFailed', {defaultValue: "Couldn't save that change"}),
@@ -107,5 +121,5 @@ export function useGuidePlan(initial: GuideObservation) {
  };
  const guide: GuideAggregateDto = observation.aggregate;
 
- return {guide, observation, replace, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setNoteText, removeItem};
+ return {guide, observation, incomplete, replace, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setNoteText, removeItem};
 }

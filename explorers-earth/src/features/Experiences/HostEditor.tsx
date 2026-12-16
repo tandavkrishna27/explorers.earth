@@ -13,7 +13,7 @@ import { HostPlan, Locations, Photo, practical, type HostFields } from "./HostPl
 type Entry = { title: string; family: string; targetId: string };
 type Directory = { items: (Entry & OfferingReceipt)[]; managed?: Entry[] };
 
-export function HostEditor() {
+export function HostEditor({ hostId, runId }: { hostId?: string | null; runId?: string | null } = {}) {
   const { t } = useTranslation();
   const [directory, setDirectory] = useState<Directory>();
   const [start, setStart] = useState(false);
@@ -28,6 +28,17 @@ export function HostEditor() {
       .catch(() => { if (active) setError("loadFailed"); });
     return () => { active = false; };
   }, [reload]);
+
+  useEffect(() => {
+    if (!hostId || !/^[a-fd-]{36}$/i.test(hostId)) return;
+    let active = true;
+    setBusy(true);
+    request("offerings/" + hostId).then((view: OfferingView) => {
+      if (active) setEditing({ draft: view.draft, view, artwork: view.artwork });
+    }).catch(() => { if (active) setError("openFailed"); })
+      .finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [hostId]);
 
   function refresh() {
     setError("");
@@ -66,8 +77,8 @@ export function HostEditor() {
 
   return <section aria-label={t("hosting.hostedByMe", "Hosted by me")} className="mb-6 rounded-2xl border border-current/20 p-4 space-y-4 text-sm">
     <h2 className="text-lg font-semibold">{t("hosting.hostedByMe", "Hosted by me")}</h2>
-    {editing ? <Editor {...editing} close={() => { setEditing(undefined); setStart(false); refresh(); }} /> : <>
-      {error && <p role="alert">{error === "loadFailed" ? t("hosting.loadFailed", "Couldn’t load hosted experiences.") : error} <button className={button} onClick={refresh}>{t("hosting.refresh", "Refresh")}</button></p>}
+    {editing ? <Editor {...editing} initialRunId={runId} close={() => { setEditing(undefined); setStart(false); refresh(); }} /> : <>
+      {error && <p role="alert">{error === "loadFailed" ? t("hosting.loadFailed", "Couldn’t load hosted experiences.") : error === "openFailed" ? t("hosting.openFailed", "Couldn’t open this draft. Refresh to check your access.") : error} <button className={button} onClick={refresh}>{t("hosting.refresh", "Refresh")}</button></p>}
       <fieldset disabled={busy} className="space-y-3">
         {directory?.items.map(item => <button key={item.offeringId} className={button + " block break-words"}
           onClick={() => open(item.offeringId)}>{t("hosting.editTitle", "Edit {{title}}", { title: item.title })}</button>)}
@@ -84,15 +95,15 @@ export function HostEditor() {
   </section>;
 }
 
-function Editor({ draft: initial, view, artwork, close }: {
-  draft: Partial<OfferingDraft>; view?: OfferingView; artwork?: string; close: () => void;
+function Editor({ draft: initial, view, artwork, initialRunId, close }: {
+  draft: Partial<OfferingDraft>; view?: OfferingView; artwork?: string; initialRunId?: string | null; close: () => void;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(initial);
   const [receipt, setReceipt] = useState<OfferingReceipt | undefined>(view);
   const [dateDirty, setDateDirty] = useState(false);
   const [dateBusy, setDateBusy] = useState(false);
-  const [tab, setTab] = useState("Details");
+  const [tab, setTab] = useState(initialRunId ? "Dates" : "Details");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -193,7 +204,7 @@ function Editor({ draft: initial, view, artwork, close }: {
         <Locations draft={draft} edit={edit} />
       </> : tab === "Plan" ? <HostPlan draft={draft} edit={edit} upload={upload} /> :
         dirty || !receipt ? <p>{t("hosting.saveFirst", "Save your draft before adding dates.")}</p> :
-          <HostDates offeringId={receipt.offeringId} locations={draft.locations ?? []} onDirty={setDateDirty} onBusy={setDateBusy} />}
+          <HostDates initialRunId={initialRunId} offeringId={receipt.offeringId} locations={draft.locations ?? []} onDirty={setDateDirty} onBusy={setDateBusy} />}
     </fieldset>
     {error && <p role="alert">{error}</p>}
     {saved && tab !== "Dates" && <p role="status">{t("hosting.draftSaved", "Draft saved")}</p>}

@@ -416,6 +416,46 @@
       }
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/targets/:id/change-preview",
+      "source": "tunes/server/routes/commitments.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/targets/:id/change",
+      "source": "tunes/server/routes/commitments.ts",
+      "decision": "explorers-publisher",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
       "method": "PATCH",
       "path": "/api/explorers/v1/account",
       "source": "tunes/server/routes/explorersAccountRoutes.ts",
@@ -1970,6 +2010,25 @@
       "allowed": {
         "unauthenticated": false,
         "owner": false,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/collections/:id/guide/plan",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "decision": "explorers-owner",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
         "otherUser": false,
         "suspended": false,
         "pendingDeletion": false,
@@ -4683,6 +4742,65 @@
     },
     {
       "method": "GET",
+      "path": "/api/explorers/v1/participation/:targetId/roster",
+      "source": "tunes/server/routes/participation.ts",
+      "decision": "explorers-participant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/participation/:targetId/status",
+      "source": "tunes/server/routes/participation.ts",
+      "decision": "explorers-participant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/public/hosted/:targetId",
+      "source": "tunes/server/routes/participation.ts",
+      "decision": "public",
+      "allowed": {
+        "unauthenticated": true,
+        "owner": false,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      }
+    },
+    {
+      "method": "GET",
       "path": "/api/explorers/v1/targets/collection/:collectionId/access",
       "source": "tunes/server/routes/phase1Access.ts",
       "decision": "explorers-owner",
@@ -5386,6 +5504,26 @@
         "internalAdmin": false,
         "nativeSession": false
       }
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/viewer/timeline",
+      "source": "tunes/server/routes/timeline.ts",
+      "decision": "explorers-participant",
+      "allowed": {
+        "unauthenticated": false,
+        "owner": true,
+        "otherUser": false,
+        "suspended": false,
+        "pendingDeletion": false,
+        "staleEntitlement": false,
+        "guestValid": false,
+        "guestInvalid": false,
+        "guestRevoked": false,
+        "internalAdmin": false,
+        "nativeSession": false
+      },
+      "requiresOwnGoogleSession": true
     },
     {
       "method": "GET",

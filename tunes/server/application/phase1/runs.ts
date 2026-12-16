@@ -6,9 +6,10 @@ import {editableOffering} from "./offerings";
 import {resolveSchedule} from "./schedule";
 
 export type LogisticsKeys={version:number;keys:ReadonlyMap<number,Buffer>};
+type zRunEdit=import("zod").output<typeof runEdit>;
 type Selector={offeringId:string}|{runId:string};
 type Protected={key_version:number;ciphertext:string};
-type Stored={id:string;details:Record<string,unknown>;revision:number;secret:Protected|null};
+type Stored={id:string;target_id:string;details:Record<string,unknown>;revision:number;secret:Protected|null};
 type Row=Stored & {sessions:Stored[]};
 type Db=Pick<Pool,"query">;
 
@@ -58,8 +59,8 @@ async function stored(db:Db,actor:CommandActor,offeringId:string,runId?:string){
       THEN ${alias}.details ELSE ${alias}.details-'instructorId' END`;
   }
   const {rows}=await db.query<Row>(`WITH allowed AS (SELECT o.id ${editableOffering} AND o.id=$2)
-    SELECT r.id,r.revision::int,${visible("r")} details,to_jsonb(l) secret,
-      ARRAY(SELECT jsonb_build_object('id',s.id,'details',${visible('s')},'revision',s.revision,'secret',to_jsonb(sl))
+    SELECT r.id,r.target_id,r.revision::int,${visible("r")} details,to_jsonb(l) secret,
+      ARRAY(SELECT jsonb_build_object('id',s.id,'target_id',s.target_id,'details',${visible('s')},'revision',s.revision,'secret',to_jsonb(sl))
         FROM experience_sessions s LEFT JOIN restricted_logistics sl ON sl.target_id=s.target_id
         WHERE s.run_id=r.id ORDER BY s.starts_at,s.id) sessions
     FROM allowed JOIN experience_runs r ON r.offering_id=allowed.id
@@ -71,8 +72,8 @@ export async function listRuns(pool:Pool,actor:CommandActor,offeringId:string,ke
   await owned(pool,actor,{offeringId});
   const rows=await stored(pool,actor,offeringId);
   const items=rows.map(r=>({
-    ...r.details,runId:r.id,revision:r.revision,logistics:openLogistics(keys,r.id,r.secret),
-    sessions:r.sessions.map(s=>({...s.details,id:s.id,revision:s.revision,logistics:openLogistics(keys,r.id+"/"+s.id,s.secret)}))
+    ...r.details,runId:r.id,targetId:r.target_id,revision:r.revision,logistics:openLogistics(keys,r.id,r.secret),
+    sessions:r.sessions.map(s=>({...s.details,id:s.id,targetId:s.target_id,revision:s.revision,logistics:openLogistics(keys,r.id+"/"+s.id,s.secret)}))
   })) as RunView[];
   return {items};
 }
@@ -118,6 +119,17 @@ function prepare(input:unknown,previous:Row|undefined,id:string,keys:LogisticsKe
     if(times.start.instant<run.start.instant||times.end.instant>run.end.instant)throw new CommandError("INVALID_INPUT");
     return {...s,...times};
   })};
+}
+
+export async function prepareCommitmentMove(
+  db:Db, actor:CommandActor, targetId:string, schedule:zRunEdit, keys:LogisticsKeys,
+){
+  const {rows:[row]}=await db.query<{id:string}>("SELECT id FROM experience_runs WHERE target_id=$1",[targetId]);
+  if(!row) throw new CommandError("NOT_FOUND");
+  const parent=await owned(db,actor,{runId:row.id});
+  const [previous]=await stored(db,actor,parent.id,row.id);
+  if(!previous||previous.revision!==schedule.expectedRevision) throw new CommandError("CONFLICT");
+  return prepare(schedule,previous,row.id,keys);
 }
 
 export async function saveRun(actor:CommandActor,input:unknown,requestId:string,pool:Pool,keys:LogisticsKeys,ref:Selector){

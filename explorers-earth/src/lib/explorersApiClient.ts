@@ -28,7 +28,7 @@ import {appEntityDtoSchema,resolveManualAppSchema} from '../../../tunes/shared/e
 import {productEntityDtoSchema,resolveManualProductSchema} from '../../../tunes/shared/explorersProductContract';
 import {personEntityDtoSchema,resolveManualPersonSchema} from '../../../tunes/shared/explorersPersonContract';
 import {placeEntityDtoSchema,resolveManualPlaceSchema} from '../../../tunes/shared/explorersPlaceContract';
-import {guideAggregateDtoSchema,attachGuideCoverSchema,createGuideSectionSchema,reorderGuideSectionsSchema,
+import {guideAggregateDtoSchema, guidePlanPageSchema,attachGuideCoverSchema,createGuideSectionSchema,reorderGuideSectionsSchema,
  writeGuideDetailsSchema,writeGuideSectionSchema,guideRevisionSchema,addGuideDaySchema,moveGuideDaySchema,addGuideDayItemSchema,
  moveGuideDayItemSchema,setGuideTimeLabelSchema,setGuideNoteTextSchema,guideItemLocalIdSchema} from '../../../tunes/shared/explorersGuideContract';
 
@@ -529,11 +529,17 @@ export const explorersApiClient = {
   //
   // expectedRevision is deliberately not passed: the aggregate reports the revision AFTER
   // the write, so comparing it with the one the caller composed against would always fail.
+  async readMyGuidePlan(collectionId:string,cursor?:string,signal?:AbortSignal){
+   const path='/collections/'+encodeURIComponent(commandInput(contentIdSchema,collectionId))+'/guide/plan';
+   const response=await ownerRead(path,cursor?{cursor}:{},z.object({plan:guidePlanPageSchema}).strict(),signal,true);
+   if(response.plan.collectionId!==collectionId)throw new ExplorersApiError(503,'INVALID_OWNER_CONTENT','Invalid guide identity');
+   return guidePlanPageSchema.parse(response.plan);
+  },
   async readMyGuide(collectionId:string,query:{after?:number;limit?:number}={},signal?:AbortSignal){
    const guide=await ownerRead(`/collections/${encodeURIComponent(commandInput(contentIdSchema,collectionId))}/guide`,
     query as Record<string,unknown>,z.object({guide:guideAggregateDtoSchema}).strict(),signal,true);
    if(guide.guide.collectionId!==collectionId)throw new ExplorersApiError(503,'INVALID_OWNER_CONTENT','Invalid guide identity');
-   return guide.guide;
+   return guideAggregateDtoSchema.parse(guide.guide);
   },
   async writeMyGuideDetails(collectionId:string,input:z.input<typeof writeGuideDetailsSchema>,key:string,signal?:AbortSignal){
    return guideCommand(collectionId,'','PUT',commandInput(writeGuideDetailsSchema,input),key,signal);

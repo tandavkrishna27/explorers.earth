@@ -97,6 +97,10 @@ export function classifySharePath(requestUri: string): ShareRoute {
   if (!HANDLE_PATTERN.test(first)) return { kind: "notFound" };
   const handle = first;
   if (second === undefined) return { kind: "profile", handle };
+  if (second==="experiences" && third==="hosted" && rest.length===0 &&
+      fourth && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(fourth)) {
+    return {kind:"app"};
+  }
   if (!isCategory(second) || rest.length) return { kind: "notFound" };
   const category = second;
   if (third === undefined) return { kind: "category", handle, category };

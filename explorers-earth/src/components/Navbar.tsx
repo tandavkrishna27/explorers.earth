@@ -1,4 +1,6 @@
 import { memo, useLayoutEffect, useRef } from "react";
+import { timelineEnabled, timelinePath } from "../features/Participation/timelineNavigation";
+import { CalendarClock } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Home from "../assets/icons/Home";
@@ -105,7 +107,9 @@ const Navbar = () => {
   };
 
   // Navigation items for the bottom navigation bar
-  const allNavItems = navItems;
+  const allNavItems = timelineEnabled() ? [...navItems.slice(0, 3), {
+    id: "timeline", text: "Timeline", labelKey: "timeline.title", path: timelinePath,
+  }, ...navItems.slice(3)] : navItems;
 
   return (
     <div ref={barRef} data-testid="phone-bottom-nav" className="fixed bottom-0 left-0 right-0 md:bottom-2 md:left-1/2 md:-translate-x-1/2 md:rounded-lg z-50 w-full md:w-[450px] bg-dashboard-sidebar backdrop-blur-lg text-dashboard flex md:flex-row md:justify-center md:items-center justify-center py-2 px-2 md:p-1 shadow-lg border-t md:border-t-0 border-dashboard/50">
@@ -122,6 +126,8 @@ const Navbar = () => {
                 fill={isActive ? "var(--dash-accent)" : "var(--dash-text-muted)"}
               />
             );
+          } else if (item.id === "timeline") {
+            iconElement = <CalendarClock size={22} color={isActive ? "var(--dash-accent)" : "var(--dash-text-muted)"} aria-hidden />;
           } else if (item.id === "analytics") {
             iconElement = (
               <Analytics fill={isActive ? "var(--dash-accent)" : "var(--dash-text-muted)"} />

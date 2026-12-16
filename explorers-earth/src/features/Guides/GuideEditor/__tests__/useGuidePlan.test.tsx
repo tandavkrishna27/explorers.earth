@@ -5,10 +5,11 @@ const {toast, run, observeWholeGuide, api} = vi.hoisted(() => ({toast: {success:
 vi.mock('sonner', () => ({toast}));
 vi.mock('react-i18next', async () => (await import('./i18nMock')).i18nMock);
 vi.mock('../../../../lib/explorersApiClient', () => ({explorersApiClient: api, ExplorersApiError: class extends Error {constructor(public status: number) {super('x');}}}));
-vi.mock('../../api/guidesClient', () => ({GuidesClient: {prepareIntent: (g: {revision: number}) => ({collectionId: 'g', revision: g.revision, commandKey: 'k'}), run, observeWholeGuide}}));
+vi.mock('../../api/guidesClient', () => ({GuideRefreshRequired:class extends Error {},GuidesClient: {prepareIntent: (g: {revision: number}) => ({collectionId: 'g', revision: g.revision, commandKey: 'k'}), run, observeWholeGuide}}));
 import {ExplorersApiError} from '../../../../lib/explorersApiClient';
 import {guideEmptySectionBlocks, type GuideDayItem} from '../../../../../../tunes/shared/explorersGuideContract';
 import {useGuidePlan} from '../useGuidePlan';
+import {GuideRefreshRequired} from '../../api/guidesClient';
 
 const obs = (revision: number, sections: unknown[]) => ({collectionId: 'g', revision, aggregate: {collectionId: 'g', revision, sections}}) as never;
 const note = (localId: string): GuideDayItem => ({kind: 'note', localId, timeLabel: null, text: `n ${localId}`});
@@ -47,6 +48,31 @@ describe('useGuidePlan', () => {
   await act(async () => { retry(); await Promise.resolve(); await Promise.resolve(); });
   expect(run.mock.calls.at(-1)![0].revision).toBe(9);
  });
+ it('stale_write_preserves_draft when refreshing a page fails', async () => {
+  run.mockRejectedValueOnce(new ExplorersApiError(409, 'CONFLICT' as never, 'x' as never));
+  observeWholeGuide.mockRejectedValueOnce(new Error('Page two was interrupted'));
+  const sections=[day('d1',[note('existing')])];
+  const {result}=renderHook(()=>useGuidePlan(obs(5,sections)));
+  await act(async()=>{await result.current.setNoteText('d1','existing','Draft edit');});
+  expect(result.current.guide.sections).toEqual(sections);
+  expect(result.current.incomplete).toBe(true);
+ });
+
+ it('refreshes without resending a committed action after a page interruption', async () => {
+  run.mockRejectedValueOnce(new GuideRefreshRequired());
+  const sections=[day('d1',[note('existing')])];
+  const {result}=renderHook(()=>useGuidePlan(obs(5,sections)));
+  await act(async()=>{await result.current.setNoteText('d1','existing','Draft edit');});
+  expect(result.current.incomplete).toBe(true);
+  expect(result.current.guide.sections).toEqual(sections);
+  observeWholeGuide.mockResolvedValueOnce(obs(6,sections));
+  const retry=(toast.error.mock.calls[0][1] as {action:{onClick:()=>void}}).action.onClick;
+  await act(async()=>retry());
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(result.current.guide.revision).toBe(6);
+  expect(result.current.incomplete).toBe(false);
+ });
+
  it('replace swaps the held guide', () => {
   const {result} = renderHook(() => useGuidePlan(obs(1, [])));
   act(() => result.current.replace(obs(3, [])));

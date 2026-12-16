@@ -169,7 +169,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:entry.id==="E07",logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){

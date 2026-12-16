@@ -1,10 +1,11 @@
+import {readHosted} from "../publicProfile/publicHostingProjection";
 import type { Express, RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {seatDecision} from "../../shared/phase1/attendance";
 import { CommandError } from "../application/phase1/command";
-import {attendanceLogistics,decideParticipation} from "../application/phase1/participation";
+import {attendanceLogistics,decideParticipation,participationRoster,participationStatus} from "../application/phase1/participation";
 import type { ExplorersAuth, ExplorersAuthConfig } from "../auth/betterAuth";
 import { phase1Command } from "../http/phase1Command";
 import { requestIdFor } from "../http/requestId";
@@ -26,20 +27,40 @@ export function setupParticipation(app:Express,pool:Pool,auth:ExplorersAuth,conf
     pool,auth,config,enabled,params,body:seatDecision,
     execute:({actor,params,body,requestId})=>decideParticipation(pool,actor,params.targetId,body,requestId)
   }));
-  app.get("/api/explorers/v1/participation/:targetId/logistics",guard,limit,async(req,res)=>{
+  function read(kind:"logistics"|"roster"|"status"):RequestHandler {
+    return async(req,res)=>{
+
     const requestId=requestIdFor(req);
     res.set("X-Request-Id",requestId);
     try {
-      if(!keys) return void res.sendStatus(404);
+      if(kind==="logistics"&&!keys) return void res.sendStatus(404);
       const actor=await requireViewer(req,auth,pool);
       if(actor.viewer.state==="restricted") throw new CommandError("FORBIDDEN");
       const parsed=params.safeParse(req.params);
       if(!parsed.success) throw new CommandError("NOT_FOUND");
-      res.json(await attendanceLogistics(pool,actor,parsed.data.targetId,keys));
+      const {targetId}=parsed.data;
+      const query=z.strictObject({cursor:z.uuid().optional()}).safeParse(req.query);
+      if(!query.success||(kind!=="roster"&&query.data.cursor)) throw new CommandError("INVALID_INPUT");
+      if(kind==="roster") res.json(await participationRoster(pool,actor,targetId,query.data.cursor));
+      else if(kind==="status") res.json(await participationStatus(pool,actor,targetId));
+      else res.json(await attendanceLogistics(pool,actor,targetId,keys!));
     } catch(error) {
       if(error instanceof CommandError)
         return void res.status(error.status).json({error:{code:error.code,message:error.message,requestId}});
       sendActorError(req,res,error);
     }
+    };
+  }
+  app.get("/api/explorers/v1/participation/:targetId/logistics",guard,limit,read("logistics"));
+  app.get("/api/explorers/v1/participation/:targetId/roster",guard,limit,read("roster"));
+  app.get("/api/explorers/v1/participation/:targetId/status",guard,limit,read("status"));
+  app.get("/api/explorers/v1/public/hosted/:targetId",guard,limit,async(req,res)=>{
+    try {
+      const parsed=params.safeParse(req.params);
+      if(!parsed.success) return void res.sendStatus(404);
+      const result=await readHosted(pool,parsed.data.targetId);
+      if(!result) return void res.sendStatus(404);
+      res.json(result);
+    } catch(error){sendActorError(req,res,error);}
   });
 }

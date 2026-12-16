@@ -4,6 +4,8 @@ import { requestIdFor } from "../http/requestId";
 export type AuthoringRoute = { method: "POST" | "PATCH" | "PUT" | "DELETE"; path: string };
 
 export const phase1Authoring: readonly AuthoringRoute[] = [
+  {method:"POST",path:"/api/explorers/v1/targets/:id/change"},
+  {method:"POST",path:"/api/explorers/v1/targets/:id/change-preview"},
   {method:"POST",path:"/api/explorers/v1/offerings/:id/runs"},
   {method:"PATCH",path:"/api/explorers/v1/runs/:id"},
   {method:"POST",path:"/api/explorers/v1/offerings"},

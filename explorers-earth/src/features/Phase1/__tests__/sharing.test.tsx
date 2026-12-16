@@ -19,6 +19,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   await act(async () => useAuthStore.getState().logout());
   history.replaceState(null, "", "/");
 });
@@ -130,4 +131,28 @@ it("keeps invitation management out of a link-only list",()=>{
   render(<SharePanel data={{targetId:id,revision:7,published:true,audience:"link"}} reload={vi.fn()} />);
   expect(screen.queryByRole("button",{name:"Manage invitations"})).toBeNull();
   expect(screen.queryByRole("button",{name:"Rotate link"})).toBeNull();
+});
+
+
+it("rechecks a participant invitation that changed after preview and confirms the exact date",async()=>{
+  vi.stubEnv("VITE_PHASE1_TIMELINE","true");
+  const preview={title:"Bali sunrise hike",role:"participant",targetId:id,scheduleRevision:4,accessRevision:7};
+  api.mockResolvedValueOnce(Response.json({reference:"opaque"}))
+    .mockResolvedValueOnce(Response.json(preview))
+    .mockResolvedValueOnce(Response.json({}, {status:409}))
+    .mockResolvedValueOnce(Response.json({...preview,scheduleRevision:5}))
+    .mockResolvedValueOnce(Response.json({state:"accepted",targetId:id}));
+  open("/recommendations/invite",id.replaceAll("-","")+token);
+  expect(await screen.findByText(preview.title)).toBeVisible();
+  expect(api).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("button",{name:"Accept"}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Accept"})).toBeEnabled());
+  expect(await screen.findByRole("alert")).toHaveTextContent("Review again before accepting");
+  expect(api).toHaveBeenCalledTimes(4);
+  fireEvent.click(screen.getByRole("button",{name:"Accept"}));
+  expect(await screen.findByRole("link",{name:"View in Timeline"})).toHaveAttribute("href","/timeline?target="+id);
+  expect(JSON.parse(api.mock.calls[4][1].body)).toEqual({
+    action:"accept",reference:"opaque",expectedScheduleRevision:5,expectedAccessRevision:7
+  });
+  expect(api.mock.calls[4][1].headers["Idempotency-Key"]).not.toBe(api.mock.calls[2][1].headers["Idempotency-Key"]);
 });

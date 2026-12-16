@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0090_phase1_participant_invites",
+    "expectedId": "0091_phase1_commitments",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -93,7 +93,8 @@
       "0087_phase1_offerings.sql",
       "0088_phase1_runs.sql",
       "0089_phase1_participation.sql",
-      "0090_phase1_participant_invites.sql"
+      "0090_phase1_participant_invites.sql",
+      "0091_phase1_commitments.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -118,6 +119,7 @@
       "phase1_policy_state",
       "phase1_subject_state",
       "phase1_subject_quarantine",
+      "phase1_commitment_write_fences",
       "phase1_delivery_state"
     ]
   },
@@ -1068,6 +1070,12 @@
       "managedBy": "unmanaged-raw-sql",
       "family": "security-audit",
       "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "phase1_commitment_write_fences",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "transaction-final-validation-delete"
     },
     {
       "name": "phase1_delivery_state",

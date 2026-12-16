@@ -119,7 +119,8 @@
     "0087_phase1_offerings",
     "0088_phase1_runs",
     "0089_phase1_participation",
-    "0090_phase1_participant_invites"
+    "0090_phase1_participant_invites",
+    "0091_phase1_commitments"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

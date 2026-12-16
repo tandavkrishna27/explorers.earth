@@ -243,3 +243,8 @@ ${"x".repeat(400)}` } }, "/ada");
     expect(description.length).toBeLessThanOrEqual(200);
   });
 });
+
+it("serves hosted Experience detail through the app with server-side eligibility",()=>{
+  expect(classifySharePath("/maya/experiences/hosted/1cad6550-f997-46e5-9646-3d29ce61f767").kind).toBe("app");
+  expect(classifySharePath("/maya/experiences/hosted/not-a-date").kind).toBe("notFound");
+});

@@ -139,6 +139,7 @@ describe.sequential('M1 command receipts',()=>{
     'EXECUTE ON FUNCTION public.phase1_lock_participation(uuid,text)',
     'EXECUTE ON FUNCTION public.phase1_lock_seat_context(uuid)',
     'EXECUTE ON FUNCTION public.phase1_seat_facts(uuid)',
+    'EXECUTE ON FUNCTION public.phase1_timeline(text,text,text,bytea,uuid,timestamptz,integer,timestamptz,uuid,integer)',
     'EXECUTE ON FUNCTION public.phase1_write_participation(uuid,text,text,text,uuid)',
     'EXECUTE ON FUNCTION public.phase1_participant_invite_valid(uuid,text,uuid,integer)',
     'EXECUTE ON FUNCTION public.phase1_participant_share(text,text,text,uuid,jsonb)',

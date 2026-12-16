@@ -1,3 +1,5 @@
+import {setupTimeline} from "../routes/timeline";
+import {setupCommitments} from "../routes/commitments";
 import {setupParticipation} from "../routes/participation";
 import {setupHosting} from "../routes/hosting";
 import {setupPhase1Saved} from "../routes/phase1Saved";
@@ -181,6 +183,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   });
 
   const participationEnabled=hostingEnabled&&options.participation===true;
+  setupTimeline(app,pool,auth,participationEnabled,options.sharing);
+  setupCommitments(app,pool,auth,config,participationEnabled,options.logisticsKeys);
   setupParticipation(app,pool,auth,config,participationEnabled,options.logisticsKeys);
   setupHosting(app,pool,auth,config,hostingEnabled,options.logisticsKeys);
   setupPhase1Saved(app,pool,auth,config,options.accessRehearsal===true && options.saved===true);

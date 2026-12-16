@@ -1,3 +1,5 @@
+import { timelineEnabled, timelinePath } from "../features/Participation/timelineNavigation";
+import { CalendarClock } from "lucide-react";
 import React, { useLayoutEffect, useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -17,6 +19,8 @@ import { LogoFull, LogoIcon } from "../assets/icons/EoeLogo";
 import useAuthStore from "../store/store";
 import { IMAGE_CONFIG } from "../config";
 import { useLogout } from "../hooks/useLogout";
+
+const TimelineIcon = ({ fill }: { fill?: string }) => <CalendarClock size={20} color={fill} aria-hidden />;
 
 const Sidebar = () => {
   const { t } = useTranslation();
@@ -93,6 +97,7 @@ const Sidebar = () => {
           title={t("sidebar.recommendations")}
           to="/recommendations"
         />
+        {timelineEnabled() && <SidebarItem isOpen={isOpen} Icon={TimelineIcon} title={t("timeline.title", "Timeline")} to={timelinePath} />}
         <SidebarItem
           isOpen={isOpen}
           Icon={Analytics}

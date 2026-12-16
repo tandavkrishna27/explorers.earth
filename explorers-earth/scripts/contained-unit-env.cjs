@@ -14,6 +14,7 @@ module.exports = Object.freeze({
   VITE_PHASE1_CONNECTIONS: 'false',
   VITE_PHASE1_SAVED: 'false',
   VITE_PHASE1_HOST: 'false',
+  VITE_PHASE1_TIMELINE: 'false',
   VITE_PHASE1_RECOMMEND: 'false',
   VITE_GOOGLE_MAPS_API_KEY: '',
   VITE_GOOGLE_CUSTOM_SEARCH_API_KEY: '',

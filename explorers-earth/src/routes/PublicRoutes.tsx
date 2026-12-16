@@ -10,6 +10,7 @@ import { PublicColdEntryBoundary } from "../layouts/PublicColdEntryBoundary";
 
 const PublicLayout = lazy(() => import("../layouts/PublicLayout"));
 
+const HostedWork = lazy(() => import("../features/Experiences/HostedWork"));
 const PublicProfile = lazy(() => import("../features/PublicHome/components/PublicProfile"));
 const PublicHomePage = lazy(() => import("../pages/public/PublicHomePage"));
 const MapView = lazy(() => import("../features/PublicHome/components/MapView"));
@@ -54,6 +55,8 @@ const PublicRoutes = [
         <PublicProfile />
       </TabVisibilityGuard>
     } />
+    {import.meta.env.VITE_PHASE1_TIMELINE === "true" &&
+      <Route path="experiences/hosted/:targetId" element={<HostedWork />} />}
     <Route path="places">
       <Route index element={
         <TabVisibilityGuard tabField="public_recommendations" defaultVisible={false}>

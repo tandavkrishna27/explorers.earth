@@ -1,3 +1,5 @@
+import { NotificationBell } from "../Participation/NotificationBell";
+import { timelineEnabled, timelinePath } from "../Participation/timelineNavigation";
 import { PendingClaim } from "../Phase1/ClaimProfile";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
@@ -36,9 +38,12 @@ export default function PrivateDashboard({ signOut }: { signOut: () => void }) {
     <header className="border-b border-dashboard">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-6 py-4">
         <LogoFull className="h-8 w-36" />
+        <div className="flex items-center gap-2">
+        <NotificationBell />
         <button type="button" className="min-h-11 text-sm font-medium hover:underline" onClick={() => signOut()}>
           {t("visitor.signOut", "Sign out")}
         </button>
+        </div>
       </div>
     </header>
     <main className="mx-auto max-w-3xl px-6 py-12 sm:py-20">
@@ -48,6 +53,7 @@ export default function PrivateDashboard({ signOut }: { signOut: () => void }) {
       <p className="mt-3 break-words text-sm text-dashboard-muted">
         {t("visitor.signedIn", "Signed in as {{name}}", { name: user?.email || user?.displayName || user?.username })}
       </p>
+      {timelineEnabled() && !pending && !restricted && <Link className="mr-4 inline-block min-h-11 py-3 underline" to={timelinePath}>{t("timeline.title", "Timeline")}</Link>}
       {pending && <PendingClaim />}
       {import.meta.env.VITE_PHASE1_SAVED === "true" && <a className="inline-block min-h-11 py-3 underline" href="/recommendations/saved">Saved</a>}
       {restricted || pending ? <p className="mt-8 max-w-lg text-dashboard-muted">

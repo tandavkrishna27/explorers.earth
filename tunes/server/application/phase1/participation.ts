@@ -139,7 +139,8 @@ export async function attendanceLogistics(db:Db,actor:CommandActor,target:string
     SELECT r.id AS run_id,s.id AS session_id,coalesce(s.target_id,r.target_id) AS date_id,
       CASE WHEN r.mode='cohort' THEN r.target_id ELSE s.target_id END AS pool_id
     FROM experience_runs r LEFT JOIN experience_sessions s ON s.run_id=r.id AND s.target_id=$1
-    WHERE r.target_id=$1 OR s.id IS NOT NULL
+    WHERE (r.target_id=$1 OR s.id IS NOT NULL)
+      AND r.cancelled_at IS NULL AND s.cancelled_at IS NULL
   ) SELECT d.run_id,d.session_id,to_jsonb(l) AS secret
     FROM requested d JOIN participation_targets p ON p.target_id=d.pool_id
     CROSS JOIN LATERAL phase1_seat_facts(p.target_id) f
@@ -150,4 +151,41 @@ export async function attendanceLogistics(db:Db,actor:CommandActor,target:string
   if(!row)throw new CommandError("NOT_FOUND");
   const context=row.session_id?row.run_id+"/"+row.session_id:row.run_id;
   return {targetId:target,logistics:openLogistics(keys,context,row.secret)??{}};
+}
+
+export async function participationStatus(db:Db,actor:CommandActor,targetId:string){
+  const scope=await facts(db,targetId);
+  const owner=scope.owner_login===actor.userId;
+  const current=await subject(db,targetId,actor.userId);
+  if(!owner&&(!visible(scope)||(!current&&scope.audience!=="public"))) throw new CommandError("NOT_FOUND");
+  const revisions={scheduleRevision:Number(scope.schedule_revision),accessRevision:Number(scope.access_revision)};
+  if(owner) return {targetId,...revisions,status:"manage",nextActions:[]};
+  if(current?.state==="confirmed"||current?.state==="requested") {
+    return {...result(targetId,current.state,current.revision,false),...revisions};
+  }
+  const available=scope.status==="active"&&!scope.admissions_paused&&!scope.closed&&!scope.full&&
+    scope.audience==="public"&&(!current||current.state==="withdrawn");
+  const action=available&&({instant:"join",request:"request"} as const)[scope.mode as "instant"|"request"];
+  return {targetId,...revisions,status:current?.state??(action?"available":"unavailable"),nextActions:action?[action]:[]};
+}
+
+export async function participationRoster(db:Db,actor:CommandActor,targetId:string,cursor?:string){
+  const scope=await facts(db,targetId);
+  if(scope.owner_login!==actor.userId) throw new CommandError("NOT_FOUND");
+  const query=[
+    "SELECT p.state,p.revision::int,p.roster_subject_id,coalesce(u.name,'Participant') display_name",
+    "FROM public.participations p JOIN public.auth_user u ON u.id=p.user_id",
+    "CROSS JOIN LATERAL public.phase1_seat_facts(p.target_id) f",
+    "WHERE p.target_id=$1 AND f.owner_login=$2 AND ($3::uuid IS NULL OR p.roster_subject_id>$3)",
+    "ORDER BY p.roster_subject_id LIMIT 51",
+  ].join(" ");
+  const {rows}=await db.query<Subject&{display_name:string}>(query,[targetId,actor.userId,cursor??null]);
+  return {
+    items:rows.slice(0,50).map(row=>({
+      rosterSubjectId:row.roster_subject_id,displayName:row.display_name,status:row.state,
+      participationRevision:row.revision,nextActions:result(targetId,row.state,row.revision,true).nextActions
+    })),
+    nextCursor:rows.length>50?rows[49].roster_subject_id:null,
+    scheduleRevision:Number(scope.schedule_revision),accessRevision:Number(scope.access_revision)
+  };
 }

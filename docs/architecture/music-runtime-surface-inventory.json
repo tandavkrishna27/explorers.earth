@@ -394,7 +394,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 90
+      "line": 92
     },
     {
       "method": "USE",
@@ -404,7 +404,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 92
+      "line": 94
     },
     {
       "method": "ALL",
@@ -414,7 +414,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 99
+      "line": 101
     },
     {
       "method": "ALL",
@@ -424,7 +424,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 100
+      "line": 102
     },
     {
       "method": "GET",
@@ -434,7 +434,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 105
+      "line": 107
     },
     {
       "method": "GET",
@@ -444,7 +444,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 108
+      "line": 110
     },
     {
       "method": "POST",
@@ -454,7 +454,7 @@
       "policy": "trusted-origin+signed-short-lived-recovery-intent",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 142
+      "line": 144
     },
     {
       "method": "GET",
@@ -464,7 +464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 160
+      "line": 162
     },
     {
       "method": "GET",
@@ -545,6 +545,26 @@
       "lifecycle": "request",
       "source": "tunes/server/routes/canonicalRetiredSurfaceRoutes.ts",
       "line": 24
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/targets/:id/change-preview",
+      "classification": "canonical-explorers-publisher",
+      "ownerSource": "verified-google-session",
+      "policy": "active-session+trusted-origin+explicit-intent+claim-check",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/commitments.ts",
+      "line": 16
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/targets/:id/change",
+      "classification": "canonical-explorers-publisher",
+      "ownerSource": "verified-google-session",
+      "policy": "active-session+trusted-origin+explicit-intent+claim-check",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/commitments.ts",
+      "line": 20
     },
     {
       "method": "PATCH",
@@ -1264,7 +1284,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 61
+      "line": 62
     },
     {
       "method": "GET",
@@ -1274,7 +1294,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 62
+      "line": 63
     },
     {
       "method": "ALL",
@@ -1284,7 +1304,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 63
+      "line": 64
     },
     {
       "method": "POST",
@@ -1294,7 +1314,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 64
+      "line": 65
     },
     {
       "method": "DELETE",
@@ -1304,7 +1324,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 65
+      "line": 66
     },
     {
       "method": "ALL",
@@ -1314,7 +1334,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 66
+      "line": 67
     },
     {
       "method": "POST",
@@ -1324,7 +1344,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 70
+      "line": 71
     },
     {
       "method": "ALL",
@@ -1334,7 +1354,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 71
+      "line": 72
     },
     {
       "method": "PATCH",
@@ -1344,7 +1364,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 72
+      "line": 73
     },
     {
       "method": "DELETE",
@@ -1354,7 +1374,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 73
+      "line": 74
     },
     {
       "method": "ALL",
@@ -1364,21 +1384,11 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 74
+      "line": 75
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/collections/:id/guide",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 79
-    },
-    {
-      "method": "PUT",
-      "path": "/api/explorers/v1/collections/:id/guide",
+      "path": "/api/explorers/v1/collections/:id/guide/plan",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1387,8 +1397,8 @@
       "line": 80
     },
     {
-      "method": "PATCH",
-      "path": "/api/explorers/v1/collections/:id/guide/sections/order",
+      "method": "GET",
+      "path": "/api/explorers/v1/collections/:id/guide",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1397,8 +1407,8 @@
       "line": 81
     },
     {
-      "method": "POST",
-      "path": "/api/explorers/v1/collections/:id/guide/sections",
+      "method": "PUT",
+      "path": "/api/explorers/v1/collections/:id/guide",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1408,13 +1418,33 @@
     },
     {
       "method": "PATCH",
-      "path": "/api/explorers/v1/collections/:id/guide/sections/:sectionId",
+      "path": "/api/explorers/v1/collections/:id/guide/sections/order",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 83
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/collections/:id/guide/sections",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 84
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/explorers/v1/collections/:id/guide/sections/:sectionId",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 85
     },
     {
       "method": "DELETE",
@@ -1424,7 +1454,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 84
+      "line": 86
     },
     {
       "method": "PUT",
@@ -1434,7 +1464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 85
+      "line": 87
     },
     {
       "method": "POST",
@@ -1444,7 +1474,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 90
+      "line": 92
     },
     {
       "method": "PATCH",
@@ -1454,7 +1484,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 91
+      "line": 93
     },
     {
       "method": "POST",
@@ -1464,7 +1494,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 92
+      "line": 94
     },
     {
       "method": "POST",
@@ -1474,7 +1504,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 93
+      "line": 95
     },
     {
       "method": "DELETE",
@@ -1484,7 +1514,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 94
+      "line": 96
     },
     {
       "method": "POST",
@@ -1494,7 +1524,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 95
+      "line": 97
     },
     {
       "method": "PATCH",
@@ -1504,7 +1534,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 96
+      "line": 98
     },
     {
       "method": "PUT",
@@ -1514,7 +1544,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 97
+      "line": 99
     },
     {
       "method": "PUT",
@@ -1524,7 +1554,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 98
+      "line": 100
     },
     {
       "method": "DELETE",
@@ -1534,31 +1564,11 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 99
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 100
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 101
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/position",
+      "path": "/api/explorers/v1/collections/:id/guide/days",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1568,7 +1578,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/duplicate",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1578,7 +1588,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/clear",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/position",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1588,7 +1598,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/duplicate",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1598,7 +1608,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/clear",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1608,7 +1618,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId/position",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1618,7 +1628,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId/time-label",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1628,7 +1638,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId/note",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId/position",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1638,7 +1648,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId/time-label",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1648,7 +1658,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/sections/order",
+      "path": "/api/explorers/v1/collections/:id/guide/days/:sectionId/items/:localId/note",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1658,7 +1668,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/sections",
+      "path": "/api/explorers/v1/collections/:id/guide",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1668,7 +1678,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/sections/:sectionId",
+      "path": "/api/explorers/v1/collections/:id/guide/sections/order",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1678,7 +1688,7 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/collections/:id/guide/cover",
+      "path": "/api/explorers/v1/collections/:id/guide/sections",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -1687,28 +1697,28 @@
       "line": 114
     },
     {
-      "method": "GET",
-      "path": "/api/explorers/v1/collections/:id",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "method": "ALL",
+      "path": "/api/explorers/v1/collections/:id/guide/sections/:sectionId",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 115
     },
     {
-      "method": "GET",
-      "path": "/api/explorers/v1/collections/:id/editable",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "method": "ALL",
+      "path": "/api/explorers/v1/collections/:id/guide/cover",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 116
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/recommendations",
+      "path": "/api/explorers/v1/collections/:id",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1718,7 +1728,7 @@
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/categories/:category/content-snapshot",
+      "path": "/api/explorers/v1/collections/:id/editable",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1728,7 +1738,7 @@
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/categories/:category/content-snapshot/validate",
+      "path": "/api/explorers/v1/recommendations",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1738,7 +1748,7 @@
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/categories/:category/memberships",
+      "path": "/api/explorers/v1/categories/:category/content-snapshot",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1748,13 +1758,33 @@
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/categories/:category/top-picks",
+      "path": "/api/explorers/v1/categories/:category/content-snapshot/validate",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 121
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/categories/:category/memberships",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 122
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/categories/:category/top-picks",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 123
     },
     {
       "method": "POST",
@@ -1764,7 +1794,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 124
+      "line": 126
     },
     {
       "method": "PUT",
@@ -1774,31 +1804,11 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 125
+      "line": 127
     },
     {
       "method": "PATCH",
       "path": "/api/explorers/v1/categories/:category/top-picks/order",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 126
-    },
-    {
-      "method": "PATCH",
-      "path": "/api/explorers/v1/categories/:category/lists/order",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 127
-    },
-    {
-      "method": "POST",
-      "path": "/api/explorers/v1/collections",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1808,13 +1818,33 @@
     },
     {
       "method": "PATCH",
-      "path": "/api/explorers/v1/collections/:id",
+      "path": "/api/explorers/v1/categories/:category/lists/order",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 129
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/collections",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 130
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/explorers/v1/collections/:id",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 131
     },
     {
       "method": "PATCH",
@@ -1824,7 +1854,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 130
+      "line": 132
     },
     {
       "method": "DELETE",
@@ -1834,31 +1864,11 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 131
-    },
-    {
-      "method": "POST",
-      "path": "/api/explorers/v1/collections/:id/make-it-mine",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 132
-    },
-    {
-      "method": "POST",
-      "path": "/api/explorers/v1/collections/:id/restore",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 133
     },
     {
       "method": "POST",
-      "path": "/api/explorers/v1/collections/:id/purge",
+      "path": "/api/explorers/v1/collections/:id/make-it-mine",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1867,6 +1877,26 @@
       "line": 134
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/collections/:id/restore",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 135
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/collections/:id/purge",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 136
+    },
+    {
       "method": "ALL",
       "path": "/api/explorers/v1/collections/:id/restore",
       "classification": "tombstone",
@@ -1874,7 +1904,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 135
+      "line": 137
     },
     {
       "method": "ALL",
@@ -1884,7 +1914,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 136
+      "line": 138
     },
     {
       "method": "ALL",
@@ -1894,7 +1924,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 137
+      "line": 139
     },
     {
       "method": "GET",
@@ -1904,7 +1934,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 138
+      "line": 140
     },
     {
       "method": "ALL",
@@ -1914,7 +1944,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 143
+      "line": 145
     },
     {
       "method": "GET",
@@ -1924,31 +1954,11 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 144
+      "line": 146
     },
     {
       "method": "GET",
       "path": "/api/explorers/v1/recommendations/:id/editable",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 145
-    },
-    {
-      "method": "POST",
-      "path": "/api/explorers/v1/recommendations",
-      "classification": "canonical-explorers-owner",
-      "ownerSource": "verified-google-session+active-initial-account-binding",
-      "policy": "better-auth-session+google-provider+active-initial-account-binding",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 146
-    },
-    {
-      "method": "POST",
-      "path": "/api/explorers/v1/recommendations/:id/movie-media/import",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1958,7 +1968,7 @@
     },
     {
       "method": "POST",
-      "path": "/api/explorers/v1/recommendations/:id/book-covers",
+      "path": "/api/explorers/v1/recommendations",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1968,7 +1978,7 @@
     },
     {
       "method": "POST",
-      "path": "/api/explorers/v1/recommendations/:id/entity",
+      "path": "/api/explorers/v1/recommendations/:id/movie-media/import",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
@@ -1978,13 +1988,33 @@
     },
     {
       "method": "POST",
-      "path": "/api/explorers/v1/recommendations/:id/replacement",
+      "path": "/api/explorers/v1/recommendations/:id/book-covers",
       "classification": "canonical-explorers-owner",
       "ownerSource": "verified-google-session+active-initial-account-binding",
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
       "line": 150
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/recommendations/:id/entity",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 151
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/recommendations/:id/replacement",
+      "classification": "canonical-explorers-owner",
+      "ownerSource": "verified-google-session+active-initial-account-binding",
+      "policy": "better-auth-session+google-provider+active-initial-account-binding",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
+      "line": 152
     },
     {
       "method": "PATCH",
@@ -1994,7 +2024,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 151
+      "line": 153
     },
     {
       "method": "DELETE",
@@ -2004,7 +2034,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "delete",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 152
+      "line": 154
     },
     {
       "method": "ALL",
@@ -2014,7 +2044,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 153
+      "line": 155
     },
     {
       "method": "ALL",
@@ -2024,7 +2054,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 154
+      "line": 156
     },
     {
       "method": "ALL",
@@ -2034,7 +2064,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 155
+      "line": 157
     },
     {
       "method": "ALL",
@@ -2044,7 +2074,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 156
+      "line": 158
     },
     {
       "method": "ALL",
@@ -2054,7 +2084,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 157
+      "line": 159
     },
     {
       "method": "ALL",
@@ -2064,7 +2094,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 158
+      "line": 160
     },
     {
       "method": "ALL",
@@ -2074,7 +2104,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 159
+      "line": 161
     },
     {
       "method": "ALL",
@@ -2084,7 +2114,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 160
+      "line": 162
     },
     {
       "method": "ALL",
@@ -2094,7 +2124,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 161
+      "line": 163
     },
     {
       "method": "ALL",
@@ -2104,7 +2134,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 162
+      "line": 164
     },
     {
       "method": "ALL",
@@ -2114,7 +2144,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 163
+      "line": 165
     },
     {
       "method": "ALL",
@@ -2124,7 +2154,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 164
+      "line": 166
     },
     {
       "method": "ALL",
@@ -2134,7 +2164,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 165
+      "line": 167
     },
     {
       "method": "ALL",
@@ -2144,7 +2174,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 166
+      "line": 168
     },
     {
       "method": "ALL",
@@ -2154,7 +2184,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 167
+      "line": 169
     },
     {
       "method": "ALL",
@@ -2164,7 +2194,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 168
+      "line": 170
     },
     {
       "method": "ALL",
@@ -2174,7 +2204,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 169
+      "line": 171
     },
     {
       "method": "ALL",
@@ -2184,7 +2214,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersRecommendationRoutes.ts",
-      "line": 170
+      "line": 172
     },
     {
       "method": "GET",
@@ -2224,7 +2254,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSharePageRoutes.ts",
-      "line": 241
+      "line": 245
     },
     {
       "method": "POST",
@@ -2774,7 +2804,7 @@
       "policy": "participant-or-owner+origin",
       "lifecycle": "request",
       "source": "tunes/server/routes/participation.ts",
-      "line": 25
+      "line": 26
     },
     {
       "method": "GET",
@@ -2784,7 +2814,37 @@
       "policy": "participant-or-owner+origin",
       "lifecycle": "request",
       "source": "tunes/server/routes/participation.ts",
-      "line": 29
+      "line": 54
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/participation/:targetId/roster",
+      "classification": "canonical-explorers-viewer",
+      "ownerSource": "verified-google-session",
+      "policy": "participant-or-owner+origin",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/participation.ts",
+      "line": 55
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/participation/:targetId/status",
+      "classification": "canonical-explorers-viewer",
+      "ownerSource": "verified-google-session",
+      "policy": "participant-or-owner+origin",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/participation.ts",
+      "line": 56
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/public/hosted/:targetId",
+      "classification": "public",
+      "ownerSource": "none",
+      "policy": "explicit-public-contract",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/participation.ts",
+      "line": 57
     },
     {
       "method": "GET",
@@ -3145,6 +3205,16 @@
       "lifecycle": "reactivate",
       "source": "tunes/server/routes/reactivationRoutes.ts",
       "line": 165
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/viewer/timeline",
+      "classification": "canonical-explorers-viewer",
+      "ownerSource": "verified-google-session",
+      "policy": "own-login+live-target-access+origin-on-mutation",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/timeline.ts",
+      "line": 20
     },
     {
       "method": "GET",

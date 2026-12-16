@@ -150,9 +150,19 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
     if (route.method === "POST" && route.path === "/api/explorers/v1/publisher") return "explorers-publisher";
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
+      route.source === "tunes/server/routes/commitments.ts" && route.method === "POST" &&
+      ["/api/explorers/v1/targets/:id/change-preview","/api/explorers/v1/targets/:id/change"].includes(route.path)) {
+    return "explorers-publisher";
+  }
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/participation.ts") {
     if (route.path === "/api/explorers/v1/participation/:targetId/decision" && route.method === "POST") return "explorers-participant";
-    if (route.path === "/api/explorers/v1/participation/:targetId/logistics" && route.method === "GET") return "explorers-participant";
+    if (route.method === "GET" && [
+      "/api/explorers/v1/participation/:targetId/logistics",
+      "/api/explorers/v1/participation/:targetId/roster",
+      "/api/explorers/v1/participation/:targetId/status",
+    ].includes(route.path)) return "explorers-participant";
+    if (route.method === "GET" && route.path === "/api/explorers/v1/public/hosted/:targetId") return "public";
   }
   if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" &&
       route.source === "tunes/server/routes/hosting.ts") {
@@ -221,6 +231,7 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
       route.source === "tunes/server/routes/phase1Access.ts" &&
       ((route.method === "GET" && route.path === "/api/explorers/v1/targets/collection/:collectionId/access") ||
        (route.method === "PATCH" && route.path === "/api/explorers/v1/targets/:id/access"))) return "explorers-owner";
+  if (route.classification !== "tombstone" && route.classification !== "admin-tombstone" && route.source === "tunes/server/routes/timeline.ts" && route.method === "GET" && route.path === "/api/explorers/v1/viewer/timeline") return "explorers-participant";
   if (route.source === "tunes/server/auth/canonicalApp.ts") {
     if (["USE", "ALL"].includes(route.method) && (route.path === "/api/auth" || route.path === "/api/auth/*splat")) return "explorers-auth";
     if (route.method === "POST" && route.path === "/api/explorers/v1/recovery/start") return "explorers-recovery";
@@ -314,6 +325,7 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
         // new category surface must be declared rather than inheriting owner authority
         // from the /collections/:id prefix it happens to sit under.
         ["GET", "/api/explorers/v1/collections/:id/guide"],
+        ["GET", "/api/explorers/v1/collections/:id/guide/plan"],
         ["PUT", "/api/explorers/v1/collections/:id/guide"],
         ["POST", "/api/explorers/v1/collections/:id/guide/sections"],
         ["PATCH", "/api/explorers/v1/collections/:id/guide/sections/order"],

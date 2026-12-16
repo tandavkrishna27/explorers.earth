@@ -2,7 +2,7 @@ import {publicAccountGate as gate, publicCollectionGate as guideGate} from './pu
 import type {Pool, PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {publicProfileCursorStart} from './publicProfileContract';
-import {GUIDE_BUDGET_TIER_LABELS, GUIDE_SECTION_BLOCK_VERSION, GUIDE_TYPE_LABELS, guideSectionBlocksSchema, legacyBudgetFromEntries, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
+import {type GuideDayItem, GUIDE_BUDGET_TIER_LABELS, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyBudgetFromEntries, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
 
 /**
  * Ticket 5.3. The public Guides read.
@@ -45,21 +45,21 @@ const mediaUrl = (mediaId: string | null) => (mediaId ? `/api/explorers/v1/media
  * indication that the rest was not understood, is worse than showing one day fewer.
  */
 function projectSection(row: any) {
- if (row.block_version !== GUIDE_SECTION_BLOCK_VERSION) return null;
- const blocks = guideSectionBlocksSchema.safeParse(row.blocks);
- if (!blocks.success) return null;
+ const blocks = guideReadableBlocksSchema.safeParse(row.blocks);
+ if (!blocks.success || row.block_version!==blocks.data.version) return null;
  const data = blocks.data;
+ const legacyItems=data.items.filter((item):item is GuideDayItem=>item.kind==='place'||item.kind==='note'||item.kind==='listItem');
  return {
   documentId: row.id,
   Title: row.title,
   // 0-based in storage, 1-based in the UI, resolved in exactly one place.
   Sequence: row.display_order + 1,
   Description: row.description,
-  Timeline: legacyTimelineFromItems(data.items),
+  Timeline: legacyTimelineFromItems(legacyItems),
   Transport: data.transport,
   Stay: data.stay,
   Recommendation_Activity: data.activities,
-  Budget: legacyBudgetFromEntries(data.budget.entries, data.items),
+  Budget: legacyBudgetFromEntries(data.budget.entries, legacyItems),
   Map_Details: data.mapDetails,
   Packing_List: data.packingList.items,
   Pre_Tasks: data.preTasks.items,

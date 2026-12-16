@@ -62,7 +62,7 @@ async function recheckSession(client: PoolClient, actor: CommandActor) {
 
 // Only normalized JSON values cross the service boundary. Object ordering must
 // be stable across hosts, while array positions, explicit null and zero matter.
-function digest(payload: unknown, expectedVersions: CommandInput<unknown>["expectedVersions"]) {
+export function commandDigest(payload: unknown, expectedVersions: CommandInput<unknown>["expectedVersions"]) {
   const canonical = JSON.stringify({ payload, expectedVersions }, (_key, value) => {
     if (value !== null && typeof value === "object" && !Array.isArray(value)) {
       return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
@@ -117,7 +117,7 @@ export async function runCommand<T>(input: CommandInput<T>, lockPlan: LockPlan,
     throw new CommandError("INVALID_INPUT");
   }
   const actionId = randomUUID();
-  const hash = digest(input.payload, input.expectedVersions);
+  const hash = commandDigest(input.payload, input.expectedVersions);
   let plan = lockPlan;
   for (let number = 1; number <= 3; number++) {
     const client = await input.pool.connect();

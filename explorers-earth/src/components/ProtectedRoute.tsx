@@ -1,3 +1,5 @@
+import { lazy, Suspense } from "react";
+import { timelineEnabled, timelinePath } from "../features/Participation/timelineNavigation";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import useAuthStore from "../store/store";
 import { useLogout } from "../hooks/useLogout";
@@ -7,6 +9,8 @@ import { useCanonicalAccount } from "../features/Profile/api/useCanonicalAccount
 import { authClient } from "../lib/authClient";
 import PrivateDashboard from "../features/Authentication/PrivateDashboard";
 import { useSessionBootstrap } from "../lib/sessionBootstrap";
+
+const Timeline = lazy(() => import("../features/Participation/Timeline"));
 
 export default function ProtectedRoute() {
   const { status, isAuthenticated, accountId, generation } = useAuthStore();
@@ -20,6 +24,8 @@ export default function ProtectedRoute() {
   if (status === "error") return <OnboardingCheckError onRetry={() => { void authClient.refresh(); }} onLogout={logout} />;
   if (status === "terminal") return <Navigate to="/reactivate" replace />;
   if (status === "recovery-only") return <Navigate to="/reactivate-confirm" replace />;
+  const wantsTimeline = timelineEnabled() && location.pathname === timelinePath;
+  if (wantsTimeline && isAuthenticated && status === "viewer") return <Suspense fallback={<BootSplash />}><Timeline key={generation} /></Suspense>;
   if (isAuthenticated && (status === "viewer" || status === "claim-pending" || status === "restricted")) {
     return location.pathname === "/home" ? <PrivateDashboard key={generation} signOut={logout} /> : <Navigate to="/home" replace />;
   }
@@ -28,6 +34,7 @@ export default function ProtectedRoute() {
   if (account.error || !account.data) return <OnboardingCheckError onRetry={() => { void account.refetch(); }} onLogout={logout} />;
   if (account.data.id !== accountId) return <OnboardingCheckError onRetry={() => { void authClient.refresh(); }} onLogout={logout} />;
   const complete = account.data.onboardingStatus === "complete";
+  if (!complete && wantsTimeline) return <Suspense fallback={<BootSplash />}><Timeline key={generation} /></Suspense>;
   if (!complete && location.pathname === "/home") return <PrivateDashboard key={generation} signOut={logout} />;
   const allowedDuringOnboarding = ["/onboarding", "/music", "/recommendations/music", "/instagram"];
   if (allowedDuringOnboarding.includes(location.pathname)) {

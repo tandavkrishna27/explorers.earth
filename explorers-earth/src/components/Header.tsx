@@ -1,3 +1,4 @@
+import { NotificationBell } from "../features/Participation/NotificationBell";
 import { memo, useEffect, useRef, useState } from "react";
 import useAuthStore from "../store/store";
 import { useNavigate, useLocation } from "react-router-dom";
@@ -226,6 +227,7 @@ const Header = memo(() => {
           )}
         </button>
 
+        <div className="absolute right-11 top-1/2 -translate-y-1/2 md:right-14"><NotificationBell /></div>
         <div className="hidden md:flex flex-row items-center gap-4 absolute right-1 md:right-2 top-1/2 -translate-y-1/2">
           {isAuthenticated ? (
             <button

@@ -1,4 +1,4 @@
-import {randomBytes,randomUUID} from "node:crypto";
+import {createHmac,randomBytes,randomUUID} from "node:crypto";
 import request from "supertest";
 import {beforeAll,afterAll} from "vitest";
 import {phaseDatabase} from "./database";
@@ -20,6 +20,18 @@ export function attendanceSuite(){
     .set("Cookie",actor.cookie).set("Origin",config.baseURL).set("Idempotency-Key",key);
 
   const login=()=>createOwnerFixture(db.owner,server,config.secret,"attendee");
+  const viewerLogin=async():Promise<Login>=>{
+    const userId=randomUUID();
+    await db.owner.query("INSERT INTO auth_user(id,name,email,email_verified) VALUES($1,'Viewer',$2,true)",
+      [userId,userId+"@example.invalid"]);
+    await db.owner.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$2,now())",
+      [randomUUID(),userId]);
+    const auth=await server.auth.$context;
+    const session=await auth.internalAdapter.createSession(userId,false);
+    const signature=createHmac("sha256",config.secret).update(session.token).digest("base64");
+    const cookie=auth.authCookies.sessionToken.name+"="+session.token+"."+signature;
+    return {userId,accountId:"",revision:0,cookie,sessionId:session.id};
+  };
   beforeAll(async()=>{
     db=await phaseDatabase();
     await db.owner.query("UPDATE phase1_policy_state SET mode='enforce'");
@@ -55,6 +67,10 @@ export function attendanceSuite(){
     const path="participation/"+targetId;
     const decide=(actor:Login,action:string,extra={},key?:string)=>post(path+"/decision",actor,key)
       .send({action,...versions,...extra});
+    const get=(path:string,actor?:Login)=>{
+      const call=request(server.app).get(base+path);
+      return actor?call.set("Cookie",actor.cookie):call;
+    };
     const logistics=(actor:Login,id=targetId)=>request(server.app).get(base+"participation/"+id+"/logistics").set("Cookie",actor.cookie);
     const subject=async(actor:Login)=>(await sql.query(`SELECT roster_subject_id AS "rosterSubjectId",
       revision::int AS "expectedParticipationRevision" FROM participations WHERE target_id=$1 AND user_id=$2`,
@@ -70,6 +86,6 @@ export function attendanceSuite(){
       const accept=(key?:string)=>post("invitations/"+id+"/decision",actor,key).send({action:"accept",token,...versions});
       return {id,accept,token};
     };
-    return {offeringId,host,a,b,c,sql,targetId,decide,logistics,subject,confirmed,invite,setMode,post,versions,sharing,db,login};
+    return {app:server.app,viewerLogin,offeringId,host,a,b,c,sql,targetId,decide,logistics,subject,confirmed,invite,setMode,post,get,versions,sharing,db,login};
   };
 }

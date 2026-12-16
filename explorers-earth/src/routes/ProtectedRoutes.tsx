@@ -3,6 +3,9 @@ import { lazyNamed } from "./lazy";
 import { Route, Navigate, useParams } from "react-router-dom";
 import ProtectedRoute from "../components/ProtectedRoute";
 
+import { timelineEnabled, timelinePath } from "../features/Participation/timelineNavigation";
+const Timeline = lazy(() => import("../features/Participation/Timeline"));
+
 const ResponsiveLayout = lazy(() => import("../layouts/ResponsiveLayout"));
 
 const OnBoarding = lazy(() => import("../pages/OnBoarding"));
@@ -71,6 +74,7 @@ const ProtectedRoutes = (): ReactElement[] => {
 
       <Route path="analytics" element={<Analytics />} />
       <Route path="settings" element={<SettingsPage />} />
+      {timelineEnabled() && <Route path={timelinePath.slice(1)} element={<Timeline />} />}
       <Route path="home" element={<Home />} />
       <Route path="recommendations/movies" element={<MoviesHome />} />
       <Route path="recommendations/movies/:listId" element={<MovieListView />} />

@@ -91,6 +91,7 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({"table":"experience_sessions","name":"phase1_sync_pool","enabled":"O","type":21}),
   Object.freeze({"table":"participation_targets","name":"phase1_guard_pool","enabled":"O","type":23}),
   Object.freeze({"table":"participations","name":"phase1_count_seat","enabled":"O","type":29}),
+  Object.freeze({"table":"resource_access","name":"phase1_protect_commitment_visibility","enabled":"O","type":19}),
   Object.freeze({"table":"experience_runs","name":"phase1_date_identity","enabled":"O","type":23}),
   Object.freeze({"table":"experience_runs","name":"phase1_run_bounds","enabled":"O","type":17}),
   Object.freeze({"table":"experience_sessions","name":"phase1_date_identity","enabled":"O","type":23}),

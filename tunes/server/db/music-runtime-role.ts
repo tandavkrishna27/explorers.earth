@@ -24,6 +24,7 @@ const subjectReadOnly = [
   "place_profile_matches",
   "live_endorsements","phase1_subject_state","recommendation_subjects","subject_entities"];
 const phase1StagedTables = [
+  "phase1_commitment_write_fences",
   "phase1_subject_quarantine",
   "access_grants",
   "binding_history",
@@ -43,6 +44,9 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_protect_commitment_visibility()",
+  "phase1_commitment_context(uuid,text)",
+  "phase1_save_run_checked_legacy(text,uuid,uuid,uuid,bigint,jsonb)",
   "phase1_purge_attendance()",
   "phase1_sync_pool()",
   "phase1_guard_pool()",
@@ -74,6 +78,9 @@ const phase1OwnerOnlyFunctions = [
   "retire_phase1_commands(integer)",
 ];
 const phase1RuntimeFunctions = [
+  "phase1_timeline(text,text,text,bytea,uuid,timestamp with time zone,integer,timestamp with time zone,uuid,integer)",
+  "phase1_apply_commitments(uuid,text,uuid,jsonb,jsonb,jsonb)",
+  "phase1_commitment_impact(uuid,text,jsonb)",
   "phase1_lock_pool(uuid)",
   "phase1_lock_participation(uuid,text)",
   "phase1_lock_seat_context(uuid)",
@@ -203,6 +210,7 @@ const expectedRuntimeTables = [
   "person_entity_details",
   "person_profile_matches",
   "person_suppression_actions",
+  "phase1_commitment_write_fences",
   "phase1_delivery_state",
   "phase1_policy_exceptions",
   "phase1_policy_progress",
@@ -392,12 +400,15 @@ const expectedRuntimeFunctions = [
   "lock_taxonomy_tree()",
   "music_compact_publication_operations(integer)",
   "music_lookup_publication_operation_archive(integer,text)",
+  "phase1_apply_commitments(uuid,text,uuid,jsonb,jsonb,jsonb)",
   "phase1_bell(text,text,uuid,integer,uuid)",
   "phase1_change_access(uuid,text,text,bigint,text,boolean)",
   "phase1_check_connection()",
   "phase1_check_subject_coverage()",
   "phase1_claim(text,text,text,uuid,jsonb)",
   "phase1_claim_state(text,text)",
+  "phase1_commitment_context(uuid,text)",
+  "phase1_commitment_impact(uuid,text,jsonb)",
   "phase1_copy_order()",
   "phase1_copy_origin()",
   "phase1_copy_parent()",
@@ -425,6 +436,7 @@ const expectedRuntimeFunctions = [
   "phase1_participant_invite_valid(uuid,text,uuid,integer)",
   "phase1_participant_share(text,text,text,uuid,jsonb)",
   "phase1_policy(text,uuid,text,text,bytea)",
+  "phase1_protect_commitment_visibility()",
   "phase1_public(text,uuid)",
   "phase1_purge_attendance()",
   "phase1_recommend_context(uuid,uuid,uuid,jsonb,text,boolean)",
@@ -433,11 +445,13 @@ const expectedRuntimeFunctions = [
   "phase1_run_bounds()",
   "phase1_save_offering(text,uuid,uuid,uuid,bigint,bigint,jsonb)",
   "phase1_save_run(text,uuid,uuid,uuid,bigint,jsonb)",
+  "phase1_save_run_checked_legacy(text,uuid,uuid,uuid,bigint,jsonb)",
   "phase1_seat_facts(uuid)",
   "phase1_share(text,text,text,uuid,jsonb)",
   "phase1_sync_pool()",
   "phase1_sync_subject(uuid)",
   "phase1_sync_subject_trigger()",
+  "phase1_timeline(text,text,text,bytea,uuid,timestamp with time zone,integer,timestamp with time zone,uuid,integer)",
   "phase1_write_participation(uuid,text,text,text,uuid)",
   "provision_music_runtime_login(name,text)",
   "purge_expired_account_recovery_proofs(integer)",
@@ -1176,7 +1190,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     WHERE c.relnamespace='public'::regnamespace AND t.tgenabled='O'
       AND t.tgname IN ('command_receipts_pending','content_targets_immutable','content_targets_default_policy',
         'lock_copy_member','order_copy_member','guard_copy_entry','lock_copy_reference','order_copy_reference','guard_copy_source','phase1_detach_saved',
-        'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
+        'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_protect_commitment_visibility','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
@@ -1232,6 +1246,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "recommendations.phase1_live_item",
     "recommendations.phase1_mirror_parent",
     "recommendations.phase1_sync_item",
+    "resource_access.phase1_protect_commitment_visibility",
     "saved.phase1_detach_saved",
   ])) {
     throw new Error("Phase 1 trigger checks failed");

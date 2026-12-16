@@ -23,5 +23,5 @@ export type RunInput=z.infer<typeof runInput>;
 type Resolved=LocalTime & {instant:string;offset:string};
 type Times={start:Resolved;end:Resolved};
 export type RunView=Omit<RunInput,"sessions"> & Times & {
-  runId:string;revision:number;sessions:(SessionInput & Times & {revision:number})[]
+  runId:string;targetId?:string;revision:number;sessions:(SessionInput & Times & {revision:number;targetId?:string})[]
 };

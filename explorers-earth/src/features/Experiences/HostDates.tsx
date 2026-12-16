@@ -1,7 +1,9 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { OfferingDraft } from "../../../../tunes/shared/phase1/hosting";
 import type { LocalTime, RunInput, RunView } from "../../../../tunes/shared/phase1/runs";
+import {timelineEnabled} from "../Participation/timelineNavigation";
+import { ParticipationPanel } from "../Participation/ParticipationPanel";
 import { request } from "../Phase1/shareEntry";
 import { button, field } from "./CatalogSearch";
 
@@ -20,6 +22,7 @@ export function endDate(start: string, days: number) {
 }
 
 type Props = {
+  initialRunId?: string | null;
   offeringId: string;
   locations: NonNullable<OfferingDraft["locations"]>;
   onDirty: (dirty: boolean) => void;
@@ -73,11 +76,18 @@ export function HostDates(props: Props) {
   const [version, setVersion] = useState(0);
   const [edit, setEdit] = useState<{ original?: RunView; multiple: boolean }>();
   const [saved, setSaved] = useState(false);
+  const pendingRun = useRef(props.initialRunId);
   const path = "offerings/" + props.offeringId + "/runs";
 
   useEffect(() => {
     let active = true;
-    request(path).then(({ items }) => { if (active) setItems(items); })
+    request(path).then(({ items }: { items: RunView[] }) => {
+      if (!active) return;
+      setItems(items);
+      const original = items.find(item => item.runId === pendingRun.current);
+      pendingRun.current = undefined;
+      if (original) setEdit({ original, multiple: original.start.date !== original.end.date });
+    })
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [version, path]);
@@ -88,12 +98,23 @@ export function HostDates(props: Props) {
     setVersion(value => value + 1);
   }
 
-  if (edit) return <DatesForm {...props} {...edit} path={path} finish={success => {
-    props.onDirty(false);
-    setEdit(undefined);
-    setSaved(success);
-    if (success) reload();
-  }} />;
+  if (edit) {
+    const original=edit.original;
+    const managed=original?.mode==="drop_in" ? original.sessions : original ? [original] : [];
+    return <>
+      <DatesForm {...props} {...edit} path={path} finish={success => {
+        props.onDirty(false);
+        setEdit(undefined);
+        setSaved(success);
+        if (success) reload();
+      }} />
+      {timelineEnabled() && managed.filter(date=>date.targetId).map(date=><div key={date.targetId}
+        className="mt-4 grid gap-2 border-t border-dashboard pt-4">
+        {"title" in date && <h3 className="font-semibold">{date.title}</h3>}
+        <ParticipationPanel targetId={date.targetId!} />
+      </div>)}
+    </>;
+  }
   return <div className="space-y-3">
     {saved && <p role="status">{t("hosting.datesSaved", "Dates saved")}</p>}
     {failed ? <p role="alert">{t("hosting.dateLoad", "Couldn’t open dates.")} <button className={button} onClick={reload}>{t("hosting.refresh", "Refresh")}</button></p>
@@ -135,6 +156,8 @@ function DatesForm({ original, multiple, path, locations, onDirty, onBusy, finis
   const [retry, setRetry] = useState<string>();
   const [error, setError] = useState("");
   const [review, setReview] = useState<RunInput>();
+  const [commitment,setCommitment]=useState<{token:string;confirmed:number;requested:number;pendingInvitations:number;conflicts:string[]}>();
+  const changePath=original?.targetId&&timelineEnabled()?"targets/"+original.targetId:undefined;
   const [options, setOptions] = useState<Record<string, string[]>>({});
   const periods = [run, ...run.sessions];
   const complete = periods.every(p => p.start.date && p.end.date && p.start.time && p.end.time && p.start.zone && p.end.zone)
@@ -144,6 +167,7 @@ function DatesForm({ original, multiple, path, locations, onDirty, onBusy, finis
     setRun({ ...run, ...values });
     onDirty(true);
     setReview(undefined);
+    setCommitment(undefined);
     setError("");
   }
 
@@ -181,7 +205,13 @@ function DatesForm({ original, multiple, path, locations, onDirty, onBusy, finis
         return { ...p, start: resolve(p.start), end: resolve(p.end) };
       }
       const next = { ...resolved(run), sessions: run.sessions.map(resolved) };
-      if (valid) setReview(next);
+      if (valid) {
+        if(changePath&&original&&original.mode===next.mode){
+          const change={action:"move",schedule:{...next,expectedRevision:original.revision}};
+          setCommitment(await request(changePath+"/change-preview",{change}));
+        }
+        setReview(next);
+      }
       else setError(t("hosting.checkOffset", "Check the highlighted times and review again."));
     } catch {
       setError(t("hosting.checkZone", "Couldn’t verify these dates. Check the times and time zones and try again."));
@@ -198,7 +228,11 @@ function DatesForm({ original, multiple, path, locations, onDirty, onBusy, finis
     onBusy(true);
     setError("");
     try {
-      if (original) await request("runs/" + original.runId, { ...review, expectedRevision: original.revision }, undefined, "PATCH", key);
+      if(changePath&&original&&commitment) {
+        const change={action:"move",schedule:{...review,expectedRevision:original.revision}};
+        await request(changePath+"/change",{change,token:commitment.token},undefined,"POST",key);
+      }
+      else if (original) await request("runs/" + original.runId, { ...review, expectedRevision: original.revision }, undefined, "PATCH", key);
       else await request(path, review, undefined, "POST", key);
       finish(true);
     } catch (failure) {
@@ -285,6 +319,9 @@ function DatesForm({ original, multiple, path, locations, onDirty, onBusy, finis
     {review ? <>
       <h3 className="font-semibold">{t("hosting.review", "Review dates")}</h3>
       {summary(review, original)}
+      {commitment&&(commitment.confirmed>0||commitment.requested>0||commitment.pendingInvitations>0)&&
+        <p>{t("hosting.changeImpact","Confirmed {{confirmed}} · Requests {{requested}} · Invitations {{pendingInvitations}}",commitment)}</p>}
+      {!!commitment?.conflicts.length&&<p role="alert">{t("hosting.changeBlocked","These dates cannot be updated.")}</p>}
       {review.sessions.map(s => <div key={s.id}><h4>{s.title}</h4>{summary(s, original?.sessions.find(prev => prev.id === s.id))}</div>)}
     </> : <fieldset className="space-y-3" disabled={busy}>
       <datalist id={list}>{zones.map(zone => <option key={zone} value={zone} />)}</datalist>
@@ -334,7 +371,7 @@ function DatesForm({ original, multiple, path, locations, onDirty, onBusy, finis
     {error && <p role="alert">{error}</p>}
     <div className="flex flex-wrap gap-2">
       {review ? <>
-        <button className={button} disabled={busy} onClick={save}>{t("hosting.saveDates", "Save dates")}</button>
+        <button className={button} disabled={busy||!!commitment?.conflicts.length} onClick={save}>{t("hosting.saveDates", "Save dates")}</button>
         <button className={button} disabled={busy || !!retry} onClick={() => setReview(undefined)}>{t("hosting.changeDates", "Change dates")}</button>
       </> : <button className={button} disabled={busy || !complete || (multi && days < 2)} onClick={preview}>{t("hosting.review", "Review dates")}</button>}
       <button className={button} disabled={busy} onClick={() => finish(false)}>{t("hosting.cancelDates", "Cancel")}</button>

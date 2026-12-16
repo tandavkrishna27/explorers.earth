@@ -1,13 +1,18 @@
 import { useSessionBootstrap } from "../../lib/sessionBootstrap";
 import { flushSync } from "react-dom";
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { z } from "zod";
 import useAuthStore from "../../store/store";
 import { authClient } from "../../lib/authClient";
 import { consumeFragment, request } from "./shareEntry";
+import { timelineEnabled, timelineTargetPath } from "../Participation/timelineNavigation";
 
-const invitePreview = z.object({title:z.string(),role:z.enum(["viewer","editor"]),targetId:z.uuid()});
+const invitation = z.object({title:z.string(),targetId:z.uuid()});
+const invitePreview = z.union([
+  invitation.extend({role:z.enum(["viewer","editor"])}),
+  invitation.extend({role:z.literal("participant"),scheduleRevision:z.int().positive(),accessRevision:z.int().positive()}),
+]);
 const view = z.object({title:z.string(),category:z.string(),
   grants:z.array(z.object({id:z.uuid(),role:z.enum(["viewer","editor"])})).optional(),
   items:z.array(z.object({id:z.string(),title:z.string()}))});
@@ -66,6 +71,10 @@ function Access({id,path,resume}:{id?:string;path:string;resume:boolean}){
   const [removed,setRemoved]=useState(false);
   const [declined,setDeclined]=useState(false);
   const [expired,setExpired]=useState(false);
+  const [accepted,setAccepted]=useState(false);
+  const [decisionError,setDecisionError]=useState("");
+  const decision = useRef<{action:"accept"|"decline";key:string}|undefined>(undefined);
+  const deciding = useRef(false);
   useEffect(()=>{
     let live=true;
     const hide=()=>{live=false; flushSync(()=>setExpired(true));};
@@ -79,6 +88,7 @@ function Access({id,path,resume}:{id?:string;path:string;resume:boolean}){
         if(live) setContent(result);
       }else if(signedIn){
         const result=invitePreview.parse(await request("invitations/"+value.id+"/preview",{reference:value.reference}));
+        if(result.role==="participant"&&!timelineEnabled()) throw Error();
         if(live) setPreview(result);
       }
     }).catch(()=>{if(live) setFailed(true)});
@@ -98,15 +108,39 @@ function Access({id,path,resume}:{id?:string;path:string;resume:boolean}){
   }
 
   async function decide(action:"accept"|"decline"){
-    if(entry?.kind!=="invite"||!preview||busy) return;
+    if(entry?.kind!=="invite"||!preview||deciding.current) return;
+    if(decision.current?.action!==action) decision.current={action,key:crypto.randomUUID()};
+    const current=decision.current;
+    const participant=preview.role==="participant";
+    const versions=participant&&action==="accept"
+      ?{expectedScheduleRevision:preview.scheduleRevision,expectedAccessRevision:preview.accessRevision}:{};
+    deciding.current=true;
     setBusy(true);
+    setDecisionError("");
     try{
-      const result=await request("invitations/"+entry.id+"/decision",{action,reference:entry.reference});
+      const result=await request("invitations/"+entry.id+"/decision",{action,reference:entry.reference,...versions},undefined,"POST",current.key);
       if(action==="decline" && result.state==="declined") setDeclined(true);
-      else if(action==="accept" && result.state==="accepted" && result.targetId===preview.targetId)
-        location.replace("/recommendations/access/"+preview.targetId);
-      else throw Error();
-    }catch{setFailed(true);}
+      else if(action==="accept" && result.state==="accepted" && result.targetId===preview.targetId){
+        if(participant) setAccepted(true);
+        else location.replace("/recommendations/access/"+preview.targetId);
+      }else throw Error();
+    }catch(failure){
+      const status=(failure as {status?:number}).status;
+      if(participant&&status===409){
+        setDecisionError("Availability or the schedule changed. Review again before accepting.");
+        try{
+          const next=invitePreview.parse(await request("invitations/"+entry.id+"/preview",{reference:entry.reference}));
+          if(next.role!=="participant" || next.targetId!==preview.targetId) throw Error();
+          decision.current=undefined;
+          setPreview(next);
+        }catch{setFailed(true);}
+      }else if(participant&&(!status||status>=500)){
+        setDecisionError("Could not confirm the change. Try again.");
+      }else setFailed(true);
+    }finally{
+      deciding.current=false;
+      setBusy(false);
+    }
   }
 
   async function surrender(grantId:string){
@@ -125,10 +159,15 @@ function Access({id,path,resume}:{id?:string;path:string;resume:boolean}){
     {failed ? <p role="alert">Access unavailable. Check your account or request a new link.</p> : <h1>Sign in to review your invitation</h1>}
     {entry && <button className={button} onClick={signIn}>{signedIn?"Switch Google account":"Sign in with Google"}</button>}
   </>;
+  if(accepted && preview) return <>
+    <p role="status">You’re going.</p>
+    <Link className={button} to={timelineTargetPath(preview.targetId)}>View in Timeline</Link>
+  </>;
   if(declined) return <p role="status">Invitation declined.</p>;
   if(preview) return <>
     <h1 className="text-xl font-semibold">{preview.title}</h1>
-    <p>You've been invited as {preview.role==="editor"?"an editor":"a viewer"}.</p>
+    <p>{preview.role==="participant" ? "You’ve been invited to join." : "You’ve been invited as "+(preview.role==="editor"?"an editor":"a viewer")+"."}</p>
+    {decisionError && <p role="alert">{decisionError}</p>}
     <button className={button} disabled={busy} onClick={()=>decide("accept")}>Accept</button>
     <button className={button} disabled={busy} onClick={()=>decide("decline")}>Decline</button>
   </>;

@@ -34,6 +34,13 @@ import {parseContent} from './recommendations';
  * before answering. The page limit is a ceiling on count; the byte budget is the actual
  * constraint, since twenty maximal sections would still exceed it.
  */
+export const emptyGuideDetails={
+     guideType:null,multiCity:false,numberOfDays:null,estimatedBudget:null,budgetCurrency:null,budgetType:null,budgetTier:null,startDate:null,
+     bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,
+     place:{name:null,address:null,placeId:null,rating:null,ratingsCount:null,lat:null,lng:null},
+     locationEntityId:null,
+    };
+
 export class GuideService {
  constructor(private readonly db:Pool) {}
 
@@ -54,10 +61,10 @@ export class GuideService {
  }
 
  /** One transaction per write, rolled back whole on any failure. */
- private async transaction<T>(work:(client:PoolClient)=>Promise<T>):Promise<T> {
+ private async transaction<T>(work:(client:PoolClient)=>Promise<T>,snapshot=false):Promise<T> {
   const client=await this.db.connect();
   try {
-   await client.query('BEGIN');
+   await client.query(snapshot?'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY':'BEGIN');
    const result=await work(client);
    await client.query('COMMIT');
    return result;
@@ -70,14 +77,14 @@ export class GuideService {
  }
 
  /** The guides category content revision, which is what every guide write states. */
- private async revision(accountId:string):Promise<number> {
-  return Number((await this.db.query(
+ private async revision(accountId:string, db:Pick<Pool,'query'>=this.db):Promise<number> {
+  return Number((await db.query(
    "SELECT coalesce((SELECT revision FROM account_category_content_state WHERE account_id=$1 AND category='guides'),0) AS revision",
    [accountId])).rows[0].revision);
  }
 
- private async requireGuide(accountId:string,collectionId:string):Promise<void> {
-  const row=(await this.db.query("SELECT 1 FROM collections c WHERE c.id=$1 AND c.account_id=$2 AND c.category='guides'",
+ private async requireGuide(accountId:string,collectionId:string,db:Pick<Pool,"query">=this.db):Promise<void> {
+  const row=(await db.query("SELECT 1 FROM collections c WHERE c.id=$1 AND c.account_id=$2 AND c.category='guides'",
    [collectionId,accountId])).rows[0];
   if(!row)throw new RecommendationFailure(404,'Resource unavailable');
  }
@@ -85,41 +92,36 @@ export class GuideService {
  /**
   * The guide's own fields, its cover and one page of sections, all at one revision.
   *
-  * The revision is read last, after the sections, so a guide edited mid-read reports the
-  * NEWER revision rather than an older one. A reader that then writes against it is
-  * refused with a 409 and re-reads, which is the safe direction to be wrong in; reporting
-  * the older revision would let that write through against content it had not seen.
+  * Read fields, sections and revision from one repeatable snapshot.
   */
  async getAggregate(actor:Actor,collectionId:string,query:unknown={}) {
-  return this.authorized(actor,'collections:read',async()=>{
+  return this.authorized(actor,'collections:read',()=>this.transaction(async(client)=>{
    parseContent(contentIdSchema,collectionId);
-   await this.requireGuide(actor.accountId,collectionId);
+   await this.requireGuide(actor.accountId,collectionId,client);
    const raw=(query??{}) as Record<string,unknown>;
    const cursor=raw.after===undefined?undefined:Number(raw.after);
    if(cursor!==undefined&&(!Number.isInteger(cursor)||cursor<0))throw new RecommendationFailure(422,'Invalid section cursor');
    const limit=raw.limit===undefined?GUIDE_SECTION_PAGE_LIMIT:Number(raw.limit);
    if(!Number.isInteger(limit)||limit<1||limit>GUIDE_SECTION_PAGE_LIMIT)throw new RecommendationFailure(422,'Invalid section page size');
-   const details=await readGuideDetails(this.db,collectionId,actor.accountId);
-   const page=await readGuideSectionPage(this.db,collectionId,actor.accountId,{afterOrder:cursor,limit});
-   const sectionCount=await countGuideSections(this.db,collectionId,actor.accountId);
-   const coverMediaId=await readGuideCoverMediaId(this.db,collectionId,actor.accountId);
+   const details=await readGuideDetails(client,collectionId,actor.accountId);
+   const page=await readGuideSectionPage(client,collectionId,actor.accountId,{afterOrder:cursor,limit});
+   const sectionCount=await countGuideSections(client,collectionId,actor.accountId);
+   const coverMediaId=await readGuideCoverMediaId(client,collectionId,actor.accountId);
    const aggregate=guideAggregateDtoSchema.parse({
-    collectionId,revision:await this.revision(actor.accountId),
+    collectionId,revision:await this.revision(actor.accountId,client),
     // A guide with no details row yet reads as an empty guide rather than a 404, because
     // the collection exists the moment it is created and the wizard fills it afterwards.
-    details:details??{
-     guideType:null,multiCity:false,numberOfDays:null,estimatedBudget:null,budgetCurrency:null,budgetType:null,budgetTier:null,startDate:null,
-     bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,
-     place:{name:null,address:null,placeId:null,rating:null,ratingsCount:null,lat:null,lng:null},
-     locationEntityId:null,
-    },
+    details:details??emptyGuideDetails,
     coverMediaId,sections:page.sections,sectionCount,
     nextCursor:page.nextCursor===null?null:String(page.nextCursor),
    });
-   if(Buffer.byteLength(JSON.stringify({guide:aggregate}),'utf8')>OWNER_PAGE_BYTES)
-    throw new RecommendationFailure(413,'Guide exceeds the response byte budget');
+   while(Buffer.byteLength(JSON.stringify({guide:aggregate}),'utf8')>OWNER_PAGE_BYTES){
+    if(aggregate.sections.length<=1) throw new RecommendationFailure(413,'Guide exceeds the response byte budget');
+    aggregate.sections.pop();
+    aggregate.nextCursor=String(aggregate.sections[aggregate.sections.length-1].displayOrder);
+   }
    return aggregate;
-  });
+  },true));
  }
 
  async setDetails(actor:Actor,collectionId:string,input:unknown,_context:RequestContext) {

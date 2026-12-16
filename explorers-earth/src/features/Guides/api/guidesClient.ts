@@ -1,7 +1,7 @@
 import {explorersApiClient, assertCompleteMyCategoryContent, assertOwnerDetailObservation, ExplorersApiError,
  type CompleteMyCategoryContent, type CollectionObservation} from '../../../lib/explorersApiClient';
 import {guideEmptySectionBlocks, type GuideAggregateDto, type GuideCollectionDetails,
- type GuideSectionBlocks} from '../../../../../tunes/shared/explorersGuideContract';
+ type GuideSectionBlocks, type GuidePlanPage} from '../../../../../tunes/shared/explorersGuideContract';
 import useAuthStore from '../../../store/store';
 
 // Ticket 5.3. The Guides transport.
@@ -77,6 +77,28 @@ function brand(collectionId: string, aggregate: GuideAggregateDto): GuideObserva
  return observation;
 }
 
+export class GuideRefreshRequired extends Error {
+ constructor(){super('The change was saved, but the Guide could not be reloaded.');}
+}
+async function observeMutationResult(collectionId:string,result:unknown,
+ scope:Parameters<typeof currentIntent>[0],signal?:AbortSignal) {
+ const aggregate=result as GuideAggregateDto;
+ if(!aggregate.nextCursor)return brand(collectionId,aggregate);
+ try{
+  const plan=await GuidesClient.readCompletePlan(collectionId,signal);
+  currentIntent(scope,signal);
+  const sections=plan.sections.map(section=>{
+   if(section.blocks.version!=='guide-section-blocks/v2')
+    throw new ExplorersApiError(422,'UNSUPPORTED_GUIDE_VERSION','Open this Guide with the current editor');
+   return {...section,blocks:section.blocks};
+  });
+  return brand(collectionId,{collectionId,revision:plan.legacyRevision,details:plan.details,
+   coverMediaId:plan.coverMediaId,sections,sectionCount:plan.sectionCount,nextCursor:null});
+ }catch{
+  throw new GuideRefreshRequired();
+ }
+}
+
 export const GuidesClient = {
  /** The guides category page: which guides exist, in the owner's order. */
  async readCompleteOwner(signal?: AbortSignal): Promise<CompleteGuidesOwnerContent> {
@@ -104,21 +126,48 @@ export const GuidesClient = {
   return brand(collectionId, aggregate as GuideAggregateDto);
  },
 
+ async readCompletePlan(collectionId: string, signal?: AbortSignal):Promise<GuidePlanPage>{
+  const first=await explorersApiClient.readMyGuidePlan(collectionId,undefined,signal);
+  const seen=new Set<string>();
+  const sections=[...first.sections];
+  let cursor=first.nextCursor;
+  while(cursor){
+   if(seen.has(cursor)||seen.size>=200) throw new ExplorersApiError(409,'CONFLICT','Invalid Guide page sequence');
+   seen.add(cursor);
+   const next=await explorersApiClient.readMyGuidePlan(collectionId,cursor,signal);
+   if(next.collectionRevision!==first.collectionRevision||next.legacyRevision!==first.legacyRevision||
+     next.sectionCount!==first.sectionCount||next.sections.length===0||
+     (sections.length&&next.sections[0].displayOrder<=sections[sections.length-1].displayOrder))
+     throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
+   sections.push(...next.sections);
+   cursor=next.nextCursor;
+  }
+  if(sections.length!==first.sectionCount) throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
+  return {...first,sections,nextCursor:null};
+ },
+
  /** Every section of a guide, walking the pages and refusing a guide that changes mid-walk. */
  async observeWholeGuide(collectionId: string, signal?: AbortSignal): Promise<GuideObservation> {
-  let page = await explorersApiClient.readMyGuide(collectionId, {}, signal);
-  const sections = [...page.sections];
-  let guard = 0;
-  while (page.nextCursor !== null) {
-   if (++guard > 20) throw new ExplorersApiError(503, 'READ_LIMIT', 'Guide has more section pages than expected');
-   const next = await explorersApiClient.readMyGuide(collectionId, {after: Number(page.nextCursor)}, signal);
-   // A guide edited between pages would otherwise be stitched together from two states.
-   if (next.revision !== page.revision) throw new ExplorersApiError(409, 'CONFLICT', 'Guide changed while loading');
+  const origin=route();
+  const state=useAuthStore.getState();
+  let page=await explorersApiClient.readMyGuide(collectionId,{},signal);
+  const first=page;
+  const sections=[...page.sections];
+  const visited=new Set<string>();
+  while(page.nextCursor!==null){
+   if(visited.has(page.nextCursor)||visited.size>=200)
+    throw new ExplorersApiError(409,'CONFLICT','Invalid Guide page sequence');
+   visited.add(page.nextCursor);
+   const next=await explorersApiClient.readMyGuide(collectionId,{after:Number(page.nextCursor)},signal);
+   if(next.revision!==first.revision||next.sectionCount!==first.sectionCount||next.sections.length===0)
+    throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
    sections.push(...next.sections);
-   page = next;
+   page=next;
   }
-  if (sections.length !== page.sectionCount) throw new ExplorersApiError(409, 'CONFLICT', 'Guide changed while loading');
-  return brand(collectionId, {...page, sections, nextCursor: null} as GuideAggregateDto);
+  if(sections.length!==first.sectionCount) throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
+  currentIntent({accountId:state.accountId,generation:state.generation,route:origin},signal);
+  return brand(collectionId,{...first,sections,nextCursor:null});
+
  },
 
  prepareIntent(guide: GuideObservation) {
@@ -136,7 +185,7 @@ export const GuidesClient = {
   currentIntent(scope, signal);
   const result = await call(intent.collectionId, intent.revision, intent.commandKey, signal);
   currentIntent(scope, signal);
-  return brand(intent.collectionId, result as unknown as GuideAggregateDto);
+  return observeMutationResult(intent.collectionId,result,scope,signal);
  },
 
  async writeDetails(intent: {collectionId: string; revision: number; commandKey: string}, details: GuideCollectionDetails, signal?: AbortSignal) {
@@ -145,7 +194,7 @@ export const GuidesClient = {
   currentIntent(scope, signal);
   const result = await explorersApiClient.writeMyGuideDetails(intent.collectionId, {revision: intent.revision, details}, intent.commandKey, signal);
   currentIntent(scope, signal);
-  return brand(intent.collectionId, result as unknown as GuideAggregateDto);
+  return observeMutationResult(intent.collectionId,result,scope,signal);
  },
 
  async addSection(intent: {collectionId: string; revision: number; commandKey: string}, draft: GuideSectionDraft, position?: number, signal?: AbortSignal) {
@@ -155,7 +204,7 @@ export const GuidesClient = {
   const result = await explorersApiClient.addMyGuideSection(intent.collectionId,
    {revision: intent.revision, ...draft, ...(position === undefined ? {} : {position})}, intent.commandKey, signal);
   currentIntent(scope, signal);
-  return brand(intent.collectionId, result as unknown as GuideAggregateDto);
+  return observeMutationResult(intent.collectionId,result,scope,signal);
  },
 
  /**
@@ -171,7 +220,7 @@ export const GuidesClient = {
   currentIntent(scope, signal);
   const result = await explorersApiClient.writeMyGuideSection(intent.collectionId, sectionId, {revision: intent.revision, ...draft}, intent.commandKey, signal);
   currentIntent(scope, signal);
-  return brand(intent.collectionId, result as unknown as GuideAggregateDto);
+  return observeMutationResult(intent.collectionId,result,scope,signal);
  },
 
  async removeSection(intent: {collectionId: string; revision: number; commandKey: string}, sectionId: string, signal?: AbortSignal) {
@@ -180,7 +229,7 @@ export const GuidesClient = {
   currentIntent(scope, signal);
   const result = await explorersApiClient.removeMyGuideSection(intent.collectionId, sectionId, intent.revision, intent.commandKey, signal);
   currentIntent(scope, signal);
-  return brand(intent.collectionId, result as unknown as GuideAggregateDto);
+  return observeMutationResult(intent.collectionId,result,scope,signal);
  },
 
  /** The complete new order, not a move. The server refuses a list that is not the current set. */
@@ -190,7 +239,7 @@ export const GuidesClient = {
   currentIntent(scope, signal);
   const result = await explorersApiClient.reorderMyGuideSections(intent.collectionId, {revision: intent.revision, sectionIds}, intent.commandKey, signal);
   currentIntent(scope, signal);
-  return brand(intent.collectionId, result as unknown as GuideAggregateDto);
+  return observeMutationResult(intent.collectionId,result,scope,signal);
  },
 
  /**
@@ -209,7 +258,7 @@ export const GuidesClient = {
   currentIntent(scope, signal);
   const result = await explorersApiClient.attachMyGuideCover(intent.collectionId, {revision: intent.revision, mediaId: media.id}, intent.commandKey, signal);
   currentIntent(scope, signal);
-  return brand(intent.collectionId, result as unknown as GuideAggregateDto);
+  return observeMutationResult(intent.collectionId,result,scope,signal);
  },
 
  /** A section with every block present and empty, which is what a new day starts as. */

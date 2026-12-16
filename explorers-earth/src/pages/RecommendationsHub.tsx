@@ -6,7 +6,7 @@ import { useCategoryNavigation } from "../features/navigation/CategoryNavigation
 import type { CategoryId } from "../features/navigation/categoryNavigationPolicy";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useScroll, useTransform, AnimatePresence } from "framer-motion";
 import {
@@ -849,6 +849,7 @@ const RecommendationCard = ({
 // --- Main RecommendationsHub Component ---
 
 const RecommendationsHub = () => {
+  const [search] = useSearchParams();
   const { t } = useTranslation();
   const navigation = useCategoryNavigation();
   const account = useMemo(() => navigation.snapshot ? {
@@ -931,7 +932,7 @@ const RecommendationsHub = () => {
       </div>
 
       {import.meta.env.VITE_PHASE1_CATALOG === "true" && <>
-        {import.meta.env.VITE_PHASE1_RECOMMEND === "true" && <ExperiencesPage />}
+        {import.meta.env.VITE_PHASE1_RECOMMEND === "true" && <ExperiencesPage hostId={search.get("host")} runId={search.get("run")} />}
         {(import.meta.env.VITE_PHASE1_RECOMMEND !== "true" || import.meta.env.VITE_PHASE1_CATALOG_PREVIEW === "true") && <CatalogPreview />}
       </>}
 

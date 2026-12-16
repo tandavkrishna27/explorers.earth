@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from 'pg';
 import {randomUUID} from 'node:crypto';
 import {
  GUIDE_DAY_ITEM_LIMIT,GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,GUIDE_SECTION_PAGE_LIMIT,
- guideCollectionDetailsSchema,guideEmptySectionBlocks,guideSectionBlocksSchema,guideSectionDtoSchema,
+ guideCollectionDetailsSchema,guideEmptySectionBlocks,guideSectionBlocksSchema,guideSectionDtoSchema,guidePlanSectionSchema,guideReadableBlocksSchema,
  type GuideCollectionDetails,type GuideDayItem,type GuideDayPlace,type GuideSectionBlocks,type GuideSectionDto,type GuideTimeLabel,
 } from '../../shared/explorersGuideContract';
 import {RecommendationFailure} from './explorersRecommendationRepository';
@@ -82,17 +82,21 @@ export async function countGuideSections(db:Pick<Pool,'query'>,collectionId:stri
   [collectionId,accountId])).rows[0].count);
 }
 
-function toSectionDto(row:Record<string,unknown>):GuideSectionDto{
- const blocks=guideSectionBlocksSchema.safeParse(row.blocks);
- // The stored block_version is the gate. A row written by a newer schema is refused here
- // rather than parsed as a partially-understood object, which is the failure mode that
- // turns one save into data loss across every block the reader did not recognise.
- if(row.block_version!==GUIDE_SECTION_BLOCK_VERSION||!blocks.success)throw new RecommendationFailure(422,'Unsupported guide section block version');
- return guideSectionDtoSchema.parse({
+export function toPlanSectionDto(row:Record<string,unknown>){
+ const blocks=guideReadableBlocksSchema.safeParse(row.blocks);
+ if(!blocks.success||row.block_version!==blocks.data.version)
+  throw new RecommendationFailure(422,'Unsupported guide section block version','UNSUPPORTED_GUIDE_VERSION');
+ return guidePlanSectionSchema.parse({
   id:row.id,collectionId:row.collection_id,title:row.title,description:row.description,
   displayOrder:row.display_order,blocks:blocks.data,archived:row.archived_at!==null,
   createdAt:(row.created_at as Date).toISOString(),updatedAt:(row.updated_at as Date).toISOString(),
  });
+}
+function toSectionDto(row:Record<string,unknown>):GuideSectionDto{
+ const section=toPlanSectionDto(row);
+ if(section.blocks.version!==GUIDE_SECTION_BLOCK_VERSION)
+  throw new RecommendationFailure(422,'Open this Guide with the current editor','UNSUPPORTED_GUIDE_VERSION');
+ return {...section,blocks:section.blocks};
 }
 
 /**
@@ -101,13 +105,20 @@ function toSectionDto(row:Record<string,unknown>):GuideSectionDto{
  * The cursor is the last display_order seen rather than an offset, so inserting a section
  * mid-walk cannot make the next page skip or repeat one.
  */
-export async function readGuideSectionPage(db:Pick<Pool,'query'>,collectionId:string,accountId:string,
- options:{afterOrder?:number;limit?:number;includeArchived?:boolean}={}):Promise<{sections:GuideSectionDto[];nextCursor:number|null}>{
+export async function queryGuideSectionRows(db:Pick<Pool,'query'>,collectionId:string,accountId:string,
+ options:{afterOrder?:number;limit?:number;includeArchived?:boolean}={}){
  const limit=Math.min(options.limit??GUIDE_SECTION_PAGE_LIMIT,GUIDE_SECTION_PAGE_LIMIT);
  const rows=(await db.query(`SELECT id,collection_id,title,description,display_order,block_version,blocks,archived_at,created_at,updated_at
    FROM guide_sections WHERE collection_id=$1 AND account_id=$2 AND display_order>$3
    ${options.includeArchived?'':'AND archived_at IS NULL'}
    ORDER BY display_order LIMIT $4`,[collectionId,accountId,options.afterOrder??-1,limit+1])).rows;
+ return rows;
+}
+
+export async function readGuideSectionPage(db:Pick<Pool,'query'>,collectionId:string,accountId:string,
+ options:{afterOrder?:number;limit?:number;includeArchived?:boolean}={}):Promise<{sections:GuideSectionDto[];nextCursor:number|null}>{
+ const limit=Math.min(options.limit??GUIDE_SECTION_PAGE_LIMIT,GUIDE_SECTION_PAGE_LIMIT);
+ const rows=await queryGuideSectionRows(db,collectionId,accountId,options);
  const page=rows.slice(0,limit).map(toSectionDto);
  return {sections:page,nextCursor:rows.length>limit?page[page.length-1].displayOrder:null};
 }
@@ -128,6 +139,9 @@ async function lockGuideAtRevision(db:PoolClient,collectionId:string,accountId:s
  const current=Number((await db.query("SELECT coalesce((SELECT revision FROM account_category_content_state WHERE account_id=$1 AND category='guides'),0) AS revision",
   [accountId])).rows[0].revision);
  if(current!==expected)throw new RecommendationFailure(409,'Guide changed; reload and retry');
+ const upgraded=await db.query("SELECT 1 FROM guide_sections WHERE collection_id=$1 AND block_version<>$2 LIMIT 1",
+  [collectionId,GUIDE_SECTION_BLOCK_VERSION]);
+ if(upgraded.rowCount)throw new RecommendationFailure(409,'Open this Guide with the current editor','UNSUPPORTED_GUIDE_VERSION');
 }
 
 /**
