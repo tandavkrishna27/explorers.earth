@@ -83,3 +83,34 @@ it("lets an invited editor edit only the selected Trip day and reserves scheduli
   await patch("trips/"+first.tripId,a).send({title:"Changed",expectedTripRevision:plan.tripRevision,
     expectedCollectionRevision:plan.collectionRevision,schedule:null}).expect(404);
 });
+
+it("opens an invited Trip only to the invited participant after acceptance",async()=>{
+  const {host,a,b,post,get,patch,sql,sharing}=await fixture();
+  const {body:trip}=await post("trips",host).send({title:"Private sunrise",source:{kind:"blank"}}).expect(200);
+  const target="trips/targets/"+trip.targetId;
+  await patch("trips/"+trip.tripId,host).send({title:"Private sunrise",expectedTripRevision:trip.tripRevision,
+    expectedCollectionRevision:trip.collectionRevision,schedule:{startDate:"2035-01-10",endDate:"2035-01-10",timeZone:"Asia/Makassar",
+      departure:{date:"2035-01-10",time:"06:00",zone:"Asia/Makassar"}}}).expect(200);
+  const before=(await get(target,host).expect(200)).body;
+  const access=(await patch("targets/"+trip.targetId+"/access",host).send({
+    expectedRevision:before.accessRevision,audience:"invited",published:true,
+  }).expect(200)).body;
+  const configured=(await patch(target+"/participation",host).send({expectedRevision:before.revision,
+    expectedAccessRevision:access.revision,mode:"request",capacity:2}).expect(200)).body;
+  const {body:{id}}=await post("targets/"+trip.targetId+"/invitations",host).send({
+    expectedRevision:access.revision,role:"participant",email:a.userId+"@example.invalid",
+  }).expect(200);
+  const {rows:[inv]}=await sql.query("SELECT * FROM invitations WHERE id=$1",[id]);
+  const {token}=sharing.open(inv.address_ciphertext,inv.key_version,id,inv.generation);
+  await get(target,a).expect(404);
+  await post("invitations/"+id+"/preview",b).send({token}).expect(404);
+  expect((await post("invitations/"+id+"/preview",a).send({token}).expect(200)).body.title).toBe("Private sunrise");
+  await post("invitations/"+id+"/decision",a).send({action:"accept",token,
+    expectedScheduleRevision:configured.revision,expectedAccessRevision:access.revision}).expect(200);
+  await get(target,a).expect(200);
+  await get(target,b).expect(404);
+  await get("public/trips/"+trip.targetId).expect(404);
+  await post("participation/"+trip.targetId+"/decision",a).send({action:"withdraw",
+    expectedScheduleRevision:configured.revision,expectedAccessRevision:access.revision}).expect(200);
+  await get(target,a).expect(404);
+});
