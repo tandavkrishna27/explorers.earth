@@ -149,3 +149,59 @@ it("opens an invited Trip only to the invited participant after acceptance",asyn
     expectedScheduleRevision:configured.revision,expectedAccessRevision:access.revision}).expect(200);
   await get(target,a).expect(404);
 });
+
+it("links a public hosted date and whole lists while protecting private Saved content",async()=>{
+  const {host,a,post,get,patch,sql,targetId}=await fixture();
+  const trip=(await post("trips",host).send({title:"Picker Trip",source:{kind:"blank"}}).expect(200)).body;
+  const base="trips/"+trip.tripId;
+  const choices=(term:string,source:string)=>base+"/recommendations?"+new URLSearchParams({query:term,source});
+  const plan=(await get(base+"/plan",host).expect(200)).body;
+  const add=base+"/days/"+plan.sections[0].id+"/recommendations";
+  const versions={expectedRevision:trip.tripRevision,expectedPlanRevision:trip.collectionRevision};
+  await get(choices("Walk","experiences"),a).expect(404);
+  const dates=(await get(choices("Walk","experiences"),host).expect(200)).body.items;
+  expect(dates).toContainEqual(expect.objectContaining({kind:"experience",title:"Walk",targetId,detail:"Maya · 2035-01-10 · 06:00 · Asia/Makassar"}));
+  const {rows:lists}=await sql.query(
+    "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) VALUES "+
+    "($1,'books','Private itinerary books','private-itinerary-books','private','draft',20),"+
+    "($1,'books','Public itinerary books','public-itinerary-books','public','published',21) "+
+    "RETURNING id,visibility",[host.accountId]);
+  const {rows:targets}=await sql.query("SELECT id,collection_id FROM content_targets WHERE collection_id=ANY($1::uuid[])",
+    [lists.map(row=>row.id)]);
+  function listTarget(visibility:string){
+    return targets.find(row=>row.collection_id===lists.find(list=>list.visibility===visibility)?.id).id as string;
+  }
+  const privateList=listTarget("private"),publicList=listTarget("public");
+  await sql.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category IN ('books','guides')",[host.accountId]);
+  await sql.query("UPDATE resource_access SET audience='public',published_at=now() WHERE target_id=$1",[publicList]);
+  await sql.query("INSERT INTO saved(user_id,target_id,private_note,direct_target) VALUES($1,$2,'Secret personal note',true)",[host.userId,privateList]);
+  const saved=(await get(choices("itinerary books","saved"),host).expect(200)).body.items;
+  expect(saved).toEqual([expect.objectContaining({kind:"list",title:"Private itinerary books",targetId:privateList})]);
+  expect(JSON.stringify(saved)).not.toContain("Secret personal note");
+  const publicLists=(await get(choices("itinerary books","lists"),host).expect(200)).body.items;
+  expect(publicLists).toEqual([expect.objectContaining({kind:"list",targetId:publicList})]);
+  await post(add,host).send({...versions,targetId:privateList,fromSaved:false}).expect(404);
+  await post(add,host).send({...versions,targetId:publicList,fromSaved:true}).expect(404);
+  const hosted=(await post(add,host).send({...versions,targetId,fromSaved:false}).expect(200)).body;
+  await post(add,host).send({...versions,targetId:privateList,fromSaved:true}).expect(409);
+  const savedLink=(await post(add,host).send({...versions,expectedPlanRevision:hosted.collectionRevision,
+    targetId:privateList,fromSaved:true}).expect(200)).body;
+  const listLink=(await post(add,host).send({...versions,expectedPlanRevision:savedLink.collectionRevision,
+    targetId:publicList,fromSaved:false}).expect(200)).body;
+  const owned=(await get(base+"/plan",host).expect(200)).body;
+  expect(owned.sections[0].blocks.items.map((item:{snapshot:{title:string}})=>item.snapshot.title))
+    .toEqual(["Walk","Private itinerary books","Public itinerary books"]);
+  await patch(base,host).send({title:"Picker Trip",expectedTripRevision:trip.tripRevision,expectedCollectionRevision:listLink.collectionRevision,
+    schedule:{startDate:"2035-01-10",endDate:"2035-01-10",timeZone:"Asia/Makassar",
+      departure:{date:"2035-01-10",time:"05:00",zone:"Asia/Makassar"}}}).expect(200);
+  const {body:summary}=await get("trips/targets/"+trip.targetId,host).expect(200);
+  await patch("targets/"+trip.targetId+"/access",host).send({expectedRevision:summary.accessRevision,audience:"public"}).expect(200);
+  const publicPlan="public/trips/"+trip.targetId+"/plan";
+  const published=(await get(publicPlan).expect(200)).body.sections[0].items;
+  expect(published.map((item:{snapshot:{title:string}})=>item.snapshot.title)).toEqual(["Walk","Public itinerary books"]);
+  expect(JSON.stringify(published)).not.toContain(privateList);
+  expect((await sql.query("SELECT count(*)::int AS count FROM participations WHERE target_id=$1",[targetId])).rows[0].count).toBe(0);
+  await sql.query("UPDATE resource_access SET audience='private' WHERE target_id IN ($1,$2)",[targetId,publicList]);
+  await get(publicPlan).expect(200).expect(response=>expect(response.body.sections[0].items).toEqual([]));
+  expect((await get(choices("Walk","experiences"),host).expect(200)).body.items).not.toContainEqual(expect.objectContaining({targetId}));
+});

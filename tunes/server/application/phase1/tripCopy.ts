@@ -131,9 +131,13 @@ export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId
 }
 
 type TripReferenceBinding={targetId:string|null;sourceRequired:boolean;collectionId:string|null;recommendationId:string|null;category:string|null};
-async function visibleTripReference(db:Pick<Pool,"query">,binding:TripReferenceBinding|undefined,targetId:string){
+async function visibleTripReference(db:Pick<Pool,"query">,binding:TripReferenceBinding|undefined,targetId:string,actor?:CommandActor){
   if(binding?.targetId!==targetId)return false;
-  if(!binding.sourceRequired)return true;
+  if(!binding.sourceRequired){
+    if(!actor)return true;
+    if(await publicDirectTripReference(db,targetId))return true;
+    return (await authorize(db,actor,targetId,"read")).allowed;
+  }
   const {collectionId,recommendationId,category}=binding;
   return !!collectionId&&!!recommendationId&&!!category&&
     await publicGuideEndorsement(db,collectionId,recommendationId,category)===targetId;
@@ -147,9 +151,12 @@ export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor
     const blocks=guideReadableBlocksSchema.safeParse(day.blocks);
     if(!blocks.success)throw new CommandError("CONFLICT");
     for(const item of blocks.data.items){
-      if("targetId" in item&&!await visibleTripReference(pool,bindings[item.localId],item.targetId)){
+      if("targetId" in item&&!await visibleTripReference(pool,bindings[item.localId],item.targetId,actor)){
         item.snapshot={title:"Unavailable item"};
         delete item.tip;
+        blocks.data.budget.entries=blocks.data.budget.entries.filter(entry=>entry.localId!==item.localId);
+        blocks.data.transport.segments=blocks.data.transport.segments.filter(segment=>
+          segment.fromLocalId!==item.localId&&segment.toLocalId!==item.localId);
       }
     }
     day.blocks=blocks.data;
@@ -157,14 +164,16 @@ export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor
   return trip;
 }
 
-async function publicTripLink(db:Pick<Pool,"query">,binding:TripReferenceBinding|undefined,targetId:string){
-  if(!await visibleTripReference(db,binding,targetId))return false;
-  if(binding?.sourceRequired)return true;
+async function publicDirectTripReference(db:Pick<Pool,"query">,targetId:string){
   const {rows:[row]}=await db.query(
     "SELECT public.phase1_guide_catalog_title($1) IS NOT NULL OR "+
-    "coalesce((public.phase1_policy('target',$1,NULL,NULL,NULL)->>'publiclyVisible')::boolean,false) OR "+
-    "EXISTS(SELECT FROM public.phase1_seat_facts($1) f WHERE f.audience='public' AND f.published AND f.eligible) AS visible",[targetId]);
+    "EXISTS(SELECT FROM public.phase1_trip_link_choice($1,NULL,NULL,false)) AS visible",[targetId]);
   return row?.visible===true;
+}
+
+async function publicTripLink(db:Pick<Pool,"query">,binding:TripReferenceBinding|undefined,targetId:string){
+  return await visibleTripReference(db,binding,targetId)&&
+    (binding?.sourceRequired===true||await publicDirectTripReference(db,targetId));
 }
 
 export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,afterOrder?:number){

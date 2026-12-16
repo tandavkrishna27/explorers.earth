@@ -384,6 +384,10 @@ function TripDayEditor({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections"
   </form>;
 }
 
+type TripSearchSource="recommendations"|"experiences"|"saved"|"lists";
+type TripChoice={title:string}&({collectionId:string;recommendationId:string;listTitle:string;handle:string}|
+  {targetId:string;detail:string|null;kind:"catalogItem"|"experience"|"list"});
+
 function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections"][number];onSaved:(plan:TripPlan)=>void}){
   const [panel,setPanel]=useState<"itinerary"|"stay"|"transport"|"budget"|"tips"|"checklists">("itinerary");
   const [error,setError]=useState(false);
@@ -391,8 +395,12 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
   const [search,setSearch]=useState("");
   const [placeSearch,setPlaceSearch]=useState("");
   const places=useGooglePlaceResults(placeSearch);
-  const [choices,setChoices]=useState<{collectionId:string;recommendationId:string;title:string;listTitle:string;handle:string;category:string}[]>();
-  async function addRecommendation(choice:{collectionId:string;recommendationId:string}){
+  const [source,setSource]=useState<TripSearchSource>("recommendations");
+  const [choices,setChoices]=useState<TripChoice[]>();
+  async function addRecommendation(choice:TripChoice){
+    const selection="recommendationId" in choice
+      ?{collectionId:choice.collectionId,recommendationId:choice.recommendationId}
+      :{targetId:choice.targetId,fromSaved:source==="saved"};
     if(saving)return;
     setSaving(true);
     setError(false);
@@ -400,7 +408,7 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
     try{
       const receipt=await request(path+"/days/"+day.id+"/recommendations",{
         expectedRevision:trip.tripRevision,expectedPlanRevision:trip.collectionRevision,
-        collectionId:choice.collectionId,recommendationId:choice.recommendationId,
+        ...selection,
       });
       const query=day.displayOrder>0?"?"+new URLSearchParams({afterOrder:String(day.displayOrder-1),
         tripRevision:String(trip.tripRevision),collectionRevision:String(receipt.collectionRevision)}):"";
@@ -497,19 +505,31 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
           setError(false);
           setChoices(undefined);
           try{
-            const result=await request("trips/"+trip.tripId+"/recommendations?"+new URLSearchParams({query:search.trim()}));
+            const result=await request("trips/"+trip.tripId+"/recommendations?"+new URLSearchParams({query:search.trim(),source}));
             setChoices(result.items);
           }catch{setError(true);}
           finally{setSaving(false);}
         }}>
-          <label>Find a public recommendation <input type="search" value={search} minLength={2} maxLength={120} required
+          <label>Search in <select value={source} disabled={saving} onChange={event=>{
+            setSource(event.target.value as TripSearchSource);setChoices(undefined);
+          }}>
+            <option value="recommendations">Public recommendations</option>
+            <option value="experiences">Hosted experiences</option>
+            <option value="saved">My Saved</option>
+            <option value="lists">Public lists</option>
+          </select></label>
+          <label>{source==="recommendations"?"Find a public recommendation":"Find items to add"} <input type="search" value={search} minLength={2} maxLength={120} required
             onChange={event=>{setSearch(event.target.value);setChoices(undefined);}}/></label>
-          <button type="submit" disabled={saving}>Search recommendations</button>
+          <button type="submit" disabled={saving}>{source==="recommendations"?"Search recommendations":"Search"}</button>
         </form>
-        {choices?.length===0&&<p role="status">No matching recommendations.</p>}
-        {!!choices?.length&&<ul className="grid gap-2">{choices.map(choice=><li key={choice.collectionId+":"+choice.recommendationId}
+        {choices?.length===0&&<p role="status">No matching items.</p>}
+        {!!choices?.length&&<ul className="grid gap-2">{choices.map(choice=><li key={"recommendationId" in choice?choice.collectionId+":"+choice.recommendationId:choice.targetId}
           className="flex flex-wrap items-center gap-2">
-          <span>{choice.title} <span className="text-dashboard-muted">· {choice.listTitle} by @{choice.handle}</span></span>
+          <span>{choice.title}{" "}
+            <span className="text-dashboard-muted">{"recommendationId" in choice
+              ? "· "+choice.listTitle+" by @"+choice.handle
+              :choice.detail&&"· "+choice.detail}</span>
+          </span>
           <button type="button" disabled={saving} onClick={()=>void addRecommendation(choice)}>Add to day</button>
         </li>)}</ul>}
       </>}

@@ -75,6 +75,15 @@ test("[T08] create and time a private Trip departure",async({session})=>{
   const mapped=(await (await owner.request.get(base+"/trips/"+tripId+"/plan")).json()).sections[0].blocks.items
     .find((item:{kind:string})=>item.kind==="place");
   expect(mapped.place.geometry.location).toEqual({lat:0,lng:115});
+  await page.getByLabel("Search in").selectOption("saved");
+  await page.getByRole("searchbox",{name:"Find items to add"}).fill("Trip reading");
+  await page.getByRole("button",{name:"Search",exact:true}).click();
+  await expect(page.getByText("Private Trip reading",{exact:false})).toBeVisible();
+  await page.getByRole("button",{name:"Add to day"}).click();
+  await expect(page.getByText("Private Trip reading",{exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByText("Edit itinerary details",{exact:true}).click();
+  await expect(page.getByText("Private Trip reading",{exact:true})).toBeVisible();
 
   const guide=await command(owner.request,"post","/guides",{
     title:"Sixty days in Bali",description:null,

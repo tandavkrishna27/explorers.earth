@@ -77,14 +77,30 @@ export async function configureTripParticipation(pool:Pool,actor:CommandActor,ta
   }
 }
 
+type TripLinkInput={expectedRevision:number;expectedPlanRevision:number;targetId:string;fromSaved:boolean};
+
+export async function searchTripLinks(pool:Pool,actor:CommandActor,term:string,source:"experiences"|"saved"|"lists"){
+  if(source==="lists")return (await pool.query("SELECT * FROM public.phase1_search_trip_lists($1)",[term])).rows;
+  const candidates=source==="saved"
+    ?"SELECT target_id FROM public.saved WHERE user_id=$2 AND direct_target AND target_id IS NOT NULL"
+    :"SELECT target_id FROM public.participation_targets WHERE status='active' AND (run_id IS NOT NULL OR session_id IS NOT NULL)";
+  const {rows}=await pool.query(
+    'SELECT choice.*, candidate.target_id AS "targetId" FROM ('+candidates+') candidate '+
+    "CROSS JOIN LATERAL public.phase1_trip_link_choice(candidate.target_id,$2,$3,$4) choice "+
+    "WHERE strpos(lower(choice.title),lower($1))>0 ORDER BY lower(choice.title)=lower($1) DESC,choice.title,candidate.target_id LIMIT 20",
+    [term,actor.userId,actor.sessionId,source==="saved"]);
+  return rows;
+}
+
 export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,dayId:string,input:{
   expectedRevision:number;expectedPlanRevision:number;title:string;description:string|null;
-}|TripBlocksInput|{expectedRevision:number;expectedPlanRevision:number;collectionId:string;recommendationId:string}|{expectedRevision:number;expectedPlanRevision:number;change:"add"|"up"|"remove"},requestId:string){
+}|TripBlocksInput|TripLinkInput|{expectedRevision:number;expectedPlanRevision:number;collectionId:string;recommendationId:string}|{expectedRevision:number;expectedPlanRevision:number;change:"add"|"up"|"remove"},requestId:string){
   const editsBlocks="blocks" in input;
   const changesDays="change" in input;
   const addsRecommendation="recommendationId" in input;
+  const addsLink="fromSaved" in input;
   return runCommand({
-    pool,actor,requestId,scopeId:tripId,operation:addsRecommendation?"trip.add.recommendation":changesDays?"trip.days.change":editsBlocks?"trip.edit.blocks":"trip.edit.day",payload:{...input,dayId},
+    pool,actor,requestId,scopeId:tripId,operation:addsRecommendation?"trip.add.recommendation":addsLink?"trip.add.link":changesDays?"trip.days.change":editsBlocks?"trip.edit.blocks":"trip.edit.day",payload:{...input,dayId},
     expectedVersions:{trip:input.expectedRevision,collection:input.expectedPlanRevision},
     async authorize(client){await readTrip(client,actor,tripId);},
     async readResult({client},receipt){
@@ -99,6 +115,9 @@ export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,day
     const {rows:[row]}=addsRecommendation
       ?await client.query("SELECT public.phase1_add_trip_recommendation($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",
         [...args,input.collectionId,input.recommendationId])
+      :addsLink
+      ?await client.query("SELECT public.phase1_add_trip_link($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",
+        [...args,input.targetId,input.fromSaved])
       :changesDays
       ?await client.query("SELECT public.phase1_change_trip_days($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[...args,input.change,guideEmptySectionBlocks])
       :editsBlocks

@@ -1,6 +1,6 @@
 import {searchTripRecommendations} from "../repositories/phase1ExploreRepository";
 import {readTrip} from "../application/phase1/tripCopy";
-import {configureTripParticipation,editTripDay,tripSummary,updateTrip} from "../application/phase1/trips";
+import {configureTripParticipation,editTripDay,searchTripLinks,tripSummary,updateTrip} from "../application/phase1/trips";
 import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
@@ -64,11 +64,12 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     try{
       if(!enabled)throw new CommandError("NOT_FOUND");
       const id=params.safeParse(req.params);
-      const query=z.strictObject({query:z.string().trim().min(2).max(120)}).safeParse(req.query);
+      const query=z.strictObject({query:z.string().trim().min(2).max(120),source:z.enum(["recommendations","experiences","saved","lists"]).default("recommendations")}).safeParse(req.query);
       if(!id.success||!query.success)throw new CommandError("INVALID_INPUT");
-      const viewer=await requireViewer(req,auth,pool,{query:query.data.query});
+      const viewer=await requireViewer(req,auth,pool,{query:String(req.query.query),source:query.data.source});
       await readTrip(pool,viewer,id.data.id);
-      res.json({items:await searchTripRecommendations(pool,query.data.query)});
+      const {source,query:term}=query.data;
+      res.json({items:source==="recommendations"?await searchTripRecommendations(pool,term):await searchTripLinks(pool,viewer,term,source)});
     }catch(error){
       if(error instanceof CommandError)return void res.status(error.status).json({error:{code:error.code}});
       sendActorError(req,res,error);
@@ -76,9 +77,18 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
   });
   app.post("/api/explorers/v1/trips/:id/days/:dayId/recommendations",limit,phase1Command({
     pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:z.strictObject({
-      expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),collectionId:z.uuid(),recommendationId:z.uuid(),
+      expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),
+      collectionId:z.uuid().optional(),recommendationId:z.uuid().optional(),
+      targetId:z.uuid().optional(),fromSaved:z.boolean().optional(),
     }),
-    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+    execute:({actor,params,body,requestId})=>{
+      const {collectionId,recommendationId,targetId,fromSaved,...versions}=body;
+      if(collectionId&&recommendationId&&!targetId&&fromSaved===undefined)
+        return editTripDay(pool,actor,params.id,params.dayId,{...versions,collectionId,recommendationId},requestId);
+      if(targetId&&fromSaved!==undefined&&!collectionId&&!recommendationId)
+        return editTripDay(pool,actor,params.id,params.dayId,{...versions,targetId,fromSaved},requestId);
+      throw new CommandError("INVALID_INPUT");
+    }
   }));
   app.post("/api/explorers/v1/trips/:id/days/:dayId/order",limit,phase1Command({
     pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:z.strictObject({

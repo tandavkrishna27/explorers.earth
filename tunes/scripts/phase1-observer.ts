@@ -182,6 +182,15 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     }
     const owner=await onboard(db,composed,config,api,origin,'Phase One');
     const other=await onboard(db,composed,config,api,origin,'Phase Two');
+    if(entry.id==="T08"){
+      const {rows:[list]}=await db.query(
+        "INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order) "+
+        "VALUES($1,'books','Private Trip reading','private-trip-reading','private','draft',0) RETURNING id",
+        [owner.accountId]);
+      await db.query(
+        "INSERT INTO saved(user_id,target_id,direct_target) SELECT $1,id,true FROM content_targets WHERE collection_id=$2",
+        [owner.userId,list.id]);
+    }
     if (claims) {
       const visitor=await freshGoogleLogin(db,composed,true);
       const school={accountId:randomUUID(),publicationId:randomUUID(),revision:1,handle:'s'+randomBytes(6).toString('hex')};
