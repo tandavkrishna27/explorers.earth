@@ -34,7 +34,7 @@ Report run ID, draft IDs and revisions, counts of new and updated profiles, dupl
 
 ## Test operator notes
 
-Use one shared `createSeedAccess` instance per test service. Bind the SHA-256 digest of a high-entropy client bearer token to a client ID, expiry in epoch milliseconds, revocation flag and least-privilege scopes (`seed:read`, `seed:write`, `seed:submit`). Supply a redacted audit sink. Quotas are per client per process. A restart resets them.
+Use one shared `createSeedAccess` instance per test service. Bind the SHA-256 digest of a high-entropy client bearer token to a client ID, expiry in epoch milliseconds, revocation flag and least-privilege scopes (`seed:read`, `seed:write`, `seed:submit`). Supply a redacted audit sink. The database adapter counts tool discovery, calls and scope denials across instances. Each client has 60 attempts per rolling minute. The PostgreSQL reservation serializes the last available slot and requires READ COMMITTED. In-memory quotas are only for single-process tests.
 
 The isolated rehearsal launches a separate Node process over MCP stdio. The child connects over HTTPS to a short-lived listener on 127.0.0.1. Only the parent has access to the disposable database. A fresh certificate and client token are generated for each run. The child accepts only the dedicated loopback endpoint and trusts the test certificate for its own process. It does not follow redirects.
 
@@ -48,4 +48,4 @@ npm --prefix tunes run test:admin-db -- server/test/uat/seeding.integration.test
 
 The first command checks restricted tool discovery, rejection of invalid credentials, revocation and denial of publication. The browser test discovers all 17 tools using a synthetic grant, stages content through the child process, signs in through the simulated founder provider, approves a test edition and pauses access. The test closes the process and listener on exit.
 
-This exercise does not register a connector in an external product. Keep the public endpoint disabled until a limited database command role, shared quotas, deployment isolation and compatibility with the intended client have been verified. Never use real creator data, a database URL or a founder cookie as an agent credential.
+This exercise does not register a connector in an external product. Keep the public endpoint disabled until a limited database command role, deployment isolation and compatibility with the intended client have been verified. Never use real creator data, a database URL or a founder cookie as an agent credential.

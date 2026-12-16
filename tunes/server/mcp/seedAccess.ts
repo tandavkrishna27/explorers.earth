@@ -11,11 +11,13 @@ type Options = {
   lookup: (sha256Hex:string) => Promise<Grant|null>;
   audit: (event:SeedAudit) => Promise<void>;
   limitPerMinute:number;
+  reserve?: (request:{digest:string;clientId:string;tool:string;scope?:string;limit:number}) =>
+    Promise<readonly string[] | "denied" | "limited">;
 };
 
-export function createSeedAccess({lookup,audit,limitPerMinute}:Options) {
+export function createSeedAccess({lookup,audit,limitPerMinute,reserve}:Options) {
   if (!Number.isSafeInteger(limitPerMinute) || limitPerMinute < 1) throw Error("invalid limit");
-  // One shared instance per test service, including all stateless requests.
+  // In-memory fallback for single-instance transport tests only.
   const windows = new Map<string,{until:number; count:number}>();
 
   async function authenticate(digest:string,tool:string,boundId?:string) {
@@ -34,6 +36,12 @@ export function createSeedAccess({lookup,audit,limitPerMinute}:Options) {
     return {
       clientId,
       async authorize(tool:string,scope?:string) {
+        if (reserve) {
+          // Commit the audit event before throwing on denial.
+          const decision = await reserve({digest,clientId,tool,scope,limit:limitPerMinute});
+          if (typeof decision === "string") throw Error(decision);
+          return decision;
+        }
         const {scopes} = await authenticate(digest,tool,clientId);
         const now = Date.now();
         let window = windows.get(clientId);

@@ -18,6 +18,29 @@ export function fixtureAccess(pool:Pool){
         WHERE c.credential_digest=$1 AND NOT s.paused AND c.write_enabled AND c.expires_at>now()`,[key]);
       return r?{clientId:r.id,scopes:r.scopes,expiresAt:r.expires_at.getTime(),revoked:!!r.revoked_at}:null;
     }),
+    reserve:({digest,clientId,tool,scope,limit})=>rehearsal(pool,async db=>{
+      // The query after the client lock needs a fresh snapshot of prior reservations.
+      const {rows:[settings]}=await db.query(`SELECT paused,current_setting('transaction_isolation') AS isolation
+        FROM ops.seed_settings FOR SHARE`);
+      if(settings?.isolation!=="read committed")throw Error("denied");
+      await db.query("SELECT FROM ops.seed_clients WHERE id=$1 FOR UPDATE",[clientId]);
+      const {rows:[grant]}=await db.query<{scopes:string[];used:number}>(`SELECT scopes,
+        (SELECT count(*)::int FROM ops.seed_audit WHERE principal=$1
+          AND occurred_at > statement_timestamp()-interval '60 seconds'
+          AND (outcome='attempt' OR (outcome='denied' AND reason='scope'))) AS used
+        FROM ops.seed_clients WHERE id=$1 AND credential_digest=$2 AND environment='test'
+          AND write_enabled AND revoked_at IS NULL AND expires_at>statement_timestamp()`,[clientId,digest]);
+      let outcome:"denied"|"limited"|"attempt"="denied";
+      let reason:string|null=null;
+      if(settings.paused===false && grant){
+        if(grant.used>=limit)outcome="limited";
+        else if(scope && !grant.scopes.includes(scope))reason="scope";
+        else outcome="attempt";
+      }
+      await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,reason) VALUES($1,$2,$3,$4)",
+        [clientId,tool,outcome,reason]);
+      return outcome==="attempt" ? grant.scopes : outcome;
+    }),
     audit:event=>rehearsal(pool,async db=>{
       await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome) VALUES($1,$2,$3)",[event.clientId,event.tool,event.outcome]);
     }),
