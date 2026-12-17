@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type SetStateAction } from 'react';
-import { adminFetch } from './api';
+import { AdminError, adminFetch } from './api';
+import { watchSupportChanges } from '../lib/watchSupportChanges';
 import type { LookupGroups, LookupInput } from '../../../tunes/shared/admin/records';
 
 export const categories = {
@@ -31,7 +32,7 @@ export type Resource<T> = {
   data?: T; error?: unknown; updated?: string; retry: () => void;
 };
 
-export function useRead<T>(path: string | null, payload?: unknown, delay = 0): Resource<T> {
+export function useRead<T>(path: string | null, payload?: unknown, delay = 0, watch = false): Resource<T> {
   const [revision, setRevision] = useState(0);
   const body = JSON.stringify(payload);
   const key = JSON.stringify([path, body, revision]);
@@ -47,8 +48,19 @@ export function useRead<T>(path: string | null, payload?: unknown, delay = 0): R
     };
     const timer = delay ? setTimeout(load, delay) : undefined;
     if (!delay) load();
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [path, body, key, delay]);
+    const stopWatching = watch ? watchSupportChanges(async pollSignal => {
+      try {
+        const data = await adminFetch<T>(path,{method:body===undefined?'GET':'POST',body,signal:pollSignal});
+        if(!pollSignal.aborted)setState({key,data,updated:new Date().toISOString()});
+      }catch(error){
+        if(pollSignal.aborted)return false;
+        if(error instanceof AdminError&&[401,403,404].includes(error.status))setState({key,error});
+        throw error;
+      }
+      return false;
+    },{current:null},error=>error instanceof AdminError?error.retryAfter??0:0) : undefined;
+    return () => { clearTimeout(timer); controller.abort(); stopWatching?.(); };
+  }, [path, body, key, delay, watch]);
   const retry = useCallback(() => setRevision(r => r + 1), []);
   return { ...(state?.key === key ? state : {}), retry };
 }

@@ -9,7 +9,7 @@ const contextBody=z.strictObject({source:z.enum(["contact","dashboard"])});
 const ackBody=z.strictObject({acknowledgement:z.string().max(96)});
 const cursor=z.strictObject({cursor:z.string().regex(/^[1-9]\d{0,7}$/).optional()});
 const conversationCursor=z.strictObject({cursor:z.string().max(83).optional()});
-type Operation="context"|"notices"|"chat"|"chatSend"|"conversation"|"list"|"read"|"submit"|"reply"|"ack";
+type Operation="context"|"notices"|"chat"|"chatSync"|"chatSend"|"conversation"|"list"|"read"|"submit"|"reply"|"ack";
 type Lookup=(request:Request)=>Promise<Extract<SupportCaller,{userId:string}>|null>;
 
 function failure(response:Response,status:number){
@@ -47,14 +47,14 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
   const handle=(op:Operation):RequestHandler=>async(req,res)=>{
     res.set({"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"});
     try{
-      const get=op==="read"||op==="list"||op==="notices"||op==="conversation"||op==="chat";
+      const get=op==="read"||op==="list"||op==="notices"||op==="conversation"||op==="chat"||op==="chatSync";
       if(req.method!==(get?"GET":"POST"))return failure(res,405);
       if((!get&&req.get("origin")!==options.origin)||(req.get("origin")&&req.get("origin")!==options.origin)||
         (req.get("sec-fetch-site")&&req.get("sec-fetch-site")!=="same-origin"))return failure(res,403);
       if(req.headers.authorization||req.headers["x-user-id"]||req.headers["x-account-id"])return failure(res,401);
       if(!get&&(!req.is("application/json")||!req.body||Object.keys(req.query).length))return failure(res,422);
       if(!get&&Buffer.byteLength(JSON.stringify(req.body))>16_384)return failure(res,413);
-      const query=(op==="conversation" ? conversationCursor : cursor).safeParse(req.query);
+      const query=(op==="conversation"||op==="chatSync" ? conversationCursor : cursor).safeParse(req.query);
       if(!query.success||(["notices","chat"].includes(op)&&Object.keys(req.query).length))return failure(res,422);
       const writing=["submit","reply","ack","chatSend"].includes(op);
       const wait=allow("network",req.ip??req.socket.remoteAddress??"unknown",writing);
@@ -87,6 +87,8 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
         res.json(await service.listNotices(caller,intent));
       }else if(op==="chat"){
         res.json(await service.readChat(caller,intent));
+      }else if(op==="chatSync"){
+        res.json(await service.syncChat(caller,intent,query.data.cursor));
       }else if(op==="chatSend"){
         res.json(await service.sendChat(caller,intent,req.body));
       }else if(op==="conversation"){
@@ -117,6 +119,8 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
     app.get("/api/explorers/v1/support/chat",handle("chat"));
     app.post("/api/explorers/v1/support/chat",handle("chatSend"));
     app.all("/api/explorers/v1/support/chat",wrong);
+    app.get("/api/explorers/v1/support/chat/sync",handle("chatSync"));
+    app.all("/api/explorers/v1/support/chat/sync",wrong);
   }
   if(service.conversationPreviewEnabled){
     app.get("/api/explorers/v1/support/conversation",handle("conversation"));

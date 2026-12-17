@@ -11,6 +11,11 @@ const state=z.enum(["open","closed"]);
 export const requesterChatPage=z.strictObject({
   state,messages:z.array(sealedMessage.refine(message=>message.kind!=="note")).max(25),more:z.boolean(),
 });
+const deliveryPosition=z.string().regex(/^(0|[1-9][0-9]{0,18})$/)
+  .refine(value=>value.length<19||value<="9223372036854775807");
+export const requesterChatDelivery=requesterChatPage.extend({
+  position:deliveryPosition,snapshot:z.boolean(),pending:z.boolean(),
+});
 export const founderChatPage=z.strictObject({
   state,messages:z.array(sealedMessage).max(25),more:z.boolean(),
   id:z.uuid().nullable(),version:z.number().int().positive(),anchor:z.uuid().nullable(),

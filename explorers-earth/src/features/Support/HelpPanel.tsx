@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type {
-  ChatReceipt, RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportChat, TicketSummary, SupportContext, TicketInput, TicketReceipt, TicketThread, TicketTopic,
+  ChatReceipt, RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportChat, SupportChatSync, TicketSummary, SupportContext, TicketInput, TicketReceipt, TicketThread, TicketTopic,
 } from "../../../../tunes/shared/admin/support";
 import { mergeSupportTimeline } from "../../lib/supportTimeline";
 import useAuthStore from "../../store/store";
+import { mergeChatChanges } from "./sync";
+import { watchSupportChanges } from "../../lib/watchSupportChanges";
 
 export type Props = { source:"contact"|"dashboard"; email:string; related?:string };
 const fields:Record<TicketTopic,string> = {
@@ -71,10 +73,24 @@ function Requester({source,email,related}:Props) {
   const [copied,setCopied]=useState(false);
   const [reply,setReply]=useState({body:"",appeal:false,requestKey:crypto.randomUUID()});
   const controller=useRef<AbortController|null>(null);
+  const background=useRef<AbortController|null>(null);
+  const chatCursor=useRef<string>(undefined);
+  const historyPaged=useRef(false);
+  const [syncDelayed,setSyncDelayed]=useState(false);
   const generation=useAuthStore(state=>state.generation);
+
+  function clearRequester(){
+    setContext(undefined);setNotices(undefined);setPage(undefined);setThread(undefined);setReceipt(undefined);
+    setReply({body:"",appeal:false,requestKey:crypto.randomUUID()});
+    setDraft(newDraft());
+    chatCursor.current=undefined;historyPaged.current=false;
+    setChat(undefined);showChat(false);setTarget(undefined);saveChatDrafts({});setChatAttempt(undefined);setAppeal(false);
+    setError("Your session changed. Retry to start a new form.");
+  }
 
   async function run(work:(signal:AbortSignal)=>Promise<void>) {
     controller.current?.abort();
+    background.current?.abort();
     const task=new AbortController();
     controller.current=task;
     setBusy(true);setError("");
@@ -83,11 +99,7 @@ function Requester({source,email,related}:Props) {
       if(task.signal.aborted)return;
       const problem=reason instanceof Failure?reason:undefined;
       if(problem?.status===401||problem?.status===403){
-        setContext(undefined);setPage(undefined);setThread(undefined);setReceipt(undefined);
-        setReply({body:"",appeal:false,requestKey:crypto.randomUUID()});
-        setDraft(newDraft());
-        setChat(undefined);showChat(false);setTarget(undefined);saveChatDrafts({});setChatAttempt(undefined);setAppeal(false);
-        setError("Your session changed. Retry to start a new form.");
+        clearRequester();
       }else if(problem?.status===429)setError("Please retry in "+problem.wait+" seconds.");
       else if(problem?.status===409)setError("This request changed. Check My tickets or contact us by email before trying again.");
       else if(problem?.status===422)setError("Check the entered fields and Explorers link, then retry.");
@@ -108,7 +120,9 @@ function Requester({source,email,related}:Props) {
   useEffect(()=>{
     start();
     const unsubscribe=useAuthStore.subscribe(state=>{
-      if(state.generation!==generation||state.logoutError)controller.current?.abort();
+      if(state.generation!==generation||state.logoutError){
+        controller.current?.abort();background.current?.abort();
+      }
     });
     return ()=>{unsubscribe();controller.current?.abort();};
   },[generation,source]);
@@ -131,33 +145,71 @@ function Requester({source,email,related}:Props) {
   },[thread,context]);
 
   async function loadChat(signal:AbortSignal) {
-    if(!context?.chat)return;
-    const [current,history]=await Promise.all([
-      request<SupportChat>("/chat",signal,context),
-      request<RequesterConversationPreview>("/conversation",signal,context).catch(reason=>{
+    if(!context?.chat)return false;
+    const cursor=chatCursor.current;
+    const next=await request<SupportChatSync>(cursor?"/chat/sync?cursor="+encodeURIComponent(cursor):"/chat/sync",signal,context)
+      .catch(reason=>{
+        if(reason instanceof Failure&&reason.status===404)throw new Failure(401,0);
+        throw reason;
+      });
+    const activeContext=next.context??context;
+    const history=next.pending?undefined:await request<RequesterConversationPreview>("/conversation",signal,activeContext)
+      .catch(reason=>{
         if(reason instanceof Failure&&reason.status===409)return null;
         throw reason;
-      }),
-    ]);
-    setChat({current,history});
+      });
+    signal.throwIfAborted();
+    chatCursor.current=next.cursor;
+    const paged=historyPaged.current;
+    setChat(previous=>{
+      const current=mergeChatChanges(previous?.current,next);
+      if(history===undefined)return {current,history:previous?.history??null};
+      if(!history||!paged||!previous?.history)return {current,history};
+      const retained=new Set(history.tickets.map(ticket=>ticket.reference));
+      const latest=new Set(history.items.map(item=>item.id));
+      const earlier=previous.history.items.filter(item=>retained.has(item.ticketReference)&&!latest.has(item.id));
+      const items=[...earlier,...history.items];
+      return {current,history:{...history,items,next:previous.history.next}};
+    });
+    if(next.context)setContext(next.context);
+    setSyncDelayed(false);
+    return next.pending;
   }
+
+  useEffect(()=>{
+    if(!chatVisible||!context?.chat||busy)return;
+    return watchSupportChanges(async signal=>{
+      try {
+        return await loadChat(signal);
+      } catch(reason) {
+        if(signal.aborted)return false;
+        if(reason instanceof Failure&&[401,403,404].includes(reason.status)){
+          clearRequester();
+          return false;
+        }
+        setSyncDelayed(true);
+        throw reason;
+      }
+    },background,reason=>reason instanceof Failure&&reason.status===429?reason.wait:0);
+  },[chatVisible,context,busy]);
 
   function openChat(){
     if(busy)return;
     showChat(true);setThread(undefined);setPage(undefined);setReceipt(undefined);
-    void run(loadChat);
+    void run(async signal=>{await loadChat(signal);});
   }
 
   function olderChat(){
     if(!context||busy||!chat?.history?.next)return;
-    const {current,history}=chat;
+    const {history}=chat;
     void run(async signal=>{
       const older=await request<RequesterConversationPreview>(
         "/conversation?cursor="+encodeURIComponent(history.next!),signal,context);
       const retained=new Set(older.tickets.map(ticket=>ticket.reference));
       const messages=new Map([...older.items,...history.items.filter(item=>retained.has(item.ticketReference))]
         .map(item=>[item.id,item]));
-      setChat({current,history:{...older,items:[...messages.values()]}});
+      historyPaged.current=true;
+      setChat(previous=>previous&&({...previous,history:{...older,items:[...messages.values()]}}));
     });
   }
 
@@ -283,13 +335,14 @@ function Requester({source,email,related}:Props) {
     {context&&chatVisible?<section aria-label="Support chat" className="space-y-3">
       <div className="flex items-center justify-between">
         <h3 className="font-semibold">Support chat</h3>
-        <button type="button" className={secondary} disabled={busy} onClick={()=>void run(loadChat)}>Refresh chat</button>
+        <button type="button" className={secondary} disabled={busy} onClick={()=>void run(async signal=>{await loadChat(signal);})}>Refresh chat</button>
       </div>
+      {syncDelayed&&<p role="status" className="text-sm">Chat updates paused. Retrying when connected.</p>}
       {chat&&<>
         <p className="text-sm">{chat.current.state==="closed"?"Chat closed. Sending a message reopens it.":"Chat open"}</p>
         {chat.history===null&&<p>Some tickets are unavailable here. Use My tickets to open them.</p>}
         {chat.history?.coverage==="partial"&&<p>Some ticket history is unavailable in chat. Open a ticket to review it.</p>}
-        {chat.current.more&&<p>Showing the latest 25 general messages.</p>}
+        {chat.current.more&&<p>Showing recent general messages.</p>}
         {chat.history?.next&&<button type="button" className={secondary} disabled={busy} onClick={olderChat}>Earlier ticket messages</button>}
         {!timeline.length&&!inlineTickets.length&&<p>No messages yet.</p>}
         <ol className="space-y-3">{timeline.map(entry=>{

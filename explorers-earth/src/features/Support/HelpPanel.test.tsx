@@ -151,7 +151,7 @@ it("preserves the server ticket order when paging alongside general messages",as
   const message=(id:string,body:string,sequence:number)=>({id,body,sequence,at,ticketReference:reference,sender:"founder"});
   vi.stubGlobal("fetch",async(path:string)=>{
     if(path===root+"/context")return Response.json({...context,signedIn:true,chat:true});
-    if(path===root+"/chat")return Response.json({state:"open",more:false,
+    if(path===root+"/chat/sync")return Response.json({state:"open",more:false,snapshot:true,pending:false,cursor:"test-cursor",
       messages:[{id:"general",body:"General chat message",kind:"reply",at,edited:false,version:1}]});
     if(path===root+"/conversation")return Response.json({tickets:[ticket],
       items:[message("z","First ticket message",2),message("a","Second ticket message",3)],
@@ -174,7 +174,8 @@ it("retries the same general message and clears an explicit ticket target after 
   vi.stubGlobal("fetch",async(path:string,init:RequestInit)=>{
     if(path===root+"/context")return Response.json({...context,signedIn:true,chat:true});
     if(path===root+"/conversation")return Response.json({items:[],tickets:[summary],next:null,unread:false,more:false,coverage:"complete"});
-    if(!init.body&&path===root+"/chat")return Response.json({state:"open",messages:[],more:false});
+    if(!init.body&&path.startsWith(root+"/chat/sync"))return Response.json({state:"open",messages:[],more:false,
+      cursor:"test-cursor",snapshot:!path.includes("?"),pending:false});
     writes.push({path,body:JSON.parse(String(init.body))});
     if(writes.length===1)throw Error("lost acknowledgement");
     return Response.json({ok:true,id:reference,version:1});
@@ -197,4 +198,36 @@ it("retries the same general message and clears an explicit ticket target after 
   fireEvent.change(screen.getByLabelText("Message to support"),{target:{value:"Another general message"}});
   fireEvent.click(screen.getByRole("button",{name:"Send",exact:true}));
   await waitFor(()=>expect(writes[3]?.path).toBe(root+"/chat"));
+});
+
+it("catches up on reconnect and replaces a visible correction without discarding the draft",async()=>{
+  const at="2026-12-17T11:00:00.000Z";
+  let afterReconnect=false;
+  let syncs=0;
+  vi.stubGlobal("fetch",async(path:string)=>{
+    if(path===root+"/context")return Response.json({...context,signedIn:true,chat:true});
+    if(path===root+"/conversation")return Response.json({items:[],tickets:[],next:null,unread:false,more:false,coverage:"complete"});
+    if(path===root+"/chat/sync"&&!afterReconnect){
+      syncs++;
+      return Response.json({cursor:"first-boundary",state:"open",more:false,snapshot:true,pending:false,
+        messages:[{id:"general",body:"Original chat reply",kind:"reply",at,edited:false,version:1}]});
+    }
+    if(path===root+"/chat/sync?cursor=first-boundary"&&afterReconnect){
+      syncs++;
+      return Response.json({cursor:"next-boundary",state:"closed",more:false,snapshot:false,pending:false,
+        messages:[{id:"general",body:"Corrected chat reply",kind:"reply",at,edited:true,version:2}]});
+    }
+    throw Error("Unexpected endpoint");
+  });
+  render(<HelpPanel source="dashboard" email="help@example.invalid"/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Support chat"}));
+  expect(await screen.findByText("Original chat reply")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Message to support"),{target:{value:"Draft in this tab"}});
+  afterReconnect=true;
+  fireEvent(window,new Event("online"));
+  expect(await screen.findByText("Corrected chat reply")).toBeVisible();
+  expect(screen.queryByText("Original chat reply")).toBeNull();
+  expect(screen.getByText(/Chat closed/)).toBeVisible();
+  expect(screen.getByLabelText("Message to support")).toHaveValue("Draft in this tab");
+  expect(syncs).toBe(2);
 });

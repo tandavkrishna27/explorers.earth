@@ -34,8 +34,8 @@ export async function supportScenario({db,fixture}:Fixture) {
   async function signedIn(userId:string) {
     const caller = {userId,sessionToken:randomUUID()};
     await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$1,'google',$1,now()) ON CONFLICT (id) DO NOTHING",[userId]);
-    await db.query("INSERT INTO auth_session(id,token,user_id,expires_at,updated_at) VALUES ($1,$2,$1,now()+interval '1 hour',now())",
-      [userId,caller.sessionToken]);
+    await db.query("INSERT INTO auth_session(id,token,user_id,expires_at,updated_at) VALUES ($1,$2,$3,now()+interval '1 hour',now())",
+      [randomUUID(),caller.sessionToken,userId]);
     const {intent} = await support.context(caller,"dashboard");
     return {caller,intent};
   }
@@ -68,6 +68,13 @@ export async function supportScenario({db,fixture}:Fixture) {
       otherPreview:()=>support.previewConversation(unrelated.caller,unrelated.intent),
       requesterChat:()=>support.readChat(creator.caller,creator.intent),
       otherChat:()=>support.readChat(unrelated.caller,unrelated.intent),
+      catchUp:(cursor?:string)=>support.syncChat(creator.caller,creator.intent,cursor),
+      otherCatchUp:(cursor:string)=>support.syncChat(unrelated.caller,unrelated.intent,cursor),
+      secondSession:async()=>{
+        const {caller,intent}=await signedIn(fixture.creator);
+        return (cursor:string)=>support.syncChat(caller,intent,cursor);
+      },
+      revokeRequester:()=>db.query("DELETE FROM auth_session WHERE token=$1",[creator.caller.sessionToken]),
       sendChat:(body:string,key:string)=>support.sendChat(creator.caller,creator.intent,{body,key}),
       other:()=>support.readThread(unrelated.caller,unrelated.intent,reference),
     };

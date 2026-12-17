@@ -74,7 +74,7 @@ function Queue({status, accountId, userId}:QueueQuery & {status:QueueStatus}) {
 }
 
 function ChatDirectory({state}:{state:ChatState}) {
-  const result=useRead<FounderChatList>('/inbox/conversations/list',{state});
+  const result=useRead<FounderChatList>('/inbox/conversations/list',{state},0,true);
   return <section className="panel stack s-inbox">
     <div className="between"><h1>Support chats</h1><Refresh retry={result.retry}/></div>
     <nav className="tabs" aria-label="Chat status">
@@ -95,7 +95,7 @@ function ChatDirectory({state}:{state:ChatState}) {
 
 function StandaloneChat({id,state}:{id:string;state:ChatState}) {
   const path='/inbox/conversations/'+id;
-  const result=useRead<FounderChat>(path);
+  const result=useRead<FounderChat>(path,undefined,0,true);
   const [edit,setEdit]=useState<ChatMessage>();
   const chat=result.data;
   return <section className="panel stack s-inbox">

@@ -2,9 +2,9 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { z } from "zod";
 import { RESERVED_HANDLES } from "../../shared/explorersReservedHandles";
 import type {
-  ChatReceipt, SupportChat, RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
+  ChatReceipt, SupportChat, SupportChatSync, RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
 } from "../../shared/admin/support";
-import { requesterChatPage, revealChatMessages } from "./supportChat";
+import { requesterChatDelivery, requesterChatPage, revealChatMessages } from "./supportChat";
 import { openSupport, sealSupport, type SupportKeys } from "./supportCrypto";
 
 type Source = "contact" | "dashboard";
@@ -75,6 +75,7 @@ const conversationBoundary = z.strictObject({
 });
 const cursorToken = /^v1\.[0-9A-Za-z_-]{80}$/;
 const cursorLifetimeMs = 15 * 60_000;
+const deliveryLifetimeMs = 24 * 60 * 60_000;
 const conversationPreview = z.strictObject({
   items:z.array(z.strictObject({
     id:z.uuid(),ticketReference:z.uuid(),sender:z.enum(["requester","founder","system"]),
@@ -99,7 +100,30 @@ export function createSupport(options:SupportOptions) {
   const identity=(caller:SupportCaller)=>"userId" in caller ? ["user",caller.userId] : ["guest",caller.guest];
   const binding=(caller:SupportCaller)=>mac("session",identity(caller),"userId" in caller ? caller.sessionToken : "");
   const cursorKey=Buffer.from(mac("conversation-before-key/v1"),"hex");
+  const deliveryKey=Buffer.from(mac("requester-chat-after-key/v1"),"hex");
   const cursorAad=(caller:SupportCaller)=>Buffer.from(JSON.stringify(["support/conversation/before/v1",binding(caller)]));
+  const deliveryAad=(caller:SupportCaller)=>Buffer.from(JSON.stringify(["support/requester-chat/after/v1",binding(caller)]));
+  function sealDeliveryCursor(caller:SupportCaller,position:string) {
+    const plaintext=Buffer.alloc(16);
+    plaintext.writeBigInt64BE(BigInt(position));
+    plaintext.writeBigInt64BE(BigInt(Date.now()+deliveryLifetimeMs),8);
+    const nonce=randomBytes(12);
+    const cipher=createCipheriv("aes-256-gcm",deliveryKey,nonce);
+    cipher.setAAD(deliveryAad(caller));
+    return "v1."+Buffer.concat([nonce,cipher.update(plaintext),cipher.final(),cipher.getAuthTag()]).toString("base64url");
+  }
+  function readDeliveryCursor(caller:SupportCaller,cursor:string) {
+    if(!/^v1\.[A-Za-z0-9_-]{59}$/.test(cursor))fail(422);
+    const packed=Buffer.from(cursor.slice(3),"base64url");
+    if(packed.toString("base64url")!==cursor.slice(3))fail(422);
+    try {
+      const decipher=createDecipheriv("aes-256-gcm",deliveryKey,packed.subarray(0,12));
+      decipher.setAAD(deliveryAad(caller));
+      decipher.setAuthTag(packed.subarray(28));
+      const plaintext=Buffer.concat([decipher.update(packed.subarray(12,28)),decipher.final()]);
+      return plaintext.readBigInt64BE(8)>BigInt(Date.now()) ? plaintext.readBigInt64BE().toString() : undefined;
+    }catch{return fail(422);}
+  }
   function sealCursor(caller:SupportCaller,boundary:z.infer<typeof conversationBoundary>) {
     const plaintext=Buffer.alloc(32);
     Buffer.from(boundary.scope.replaceAll("-",""),"hex").copy(plaintext);
@@ -154,21 +178,26 @@ export function createSupport(options:SupportOptions) {
       default:fail(503);
     }
   }
-  function parseIntent(caller:SupportCaller,intent:string,forSubmission=false){
+  function parseIntent(caller:SupportCaller,intent:string,allowExpired=false):{source:Source;expires:number}{
     const parts=/^(dashboard|contact)\.(\d{13})\.([a-f0-9]{48})\.([a-f0-9]{64})$/.exec(intent);
     if(!parts)fail(401);
     const [,source,expiry,nonce,signature]=parts;
     if(!same(signature,mac("intent",binding(caller),source,expiry,nonce)))fail(401);
-    // The database checks the expiry for new deliveries, after resolving
-    // matching receipts. This preserves retries after a lost response.
-    if(!forSubmission && Number(expiry)<=Date.now())fail(401);
-    return {source,expires:Number(expiry)};
+    if(!allowExpired && Number(expiry)<=Date.now())fail(401);
+    return {source:source==="dashboard"?"dashboard":"contact",expires:Number(expiry)};
   }
   function authorized(caller:SupportCaller,intent:string,reference?:string,cursor?:string) {
     if(!("userId" in caller))fail(404);
     parseIntent(caller,intent);
     if(reference!==undefined&&!z.uuid().safeParse(reference).success)fail(404);
     if(!page.safeParse(cursor).success)fail(422);
+  }
+  function issueContext(caller:SupportCaller,source:Source):SupportContext {
+    const signedIn="userId" in caller;
+    const expiry=String(Date.now()+cursorLifetimeMs), nonce=randomBytes(24).toString("hex");
+    const intent=[source,expiry,nonce,mac("intent",binding(caller),source,expiry,nonce)].join(".");
+    return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake,
+      ...(signedIn&&testRequesterReads?{notices:true as const,chat:true as const}:{})};
   }
   function summary(row:EncodedSummary):TicketSummary{
     return {reference:row.reference,subject:open("tickets.subject_ciphertext",row.id,row.subject),
@@ -190,13 +219,11 @@ export function createSupport(options:SupportOptions) {
       const signedIn="userId" in caller;
       if(!signedIn&&source!=="contact")fail(401);
       if(signedIn)await command(caller,"context",{});
-      const expiry=String(Date.now()+15*60_000), nonce=randomBytes(24).toString("hex");
-      const intent=[source,expiry,nonce,mac("intent",binding(caller),source,expiry,nonce)].join(".");
-      return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake,
-        ...(signedIn&&testRequesterReads?{notices:true as const,chat:true as const}:{})};
+      return issueContext(caller,source);
     },
     async submitTicket(caller:SupportCaller,intent:string,input:unknown):Promise<TicketReceipt>{
       if(!options.intake)fail(503);
+      // The database resolves matching receipts before checking expiry on new deliveries.
       const {source,expires}=parseIntent(caller,intent,true);
       const data=validateTicket(input,origin,"userId" in caller);
       const actor=mac("submission",identity(caller),source);
@@ -218,6 +245,19 @@ export function createSupport(options:SupportOptions) {
       const data=requesterChatPage.safeParse(await command(caller,"read",{},true));
       if(!data.success)fail(503);
       return {...data.data,messages:revealChatMessages(keys,data.data.messages)};
+    },
+    async syncChat(caller:SupportCaller,intent:string,cursor?:string):Promise<SupportChatSync>{
+      if(!testRequesterReads||!("userId" in caller))fail(404);
+      // A same-session cursor allows intent renewal after a disconnect. The database still verifies live authority.
+      const {source,expires}=parseIntent(caller,intent,cursor!==undefined);
+      if(expires<=Date.now()-deliveryLifetimeMs)fail(401);
+      const after=cursor===undefined?undefined:readDeliveryCursor(caller,cursor);
+      const result=requesterChatDelivery.safeParse(await command(caller,"sync",{after},true));
+      if(!result.success)fail(503);
+      const {position,messages,...page}=result.data;
+      return {...page,messages:revealChatMessages(keys,messages),
+        cursor:cursor&&position===after&&!page.snapshot?cursor:sealDeliveryCursor(caller,position),
+        ...(expires-Date.now()<180_000?{context:issueContext(caller,source)}:{})};
     },
     async sendChat(caller:SupportCaller,intent:string,input:unknown):Promise<ChatReceipt>{
       if(!testRequesterReads)fail(404);

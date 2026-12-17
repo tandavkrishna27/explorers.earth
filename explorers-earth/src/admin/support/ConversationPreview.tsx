@@ -45,9 +45,11 @@ function ticketTitle(ticket: Ticket) {
 }
 
 export function PreviewContents({ id, status, close }: { id: string; status: QueueStatus; close: () => void }) {
-  const read = useRead<unknown>('/inbox/' + encodeURIComponent(id) + '/conversation-preview', {});
+  const {session}=useAdmin();
+  const watch=session.environment==='test';
+  const read = useRead<unknown>('/inbox/' + encodeURIComponent(id) + '/conversation-preview', {},0,watch);
   const chatPath='/inbox/'+encodeURIComponent(id)+'/chat';
-  const chat=useRead<FounderChat>(chatPath);
+  const chat=useRead<FounderChat>(chatPath,undefined,0,watch);
   const [replyTo,setReplyTo]=useState<string>();
   const getTarget=useRead<FounderThread>(replyTo?'/inbox/'+encodeURIComponent(replyTo):null);
   const [edit,setEdit]=useState<ChatMessage>();
