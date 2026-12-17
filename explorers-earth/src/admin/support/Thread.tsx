@@ -306,6 +306,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
   const selectedRead = selected===id?anchor:other;
   const ticket = selected===id?root:root?.userId&&other.data?.userId===root.userId?other.data:undefined;
   const actionsRef = useRef<HTMLDivElement>(null);
+  const detailsScrollRef = useRef<HTMLDivElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const focusSelection = useRef(false);
   const location = useLocation();
@@ -330,6 +331,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
   useEffect(()=>{
     if (!ticket||!expanded||!focusSelection.current) return;
     focusSelection.current=false;
+    if (detailsScrollRef.current) detailsScrollRef.current.scrollTop=0;
     actionsRef.current?.focus({preventScroll:true});
   },[ticket,expanded]);
   useEffect(()=>{
@@ -346,6 +348,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
     focusSelection.current=true;
     if (ticketId===selected&&expanded) {
       focusSelection.current=false;
+      if (detailsScrollRef.current) detailsScrollRef.current.scrollTop=0;
       actionsRef.current?.focus({preventScroll:true});
     }
   }
@@ -362,7 +365,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
     <div className="between s-desk-toolbar">
       <Link to={back}>Back to results</Link>
       <div className="row">
-        {saved&&<span role="status">Update saved.</span>}
+        {saved&&<span role="status">Ticket updated.</span>}
         <Refresh retry={()=>void refresh()} at={ticket?.updatedAt}/>
         {root&&<button ref={toggleRef} className="s-inbox-details-toggle" type="button" aria-expanded={expanded}
           aria-controls="support-details" onClick={()=>expanded?closeDetails():setExpanded(true)}>
@@ -385,7 +388,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
           </div>
           <div ref={setTicketList}/>
         </header>
-        <div className="s-details-scroll stack tight">
+        <div ref={detailsScrollRef} className="s-details-scroll stack tight">
           {!ticket?other.data?<Notice title="Open this ticket separately">
             <Link to={threadPath(selected,status)}>Open ticket</Link>
           </Notice>:<Waiting resource={selectedRead}/>:<>

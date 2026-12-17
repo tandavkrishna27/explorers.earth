@@ -29,7 +29,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
     expect(refresh.status()).toBe(200);
     expect(refresh.headers()["cache-control"]).toContain("no-store");
     expect(await refresh.json()).toMatchObject({id,status});
-    await text("Update saved.").waitFor();
+    await text("Ticket updated.").waitFor();
   };
 
   await link("Needs review (2)").waitFor();
@@ -41,11 +41,11 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await signedRow.click();
   await title(primary.subject).waitFor();
   await text(primary.body).waitFor();
-  await text("river-club@example.invalid").waitFor();
   const thread = page.url();
   expect(new URL(thread).search).toBe("?status=new");
   for (const [action,path] of [["View user","/users/"+creator],["View account","/accounts/"+linked]]) {
     await disclosure("Requester").click();
+    await text("river-club@example.invalid").waitFor();
     await link(action).click();
     await title(action==="View user"?userName:"River Club").waitFor();
     expect(new URL(page.url()).pathname).toBe("/super-admin"+path);
