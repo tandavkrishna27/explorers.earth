@@ -90,15 +90,24 @@ describe("Reporting pool isolation", () => {
     const proof = { Cookie: cookie, Origin: origin, "X-Admin-Session": session.sessionId,
       "X-Admin-Generation": session.generation, "X-Admin-CSRF": session.csrf };
     const accountPath = adminApi + "/accounts/" + fixture.linked;
-    const reportRead = ({ method, path }: typeof metricEndpoints[number]) =>
-      method === "GET" ? host.get(adminApi + path).set(proof) :
-        host.post(adminApi + path).set(proof).send({ range: "90", category: "books" });
+    const runPublic = await publicWorkload(state());
+    const reportRead = ({ method, path }: typeof metricEndpoints[number]) => {
+      const url = adminApi + path.replace(":id", fixture.linked);
+      if (method === "GET") return host.get(url).set(proof);
+      const input = path === "/analytics/traffic" || path === "/analytics/accounts/:id"
+        ? { range: "90", mode: "traffic", target: "list", category: "books" }
+        : path === "/analytics/growth-series" ? { range: "90" } : { range: "90", category: "books" };
+      return host.post(url).set(proof).send(input);
+    };
 
     const reports = [];
-    for (const route of metricEndpoints) reports.push(await reportRead(route).expect(200));
+    for (const route of metricEndpoints) {
+      const response = await reportRead(route);
+      expect(response.status, route.method + " " + route.path).toBe(200);
+      reports.push(response);
+    }
     for (const report of reports) expect(Date.parse(report.body.asOf)).toBeGreaterThan(0);
 
-    const runPublic = await publicWorkload(state());
     const occupied = await aggregate.connect();
     try {
       const blocked = Promise.all(metricEndpoints.map(route => reportRead(route)));
@@ -160,7 +169,7 @@ describe("Reporting pool isolation", () => {
     console.table(benchmark);
 
     await closeAggregate();
-    await host.get(adminApi + "/analytics").set(proof).expect(503);
+    for (const route of metricEndpoints) await reportRead(route).expect(503);
     await host.get(accountPath).set(proof).expect(200);
     await host.get("/internal/ready").expect(200);
   }, 90_000);

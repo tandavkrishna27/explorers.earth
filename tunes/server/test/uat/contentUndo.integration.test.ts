@@ -341,4 +341,106 @@ describe.skipIf(!built)("Founder content undo in the built dashboard", () => {
     }finally{await pilot.close();}
   },60_000);
 
+  it("populates, publishes, withdraws and restores a new list and guide through their guest destinations", async () => {
+    const fixture = state();
+    const { db, guest } = fixture;
+    const account = fixture.fixture.linked;
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)", [account]);
+    await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,'games',true,0),($1,'guides',true,1)", [account]);
+    const repo = new ExplorersRecommendationRepository(guest);
+    const entity = await repo.resolveGameEntity(account, { details: { title: "River puzzle" } }, randomUUID());
+    const parent = await repo.createCollection(account, { category: "games", title: "Original games",
+      slug: "original-games", visibility: "public", publicationState: "published" }, randomUUID());
+    await repo.createRecommendation(account, { category: "games", entityId: entity.id, collectionId: parent.id,
+      expectedCollectionRevision: parent.revision, userRating: 4, publicationState: "published" }, randomUUID());
+    const publicApp = request(createCanonicalApp(guest, resolveExplorersAuthConfig({
+      EXPLORERS_PUBLIC_ORIGIN: "http://127.0.0.1:51646",
+      EXPLORERS_AUTH_SECRET: "publication-browser-fixture-".repeat(3),
+      GOOGLE_CLIENT_ID: "fixture-only", GOOGLE_CLIENT_SECRET: "fixture-only",
+    })).app);
+    const pilot = await launchPilot(fixture, false, true, undefined, false, false, true);
+    try {
+      const page = await pilot.context.newPage();
+      page.setDefaultTimeout(8_000);
+      const accountContent = pilot.origin + "/super-admin/accounts/" + account + "/content";
+      await page.goto(accountContent);
+      await page.getByRole("button", { name: "Continue with Google", exact: true }).click();
+      await page.getByRole("button", { name: "Test founder", exact: true }).click();
+      await page.getByRole("navigation", { name: "Workspace", exact: true }).waitFor();
+      for (const [category, kind, width] of [["games", "list", 390], ["guides", "guide", 1400]] as const) {
+        await page.setViewportSize({ width, height: 890 });
+        await page.goto(accountContent);
+        await page.getByRole("button", { name: "Create list or guide", exact: true }).click();
+        const form = page.getByRole("region", { name: "Create list or guide", exact: true });
+        const slug = "founder-public-" + kind;
+        const title = "Founder public " + kind;
+        const entry = kind === "list" ? "River puzzle" : "Riverside stop";
+        await form.getByRole("combobox", { name: "Category", exact: true }).selectOption(category);
+        await form.getByLabel("Title", { exact: true }).fill(title);
+        await form.getByLabel("URL slug", { exact: true }).fill(slug);
+        await form.getByRole("button", { name: "Preview private draft", exact: true }).click();
+        await form.getByLabel("Confirmation", { exact: true }).fill("river-club");
+        await form.getByRole("button", { name: "Create private draft", exact: true }).click();
+        await form.getByRole("link", { name: "Open draft actions", exact: true }).click();
+        const item = new URL(page.url()).pathname.split("/").at(-1);
+        const controls = page.getByRole("region", { name: "Content actions", exact: true });
+        const button = (name: string) => controls.getByRole("button", { name, exact: true });
+        const categoryPath = "/api/explorers/v1/profiles/river-club/recommendations/" + category;
+        async function guestVisibility(expected: boolean) {
+          const detail = await publicApp.get(categoryPath + "/" + slug);
+          expect(detail.status).toBe(expected ? 200 : 404);
+          if (expected) expect(detail.text).toContain(entry);
+          const catalogue = await publicApp.get(categoryPath).expect(200);
+          expect(catalogue.text.includes(slug)).toBe(expected);
+        }
+        async function confirmChange(message: string) {
+          await button("Preview change").click();
+          await controls.getByLabel("Confirmation", { exact: true }).fill("river-club");
+          const applied = page.waitForResponse(response => new URL(response.url()).pathname === adminApi + "/content/history/commit");
+          await button("Apply change").click();
+          const response = await applied;
+          expect(response.status(), await response.text()).toBe(200);
+          await controls.getByText(message, { exact: true }).waitFor();
+          return response;
+        }
+        await guestVisibility(false);
+        await button(kind === "list" ? "Add recommendation" : "Add guide section").click();
+        if (kind === "list") {
+          await controls.getByRole("combobox", { name: "Recommendation" }).selectOption({ label: entry });
+        } else {
+          await controls.getByLabel("Section title", { exact: true }).fill(entry);
+          await controls.getByLabel("Section description", { exact: true }).fill("Start at the bridge.");
+        }
+        await confirmChange("Content added to the private draft.");
+        await guestVisibility(false);
+        await button("Publish " + kind).click();
+        const published = await confirmChange("Content published.");
+        await guestVisibility(true);
+        const { version } = await published.json();
+        const headers = await published.request().allHeaders();
+        const destination = await page.evaluate(async ({ path, proof, target }) => {
+          const response = await fetch(path, { method: "POST", headers: proof, body: JSON.stringify(target) });
+          return { status: response.status, body: await response.json() };
+        }, { path: adminApi + "/public-view", target: { id: item, type: kind, version }, proof: {
+          "Content-Type": "application/json", "X-Admin-Session": headers["x-admin-session"],
+          "X-Admin-Generation": headers["x-admin-generation"], "X-Admin-CSRF": headers["x-admin-csrf"],
+        } });
+        expect(destination).toMatchObject({ status: 200, body: { guestVisible: true, url: expect.any(String), qrUrl: expect.any(String) } });
+        expect(new URL(destination.body.url).pathname).toContain(slug);
+        const qr = new URL(destination.body.qrUrl);
+        expect(qr.pathname).toBe(new URL(destination.body.url).pathname);
+        expect(qr.searchParams.get("utm_source")).toBe("qr_code_scan");
+        await button("Unpublish " + kind).click();
+        await confirmChange("Content unpublished.");
+        await guestVisibility(false);
+        await button("Undo last change").click();
+        await confirmChange("Change undone.");
+        await guestVisibility(true);
+      }
+      expect(pilot.externalRequests()).toBe(0);
+    } finally {
+      await pilot.close();
+    }
+  }, 90_000);
+
 });

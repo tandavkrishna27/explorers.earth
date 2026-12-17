@@ -47,6 +47,16 @@ On build 1588453c and migration 0104, all 12 automated browser scenarios passed.
 
 The built test rehearsal exercised the available journeys with synthetic data. U05d verified Views and QR country maps, U08a exercised run receipt navigation, pause/resume and withdrawal, and U09a/U09b exercised list and guide publication and Undo. U09c verified the test-founder Games rating in both guest list paths before edit, after edit and after Undo. The PostgreSQL cases independently covered rating clearance, replay, exact audit link, creator detachment and a parent revision changed by the creator. The existing founder acceptance fields remain pending.
 
+### Next integrated rehearsal
+
+| Flow | Walkthrough | Failure checks |
+| --- | --- | --- |
+| U09a–U09b · Founder-created content | From an account, create a private Games list or guide. Add an existing eligible Games recommendation or a guide text section. Preview, publish, open the resulting guest destination, unpublish and undo the change through the exact receipt. | Verify the private draft is absent from guest results. Compare the public page, QR and discovery where each surface exposes that item. Repeat with a newer creator change and verify the stale Undo leaves both revisions intact. |
+| U05b–U05d · Traffic and QR | Select a date range and content type. Compare the chart, account report, map and CSV with the same filters wherever the metric applies. Check a closed day with zero activity and a date without retained coverage. | Block the reporting pool while guest browsing and creator sign-in, save and publish run. Check a wrong account and suppressed geographic counts. Record unsupported historical or city breakdowns as unavailable. |
+| U06a–U06c · Support conversation | Use two tickets in one verified requester's chat. Send a general reply, add a private note, adjust one ticket and review a corrected reply. Use separate founder, requester and unrelated sessions plus a guest. | Retry the same send, revoke requester access and compare private versus public history. Confirm a chat close preserves the ticket states and a matching guest email stays separate. |
+
+Run each available scenario with disposable data at phone and desktop widths. Record the source commit, migration marker and automated result before the joint founder review. Pending features retain their own subcases and acceptance results.
+
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.

@@ -17,7 +17,7 @@ readonly compatibility_floor_schema="music-schema-floor-v2"
 readonly schema_epoch_schema="music-schema-epoch-v1"
 readonly journal_schema="music-transaction-v1"
 readonly legacy_marker="containment-no-schema-change"
-readonly production_current_marker="0104_super_admin_growth_breakdowns"
+readonly production_current_marker="0107_super_admin_support_chat"
 readonly -a known_markers=(
   "$legacy_marker"
   "0002_identity_lifecycle"
@@ -122,6 +122,9 @@ readonly -a known_markers=(
   "0101_super_admin_live_requester_positions"
   "0102_super_admin_requester_conversation_pagination"
   "0103_super_admin_content_creation"
+  "0104_super_admin_growth_breakdowns"
+  "0105_super_admin_founder_draft_publication"
+  "0106_super_admin_traffic_drilldown"
   "$production_current_marker"
 )
 current_marker="$production_current_marker"

@@ -66,6 +66,9 @@ export async function supportScenario({db,fixture}:Fixture) {
       reader:()=>support.readThread(creator.caller,creator.intent,reference),
       requesterPreview:()=>support.previewConversation(creator.caller,creator.intent),
       otherPreview:()=>support.previewConversation(unrelated.caller,unrelated.intent),
+      requesterChat:()=>support.readChat(creator.caller,creator.intent),
+      otherChat:()=>support.readChat(unrelated.caller,unrelated.intent),
+      sendChat:(body:string,key:string)=>support.sendChat(creator.caller,creator.intent,{body,key}),
       other:()=>support.readThread(unrelated.caller,unrelated.intent,reference),
     };
   } catch (error) { await close(); throw error; }

@@ -196,10 +196,10 @@ describe("Music deployment authority files", () => {
       "/app/migrations/0035_explorers_book_cover_import.sql",
     ]) expect(ci).toContain(file);
     expect(read("tunes/deployment/music-deploy-engine.sh")).toContain(
-      'production_current_marker="0104_super_admin_growth_breakdowns"',
+      'production_current_marker="0107_super_admin_support_chat"',
     );
     expect(read("tunes/scripts/music-docker-release-rehearsal.ts")).toContain(
-      'const marker = "0104_super_admin_growth_breakdowns"',
+      'const marker = "0107_super_admin_support_chat"',
     );
     expect(read("tunes/deployment/music-deploy-engine.sh")).toContain(
       "verify-publication-authority.mjs",
@@ -494,11 +494,11 @@ describe("Music deployment authority files", () => {
       "STRAPI_JWT_SECRET: fixture-strapi-jwt-secret-at-least-32-characters",
     );
     expect(fixture).toContain("ALLOWED_ORIGINS: http://localhost:55173");
-    expect(fixture).toContain("MUSIC_MIGRATION_MARKER: 0104_super_admin_growth_breakdowns");
-    expect(fixture).toContain("MUSIC_EXPECTED_MIGRATION_ID: 0104_super_admin_growth_breakdowns");
-    expect(read("docker-compose.yml")).toContain("TUNES_BLUE_MIGRATION:-0104_super_admin_growth_breakdowns");
-    expect(read("docker-compose.yml")).toContain("TUNES_GREEN_MIGRATION:-0104_super_admin_growth_breakdowns");
-    expect(read("docker-compose.yml")).toContain("TUNES_CANDIDATE_MIGRATION:-0104_super_admin_growth_breakdowns");
+    expect(fixture).toContain("MUSIC_MIGRATION_MARKER: 0107_super_admin_support_chat");
+    expect(fixture).toContain("MUSIC_EXPECTED_MIGRATION_ID: 0107_super_admin_support_chat");
+    expect(read("docker-compose.yml")).toContain("TUNES_BLUE_MIGRATION:-0107_super_admin_support_chat");
+    expect(read("docker-compose.yml")).toContain("TUNES_GREEN_MIGRATION:-0107_super_admin_support_chat");
+    expect(read("docker-compose.yml")).toContain("TUNES_CANDIDATE_MIGRATION:-0107_super_admin_support_chat");
   });
 
   it("proves the built C2 commit contains C1 and carries the observed legacy Compose project through deploy", () => {
