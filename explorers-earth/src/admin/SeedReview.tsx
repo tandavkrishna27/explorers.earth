@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type { SeedHistoricalEdition, SeedReviewHistory, SeedRow } from '../../../tunes/shared/admin/seedWorkspace';
 import { AdminError, post } from './api';
-import { Avatar, Modal, Notice, Waiting } from './Common';
+import { Avatar, Modal, Notice, ResultLink, Waiting } from './Common';
 import { label, useRead, utc } from './ui';
 import { seedDraftPath, type DraftDestination } from './seedWorkspace';
+import { useAdmin } from './session';
 
 type Edition = Pick<SeedRow, 'profile' | 'content' | 'source'>;
 
@@ -166,13 +167,14 @@ export function SeedReview({ draft, refresh, accounts, paused }: {
   draft: SeedRow; refresh: () => void; accounts: boolean; paused: boolean;
 }) {
   const [action, choose] = useState<Action>();
+  const { session } = useAdmin();
   const available: Action[] = [];
   if (!draft.claimed) {
     if (draft.status === 'submitted') {
       if (!paused) available.push('approve');
-      available.push('request_changes');
     }
-    if (!paused && draft.status === 'approved' && draft.publicationStatus !== 'withdrawn') available.push('publish');
+    if (draft.status === 'submitted' || draft.status === 'approved') available.push('request_changes');
+    if (!paused && draft.status === 'approved') available.push('publish');
     if (draft.published) available.push('withdraw');
   }
   const origin = { id: draft.draftId, revision: draft.revision, accounts };
@@ -186,10 +188,14 @@ export function SeedReview({ draft, refresh, accounts, paused }: {
       </div>
       {draft.claimed ? <p>Claimed. Seeding changes are frozen.</p> :
         paused ? <p>Seeding is paused. Approval and publication are unavailable.</p> :
-        draft.publicationStatus === 'withdrawn' ? <p>This test publication was withdrawn. Republishing is unavailable.</p> : null}
+        draft.publicationStatus === 'withdrawn' ? <p>This test publication was withdrawn. Publishing again requires an approved revision.</p> : null}
       <div className="row">{available.map((key, i) => <button key={key} className={i ? '' : 'primary'}
         onClick={() => choose(key)}>{actions[key][0]}</button>)}
         {draft.guestPath && <Link to={draft.guestPath} state={{ seedReview: origin }}>View test publication</Link>}
+        {draft.accountId && session.capabilities.includes('records') &&
+          <ResultLink to={'/accounts/' + draft.accountId} memory={'seed:review:' + draft.draftId} className="quiet">
+            Manage account
+          </ResultLink>}
       </div>
     </section>
     <div className="columns">

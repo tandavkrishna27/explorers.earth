@@ -77,7 +77,7 @@ function Queue({ accounts = false, paused }: { accounts?: boolean; paused: boole
             <EditionCounts edition={d.publishedEdition} title={d.published ? 'Published edition contents' : 'Withdrawn edition contents'} />}
           <div className="row">
             <Link to={review}>{!d.claimed && d.status === 'submitted' ? 'Review' :
-              !d.claimed && !paused && d.status === 'approved' && d.publicationStatus !== 'withdrawn' ? 'Review for publication' : 'Open draft'}</Link>
+              !d.claimed && !paused && d.status === 'approved' ? 'Review for publication' : 'Open draft'}</Link>
             {d.guestPath && <Link to={d.guestPath} state={{ seedReview: origin }}>View test publication</Link>}
           </div>
         </section>;

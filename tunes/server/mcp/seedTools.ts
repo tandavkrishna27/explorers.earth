@@ -123,7 +123,7 @@ export function createSeedExecutor(pool:Pool){
         await db.query("INSERT INTO ops.seed_review_events(client_id,draft_id,revision,event_type) VALUES($1,$2,$3,'submitted')",[clientId,current.id,current.revision]);
         return {draftId:current.id,revision:current.revision,status:"submitted",reviewUrl:"/super-admin/seeding?draftId="+current.id+"&revision="+current.revision};
       }
-      if(current?.status==="published"){
+      if(current?.status==="published"||current?.status==="withdrawn"){
         // Re-open a private working copy only. The publication points at its immutable prior revision.
         await db.query("UPDATE ops.seed_drafts SET status='changes_requested' WHERE id=$1",[current.id]);
       }
@@ -155,7 +155,9 @@ export function createSeedExecutor(pool:Pool){
       } catch(error) {
         // Commit only a sanitized refusal and restore any previously published state.
         if(!(error instanceof Error)||!["review","existing","blocked"].includes(error.message))throw error;
-        if(current?.status==="published")await db.query("UPDATE ops.seed_drafts SET status='published' WHERE id=$1",[current.id]);
+        if(current?.status==="published"||current?.status==="withdrawn"){
+          await db.query("UPDATE ops.seed_drafts SET status=$2 WHERE id=$1",[current.id,current.status]);
+        }
         return {refused:error.message};
       }
     });

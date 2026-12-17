@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import { createSeedExecutor, fixtureAccess } from "../../mcp/seedTools";
 import { seedHttpsHandler } from "../../mcp/seedTransport";
 import { workspaceDatabase } from "./workspaceDatabase";
+import { startSeedPilot } from "../uat/seedPilot";
+import { seedAdmin } from "../../admin/seeding";
 
-type Scope = "seed:read" | "seed:write";
+type Scope = "seed:read" | "seed:write" | "seed:submit";
 
 async function createGrant(db: Pool, scopes: Scope[]) {
   const id = randomUUID();
@@ -34,6 +36,44 @@ function responseValue(result: Awaited<ReturnType<Client["callTool"]>>): unknown
 
 describe("Seeding MCP over independent stateless HTTP transports", () => {
   const state = workspaceDatabase();
+
+  it("submits a private edition through the local stdio and TLS bridge", async () => {
+    const { db, ctx } = state();
+    await db.query("UPDATE ops.seed_settings SET paused=false");
+    const writer = await createGrant(db, ["seed:read", "seed:write", "seed:submit"]);
+    const writeOnly = await createGrant(db, ["seed:read", "seed:write"]);
+    const pilot = await startSeedPilot(fixtureAccess(db), createSeedExecutor(db));
+    try {
+      const client = await pilot.connect(writer.token);
+      const peer = await pilot.connect(writeOnly.token);
+      const names = (await peer.listTools()).tools.map(tool => tool.name);
+      expect(names).toContain("create_seed_profile");
+      expect(names).not.toContain("submit_for_review");
+      const runId = randomUUID();
+      const externalKey = "instagram:studio_local";
+      const identity = { platform: "instagram", handle: "studio_local", url: "https://instagram.com/studio_local" };
+      const saved = responseValue(await client.callTool({
+        name: "create_seed_profile",
+        arguments: { requestKey: randomUUID(), runId, externalKey, expectedRevision: 0, identity,
+          payload: { name: "Local Studio", accountType: "creator", sources: [{ field: "name", url: identity.url }] } },
+      })) as { draftId: string; revision: number };
+      const submission = { name: "submit_for_review", arguments: {
+        requestKey: randomUUID(), runId, externalKey, expectedRevision: saved.revision,
+      } };
+      expect((await peer.callTool(submission)).isError).toBe(true);
+      const submitted = responseValue(await client.callTool(submission));
+      expect(submitted).toMatchObject({ draftId: saved.draftId, revision: 1, status: "submitted" });
+      expect(responseValue(await client.callTool(submission))).toEqual(submitted);
+      expect((await client.callTool({ name: "publish", arguments: {} })).isError).toBe(true);
+      expect(await seedAdmin(db).detail(ctx(), saved.draftId)).toMatchObject({
+        status: "submitted", published: false, accountId: null,
+      });
+      const receipts = await db.query("SELECT principal FROM ops.seed_commands WHERE request_key=$1", [submission.arguments.requestKey]);
+      expect(receipts.rows).toEqual([{ principal: writer.id }]);
+    } finally {
+      await pilot.close();
+    }
+  }, 30_000);
 
   it("shares durable reservations, scopes replay, and rechecks an initialized client's authority", async () => {
     const { db } = state();

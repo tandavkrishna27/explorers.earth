@@ -2,7 +2,7 @@ import {z} from "zod/v3";
 import type {Pool,PoolClient} from "pg";
 import {adminAuthority,type AdminContext} from "./context";
 import {AdminError,type AdminEndpoint} from "./endpoints";
-import {snapshot,rehearsal,reviewRow,publishFixture,checkEdition} from "../application/seedPublication";
+import {snapshot,rehearsal,reviewRow,publishApproved,checkEdition} from "../application/seedPublication";
 import {commandReceipt} from "../mcp/seedTools";
 import {linkSeedLocation,unlinkSeedLocation,dismissSeedOpportunity,listSeedSuggestions} from "../application/seedOpportunities";
 import {seedPageSize,seedPauseReasons,seedRunReceiptLimit,seedStatuses,type SeedHistoricalEdition,type SeedPage,type SeedPauseChange,type SeedReviewEvidence,type SeedReviewHistory,type SeedRun,type SeedWorkspace} from "../../shared/admin/seedWorkspace";
@@ -54,6 +54,7 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
       return output;
     }).catch(error=>{
       if(error instanceof AdminError)throw error;
+      if(error.code==="23505")throw stale();
       if(error.code==="28000")throw new AdminError(403,"forbidden");
       if(["conflict","invalid_input","stale_record"].includes(error.message))throw stale();
       throw new AdminError(503,"seeding_unavailable");
@@ -69,7 +70,7 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
     const {rows:[result]}=await db.query<SeedPage>(`WITH filtered AS (
       SELECT d.client_id,d.id AS "draftId",d.revision,d.status,d.updated_at AS "updatedAt",
         e.payload->>'name' AS name,e.payload->>'username' AS username,e.payload->>'accountType' AS "accountType",
-        p.username AS public_name,p.revision AS "publishedRevision",p.withdrawn_at AS "withdrawnAt",
+        a.account_id AS "accountId",p.username AS public_name,p.revision AS "publishedRevision",p.withdrawn_at AS "withdrawnAt",
         p.claimed_at IS NOT NULL AS claimed,p.draft_id IS NOT NULL AND p.withdrawn_at IS NULL AS published,
         CASE WHEN p.draft_id IS NULL THEN 'unpublished'
           WHEN p.claimed_at IS NOT NULL THEN 'claimed' ELSE 'unclaimed' END AS ownership,
@@ -77,6 +78,7 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
           WHEN p.withdrawn_at IS NOT NULL THEN 'withdrawn' ELSE 'published' END AS "publicationStatus"
       FROM ops.seed_drafts d JOIN ops.seed_editions e ON e.client_id=d.client_id AND e.draft_id=d.id AND e.revision=d.revision
       LEFT JOIN ops.seed_publications p ON p.draft_id=d.id
+      LEFT JOIN ops.seed_fixture_accounts a ON a.draft_id=d.id
       WHERE ($1='' OR position(lower($1) in lower(concat(e.payload->>'name',' @',e.payload->>'username',' @',p.username)))>0)
         AND ($2='' OR d.status=$2)
         AND ($3='' OR $3=CASE WHEN p.draft_id IS NULL THEN 'unpublished'
@@ -90,7 +92,7 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
         'reviewRevision',s.revision,'reviewEdition',editions.review,'publishedEdition',
         CASE WHEN s."publishedRevision"=s.revision THEN editions.review ELSE editions.published END,
         'guestPath',CASE WHEN s.published THEN '/seeding/preview/'||s.public_name END,
-        'firstPublishedAt',dates.first,'lastPublishedAt',dates.last,'accountId',NULL::uuid
+        'firstPublishedAt',dates.first,'lastPublishedAt',dates.last
       ) AS summary,s."updatedAt",s."draftId"
       FROM slice s
       LEFT JOIN LATERAL (
@@ -271,29 +273,37 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
         const authorized=await db.query("SELECT FROM ops.seed_clients WHERE id=$1 AND environment='test' AND write_enabled AND revoked_at IS NULL AND expires_at>clock_timestamp() AND 'seed:submit'=ANY(scopes)",[d.client_id]);
         if(prefs.paused||!authorized.rowCount)throw stale();
       }
+      await db.query(`SELECT FROM ops.seed_fixture_accounts mapping JOIN public.creator_accounts account ON account.id=mapping.account_id
+        WHERE mapping.draft_id=$1 FOR UPDATE OF mapping,account`,[d.id]);
       const row=await reviewRow(db,d.id);
       if(row.claimed||row.revision!==x.revision||row.digest!==x.digest||row.username!==x.confirmation)throw stale();
       const approval={draftId:d.id,revision:x.revision,digest:x.digest,rightsConfirmed:true,grantVersion:ctx.grantVersion};
-      const status={approve:"approved",request_changes:"changes_requested",publish:"published",withdraw:"withdrawn"}[x.action];
+      const event={approve:"approved",request_changes:"changes_requested",publish:"published",withdraw:"withdrawn"}[x.action];
+      let status=event;
+      let publication:Awaited<ReturnType<typeof publishApproved>>|undefined;
       if(x.action==="withdraw"){
         if(!row.published)throw stale();
         await db.query("UPDATE ops.seed_publications SET withdrawn_at=clock_timestamp() WHERE draft_id=$1",[d.id]);
+        // Keep a newer working edition. Withdrawal changes its approval digest,
+        // so a previously approved working edition needs another review.
+        if(row.publishedRevision!==row.revision)status=row.status==="approved"?"submitted":row.status;
       }else if(x.action==="publish"){
         // The state flag alone does not establish that this founder reviewed this edition.
         if(row.status!=="approved"||!(await db.query(`SELECT FROM ops.seed_commands
           WHERE principal=$1 AND operation='approve' AND response->'approval'=$2::jsonb LIMIT 1`,
           [ctx.grantId,JSON.stringify(approval)])).rowCount)throw stale();
-        await publishFixture(db,row,d.client_id);
+        publication=await publishApproved(db,{draftId:d.id,clientId:d.client_id,revision:x.revision,username:row.username});
       }else{
-        if(row.status!=="submitted"||x.action==="request_changes"&&!x.reason)throw stale();
+        if(x.action==="approve"&&row.status!=="submitted")throw stale();
+        if(x.action==="request_changes"&&(!["submitted","approved"].includes(row.status)||!x.reason))throw stale();
         if(x.action==="approve")await checkEdition(db,d.id,x.revision);
       }
       await db.query("UPDATE ops.seed_drafts SET status=$2,updated_at=clock_timestamp() WHERE id=$1",[d.id,status]);
       await db.query("INSERT INTO ops.seed_review_events(client_id,draft_id,revision,event_type,founder_grant_id) VALUES($1,$2,$3,$4,$5)",
-        [d.client_id,d.id,x.revision,status,ctx.grantId]);
+        [d.client_id,d.id,x.revision,event,ctx.grantId]);
       await db.query("INSERT INTO ops.seed_audit(principal,operation,outcome,draft_id,revision,reason) VALUES($1,$2,'success',$3,$4,$5)",
         [ctx.grantId,x.action,d.id,x.revision,x.reason]);
-      return x.action==="approve"?{ok:true,approval}:{ok:true};
+      return x.action==="approve"?{ok:true,approval}:publication?{ok:true,publication}:{ok:true};
     });
   });
   const endpoints:AdminEndpoint[]=[

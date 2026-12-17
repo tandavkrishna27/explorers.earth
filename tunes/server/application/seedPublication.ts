@@ -37,8 +37,10 @@ export async function snapshot(db:PoolClient,id:string,revision:number){
 }
 export async function reviewRow(db:PoolClient,id:string):Promise<SeedRow>{
   const {rows:[d]}=await db.query(`SELECT d.*,p.publication_id,p.revision AS live,p.claimed_at,p.withdrawn_at,p.username AS live_name,
-    r.run_id,dates.first_published_at,dates.last_published_at
+    a.account_id,account.revision AS domain_version,r.run_id,dates.first_published_at,dates.last_published_at
     FROM ops.seed_drafts d LEFT JOIN ops.seed_publications p ON p.draft_id=d.id
+    LEFT JOIN ops.seed_fixture_accounts a ON a.draft_id=d.id
+    LEFT JOIN public.creator_accounts account ON account.id=a.account_id
     LEFT JOIN ops.seed_receipts r ON (r.client_id,r.draft_id,r.revision)=(d.client_id,d.id,d.revision)
     LEFT JOIN LATERAL (
       SELECT min(occurred_at) AS first_published_at,max(occurred_at) AS last_published_at
@@ -48,13 +50,13 @@ export async function reviewRow(db:PoolClient,id:string):Promise<SeedRow>{
   const full=await snapshot(db,id,d.revision);
   const published=!!d.live&&!d.withdrawn_at;
   const live=published && d.live!==d.revision ? await snapshot(db,id,d.live) : published ? full : undefined;
-  return {draftId:id,revision:d.revision,status:d.status,digest:digest([id,d.revision,full,d.publication_id]),source:full.identity.url,
+  return {draftId:id,revision:d.revision,status:d.status,digest:digest([id,d.revision,full,d.publication_id,d.withdrawn_at,d.domain_version]),source:full.identity.url,
     username:full.profile.username,updatedAt:d.updated_at.toISOString(),profile:full.profile,content:full.content,
     previous:live?{profile:live.profile,content:live.content,source:live.identity.url}:undefined,published,claimed:!!d.claimed_at,
     ownership:d.claimed_at?"claimed":d.live?"unclaimed":"unpublished",
     publicationStatus:published?"published":d.live?"withdrawn":"unpublished",publishedRevision:d.live,
     firstPublishedAt:d.first_published_at?.toISOString()??null,lastPublishedAt:d.last_published_at?.toISOString()??null,
-    withdrawnAt:d.withdrawn_at?.toISOString()??null,accountId:null,runId:d.run_id,
+    withdrawnAt:d.withdrawn_at?.toISOString()??null,accountId:d.account_id,runId:d.run_id,
     guestPath:published?"/seeding/preview/"+d.live_name:undefined};
 }
 export async function checkEdition(db:PoolClient,id:string,rev:number){
@@ -63,26 +65,52 @@ export async function checkEdition(db:PoolClient,id:string,rev:number){
   if(!seedProfileSchema.safeParse(full.profile).success||!username||handleRuleViolations(username).length||
      !full.identity.handle||!validateContent(full.content).valid) throw Error("invalid_input");
   if(await matchSubject(db,full.identity,id)!=="new") throw Error("conflict");
-  if((await db.query(`SELECT FROM public.creator_accounts WHERE handle_key=$1
+  if((await db.query(`SELECT FROM public.creator_accounts account WHERE handle_key=$1
+      AND NOT EXISTS(SELECT FROM ops.seed_fixture_accounts WHERE draft_id=$2 AND account_id=account.id)
     UNION ALL SELECT FROM public.account_handle_holds WHERE handle_key=$1 AND held_until>clock_timestamp()
     UNION ALL SELECT FROM ops.seed_publications WHERE username=$1 AND draft_id<>$2`,[username,id])).rowCount)throw Error("conflict");
   return full;
 }
-export async function publishFixture(db:PoolClient,row:SeedRow,client:string){
-  await checkEdition(db,row.draftId,row.revision);
-  const r=await db.query(`INSERT INTO ops.seed_publications(draft_id,client_id,revision,username) VALUES($1,$2,$3,$4)
-    ON CONFLICT(draft_id) DO UPDATE SET revision=excluded.revision,publication_id=gen_random_uuid()
-    WHERE seed_publications.claimed_at IS NULL AND seed_publications.withdrawn_at IS NULL
-      AND seed_publications.username=excluded.username`,[row.draftId,client,row.revision,row.username]);
-  if(r.rowCount!==1)throw Error("conflict");
+type ApprovedEdition = {draftId:string;clientId:string;revision:number;username:string};
+
+export async function publishApproved(db:PoolClient,edition:ApprovedEdition){
+  const {draftId,clientId,revision,username}=edition;
+  const {profile}=await checkEdition(db,draftId,revision);
+  const accountType={personal:"Personal",creator:"Creator",business:"Business"}[profile.accountType as "personal"|"creator"|"business"];
+  const values=[draftId,username,profile.name,accountType,profile.bio??null];
+  const {rows:[mapped]}=await db.query<{account_id:string}>(
+    "SELECT account_id FROM ops.seed_fixture_accounts WHERE draft_id=$1",[draftId]);
+  const {rows:[account]}=mapped ? await db.query<{id:string;revision:string}>(`
+    UPDATE public.creator_accounts account SET display_name=$3,account_type=$4,bio_plain=$5,
+      revision=account.revision+1,updated_at=clock_timestamp()
+    FROM ops.seed_fixture_accounts mapping
+    WHERE mapping.draft_id=$1 AND mapping.account_id=account.id AND account.handle_key=$2
+      AND account.revision=mapping.published_version AND account.status='active' AND NOT account.public_profile
+      AND NOT EXISTS(SELECT FROM public.account_memberships WHERE account_id=account.id)
+      AND NOT EXISTS(SELECT FROM ops.creator_milestones WHERE account_id=account.id AND milestone='first_ownership')
+    RETURNING account.id,account.revision`,values) : await db.query<{id:string;revision:string}>(`
+    INSERT INTO public.creator_accounts(handle,display_name,account_type,bio_plain,onboarding_status,public_profile)
+    VALUES($1,$2,$3,$4,'complete',false) RETURNING id,revision`,values.slice(1));
+  if(!account)throw Error("conflict");
+  await db.query(`INSERT INTO ops.seed_fixture_accounts(draft_id,account_id,published_version) VALUES($1,$2,$3)
+    ON CONFLICT(draft_id) DO UPDATE SET published_version=excluded.published_version`,[draftId,account.id,account.revision]);
+  const {rows:[publication]}=await db.query<{publication_id:string}>(`
+    INSERT INTO ops.seed_publications(draft_id,client_id,revision,username) VALUES($1,$2,$3,$4)
+    ON CONFLICT(draft_id) DO UPDATE SET revision=excluded.revision,publication_id=gen_random_uuid(),withdrawn_at=NULL
+    WHERE seed_publications.claimed_at IS NULL AND seed_publications.username=excluded.username
+    RETURNING publication_id`,[draftId,clientId,revision,username]);
+  if(!publication)throw Error("conflict");
+  return {accountId:account.id,publicationId:publication.publication_id,revision};
 }
 export async function readSeedGuest(pool:Pool,username:string){
   return rehearsal(pool,async db=>{
-    const {rows:[p]}=await db.query("SELECT * FROM ops.seed_publications WHERE username=$1 AND withdrawn_at IS NULL FOR SHARE",[username]);
+    const {rows:[p]}=await db.query(
+      "SELECT p.*,a.account_id FROM ops.seed_publications p JOIN ops.seed_fixture_accounts a USING(draft_id) " +
+      "WHERE p.username=$1 AND p.withdrawn_at IS NULL FOR SHARE OF p",[username]);
     if(!p)return null;
     const {profile,content,identity}=await snapshot(db,p.draft_id,p.revision);
     return {username,profile,content,source:identity.url,unclaimed:!p.claimed_at,path:"/"+username,
-      publicationId:p.publication_id};
+      accountId:p.account_id,publicationId:p.publication_id};
   });
 }
 // Fake Identity handover has no production route or membership writes.

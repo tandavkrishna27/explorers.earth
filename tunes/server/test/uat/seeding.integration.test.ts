@@ -67,7 +67,8 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await button("Confirm publication").click();
      await page.getByRole("link",{name:"View test publication"}).click();
      await page.getByText(/^Weekend ·/).first().waitFor();
-     expect((await readSeedGuest(db,username))?.content.lists[0].items).toHaveLength(1);
+     const original=(await readSeedGuest(db,username))!;
+     expect(original.content.lists[0].items).toHaveLength(1);
      // A visitor has only the disposable browser gate, never the founder session.
      const visitor=await pilot.browser.newContext({serviceWorkers:"block",viewport:{width:390,height:844}});
      await visitor.addCookies((await pilot.context.cookies()).filter(c=>c.name==="__Host-ee_pilot"));
@@ -98,7 +99,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await guest.getByRole("link",{name:/Travel Ana/}).click();
      const sitemap=()=>guest.evaluate(async()=> (await fetch("/sitemap.xml")).text());
      expect(await sitemap()).toContain("<loc>"+canonical+"</loc>");
-     const qr=await guest.evaluate(async path=>{
+     const readQr=()=>guest.evaluate(async path=>{
        const image=new Image();
        image.src=path;
        await image.decode();
@@ -110,7 +111,8 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
        return {size:image.width,pixels:Array.from(ctx.getImageData(0,0,image.width,image.height).data)};
      },"/"+username+"/qr.png");
      const decode=createRequire(new URL("../../../../explorers-earth/package.json",import.meta.url))("jsqr");
-     expect(decode(new Uint8ClampedArray(qr.pixels),qr.size,qr.size)?.data).toBe(canonical);
+     const qrTarget=async()=>{const qr=await readQr();return decode(new Uint8ClampedArray(qr.pixels),qr.size,qr.size)?.data;};
+     expect(await qrTarget()).toBe(canonical);
      const send=async(label:string,body:string)=>{
        await openProfile();
        await guest.getByRole("link",{name:label}).click();
@@ -227,6 +229,39 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      expect((await db.query("SELECT FROM ops.tickets")).rowCount).toBe(2);
      await guest.goto(route("/hub/discover?q=ana"));
      await guest.getByText("No profiles found.").waitFor();
+
+     await page.goto(route("/super-admin/settings/seeding"));
+     await button("Resume seeding").click();
+     await button("Pause seeding").waitFor();
+     await page.goto(route(revisedReviewUrl));
+     await button("Approve").click();
+     await page.getByRole("dialog").getByRole("checkbox").check();
+     await page.getByLabel("Confirmation").fill(username);
+     await button("Confirm approval").click();
+     await button("Publish in test").click();
+     await page.getByLabel("Confirmation").fill(username);
+     await button("Confirm publication").click();
+     await page.getByText("Published revision 6",{exact:true}).waitFor();
+     const restored=(await readSeedGuest(db,username))!;
+     expect(restored).toMatchObject({accountId:original.accountId,path:original.path,source:original.source});
+     expect(restored.publicationId).not.toBe(original.publicationId);
+     const frozenReviewUrl=page.url();
+     await page.getByRole("link",{name:"Manage account",exact:true}).click();
+     await page.getByRole("heading",{name:revisedName,exact:true}).waitFor();
+     expect(new URL(page.url()).pathname).toBe("/super-admin/accounts/"+original.accountId);
+     await page.getByRole("link",{name:"Back to results",exact:true}).click();
+     await page.waitForURL(frozenReviewUrl);
+     await page.getByText("Published revision 6",{exact:true}).waitFor();
+     expect((await openProfile())?.status()).toBe(200);
+     await guest.getByText("Unclaimed · Added by Explorers").waitFor();
+     expect(await guest.locator("link[rel=canonical]").getAttribute("href")).toBe(canonical);
+     expect(await guest.getByRole("link",{name:"Original profile",exact:true}).getAttribute("href")).toBe(identity.url);
+     expect(await sitemap()).toContain("<loc>"+canonical+"</loc>");
+     expect(await qrTarget()).toBe(canonical);
+     await guest.goto(route("/hub/discover?q=ana"));
+     await guest.getByRole("link",{name:/Travel Ana revised/}).click();
+     await guest.goto(route("/"+username+"/places/my-places"));
+     await guest.getByText("Revised-only note").waitFor();
      expect(outbound).toBe(0);
      await visitor.close();
      expect(pilot.externalRequests()).toBe(0);

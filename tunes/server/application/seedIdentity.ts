@@ -47,7 +47,8 @@ export async function chooseUsername(db: PoolClient, preferred: string, name: st
   choices.push(...usernameCandidates("explorer-"+randomUUID().slice(0,12),name).slice(0,3));
   const {rows} = await db.query<{handle:string}>(`
     SELECT c.handle FROM unnest($1::text[]) WITH ORDINALITY c(handle,n)
-    WHERE NOT EXISTS (SELECT FROM public.creator_accounts a WHERE a.handle_key=c.handle)
+    WHERE NOT EXISTS (SELECT FROM public.creator_accounts a WHERE a.handle_key=c.handle
+        AND NOT EXISTS(SELECT FROM ops.seed_fixture_accounts WHERE draft_id=$2 AND account_id=a.id))
       AND NOT EXISTS (SELECT FROM public.account_handle_holds h WHERE h.handle_key=c.handle AND h.held_until>clock_timestamp())
       AND NOT EXISTS (SELECT FROM ops.seed_drafts d JOIN ops.seed_editions e
         ON e.draft_id=d.id AND e.revision=d.revision
