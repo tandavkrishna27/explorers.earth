@@ -70,16 +70,23 @@ export async function checkEdition(db:PoolClient,id:string,rev:number){
     UNION ALL SELECT FROM ops.seed_publications WHERE username=$1 AND draft_id<>$2`,[username,id])).rowCount)throw Error("conflict");
   return full;
 }
-type ApprovedEdition = {draftId:string;clientId:string;revision:number;username:string};
+export type ApprovedEdition = {draftId:string;clientId:string;revision:number;username:string};
 
-export async function publishApproved(db:PoolClient,edition:ApprovedEdition){
+export type SeedAccountPilot = {
+  prepare(db:PoolClient,edition:ApprovedEdition):Promise<void>;
+  promote(db:PoolClient,edition:ApprovedEdition,full:Awaited<ReturnType<typeof checkEdition>>):Promise<{id:string;revision:string}>;
+  withdraw(db:PoolClient,draftId:string):Promise<void>;
+};
+
+export async function publishApproved(db:PoolClient,edition:ApprovedEdition,pilot?:SeedAccountPilot){
   const {draftId,clientId,revision,username}=edition;
-  const {profile}=await checkEdition(db,draftId,revision);
+  const full=await checkEdition(db,draftId,revision);
+  const {profile}=full;
   const accountType={personal:"Personal",creator:"Creator",business:"Business"}[profile.accountType as "personal"|"creator"|"business"];
   const values=[draftId,username,profile.name,accountType,profile.bio??null];
   const {rows:[mapped]}=await db.query<{account_id:string}>(
     "SELECT account_id FROM ops.seed_publications WHERE draft_id=$1",[draftId]);
-  const {rows:[account]}=mapped ? await db.query<{id:string;revision:string}>(`
+  const account=pilot ? await pilot.promote(db,edition,full) : (mapped ? await db.query<{id:string;revision:string}>(`
     UPDATE public.creator_accounts account SET display_name=$3,account_type=$4,bio_plain=$5,
       revision=account.revision+1,updated_at=clock_timestamp()
     FROM ops.seed_publications mapping
@@ -89,7 +96,7 @@ export async function publishApproved(db:PoolClient,edition:ApprovedEdition){
       AND NOT EXISTS(SELECT FROM ops.creator_milestones WHERE account_id=account.id AND milestone='first_ownership')
     RETURNING account.id,account.revision`,values) : await db.query<{id:string;revision:string}>(`
     INSERT INTO public.creator_accounts(handle,display_name,account_type,bio_plain,onboarding_status,public_profile)
-    VALUES($1,$2,$3,$4,'complete',false) RETURNING id,revision`,values.slice(1));
+    VALUES($1,$2,$3,$4,'complete',false) RETURNING id,revision`,values.slice(1))).rows[0];
   if(!account)throw Error("conflict");
   const {rows:[publication]}=await db.query<{publication_id:string}>(`
     INSERT INTO ops.seed_publications(draft_id,client_id,revision,username,account_id,published_account_version)

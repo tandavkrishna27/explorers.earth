@@ -46,6 +46,8 @@ npm --prefix tunes run build:admin-uat
 npm --prefix tunes run test:admin-db -- server/test/uat/seeding.integration.test.ts
 ```
 
-The first command checks restricted tool discovery, rejection of invalid credentials, revocation and denial of publication. The browser test discovers all 17 tools using a synthetic grant, stages content through the child process, signs in through the simulated founder provider, approves a test edition and pauses access. The test closes the process and listener on exit.
+The first command checks restricted tool discovery, invalid credentials, revocation and denial of publication. The browser test discovers the 17 draft tools using a synthetic grant, stages content through the child process, and signs in through the simulated founder provider. It stages a private canonical account during approval, publishes it through the real guest profile API, withdraws it, and republishes a revised edition at the same handle. The anonymous API exposes the approved source link and omits private identifiers. The founder pauses and then revokes the synthetic grant, and the test checks the open connection and a reconnect. The test closes the process and listener on exit.
+
+The disposable visitor page supplies the unclaimed disclosure, sample lists and guide, help links, discovery, sitemap and QR. The normal guest profile API supplies the profile shell and social attribution. Canonical category materialization, unclaimed disclosure in the ordinary guest client, and live provenance and claim workflows still require qualification.
 
 This exercise does not register a connector in an external product. Keep the public endpoint disabled until a limited database command role, deployment isolation and compatibility with the intended client have been verified. Never use real creator data, a database URL or a founder cookie as an agent credential.

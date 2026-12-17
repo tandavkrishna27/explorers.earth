@@ -12,7 +12,7 @@ import {adminApi} from "../../admin/auth/attempts";
 
 describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("Seeding through MCP and founder browser",()=>{
  const state=workspaceDatabase();
- it("stages, reviews, publishes in test and pauses the agent",async()=>{
+ it("publishes, withdraws and republishes the same private canonical account and revokes the live test client",async()=>{
    const fixture=state(),{db}=fixture;
    const token=randomUUID(),id=randomUUID(),runId=randomUUID();
    await db.query("UPDATE ops.seed_settings SET paused=false");
@@ -27,7 +27,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      expect(result.isError,name+" "+response.slice(0,80)).toBeFalsy();
      return JSON.parse(response);
    };
-   const pilot=await launchPilot(fixture,false,true,undefined,false,true);
+   const pilot=await launchPilot(fixture,false,true,undefined,false,true,false,true);
    try{
      const meta=(expectedRevision:number)=>({externalKey:"instagram:travel.ana",requestKey:randomUUID(),runId,expectedRevision});
      const identity={platform:"instagram",handle:"travel.ana",url:"https://instagram.com/travel.ana"};
@@ -57,6 +57,14 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await page.getByRole("dialog").getByRole("checkbox").check();
      await page.getByLabel("Confirmation").fill(username);
      await button("Confirm approval").click();
+     await button("Publish in test").waitFor();
+     const privateAccount=await db.query(
+       "SELECT a.id,a.handle,a.public_profile FROM ops.fixture_seed_accounts f JOIN creator_accounts a ON a.id=f.account_id WHERE f.draft_id=$1",
+       [draftId]);
+     expect(privateAccount.rows).toEqual([{id:expect.any(String),handle:null,public_profile:false}]);
+     const accountId=privateAccount.rows[0].id;
+     const shellPath="/api/explorers/v1/profiles/"+username;
+     expect(await page.evaluate(async path=>(await fetch(path)).status,shellPath)).toBe(404);
      await button("Publish in test").click();
      expect(await readSeedGuest(db,username)).toBeNull();
      await page.getByLabel("Confirmation").fill(username);
@@ -68,6 +76,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await page.getByRole("link",{name:"View test publication"}).click();
      await page.getByText(/^Weekend ·/).first().waitFor();
      const original=(await readSeedGuest(db,username))!;
+     expect(original.accountId).toBe(accountId);
      expect(original.content.lists[0].items).toHaveLength(1);
      // A visitor has only the disposable browser gate, never the founder session.
      const visitor=await pilot.browser.newContext({serviceWorkers:"block",viewport:{width:390,height:844}});
@@ -79,9 +88,26 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
        return request.abort();
      });
      const guest=await visitor.newPage();
+     expect((await guest.goto(pilot.origin+"/river-club"))?.status()).toBe(404);
      guest.setDefaultTimeout(7000);
      const route=(path:string)=>pilot.origin+path;
      const openProfile=()=>guest.goto(route("/"+username));
+     await openProfile();
+     const publicShell=()=>guest.evaluate(async path=>{
+       const response=await fetch(path);
+       return {status:response.status,text:await response.text()};
+     },shellPath);
+     const expectPublicShell=async(name:string)=>{
+       const response=await publicShell();
+       expect(response.status).toBe(200);
+       expect(JSON.parse(response.text)).toMatchObject({
+         username,Account_Name:name,public_profile:"Yes",
+         social_media:{instagram:{link:original.source,visibility:true}},
+       });
+       expect(response.text).not.toContain(accountId);
+       expect(response.text).not.toContain(draftId);
+     };
+     await expectPublicShell(payload.name);
      expect((await openProfile())?.status()).toBe(200);
      await guest.getByText("Unclaimed · Added by Explorers").waitFor();
      expect(await guest.content()).not.toContain(draftId);
@@ -164,6 +190,9 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await page.getByLabel("Confirmation").fill(username);
      await button("Confirm withdrawal").click();
      await page.getByText("Withdrawn revision 5",{exact:true}).waitFor();
+     expect((await publicShell()).status).toBe(404);
+     expect((await db.query("SELECT id,handle,public_profile FROM creator_accounts WHERE id=$1",[accountId])).rows)
+       .toEqual([{id:accountId,handle:username,public_profile:false}]);
 
      // Open the original published edition using the founder Audit shortcut.
      await page.goto(route("/super-admin/audit"));
@@ -245,6 +274,8 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      const restored=(await readSeedGuest(db,username))!;
      expect(restored).toMatchObject({accountId:original.accountId,path:original.path,source:original.source});
      expect(restored.publicationId).not.toBe(original.publicationId);
+     await expectPublicShell(revisedName);
+     expect((await db.query("SELECT FROM account_memberships WHERE account_id=$1",[accountId])).rowCount).toBe(0);
      const frozenReviewUrl=page.url();
      await page.getByRole("link",{name:"Manage account",exact:true}).click();
      await page.getByRole("heading",{name:revisedName,exact:true}).waitFor();
@@ -262,6 +293,27 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await guest.getByRole("link",{name:/Travel Ana revised/}).click();
      await guest.goto(route("/"+username+"/places/my-places"));
      await guest.getByText("Revised-only note").waitFor();
+     await page.goto(route("/super-admin/settings/seeding"));
+     await button("Revoke access").click();
+     await button("Confirm revocation").click();
+     await page.getByText("Revoked",{exact:true}).waitFor();
+     expect((await client.callTool({name:"get_seed_status",arguments:{draftId}})).isError).toBe(true);
+     expect((await client.listTools()).tools).toEqual([]);
+     await expect(bridge.connect(token)).rejects.toThrow("Seed test bridge unavailable");
+     const readToken=randomUUID(),readClientId=randomUUID();
+     await db.query(
+       "INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at,credential_digest) " +
+       "VALUES($1,'test',true,ARRAY['seed:read'],now()+interval '1 hour',$2)",
+       [readClientId,createHash("sha256").update(readToken).digest("hex")]);
+     const reader=await bridge.connect(readToken);
+     const allowed=(await reader.listTools()).tools.map(tool=>tool.name);
+     expect(allowed).toContain("get_seed_status");
+     expect(allowed).not.toContain("submit_for_review");
+     expect((await reader.callTool({name:"submit_for_review",arguments:meta(6)})).isError).toBe(true);
+     expect((await db.query(
+       "SELECT reason FROM ops.seed_audit WHERE principal=$1 AND operation='submit_for_review' AND outcome='denied'",
+       [readClientId])).rows).toEqual([{reason:"scope"}]);
+     await expectPublicShell(revisedName);
      expect(outbound).toBe(0);
      await visitor.close();
      expect(pilot.externalRequests()).toBe(0);

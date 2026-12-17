@@ -1,3 +1,7 @@
+import {canonicalSeedPilot} from "./canonicalSeedPilot";
+import {PostgresPublicProfileGateway} from "../../publicProfile/postgresPublicProfileGateway";
+import {PublicProfileService} from "../../publicProfile/publicProfileService";
+import {setupExplorersPublicProfileRoutes} from "../../routes/explorersPublicProfileRoutes";
 import {pilotIntake} from "./supportScenario";
 import {seedGuestRouter} from "./seedGuestHost";
 import {seedAdmin} from "../../admin/seeding";
@@ -77,10 +81,11 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,reader,aggregate,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false,contentUndo=false){
+export async function launchPilot({fixture,db,guest,reader,aggregate,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false,contentUndo=false,canonicalSeeds=false){
   if(contentUndo&&(manual||!decisions))throw Error("Automated content undo rehearsal only");
   const seeding=!!seedMode;
   const shared=typeof seedMode==="object"?seedMode:null;
+  if(canonicalSeeds&&(!seeding||manual||shared))throw Error("Automated canonical seeding rehearsal only");
   if(seeding && (!decisions || moderation || (shared ? supportKeys!==shared.keys : manual || !!supportKeys)))throw Error("Isolated seeding rehearsal required");
   if(moderation && (manual || !decisions || supportKeys))throw Error("Automated moderation rehearsal only");
   const combined=decisions && !!supportKeys;
@@ -163,12 +168,15 @@ export async function launchPilot({fixture,db,reader,aggregate,command}:PilotFix
     }),(_req,res)=>res.status(404).end());
     app.use("/super-admin",(req,res)=>req.method==="GET"?res.type("html").send(html):res.status(404).end());
     const testProvider=simulatedProvider(app,origin,subject,email,seeding?"/hub/pilot-identity":"/pilot-identity");
+    const accountPilot=canonicalSeeds ? await canonicalSeedPilot(db) : undefined;
+    const canonicalProfiles=canonicalSeeds ? new PublicProfileService(new PostgresPublicProfileGateway(guest),{ttlMs:0}) : undefined;
+    if(canonicalProfiles)setupExplorersPublicProfileRoutes(app,canonicalProfiles);
     const service=createAdminApp({config,command,reader,aggregate,ready:async()=>true,
       endpoints:[...workspaceEndpoints(config,command),...(seeding?seedAdmin(
-        db,config.capabilities.includes("seeding")&&config.capabilities.includes("audit")
+        db,config.capabilities.includes("seeding")&&config.capabilities.includes("audit"),accountPilot
       ).endpoints:[])],testProvider});
     const intake=shared?.forOrigin(origin)??seedIntake?.support;
-    if(intake)app.use(seedGuestRouter(db,origin,intake));
+    if(intake)app.use(seedGuestRouter(db,origin,intake,canonicalProfiles));
     app.use((req,res,next)=>req.path.startsWith(adminApi+"/")?service(req,res,next):res.status(404).end());
     app.use((_err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>res.status(400).end());
 

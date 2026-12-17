@@ -19,13 +19,14 @@ export async function matchSubject(db: PoolClient, identity: SeedIdentity, curre
       FROM public.person_entity_details CROSS JOIN LATERAL jsonb_each_text(social_urls) AS links(network,url)
     )
     SELECT $1::text AS platform, $2::text AS handle, id::text AS subject, kind, suppressed, false AS historical
-    FROM social WHERE regexp_replace(split_part(split_part(lower(btrim(url)),'?',1),'#',1),
+    FROM social WHERE NOT EXISTS (SELECT FROM ops.seed_publications p WHERE social.kind='account' AND p.draft_id=$4 AND p.account_id=social.id)
+      AND (regexp_replace(split_part(split_part(lower(btrim(url)),'?',1),'#',1),
       '^https?://(www[.])?|/+$','','g')=$3
-      OR (network=$1 AND lower(ltrim(btrim(url),'@'))=$2)
+      OR (network=$1 AND lower(ltrim(btrim(url),'@'))=$2))
     UNION ALL
     SELECT $1,$2,entity_id::text,'person',suppressed_at IS NOT NULL,false
     FROM public.person_entity_details WHERE primary_platform=$1 AND lower(ltrim(btrim(username_handle),'@'))=$2`,
-    [platform,handle,path]);
+    [platform,handle,path,current??null]);
   const history = await db.query<Observation>(`
     SELECT i.platform,i.handle,i.provider_id AS "providerId",i.draft_id::text AS subject,
       'draft' AS kind,d.status IN ('frozen','withdrawn') AS suppressed,i.revision<>d.revision AS historical

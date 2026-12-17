@@ -2,7 +2,7 @@ import {z} from "zod/v3";
 import type {Pool,PoolClient} from "pg";
 import {adminAuthority,type AdminContext} from "./context";
 import {AdminError,type AdminEndpoint} from "./endpoints";
-import {snapshot,rehearsal,reviewRow,publishApproved,checkEdition} from "../application/seedPublication";
+import {snapshot,rehearsal,reviewRow,publishApproved,checkEdition,type SeedAccountPilot} from "../application/seedPublication";
 import {commandReceipt} from "../mcp/seedTools";
 import {linkSeedLocation,unlinkSeedLocation,dismissSeedOpportunity,listSeedSuggestions} from "../application/seedOpportunities";
 import {seedPageSize,seedPauseReasons,seedRunReceiptLimit,seedStatuses,type SeedHistoricalEdition,type SeedPage,type SeedPauseChange,type SeedReviewEvidence,type SeedReviewHistory,type SeedRun,type SeedWorkspace} from "../../shared/admin/seedWorkspace";
@@ -38,7 +38,7 @@ type ReviewEvidenceRow=Omit<SeedReviewEvidence,"at"> & {draft_id:string;at:Date}
 const evidence=({id,revision,event,at,name}:ReviewEvidenceRow):SeedReviewEvidence =>
   ({id,revision,event,at:at.toISOString(),name});
 
-export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
+export function seedAdmin(pool:Pool,auditSeedingEnabled=false,pilot?:SeedAccountPilot){
   async function guarded<T>(ctx:AdminContext,change:boolean,work:(db:PoolClient)=>Promise<T>){
     if(ctx.environment!=="test")throw new AdminError(403,"forbidden");
     const {parameters}=adminAuthority(ctx);
@@ -276,12 +276,14 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
         WHERE mapping.draft_id=$1 FOR UPDATE OF mapping,account`,[d.id]);
       const row=await reviewRow(db,d.id);
       if(row.claimed||row.revision!==x.revision||row.digest!==x.digest||row.username!==x.confirmation)throw stale();
+      const edition={draftId:d.id,clientId:d.client_id,revision:x.revision,username:row.username};
       const approval={draftId:d.id,revision:x.revision,digest:x.digest,rightsConfirmed:true,grantVersion:ctx.grantVersion};
       const event={approve:"approved",request_changes:"changes_requested",publish:"published",withdraw:"withdrawn"}[x.action];
       let status=event;
       let publication:Awaited<ReturnType<typeof publishApproved>>|undefined;
       if(x.action==="withdraw"){
         if(!row.published)throw stale();
+        if(pilot)await pilot.withdraw(db,d.id);
         await db.query("UPDATE ops.seed_publications SET withdrawn_at=clock_timestamp() WHERE draft_id=$1",[d.id]);
         // Keep a newer working edition. Withdrawal changes its approval digest,
         // so a previously approved working edition needs another review.
@@ -291,11 +293,14 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
         if(row.status!=="approved"||!(await db.query(`SELECT FROM ops.seed_commands
           WHERE principal=$1 AND operation='approve' AND response->'approval'=$2::jsonb LIMIT 1`,
           [ctx.grantId,JSON.stringify(approval)])).rowCount)throw stale();
-        publication=await publishApproved(db,{draftId:d.id,clientId:d.client_id,revision:x.revision,username:row.username});
+        publication=await publishApproved(db,edition,pilot);
       }else{
         if(x.action==="approve"&&row.status!=="submitted")throw stale();
         if(x.action==="request_changes"&&(!["submitted","approved"].includes(row.status)||!x.reason))throw stale();
-        if(x.action==="approve")await checkEdition(db,d.id,x.revision);
+        if(x.action==="approve"){
+          await checkEdition(db,d.id,x.revision);
+          if(pilot)await pilot.prepare(db,edition);
+        }
       }
       await db.query("UPDATE ops.seed_drafts SET status=$2,updated_at=clock_timestamp() WHERE id=$1",[d.id,status]);
       await db.query("INSERT INTO ops.seed_review_events(client_id,draft_id,revision,event_type,founder_grant_id) VALUES($1,$2,$3,$4,$5)",

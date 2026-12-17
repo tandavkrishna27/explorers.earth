@@ -15,7 +15,7 @@ export function fixtureAccess(pool:Pool){
     limitPerMinute:60,
     lookup:key=>rehearsal(pool,async db=>{
       const {rows:[r]}=await db.query(`SELECT c.* FROM ops.seed_clients c,ops.seed_settings s
-        WHERE c.credential_digest=$1 AND NOT s.paused AND c.write_enabled AND c.expires_at>now()`,[key]);
+        WHERE c.credential_digest=$1 AND c.environment='test' AND NOT s.paused AND c.write_enabled AND c.expires_at>now()`,[key]);
       return r?{clientId:r.id,scopes:r.scopes,expiresAt:r.expires_at.getTime(),revoked:!!r.revoked_at}:null;
     }),
     reserve:({digest,clientId,tool,scope,limit})=>rehearsal(pool,async db=>{
