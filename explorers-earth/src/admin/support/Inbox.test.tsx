@@ -125,7 +125,11 @@ const preview = {
 function mountConversationPreview({
   environment = 'test', userId = thread.userId, onPreview = () => preview,
 }: {environment?:'test'|'production';userId?:string|null;onPreview?:()=>unknown} = {}) {
-  vi.mocked(adminFetch).mockImplementation(async route => {
+  vi.mocked(adminFetch).mockImplementation(async (route,init) => {
+    if (route==='/inbox') {
+      const query=JSON.parse(String(init?.body));
+      return {...queue,items:[{...item,id:previewTicketId,subject:query.status==='resolved'?'Resolved request':'Earlier request'}]};
+    }
     if (route === '/inbox/'+id) return {...thread,userId};
     if (route === '/inbox/'+previewTicketId) return {...thread,id:previewTicketId,subject:'Earlier request',userId,status:'waiting',version:'7'};
     if (route === '/inbox/'+previewTicketId+'/update') return {ok:true};
@@ -155,6 +159,23 @@ it('shows one conversation and puts its ticket history and private notes in Deta
   fireEvent.click(earlier);
   expect(await screen.findByRole('heading',{name:'Earlier request',level:1})).toBeVisible();
   await waitFor(()=>expect(screen.getByRole('region',{name:'Actions for this ticket'})).toHaveFocus());
+});
+
+it('lists past tickets using the exact requester filter in Details', async () => {
+  mountConversationPreview();
+  const summary=await screen.findByText('Browse ticket history',{exact:true});
+  const details=summary.closest('details')!;
+  details.open=true;
+  fireEvent(details,new Event('toggle'));
+  const history=within(await screen.findByRole('navigation',{name:'Ticket history'}));
+  expect(await history.findByRole('link',{name:/Earlier request/})).toBeVisible();
+  fireEvent.change(screen.getByLabelText('Ticket history filter'),{target:{value:'resolved'}});
+  expect(await screen.findByRole('link',{name:/Resolved request/})).toBeVisible();
+  const requests=vi.mocked(adminFetch).mock.calls.filter(([route])=>route==='/inbox');
+  expect(requests.map(([,init])=>JSON.parse(String(init?.body)))).toEqual([
+    {status:'all',userId:'requester'},
+    {status:'resolved',userId:'requester'},
+  ]);
 });
 
 it('cancels pending conversation history when returning to results', async () => {

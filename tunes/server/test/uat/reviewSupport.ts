@@ -138,6 +138,10 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await page.getByRole("checkbox",{name:/I verified the outcome/}).check();
   await button("Review resolution").click();
   await update(primary.id,"Resolve ticket","resolved");
+  await text("Browse ticket history").click();
+  await page.getByRole("combobox",{name:"Ticket history filter",exact:true}).selectOption("resolved");
+  const history=page.getByRole("navigation",{name:"Ticket history",exact:true});
+  await history.getByRole("link",{name:primary.subject+" · Resolved",exact:true}).waitFor();
   const resolved = await reader();
   expect(resolved.status).toBe("resolved");
   expect(resolved.messages.map(m => m.body)).toEqual([primary.body,reply,resolution]);

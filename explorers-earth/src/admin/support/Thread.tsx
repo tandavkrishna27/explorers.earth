@@ -2,12 +2,13 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { LockKeyhole, MessageSquare } from 'lucide-react';
 import type { FounderThread, QueueStatus, TicketChange } from '../../../../tunes/shared/admin/inbox';
-import { Facts, Modal, Notice, Refresh, Select, Waiting } from '../Common';
+import { Coverage, Facts, Modal, Notice, Pages, Refresh, Select, Waiting } from '../Common';
 import { AdminError, adminFetch } from '../api';
 import { useAdmin } from '../session';
-import { label, useMemory, useRead, utc } from '../ui';
+import { label, useMemory, usePages, useRead, utc } from '../ui';
 
 import { PreviewContents } from "./ConversationPreview";
+import { threadPath, useQueue } from "./queue";
 
 type Change = Omit<TicketChange,'version'|'key'>;
 type Operation = Change['operation'];
@@ -200,6 +201,29 @@ function TicketConversation({ticket,embedded=false}:{ticket:FounderThread;embedd
   </section>;
 }
 
+function TicketHistory({userId,id,status}:{userId:string;id:string;status:QueueStatus}) {
+  const [open,setOpen]=useState(false);
+  const [filter,setFilter]=useState<'all'|'open'|'resolved'>('all');
+  const pages=usePages('support-history:'+userId,filter);
+  const read=useQueue(open,{userId,status:filter,cursor:pages.cursor});
+  return <details className="panel stack tight" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>Browse ticket history</summary>
+    {open&&<>
+      <Select name="Ticket history filter" choices={{all:'All tickets',open:'Open tickets',resolved:'Resolved tickets'}}
+        value={filter} set={value=>setFilter(value as typeof filter)}/>
+      {!read.data?<Waiting resource={{error:read.error,retry:read.refresh}}/>:<>
+        <Coverage page={read.data} retry={read.refresh}/>
+        <nav className="stack tight" aria-label="Ticket history">
+          {read.data.items.map(row=><Link key={row.id} aria-current={row.id===id?'page':undefined}
+            to={threadPath(row.id,status)+'#ticket-actions'}>{row.subject} · {label(row.status)}</Link>)}
+        </nav>
+        {!read.data.items.length&&<p>No tickets in this view.</p>}
+        <Pages pages={pages} next={read.data.next}/>
+      </>}
+    </>}
+  </details>;
+}
+
 function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
   const { session } = useAdmin();
   const state = { message: { id: ticket.id, status } };
@@ -286,6 +310,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
         <div id="support-details" className="stack s-inbox-details" data-expanded={expanded}>
           <Details ticket={ticket} status={status}/>
           <div ref={setDetails}/>
+          {ticket.userId&&<TicketHistory userId={ticket.userId} id={ticket.id} status={status}/>}
           <section className="panel stack tight" aria-label="Private ticket notes">
             <h2>Private notes</h2>
             {ticket.messages.filter(message=>message.kind==='note').map((note,index)=><article className="s-message note" key={index}>
