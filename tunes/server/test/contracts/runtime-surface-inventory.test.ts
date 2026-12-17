@@ -46,11 +46,16 @@ describe("runtime route/event/job inventory", () => {
     // 232 = 230 + WP11 Make it mine (POST /api/explorers/v1/collections/:id/make-it-mine and its ALL guard)
     // 234 = 232 + WP10 list links (POST/PATCH/DELETE links and their 2 ALL guards replace
     // the 2 Places location commands and their ALL guard).
-    // 247 = 234 + seven independently gated support operations and six method guards.
-    expect(inventory.routes).toHaveLength(247);
+    // 252 = 234 + ten independently gated support operations and eight method guards.
+    expect(inventory.routes).toHaveLength(252);
     const support = inventory.routes.filter(route => route.path.startsWith("/api/explorers/v1/support/"));
-    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(7);
-    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(6);
+    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(10);
+    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(8);
+    expect(support.filter(route => route.path === "/api/explorers/v1/support/chat")).toEqual([
+      expect.objectContaining({method:"GET",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+scoped-intent"}),
+      expect.objectContaining({method:"POST",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+scoped-intent"}),
+      expect.objectContaining({method:"ALL",classification:"tombstone"}),
+    ]);
     expect(inventory.events).toHaveLength(15);
     // 38 = 37 + the Google profile photo fetch deadline (googleAvatarFetch.ts).
     // 39 = 38 + the place photo fetch deadline (tunes/server/services/placePhotoFetch.ts).

@@ -187,7 +187,7 @@ describePostgres("platform recovery round trip", () => {
         return typeof value === "string" ? value : JSON.stringify(value);
       },
     }, sourceState.currentId!))!;
-    expect(Object.keys(privateSchema.tableRowCounts)).toHaveLength(41);
+    expect(Object.keys(privateSchema.tableRowCounts)).toHaveLength(45);
     expect(privateSchema.tableRowCounts["ops.creator_publication_origins"]).toBe(0);
     expect(privateSchema.tableRowCounts["ops.creator_publication_checks"]).toBe(0);
     expect(privateSchema.tableRowCounts["ops.support_conversation_tickets"]).toBe(0);

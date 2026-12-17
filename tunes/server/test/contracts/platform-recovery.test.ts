@@ -972,7 +972,7 @@ describe("private backup evidence", () => {
   it("requires exactly the qualified private inventory, the reviewed checksum and the capability set", () => {
     const source = makePrivate();
     const { tableRowCounts } = source.privateSchema;
-    expect(Object.keys(tableRowCounts)).toHaveLength(41);
+    expect(Object.keys(tableRowCounts)).toHaveLength(45);
     expect(backupManifestSchema.parse(buildManifest(source)).privateSchema).toEqual(source.privateSchema);
     for (const invalid of [
       { version: "ops/v2" }, { schemaChecksum: sha("0") },

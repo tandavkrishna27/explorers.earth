@@ -207,9 +207,12 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
               ? "c5-mint-boundary"
               : "authoritative-strapi-bearer+immutable-binding+lifecycle-state";
             else if (classification === "native-session") policy = "standalone-native-only";
-            else if (classification === "canonical-explorers-support") policy = method==="post" &&
-              ["/api/explorers/v1/support/context","/api/explorers/v1/support/tickets"].includes(path)
-              ? "trusted-origin+scoped-intent+bounded-intake" : "verified-session+original-requester+visible-thread";
+            else if (classification === "canonical-explorers-support") {
+              if (path === "/api/explorers/v1/support/chat") policy = "test-environment+verified-requester+scoped-intent";
+              else if (method === "post" && ["/api/explorers/v1/support/context","/api/explorers/v1/support/tickets"].includes(path))
+                policy = "trusted-origin+scoped-intent+bounded-intake";
+              else policy = "verified-session+original-requester+visible-thread";
+            }
             else if (classification === "canonical-explorers-auth") policy = "better-auth-handler+trusted-origin-for-mutations";
             else if (classification === "canonical-explorers-owner") policy = "better-auth-session+google-provider+active-initial-account-binding";
             else if (classification === "canonical-explorers-recovery") policy = path === "/api/explorers/v1/recovery/start"

@@ -2689,9 +2689,9 @@
     {
       "method": "GET",
       "path": "/api/explorers/v1/support/chat",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "test-environment+verified-requester+scoped-intent",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 117
@@ -2699,9 +2699,9 @@
     {
       "method": "POST",
       "path": "/api/explorers/v1/support/chat",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "test-environment+verified-requester+scoped-intent",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 118

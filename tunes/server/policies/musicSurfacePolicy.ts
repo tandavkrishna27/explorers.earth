@@ -125,6 +125,7 @@ export function decisionForRoute(route: Pick<RuntimeRouteSurface, "method" | "pa
       "POST /api/explorers/v1/support/context", "POST /api/explorers/v1/support/tickets",
       "GET /api/explorers/v1/support/notices",
       "GET /api/explorers/v1/support/conversation",
+      "GET /api/explorers/v1/support/chat", "POST /api/explorers/v1/support/chat",
       "GET /api/explorers/v1/support/tickets", "GET /api/explorers/v1/support/tickets/:ref",
       "POST /api/explorers/v1/support/tickets/:ref/messages", "POST /api/explorers/v1/support/tickets/:ref/ack",
     ];
