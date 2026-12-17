@@ -1,4 +1,4 @@
-export const occurrenceCategories = ["places", "experiences"] as const;
+export {exploreOccurrenceCategories as occurrenceCategories} from "../../shared/phase1/explore";
 
 // Explore approval is recorded in the existing source reference by a trusted
 // reviewer. Editor saves replace hosted stops with unapproved rows.

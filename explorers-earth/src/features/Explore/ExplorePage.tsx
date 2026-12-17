@@ -7,7 +7,7 @@ import {pendingChoice,SaveAction} from "../Saved/SaveAction";
 import {BookOpen,ChevronDown,ChevronUp,Compass,Film,Gamepad2,MapPin,Route,ShoppingBag,Smartphone,Users} from "lucide-react";
 import {useTranslation} from "react-i18next";
 import VisitorMenu from "../Authentication/VisitorMenu";
-import {exploreCategories,type ExploreCategory} from "../../../../tunes/shared/phase1/explore";
+import {exploreCategories,exploreOccurrenceCategories,type ExploreCategory} from "../../../../tunes/shared/phase1/explore";
 import {initialExplore,reduceExplore} from "./exploreState";
 import {request} from "../Phase1/shareEntry";
 import {ScheduledStart} from "../shared/ScheduledStart";
@@ -250,7 +250,7 @@ export default function ExplorePage(){
   const [moreError,setMoreError]=useState("");
   const pageParams=new URLSearchParams({mode:state.mode,query:state.search,categories:state.categories.join(","),sort});
   if(state.author)pageParams.set("author",state.author);
-  const areaSupported=state.categories.length===0||state.categories.some(category=>category==="places"||category==="experiences");
+  const areaSupported=state.categories.length===0||exploreOccurrenceCategories.some(category=>state.categories.includes(category));
   if(listViewport&&areaSupported)pageParams.set("listViewport",listViewport);
   const searchKey=pageParams.toString();
   const paginationGeneration=useRef(0);
@@ -404,7 +404,7 @@ export default function ExplorePage(){
 
   const filter=(category:ExploreCategory)=>{
     const categories=state.categories.includes(category)?state.categories.filter(item=>item!==category):[...state.categories,category];
-    if(categories.length&&!categories.includes("places"))setListViewport(undefined);
+    if(categories.length&&!exploreOccurrenceCategories.some(mapped=>categories.includes(mapped)))setListViewport(undefined);
     dispatch({type:"setCategories",categories});
   };
   return <main className={"relative min-h-dvh bg-dashboard p-3 sm:p-4"+(state.layout==="map"?" pb-[50dvh] lg:pb-4":"")}>

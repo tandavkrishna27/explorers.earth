@@ -213,3 +213,50 @@ test("[X14] return to a later result and discard an abandoned continuation",asyn
     expect(await cards.allTextContents()).toEqual(titles);
   }finally{unblock();}
 });
+
+
+test("[X08] retain area and author while switching mapped categories",async({session,accounts})=>{
+  const visitor=await session("guest");
+  const page=await visitor.newPage();
+  await page.goto("/explore");
+  const results=page.getByRole("region",{name:"Explore results"});
+  const map=page.getByRole("region",{name:"Recommendation map"});
+  const category=(name:string)=>page.getByRole("button",{name,exact:true});
+  const area=[114,-1,116,1];
+  const selectArea=async()=>{
+    await map.getByTestId("provider-map").evaluate((node,[west,south,east,north])=>
+      node.dispatchEvent(new CustomEvent("fixture-camera",{detail:{
+        bounds:{west,south,east,north},center:{lat:0,lng:115},zoom:12,
+      }})),area);
+    await map.getByRole("button",{name:"Search this area",exact:true}).click();
+  };
+  const change=async(action:()=>Promise<void>,categories:string,scoped:boolean)=>{
+    const response=page.waitForResponse(result=>{
+      const url=new URL(result.url());
+      return url.pathname===base+"/public/explore"&&!url.searchParams.has("viewport")&&
+        url.searchParams.get("categories")===categories&&url.searchParams.has("listViewport")===scoped;
+    });
+    await action();
+    const result=await response;
+    expect(result.ok()).toBe(true);
+    const {list}=await result.json();
+    expect(list.scope).toBe(scoped?"map-area":"worldwide");
+    return list.items as {targetId:string;title:string}[];
+  };
+  await category("places").click();
+  await category("experiences").click();
+  await category("Map view").click();
+  await page.getByRole("searchbox",{name:"Recommended by"}).fill("Maya Explorer");
+  await page.getByRole("button",{name:"Maya Explorer · @"+accounts.owner.handle,exact:true}).click();
+  await expect(category("Clear Maya Explorer")).toBeVisible();
+  const both=await change(selectArea,"places,experiences",true);
+  expect(both.map(item=>item.title).sort()).toEqual(["Explorer Café","Sunrise surf lesson"]);
+  const experiences=await change(()=>category("places").click(),"experiences",true);
+  expect(experiences).toEqual(both.filter(item=>item.title==="Sunrise surf lesson"));
+  await expect(results.getByRole("button",{name:"Search worldwide",exact:true})).toBeVisible();
+  await category("books").click();
+  const books=await change(()=>category("experiences").click(),"books",false);
+  expect(books.map(item=>item.title)).toEqual(["Explore reading fixture"]);
+  await expect(category("Clear Maya Explorer")).toBeVisible();
+  await expect(results.getByRole("button",{name:"Search worldwide",exact:true})).toHaveCount(0);
+});

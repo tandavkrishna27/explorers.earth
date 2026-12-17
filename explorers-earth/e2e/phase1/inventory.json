@@ -79,6 +79,7 @@
   {"id":"X05","stage":"M6","spec":"explore-map.spec.ts","variant":"open the same public Place from a marker and a result","project":"chromium","fixture":"owner"},
   {"id":"X06","stage":"M6","spec":"explore-map.spec.ts","variant":"step through coincident Places and reach the last result","project":"chromium","fixture":"owner"},
   {"id":"X07","stage":"M6","spec":"explore-map.spec.ts","variant":"preserve the Place detail and filters while changing map areas","project":"chromium","fixture":"owner"},
+  {"id":"X08","stage":"M6","spec":"explore-search.spec.ts","variant":"retain area and author while switching mapped categories","project":"chromium","fixture":"owner"},
   {"id":"X09","stage":"M6","spec":"explore-search.spec.ts","variant":"combine Books, a title and a public profile in either order","project":"chromium","fixture":"owner"},
   {"id":"X11","stage":"M6","spec":"explore-search.spec.ts","variant":"keep the latest public profile suggestions after a delayed response","project":"chromium","fixture":"owner"},
   {"id":"X12","stage":"M6","spec":"explore-search.spec.ts","variant":"restore the Books list and author filter after viewing a book","project":"chromium","fixture":"owner"},

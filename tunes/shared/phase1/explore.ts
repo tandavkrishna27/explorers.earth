@@ -1,6 +1,7 @@
 import {z} from "zod";
 
 export const exploreCategories=["places","movies","books","games","guides","apps","products","people","experiences"] as const;
+export const exploreOccurrenceCategories=["places","experiences"] as const;
 export const exploreCategory=z.enum(exploreCategories);
 export const exploreSort=z.enum(["relevant","most-recommended","recent","nearest","upcoming"]);
 export const exploreGeography=z.enum(["occurrence","origin"]);
