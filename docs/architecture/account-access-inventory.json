@@ -234,7 +234,7 @@
   },
   "tunes/server/application/seedPublication.ts": {
     "memberships": [
-      88
+      95
     ],
     "bindings": []
   },
@@ -594,6 +594,13 @@
     ],
     "bindings": []
   },
+  "tunes/server/test/uat/canonicalSeedPilot.ts": {
+    "memberships": [
+      34,
+      61
+    ],
+    "bindings": []
+  },
   "tunes/server/test/uat/combined.integration.test.ts": {
     "memberships": [
       184
@@ -616,6 +623,12 @@
       45,
       53
     ]
+  },
+  "tunes/server/test/uat/seeding.integration.test.ts": {
+    "memberships": [
+      278
+    ],
+    "bindings": []
   },
   "tunes/shared/explorersSchema.ts": {
     "memberships": [
