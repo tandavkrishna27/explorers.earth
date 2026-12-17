@@ -189,7 +189,7 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   expect(seededCsv).not.toContain("new_users");
   await analyticsSections.getByRole("link",{name:"Discovery",exact:true}).click();
   await heading("Discovery").waitFor();
-  await page.getByText("Searches, zero-result rate and search result clicks are unavailable.",{exact:true}).waitFor();
+  await page.getByText("Searches, zero-result rate and search result clicks are unavailable. The retained event stream does not record search activity.",{exact:true}).waitFor();
   await fits("Mobile Discovery coverage");
   await navigate("Audit");
   await page.getByText("Filter events").click();
