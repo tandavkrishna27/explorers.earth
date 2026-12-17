@@ -57,6 +57,12 @@ The built test rehearsal exercised the available journeys with synthetic data. U
 
 Run each available scenario with disposable data at phone and desktop widths. Record the source commit, migration marker and automated result before the joint founder review. Pending features retain their own subcases and acceptance results.
 
+### Next-wave automated evidence · 17 December
+
+Build 614208cd with migration 0107 passed 13 browser scenarios across the combined run and a targeted rerun at aac5da3a, and 11 Content database checks. The founder browser populated a private Games list and guide, published each one, withdrew it and undid withdrawal. Guest detail, category views, QR links and stale revisions were checked across the browser and database cases.
+
+The analytics walkthrough checked the filtered CSV, QR-only request, account drill-down, responsive country map and the filter state on return. The Support walkthrough checked the saved correction, private-note isolation, chat closure with unresolved tickets, idempotent requester reply and reopening without changing ticket status. Requester UI component and isolated authority tests supplement the founder browser scenario. Live release and the 12 founder acceptance outcomes remain pending.
+
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.

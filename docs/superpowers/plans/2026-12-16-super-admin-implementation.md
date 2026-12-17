@@ -509,6 +509,12 @@ The [flow acceptance matrix](2026-12-16-super-admin-flow-uat.md) is the checklis
 The December 16 product changes authorize a gated founder content-operations workstream and replace the earlier hide-only wording for that workstream. The PRD's no-impersonation, visibility, audit and appeal guarantees still apply. The test-only 0087 and 0088 pilots cover title and description edits, archive, Undo and eligible publication transitions for public lists and guides. 0098 also qualifies rating edit, clearance and Undo for a shared public Games recommendation in test. 0103 adds the private draft creation and Undo pilot for lists and guides. Other recommendation mutations, populated drafts, live claims, production activation and routine hold retirement remain pending.
 
 
+### Implementation evidence · 17 December
+
+The isolated application build at 614208cd passed 13 Super Admin browser scenarios across the combined run and a targeted rerun of the workspace navigation fixture at aac5da3a. All 11 Content database checks passed against migration 0107. The adjacent focused run verified all eight older Content actions, 17 Analytics cases, the Support authority and retention scenario, three migration checks and the reporting-isolation scenario. The frontend suite passed 261 tests. The server and release contracts passed 1,003 checks. Frontend type checking passed and the backend baseline reported no new diagnostics.
+
+The reporting isolation rehearsal preserved public sign-in, profile browsing, saving and publishing with the reporting pool held. The production latency budget and the analytics index build on production-sized event data still require Q1/Q2 qualification. Founder acceptance remains pending.
+
 ### Implementation evidence · 16 December
 
 - The parallel Content, Analytics and Support wave passed all 12 built-browser UAT scenarios on 1588453c against disposable PostgreSQL through 0104. It also passed 20 focused PostgreSQL cases, 250 dashboard unit tests, 498 server regression checks and another 237 release and runtime contract checks. The walkthrough verified private list and guide creation and Undo, the founder-seeded Growth series and its CSV coverage, and replies applied to the exact ticket from the requester timeline. The 12 founder acceptance outcomes remain pending.
