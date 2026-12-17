@@ -108,6 +108,7 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
   const [edit,setEdit]=useState<ChatMessage>();
   const chat=result.data;
   const [details,setDetails]=useState<HTMLDivElement|null>(null);
+  const [headerActions,setHeaderActions]=useState<HTMLDivElement|null>(null);
   const [expanded,setExpanded]=useState(()=>!window.matchMedia?.('(max-width: 850px)')?.matches);
   const toggle=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
@@ -125,7 +126,7 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
   if(chat?.anchor)return <Thread key={chat.anchor} id={chat.anchor} status="all" back={back}/>;
   return <section className="s-inbox s-inbox-desk">
     <div className="between s-desk-toolbar"><Link to={back}>Back to chats</Link>
-      <div className="row"><Refresh retry={result.retry}/>
+      <div className="row">
         {chat&&<button ref={toggle} className="s-inbox-details-toggle" type="button" aria-expanded={expanded}
           aria-controls="support-details" onClick={()=>expanded?closeDetails():setExpanded(true)}>
           {expanded?'Hide details':'Details'}
@@ -134,13 +135,18 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
     </div>
     {!chat?<Waiting resource={result}/>:<div className="s-inbox-workspace" data-expanded={expanded}>
       <section className="s-conversation-preview" aria-label="Requester conversation">
-        <header className="s-chat-header"><h1>Support chat</h1></header>
+        <header className="between s-chat-header"><h1>Support chat</h1>
+          <div className="row s-chat-header-actions"><Refresh retry={result.retry}/>
+            <div className="row s-chat-lifecycle" ref={setHeaderActions}/>
+          </div>
+        </header>
         <div className="s-chat-scroll stack" data-chat-scroll tabIndex={0} aria-label="Conversation history">
+          {chat.more&&<small>Showing the latest 25 general messages.</small>}
           {chat.messages.filter(message=>message.kind!=='note').map(message=><FounderChatMessage key={message.id} message={message}
             correct={message.kind==='reply'?()=>setEdit(message):undefined}/>)}
         </div>
         <FounderChatControls path={path} chat={chat} clearTarget={()=>undefined}
-          edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry} privateNoteTarget={details}/>
+          edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry} privateNoteTarget={details} headerActions={headerActions}/>
       </section>
       <aside id="support-details" aria-label="Conversation details" className="s-inbox-details" hidden={!expanded}
         onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented)closeDetails();}}>

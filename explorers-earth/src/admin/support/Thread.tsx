@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { LockKeyhole, MessageSquare } from 'lucide-react';
+import { History, List, LockKeyhole, MessageSquare, NotebookPen, PanelRightClose, SlidersHorizontal, UserRound } from 'lucide-react';
 import type { FounderThread, QueueStatus, TicketChange } from '../../../../tunes/shared/admin/inbox';
 import { Coverage, Facts, Modal, Notice, Pages, Refresh, Select, Waiting } from '../Common';
 import { AdminError, adminFetch } from '../api';
@@ -235,7 +235,7 @@ function TicketHistory({userId,id,status,onSelect}:{userId:string;id:string;stat
   const [filter,setFilter]=useState<'all'|'open'|'resolved'>('all');
   const pages=usePages('support-history:'+userId,filter);
   const read=useQueue(open,{userId,status:filter,cursor:pages.cursor});
-  return <details className="panel stack tight" onToggle={event=>setOpen(event.currentTarget.open)}>
+  return <details id="support-history" className="panel stack tight" onToggle={event=>setOpen(event.currentTarget.open)}>
     <summary>Browse ticket history</summary>
     {open&&<>
       <Select name="Ticket history filter" choices={{all:'All tickets',open:'Open tickets',resolved:'Resolved tickets'}}
@@ -264,7 +264,7 @@ function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
     ['new', 'in_review', 'waiting'].includes(ticket.status) && /^[1-9]\d*$/.test(ticket.version) && Number.isSafeInteger(Number(ticket.version));
   const accountState = linked ? { message: { ...state.message, accountId: ticket.accountId, version: Number(ticket.version) } } : state;
   return <aside className="stack s-side">
-    <details className="panel stack tight">
+    <details id="support-requester" className="panel stack tight">
       <summary>Requester</summary>
       <strong>{ticket.name || 'No name recorded'}</strong>
       <p>{ticket.email || 'No email recorded'}</p>
@@ -360,6 +360,26 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
     confirm(updated);
     selectedRead.retry();
   }
+  function openDetail(section:string) {
+    setExpanded(true);
+    requestAnimationFrame(()=>{
+      const target=document.getElementById(section);
+      if (!target) return;
+      if (target instanceof HTMLDetailsElement) target.open=true;
+      const scroll=detailsScrollRef.current;
+      if (scroll?.contains(target)) {
+        scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
+      }
+      (target.querySelector('summary')??target).focus({preventScroll:true});
+    });
+  }
+  const shortcuts=[
+    {name:'Tickets',id:'support-tickets',Icon:List},
+    {name:'Ticket actions',id:'ticket-actions',Icon:SlidersHorizontal},
+    {name:'Requester',id:'support-requester',Icon:UserRound},
+    {name:'Private notes',id:'support-notes',Icon:NotebookPen},
+    ...(root?.userId?[{name:'Ticket history',id:'support-history',Icon:History}]:[]),
+  ];
   const unified=session.environment==='test'&&!!root?.userId;
   return <div className="s-inbox s-inbox-desk">
     <div className="between s-desk-toolbar">
@@ -373,7 +393,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
         </button>}
       </div>
     </div>
-    {!root?<Waiting resource={anchor}/>:<div className="s-inbox-workspace" data-expanded={expanded}>
+    {!root?<Waiting resource={anchor}/>:<div className="s-inbox-workspace s-inbox-with-rail" data-expanded={expanded}>
       <div className="s-inbox-conversation">
         {unified?<PreviewContents id={id} selectedId={selected} status={status} ticketList={ticketList} details={details}
           onSelect={selectTicket} onChatReady={setChatReady} replyTo={replyTo} setReplyTo={setReplyTo} fallback={<TicketConversation ticket={root} embedded/>}/>:
@@ -381,7 +401,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
       </div>
       <aside id="support-details" aria-label="Conversation details" className="s-inbox-details" hidden={!expanded}
         onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented)closeDetails();}}>
-        <header className="s-details-header stack tight">
+        <header id="support-tickets" tabIndex={-1} className="s-details-header stack tight">
           <div className="between"><h2>Tickets</h2>
             {unified&&<CreateSupportTicket anchor={id} onCreated={selectTicket}/>}
             <button type="button" className="s-details-close" onClick={closeDetails}>Close details</button>
@@ -405,7 +425,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
             </section>
             <Details ticket={ticket} status={status}/>
             {unified&&ticket.accountId&&<AccountSupportNotes key={ticket.id} accountId={ticket.accountId} ticketId={ticket.id}/>}
-            <details className="panel stack tight" aria-label="Private ticket notes">
+            <details id="support-notes" className="panel stack tight" aria-label="Private ticket notes">
               <summary>Private ticket notes</summary>
               {ticket.messages.filter(message=>message.kind==='note').map((note,index)=><article className="s-message note" key={index}>
                 <small>{utc(note.at)}</small><p>{note.body??'Note no longer retained.'}</p>
@@ -416,6 +436,13 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
           {root.userId&&<TicketHistory userId={root.userId} id={selected} status={status} onSelect={selectTicket}/>}
         </div>
       </aside>
+      <nav className="s-details-rail" aria-label="Details shortcuts">
+        {expanded&&<button type="button" title="Collapse details" aria-label="Collapse details" onClick={closeDetails}>
+          <PanelRightClose size={18} aria-hidden/>
+        </button>}
+        {shortcuts.map(({name,id,Icon})=><button key={id} type="button" title={name} aria-label={name}
+          aria-controls={id} onClick={()=>openDetail(id)}><Icon size={18} aria-hidden/></button>)}
+      </nav>
     </div>}
   </div>;
 }

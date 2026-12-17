@@ -191,6 +191,8 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
     element.querySelector(".s-chat-controls")!.getBoundingClientRect().bottom,
   ]);
   const edges=await fixedEdges();
+  expect((await chat.boundingBox())!.height).toBeLessThan(120);
+  await preview.locator(".s-chat-header").getByRole("button",{name:"Close chat",exact:true}).waitFor();
   expect(edges[1]).toBeLessThanOrEqual(844);
   expect(await scroll.evaluate(element=>{
     element.scrollTop=element.scrollHeight;
@@ -240,9 +242,9 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await correctedResponse.json()).toMatchObject({ok:true,version:2});
   await preview.locator("article.s-message").getByText(corrected,{exact:true}).waitFor();
   expect((await scenario.requesterChat()).messages).toMatchObject([{body:corrected,edited:true,version:2}]);
-  await chat.getByRole("button",{name:"Close chat",exact:true}).click();
-  await chat.getByRole("button",{name:"Confirm close chat",exact:true}).click();
-  await chat.getByText("Chat closed",{exact:true}).waitFor();
+  await preview.getByRole("button",{name:"Close chat",exact:true}).click();
+  await page.getByRole("dialog",{name:"Close chat with unresolved tickets"}).getByRole("button",{name:"Confirm close chat",exact:true}).click();
+  await preview.getByText("Chat closed",{exact:true}).waitFor();
   const otherTab=await scenario.catchUp();
   expect(otherTab).toMatchObject({snapshot:true,state:"closed"});
   await button("Details").click();
@@ -265,7 +267,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await scenario.sendChat(requesterReply,sendKey)).toEqual(await scenario.sendChat(requesterReply,sendKey));
   await preview.getByRole("button",{name:"Refresh conversation",exact:true}).click();
   await preview.getByText(requesterReply,{exact:true}).waitFor();
-  await chat.getByText("Chat open",{exact:true}).waitFor();
+  await preview.getByText("Chat open",{exact:true}).waitFor();
   expect((await scenario.requesterChat()).messages.map(message=>message.body)).toEqual([corrected,requesterReply]);
   const recovered=await scenario.catchUp(disconnected.cursor);
   expect(recovered).toMatchObject({snapshot:false,pending:false,state:"open",messages:[
@@ -307,6 +309,16 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await title(newSubject).waitFor();
   expect(page.url()).toBe(createUrl);
   await preview.getByRole("article",{name:newSubject,exact:true}).waitFor();
+  await tray.getByText("3 tickets in this conversation",{exact:true}).waitFor();
+  expect(await tray.getByRole("link").count()).toBe(3);
+  await tray.getByRole("link",{name:new RegExp(primary.subject)}).waitFor();
+  await tray.getByRole("link",{name:new RegExp(secondary.subject)}).waitFor();
+  const shortcuts=page.getByRole("navigation",{name:"Details shortcuts"});
+  await shortcuts.getByRole("button",{name:"Collapse details"}).click();
+  expect(await actions.isVisible()).toBe(false);
+  await shortcuts.getByRole("button",{name:"Ticket actions"}).click();
+  await title(newSubject).waitFor();
+  await expect.poll(()=>actions.evaluate(element=>document.activeElement===element)).toBe(true);
   expect(await requesterPreview()).toMatchObject({items:expect.arrayContaining([expect.objectContaining({body:firstMessage})])});
   expect(JSON.stringify(await otherPreview())).not.toContain(newSubject);
 }

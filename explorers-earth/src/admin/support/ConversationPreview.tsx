@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { LockKeyhole } from 'lucide-react';
+import { ChevronRight, LockKeyhole } from 'lucide-react';
 import { z } from 'zod';
 import type { FounderThread, QueueStatus } from '../../../../tunes/shared/admin/inbox';
 import type { ChatMessage, FounderChat } from '../../../../tunes/shared/admin/support';
@@ -55,6 +55,7 @@ export function PreviewContents({id,selectedId,status,fallback,ticketList,detail
   const chat=useRead<FounderChat>(chatPath,undefined,0,watch,true);
   const getTarget=useRead<FounderThread>(replyTo?'/inbox/'+encodeURIComponent(replyTo):null,undefined,0,false,true);
   const [edit,setEdit]=useState<ChatMessage>();
+  const [headerActions,setHeaderActions]=useState<HTMLDivElement|null>(null);
   useEffect(()=>setEdit(undefined),[replyTo]);
   const loading = read.data === undefined && read.error === undefined;
   const timeline = readTimeline(read.data, id);
@@ -89,9 +90,10 @@ export function PreviewContents({id,selectedId,status,fallback,ticketList,detail
         onClick={()=>{setEdit(undefined);setReplyTo(ticket.id);}}>
         Reply to {ticketTitle(ticket)}
       </button></div>}
-      <div><Link to={threadPath(ticket.id, status) + '#ticket-actions'} onClick={event=>selectTicket(event,ticket.id)}>
-        Open actions for {ticketTitle(ticket)}
-      </Link></div>
+      <Link className="s-ticket-card-action" aria-label={'Open actions for '+ticketTitle(ticket)}
+        to={threadPath(ticket.id, status)+'#ticket-actions'} onClick={event=>selectTicket(event,ticket.id)}>
+        <span>Ticket details</span><ChevronRight size={17} aria-hidden/>
+      </Link>
     </article>;
   }
 
@@ -116,14 +118,19 @@ export function PreviewContents({id,selectedId,status,fallback,ticketList,detail
   const chatNotes = chat.data?.messages.filter(message=>message.kind==='note') ?? [];
   return <section className="panel stack s-conversation-preview" aria-label="Requester conversation">
     <header className="between s-chat-header"><h2>Conversation</h2>
-      <button type="button" onClick={retry} disabled={loading}>Refresh conversation</button>
+      <div className="row s-chat-header-actions">
+        <button type="button" onClick={retry} disabled={loading}>Refresh conversation</button>
+        <div className="row s-chat-lifecycle" ref={setHeaderActions}/>
+      </div>
     </header>
-    {ticketList&&preview&&createPortal(<nav className="stack tight s-ticket-list" aria-label="Conversation tickets">
-      {preview.tickets.filter(ticket=>ticket.status!=='resolved'||ticket.id===selectedId).map(ticket=><Link key={ticket.id}
+    {ticketList&&preview&&createPortal(<nav className="stack tight s-ticket-directory" aria-label="Conversation tickets">
+      <small>{preview.tickets.length}{preview.moreTickets?'+':''} {preview.tickets.length===1?'ticket':'tickets'} in this conversation</small>
+      <div className="s-ticket-list">{preview.tickets.map(ticket=><Link key={ticket.id}
         aria-current={ticket.id===selectedId?'page':undefined} onClick={event=>selectTicket(event,ticket.id)}
         to={threadPath(ticket.id,status)+'#ticket-actions'}>
         <span>{ticketTitle(ticket)}</span><span className="badge">{label(ticket.status)}</span>
       </Link>)}
+      </div>
     </nav>,ticketList)}
     {details&&createPortal(<div className="stack">
       {(otherNotes.length>0||chatNotes.length>0)&&<details className="panel stack tight" aria-label="Other private notes">
@@ -142,6 +149,7 @@ export function PreviewContents({id,selectedId,status,fallback,ticketList,detail
             {preview.moreMessages && <li>More messages are outside this preview.</li>}
           </ul>}
         <div className="stack tight">
+            {chat.data?.more&&<small>Showing the latest 25 general messages.</small>}
             {ordered.length === 0 && <p className="muted">No messages are available in this preview.</p>}
             {ordered.map(entry => {
               if('general' in entry)return <FounderChatMessage key={entry.id} message={entry.general}
@@ -173,6 +181,6 @@ export function PreviewContents({id,selectedId,status,fallback,ticketList,detail
     </div>
     {chat.data&&ready&&<FounderChatControls path={chatPath} chat={chat.data} target={target}
         clearTarget={()=>setReplyTo(undefined)} edit={currentEdit} setEdit={setEdit} refresh={retry}
-        privateNoteTarget={details}/>}
+        privateNoteTarget={details} headerActions={headerActions}/>}
   </section>;
 }

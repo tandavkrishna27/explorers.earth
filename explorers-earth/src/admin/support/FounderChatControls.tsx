@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { Check } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import type { ChatMessage, FounderChat } from '../../../../tunes/shared/admin/support';
 import { AdminError, adminFetch } from '../api';
@@ -18,9 +19,9 @@ export function FounderChatMessage({message,correct}:{message:ChatMessage;correc
   </article>;
 }
 
-export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,refresh,privateNoteTarget}:{
+export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,refresh,privateNoteTarget,headerActions}:{
   path:string;chat:FounderChat;target?:ReplyTarget;clearTarget:()=>void;
-  privateNoteTarget?:HTMLElement|null;
+  privateNoteTarget?:HTMLElement|null; headerActions:HTMLElement|null;
   edit?:ChatMessage;setEdit:(edit?:ChatMessage)=>void;refresh:()=>void;
 }) {
   const memory='support-chat:'+(chat.anchor??chat.id??path);
@@ -104,18 +105,22 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
           <button type="button" disabled={frozen} onClick={()=>setShowNote(false)}>Cancel note</button></div>
       </form>:<button type="button" disabled={frozen} onClick={()=>setShowNote(true)}>Add conversation note</button>}
     </details>,privateNoteTarget)}
-    <div className="between"><span>Chat {chat.state}</span>
+    {headerActions&&createPortal(<>
+      <small className="s-chat-state">Chat {chat.state}</small>
+      {feedback==='Update saved.'&&<span className="s-chat-saved" role="status" title="Update saved.">
+        <Check size={16} aria-hidden/><span className="s-visually-hidden">Update saved.</span>
+      </span>}
       {chat.state==='closed'?<button type="button" disabled={frozen} onClick={()=>setChatState('open')}>Reopen chat</button>:
         <button type="button" disabled={frozen} onClick={()=>chat.openIssues?setConfirm(true):setChatState('close')}>Close chat</button>}
-    </div>
-    {confirm&&chat.state==='open'&&<div className="callout stack" role="group" aria-label="Close chat with unresolved tickets">
+    </>,headerActions)}
+    {confirm&&chat.state==='open'&&<Modal title="Close chat with unresolved tickets" close={()=>{if(!frozen)setConfirm(false);}}>
       <p>{chat.openIssues===21?'21 or more':chat.openIssues} unresolved {chat.openIssues===1?'ticket remains':'tickets remain'} in the ticket queue.</p>
       <div className="row">
         <button type="button" disabled={frozen} onClick={()=>setConfirm(false)}>Cancel</button>
         <button type="button" disabled={frozen} onClick={()=>setChatState('close')}>Confirm close chat</button>
       </div>
-    </div>}
-    <form className="s-compose-box stack" onSubmit={compose}>
+    </Modal>}
+    <form className="s-chat-form" onSubmit={compose}>
       {edit?<div className="between"><strong>Correct founder reply</strong>
         <button type="button" disabled={frozen} onClick={()=>setEdit()}>Cancel correction</button>
       </div>:!separateNotes&&<div className="row s-compose-modes" role="group" aria-label="Chat message type">
@@ -127,21 +132,19 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         {target&&<button type="button" disabled={frozen} onClick={clearTarget}>Switch to general chat</button>}
       </div>}
       {!edit&&target?.blocked&&<small className="s-reply-destination" role="status">This ticket is currently unavailable for replies. Your draft is retained.</small>}
-      {chat.more&&<small className="s-reply-destination">Showing the latest 25 general messages.</small>}
-      <label className="s-compose-writing">{edit?'Corrected text':mode==='note'?'Private note':'Message to requester'}
-        <textarea required maxLength={4000} autoComplete="off" value={value} disabled={frozen}
-          onChange={event=>saveDrafts({...drafts,[draft]:event.target.value})}/>
-      </label>
       {edit&&<label>Correction reason
         <select value={reason} disabled={frozen} onChange={event=>setReason(event.target.value)}>
           <option value="accuracy">Accuracy</option><option value="clarity">Clarity</option><option value="privacy">Privacy</option>
         </select>
       </label>}
-      <div className="between s-compose-footer">
-        <small>{edit?'The requester will see the corrected text.':mode==='note'?'Visible to founders only.':
-          'Visible in the requester’s support chat.'}</small>
+      <div className="s-chat-entry">
+        <textarea required rows={1} maxLength={4000} autoComplete="off" value={value} disabled={frozen}
+          aria-label={edit?'Corrected text':mode==='note'?'Private note':'Message to requester'}
+          placeholder={edit?'Correct the reply…':mode==='note'?'Write a private note…':'Write a reply…'}
+          onChange={event=>saveDrafts({...drafts,[draft]:event.target.value})}/>
         <button className="primary" type="submit" disabled={frozen||!value.trim()||(!edit&&target?.blocked)}>
-          {edit?'Save correction':mode==='note'?'Save private note':target?'Preview reply':'Send'}</button>
+          {edit?'Save correction':mode==='note'?'Save private note':target?'Preview reply':'Send'}
+        </button>
       </div>
     </form>
     {replyPreview&&target&&<Modal title="Send reply" close={()=>setReplyPreview(undefined)}>
@@ -158,6 +161,6 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
       <p>Delivery is unconfirmed. Retry the same request.</p>
       <button type="button" onClick={()=>void submit(attempt)}>Retry same request</button>
     </div>}
-    {feedback&&<p role="status">{feedback}</p>}
+    {feedback&&feedback!=='Update saved.'&&<p role="status">{feedback}</p>}
   </section>;
 }
