@@ -62,8 +62,8 @@ const versions = new Map([
   ["0105_super_admin_founder_draft_publication", [requesterOrdering, "4fefc169fbdc1535a1d9034bf82e7032be315bfd17db401d901674eb265c7381"]],
   ["0106_super_admin_traffic_drilldown", [requesterOrdering, "1d215eb3e22d5104e68c9b72264b9739ef58f15c24203a4d6a593a6fe146c5f7"]],
   ["0107_super_admin_support_chat", [supportChat, "787598ed3531c5976b2507cd96c69975e18f166c1ac70a990b4d5540b420f953"]],
-  ["0108_super_admin_support_delivery", [supportDelivery, "bbdcb816f35285a11bc69effb5ed00151d6c5b6d30ce909f101839b8ed665e61"]],
-  ["0109_super_admin_activation_funnel", [supportDelivery, "863411d0266169cd0cc51dacd5f078b98ee72fd408d96090f799051385e3c87d"]],
+  ["0108_super_admin_support_delivery", [supportDelivery, "9bb4239f54d13dac185c012faa549cd7a432926c774a7d6cd72a4ae1fe4d0e39"]],
+  ["0109_super_admin_activation_funnel", [supportDelivery, "c8ed0e8b458d80d9175245fdb32248d7e747e6487706156cf87e062b647d0ec9"]],
 ]);
 
 export function adminTables(marker) {

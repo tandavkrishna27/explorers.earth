@@ -45,6 +45,8 @@ Use a forward migration. Review replacement functions as well as the original de
 | `tunes/migrations/0090_super_admin_first_guest_publication.sql` | Require a membership at commit before recording first guest publication. Review owner eligibility if membership can outlive an assignment. |
 | `tunes/migrations/0091_super_admin_daily_growth.sql` | Use initial bindings and dated ownership facts to classify aggregate growth. Verify that reassignment preserves first-ownership dates and avoids reclassifying creation cohorts. |
 | `tunes/migrations/0096_super_admin_retained_activation.sql` | Use the retained initial binding date to form organic activation cohorts. Verify assignment history preserves original cohort dates and exclude imported or claimed ownership. |
+| `tunes/migrations/0109_super_admin_activation_funnel.sql` | Keep the initial ownership date fixed for the retained organic funnel. Exclude seeded and claimed ownership and preserve the observed coverage window. |
+| `tunes/server/application/seedPublication.ts` | In the disposable Seeding rehearsal, verify that an existing canonical account has zero memberships before applying another edition. Keep live claim and ownership writes gated. |
 | `tunes/deployment/admin-schema.mjs` | Verify the exact initial binding date index during readiness and restore. |
 | `tunes/shared/explorersSchema.ts` | Model history and assignment generation separately from the active binding. |
 | `tunes/server/db/music-runtime-role.ts` | Replace direct writes with narrow transitions and update expected grants together. Verify after repeated provision and restore. |

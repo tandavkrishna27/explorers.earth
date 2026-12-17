@@ -233,3 +233,48 @@ it("keeps pagination opaque, bounded to the verified session, and expiring",asyn
     expect(calls).toHaveLength(2);
   }finally{clock.mockRestore();}
 });
+
+it("mounts Support catch-up only for a verified test requester",async()=>{
+  const app=express();
+  app.use(express.json());
+  const base="/api/explorers/v1/support";
+  const id=randomUUID();
+  const retainedAfter=new Date(Date.now()-90*86_400_000).toISOString();
+  const at=new Date().toISOString();
+  const message={id,kind:"reply",at,version:2,edited:true,envelopeId:id,
+    body:sealSupport(keys,"support_chat_revisions.body_ciphertext",id,"Persisted founder reply").toString("hex")};
+  const calls:unknown[][]=[];
+  const fixture={...settings,pool:{async query(_sql:string,args:unknown[]){
+    if(args[3]==="context")return {rows:[{result:{ok:true}}]};
+    calls.push(args);
+    const first=args[5]==="{}";
+    return {rows:[{result:{state:"open",position:"13",snapshot:first,pending:false,more:false,retainedAfter,
+      messages:first?[message]:[]}}]};
+  }}};
+  const session=async (req:Parameters<Parameters<typeof setupSupportRoutes>[2]>[0])=>{
+    const login=req.get("Cookie");
+    return login==="first"||login==="second" ? {userId:"requester",sessionToken:"fixture:"+login}:null;
+  };
+  setupSupportRoutes(app,fixture,session);
+  const get=(login:string,proof:string)=>request(app).get(base+"/chat/sync").set("Cookie",login).set("X-Support-Intent",proof);
+  const intent=async (login:string)=>(await request(app).post(base+"/context").set("Cookie",login)
+    .set("Origin",origin).send({source:"dashboard"}).expect(200)).body.intent as string;
+  const firstIntent=await intent("first");
+  const secondIntent=await intent("second");
+  await get("guest",firstIntent).expect(404);
+  await get("first",firstIntent).set("Origin","https://outsider.invalid").expect(403);
+  await get("first",firstIntent).query({userId:"requester"}).expect(422);
+  await request(app).post(base+"/chat/sync").expect(405);
+  expect(calls).toHaveLength(0);
+  const snapshot=await get("first",firstIntent).expect(200).expect("Cache-Control",/no-store/);
+  const cursor=snapshot.body.cursor as string;
+  expect(snapshot.body).toMatchObject({snapshot:true,retainedAfter,messages:[{body:"Persisted founder reply",version:2,edited:true}]});
+  expect(snapshot.body).not.toHaveProperty("position");
+  await get("second",secondIntent).query({cursor}).expect(422);
+  const delta=await get("first",firstIntent).query({cursor}).expect(200);
+  expect(delta.body).toMatchObject({snapshot:false,cursor,messages:[]});
+  expect(calls.map(args=>[args[3],JSON.parse(args[5] as string)])).toEqual([["sync",{}],["sync",{after:"13"}]]);
+  const production=express();
+  setupSupportRoutes(production,{...fixture,keys:{...keys,environment:"production"}},session);
+  await request(production).get(base+"/chat/sync").set("Cookie","first").expect(404);
+});
