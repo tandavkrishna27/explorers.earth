@@ -143,15 +143,15 @@ function Requester({source,email,related}:Props) {
     return ()=>current.abort();
   },[thread,context]);
 
-  async function loadChat(signal:AbortSignal) {
-    if(!context?.chat)return false;
+  async function loadChat(signal:AbortSignal,credential=context) {
+    if(!credential?.chat)return;
     const cursor=chatCursor.current;
-    const next=await request<SupportChatSync>(cursor?"/chat/sync?cursor="+encodeURIComponent(cursor):"/chat/sync",signal,context)
+    const next=await request<SupportChatSync>(cursor?"/chat/sync?cursor="+encodeURIComponent(cursor):"/chat/sync",signal,credential)
       .catch(reason=>{
         if(reason instanceof Failure&&reason.status===404)throw new Failure(401,0);
         throw reason;
       });
-    const activeContext=next.context??context;
+    const activeContext=next.context??credential;
     let history:RequesterConversationPreview|null|undefined;
     try {
       if(!next.pending)history=await request<RequesterConversationPreview>("/conversation",signal,activeContext);
@@ -165,14 +165,14 @@ function Requester({source,email,related}:Props) {
       if(next.context)setContext(next.context);
     }
     setSyncDelayed(false);
-    return next.pending;
+    return {pending:next.pending,context:activeContext};
   }
 
   useEffect(()=>{
     if(!chatVisible||!context?.chat||busy)return;
     return watchSupportChanges(async signal=>{
       try {
-        return await loadChat(signal);
+        return (await loadChat(signal))?.pending??false;
       } catch(reason) {
         if(signal.aborted)return false;
         if(reason instanceof Failure&&[401,403,404].includes(reason.status)){
@@ -221,21 +221,24 @@ function Requester({source,email,related}:Props) {
     setChatAttempt(attempt);
     void run(async signal=>{
       const {key,body,target,appeal}=attempt;
+      const credential=Date.parse(context.expiresAt)<=Date.now()
+        ? (await loadChat(signal,context))?.context??context
+        : context;
       try {
-        if(target)await request<TicketThread>("/tickets/"+target.reference+"/messages",signal,context,
+        if(target)await request<TicketThread>("/tickets/"+target.reference+"/messages",signal,credential,
           {requestKey:key,body,version:target.version,appeal});
-        else await request<ChatReceipt>("/chat",signal,context,{key,body});
+        else await request<ChatReceipt>("/chat",signal,credential,{key,body});
       } catch(reason) {
         if(reason instanceof Failure&&[404,409,422].includes(reason.status)){
           setChatAttempt(undefined);
-          if(reason.status===409)await loadChat(signal);
+          if(reason.status===409)await loadChat(signal,credential);
         }
         throw reason;
       }
       setChatAttempt(undefined);
       saveChatDrafts(previous=>({...previous,[target?.reference??"general"]:""}));
       setTarget(undefined);setAppeal(false);
-      await loadChat(signal);
+      await loadChat(signal,credential);
     });
   }
 

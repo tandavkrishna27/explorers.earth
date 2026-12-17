@@ -267,3 +267,38 @@ it("drops expired legacy plaintext and restarts pagination after an expired curs
   expect(await screen.findByText("Message no longer available")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("renews the same-session intent before retrying an unconfirmed send after a disconnect",async()=>{
+  let now=Date.now();
+  const clock=vi.spyOn(Date,"now").mockImplementation(()=>now);
+  try {
+    const initial={...context,signedIn:true,chat:true,expiresAt:new Date(now+1_000).toISOString()};
+    const renewed={...initial,intent:"renewed",expiresAt:new Date(now+15*60_000).toISOString()};
+    const writes:{body:unknown;intent:string|null}[]=[];
+    vi.stubGlobal("fetch",async(path:string,init:RequestInit)=>{
+      const intent=new Headers(init.headers).get("X-Support-Intent");
+      if(path===root+"/context")return Response.json(initial);
+      if(path===root+"/conversation")return Response.json({items:[],tickets:[],next:null,unread:false,more:false,coverage:"complete"});
+      if(path===root+"/chat/sync")return Response.json({state:"open",messages:[],more:false,
+        cursor:"test-cursor",snapshot:true,pending:false,retainedAfter});
+      if(path===root+"/chat/sync?cursor=test-cursor")return Response.json({state:"open",messages:[],more:false,
+        cursor:"test-cursor",snapshot:false,pending:false,retainedAfter,context:intent===initial.intent?renewed:undefined});
+      if(path===root+"/chat"&&init.body){
+        writes.push({body:JSON.parse(String(init.body)),intent});
+        if(writes.length===1)throw Error("disconnected after sending");
+        return Response.json({ok:true,id:reference,version:1});
+      }
+      throw Error("Unexpected endpoint");
+    });
+    render(<HelpPanel source="dashboard" email="help@example.invalid"/>);
+    fireEvent.click(await screen.findByRole("button",{name:"Support chat"}));
+    fireEvent.change(await screen.findByLabelText("Message to support"),{target:{value:"Recover this send"}});
+    fireEvent.click(screen.getByRole("button",{name:"Send",exact:true}));
+    const retry=await screen.findByRole("button",{name:"Retry send"});
+    now+=2_000;
+    fireEvent.click(retry);
+    await waitFor(()=>expect(screen.getByLabelText("Message to support")).toHaveValue(""));
+    expect(writes.map(write=>write.intent)).toEqual([initial.intent,renewed.intent]);
+    expect(writes[0].body).toEqual(writes[1].body);
+  } finally {clock.mockRestore();}
+});
