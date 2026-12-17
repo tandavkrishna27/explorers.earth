@@ -71,6 +71,12 @@ The combined phone and desktop rehearsal captured the requester cursor, skipped 
 
 All 12 founder acceptance results are pending. Hosted client authorization, canonical guest publication, Socket.IO, attachments, and email are separate from this rehearsal.
 
+### Canonical profile and local MCP rehearsal · 17 December
+
+At 76f5f91a, all 15 Seeding PostgreSQL and HTTPS checks passed. The test account was private before approval. Publication exposed its profile and approved source at the normal handle, withdrawal returned 404, and republication used the same account ID, URL and pilot QR destination. A read-only MCP grant could read within scope. Revocation stopped the open client and rejected a fresh connection.
+
+The public API projection covers the profile and social links. The disposable preview supplies the unclaimed label and seeded list and guide content. Hosted Codex and Claude access, canonical content and claim handover remain open. Record those results on the hosted candidate separately. Founder acceptance remains pending.
+
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.
