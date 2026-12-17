@@ -1,9 +1,11 @@
-import { useContext, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Mail, MessageSquare } from 'lucide-react';
 import type { QueueQuery, QueueStatus, Summary } from '../../../../tunes/shared/admin/inbox';
 import { Coverage, Notice, Pages, Refresh, ResultLink, Waiting } from '../Common';
 import { label, usePages, useRead, utc } from '../ui';
+import { apiRoot } from '../api';
+import { supportHints } from '../../lib/supportHints';
 import { SessionContext } from '../session';
 import { queueStatus, threadPath, useQueue } from './queue';
 import { Pending } from '../metrics/parts';
@@ -95,7 +97,14 @@ function ChatDirectory({state}:{state:ChatState}) {
 
 function StandaloneChat({id,state}:{id:string;state:ChatState}) {
   const path='/inbox/conversations/'+id;
-  const result=useRead<FounderChat>(path,undefined,0,true);
+  const session=useContext(SessionContext)?.session;
+  const watch=useMemo(()=>{
+    if(session?.environment!=='test'||!document.querySelector('meta[name="ee-support-realtime"][content="founder"]'))return true;
+    return supportHints(apiRoot+'/support-realtime',{
+      scope:id,sessionId:session.sessionId,generation:session.generation,csrf:session.csrf,
+    });
+  },[id,session]);
+  const result=useRead<FounderChat>(path,undefined,0,watch);
   const [edit,setEdit]=useState<ChatMessage>();
   const chat=result.data;
   return <section className="panel stack s-inbox">

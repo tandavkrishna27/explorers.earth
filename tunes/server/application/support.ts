@@ -16,6 +16,7 @@ export type SupportOptions = {
   bindingKey:string;
   inbox:boolean;
   intake:boolean;
+  realtime?:true;
 };
 export class SupportError extends Error {
   constructor(readonly status:number) { super("Support request unavailable"); }
@@ -197,7 +198,7 @@ export function createSupport(options:SupportOptions) {
     const expiry=String(Date.now()+cursorLifetimeMs), nonce=randomBytes(24).toString("hex");
     const intent=[source,expiry,nonce,mac("intent",binding(caller),source,expiry,nonce)].join(".");
     return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake,
-      ...(signedIn&&testRequesterReads?{notices:true as const,chat:true as const}:{})};
+      ...(signedIn&&testRequesterReads?{notices:true as const,chat:true as const,...(options.realtime?{realtime:true as const}:{})}:{})};
   }
   function summary(row:EncodedSummary):TicketSummary{
     return {reference:row.reference,subject:open("tickets.subject_ciphertext",row.id,row.subject),
@@ -245,6 +246,13 @@ export function createSupport(options:SupportOptions) {
       const data=requesterChatPage.safeParse(await command(caller,"read",{},true));
       if(!data.success)fail(503);
       return {...data.data,messages:revealChatMessages(keys,data.data.messages)};
+    },
+    async probeChat(caller:Extract<SupportCaller,{userId:string}>,intent:string,after?:string):Promise<string>{
+      if(!testRequesterReads||!options.realtime)fail(404);
+      authorized(caller,intent);
+      const result=requesterChatDelivery.safeParse(await command(caller,"sync",{after},true));
+      if(!result.success)fail(503);
+      return result.data.position;
     },
     async syncChat(caller:SupportCaller,intent:string,cursor?:string):Promise<SupportChatSync>{
       if(!testRequesterReads||!("userId" in caller))fail(404);

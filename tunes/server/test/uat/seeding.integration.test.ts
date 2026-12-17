@@ -27,7 +27,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      expect(result.isError,name+" "+response.slice(0,80)).toBeFalsy();
      return JSON.parse(response);
    };
-   const pilot=await launchPilot(fixture,false,true,undefined,false,true,false,true);
+   const pilot=await launchPilot(fixture,false,true,undefined,false,true,false,{canonicalSeeds:true});
    try{
      const meta=(expectedRevision:number)=>({externalKey:"instagram:travel.ana",requestKey:randomUUID(),runId,expectedRevision});
      const identity={platform:"instagram",handle:"travel.ana",url:"https://instagram.com/travel.ana"};

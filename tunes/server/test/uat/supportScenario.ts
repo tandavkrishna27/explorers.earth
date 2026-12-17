@@ -15,7 +15,8 @@ export async function pilotIntake(db:Fixture['db'],origin:string) {
   url.password = randomBytes(32).toString("base64url");
   const keys = {environment:"test" as const,encryptionVersion:8,encryption:{8:randomBytes(32).toString("hex")}};
   const pool = new pg.Pool({connectionString:url.href,max:2});
-  const forOrigin = (origin:string)=>createSupport({pool,keys,origin,bindingKey:randomBytes(32).toString("hex"),inbox:true,intake:true});
+  const optionsForOrigin = (origin:string)=>({pool,keys,origin,bindingKey:randomBytes(32).toString("hex"),inbox:true,intake:true});
+  const forOrigin = (origin:string)=>createSupport(optionsForOrigin(origin));
 
   async function close() {
     await pool.end();
@@ -25,7 +26,7 @@ export async function pilotIntake(db:Fixture['db'],origin:string) {
   await db.query("CREATE ROLE ops_support_login LOGIN INHERIT PASSWORD '"+url.password+"'");
   try {
     await db.query("GRANT ops_support TO ops_support_login");
-    return {support:forOrigin(origin),forOrigin,keys,close};
+    return {support:forOrigin(origin),forOrigin,optionsForOrigin,keys,close};
   } catch (error) { await close(); throw error; }
 }
 
@@ -75,6 +76,7 @@ export async function supportScenario({db,fixture}:Fixture) {
         return (cursor:string)=>support.syncChat(caller,intent,cursor);
       },
       revokeRequester:()=>db.query("DELETE FROM auth_session WHERE token=$1",[creator.caller.sessionToken]),
+      sendOtherChat:(body:string)=>support.sendChat(unrelated.caller,unrelated.intent,{body,key:randomUUID()}),
       sendChat:(body:string,key:string)=>support.sendChat(creator.caller,creator.intent,{body,key}),
       other:()=>support.readThread(unrelated.caller,unrelated.intent,reference),
     };

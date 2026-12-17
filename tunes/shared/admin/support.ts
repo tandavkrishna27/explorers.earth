@@ -3,7 +3,7 @@ export type TicketStatus = "new" | "in_review" | "waiting" | "resolved";
 export type TicketTopic = "account_access" | "broken_link_or_qr" | "incorrect_content" | "harmful_content" |
   "technical" | "appeal" | "privacy" | "verification" | "complaint" | "feedback" | "feature_request" | "other";
 
-export type SupportContext = { signedIn:boolean; intent:string; expiresAt:string; intake:boolean; notices?:true; chat?:true };
+export type SupportContext = { signedIn:boolean; intent:string; expiresAt:string; intake:boolean; notices?:true; chat?:true; realtime?:true };
 export type RequesterNotices = {
   items:{id:string;type:"profile"|"list"|"guide"|"recommendation";notice:"under_review";imposedAt:string}[];
   more:boolean;

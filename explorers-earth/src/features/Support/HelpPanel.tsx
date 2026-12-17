@@ -6,6 +6,7 @@ import type {
 import { mergeSupportTimeline } from "../../lib/supportTimeline";
 import useAuthStore from "../../store/store";
 import { mergeChatChanges } from "./sync";
+import { supportHints } from "../../lib/supportHints";
 import { watchSupportChanges } from "../../lib/watchSupportChanges";
 
 export type Props = { source:"contact"|"dashboard"; email:string; related?:string };
@@ -182,7 +183,8 @@ function Requester({source,email,related}:Props) {
         setSyncDelayed(true);
         throw reason;
       }
-    },background,reason=>reason instanceof Failure&&reason.status===429?reason.wait:0);
+    },background,reason=>reason instanceof Failure&&reason.status===429?reason.wait:0,
+      context.realtime?supportHints(api+"/realtime",{intent:context.intent}):undefined);
   },[chatVisible,context,busy]);
 
   function openChat(){

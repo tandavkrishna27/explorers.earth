@@ -1,4 +1,4 @@
-import { randomUUID,createHmac } from "node:crypto";
+import { randomUUID,createHash,createHmac } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { openSupport,sealSupport,type SupportKeys } from "../application/supportCrypto";
@@ -119,6 +119,11 @@ export function createInbox(pool:Pool,keys:SupportKeys){
     const query=parse(z.strictObject({state:z.enum(["open","closed"])}),raw);
     return founderChatList.parse(await runChat(ctx,"list",null,query));
   }
+  async function probeChat(ctx:AdminContext,scope:string):Promise<string>{
+    const page=founderChatPage.parse(await runChat(ctx,"read",parse(id,scope),{}));
+    return createHash("sha256").update(JSON.stringify([page.state,page.version,page.anchor,page.openIssues,
+      page.messages.map(({id,version})=>[id,version])])).digest("hex");
+  }
   async function readChat(ctx:AdminContext,scope:string,ticket:boolean):Promise<FounderChat>{
     const result=founderChatPage.parse(await runChat(ctx,ticket?"read_ticket":"read",parse(id,scope),{}));
     return {...result,messages:revealChatMessages(keys,result.messages)};
@@ -149,5 +154,5 @@ export function createInbox(pool:Pool,keys:SupportKeys){
     {method:"GET",path:"/inbox/:id/chat",handler:(ctx,_,p)=>readChat(ctx,p.id,true)},
     {method:"POST",path:"/inbox/:id/chat/commands",handler:(ctx,input,p)=>writeChat(ctx,p.id,input,true)},
   );
-  return {queue,detail,update,preview,endpoints};
+  return {queue,detail,update,preview,probeChat,endpoints};
 }

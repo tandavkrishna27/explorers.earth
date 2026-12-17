@@ -11,7 +11,7 @@ const cookieOptions={secure:true,httpOnly:true,sameSite:"lax" as const,path:admi
 const digest=(token:string)=>createHash("sha256").update(token).digest();
 const valid=/^[A-Za-z0-9_-]{43}$/;
 
-export function readToken(req: Request) {
+export function readToken(req: Pick<Request,"headers">) {
   const matches=(req.headers.cookie??"").split(";").map(c=>c.trim()).filter(c=>c.startsWith(sessionCookie+"="));
   if(matches.length>1) throw new AdminError(401,"INVALID_SESSION");
   const token=matches[0]?.slice(sessionCookie.length+1);

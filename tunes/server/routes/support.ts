@@ -135,4 +135,5 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
   app.all("/api/explorers/v1/support/tickets/:ref/messages",wrong);
   app.post("/api/explorers/v1/support/tickets/:ref/ack",handle("ack"));
   app.all("/api/explorers/v1/support/tickets/:ref/ack",wrong);
+  return service;
 }

@@ -16,6 +16,10 @@ import express from "express";
 import { localMusicOsEnvironment } from "../../../scripts/music-local-state";
 import { createAdminApp } from "../../admin/main";
 import { parseConfig } from "../../admin/config";
+import { createSessions } from "../../admin/auth/sessions";
+import { createInbox } from "../../admin/inbox";
+import { founderSupportAdmission } from "../../socket/supportAdmission";
+import { attachSupportGateway, founderSupportSocketPath } from "../../socket/supportGateway";
 import { workspaceEndpoints } from "../../admin/workspace";
 import { pin, seal } from "../../admin/auth/keys";
 import { adminApi } from "../../admin/auth/attempts";
@@ -81,7 +85,12 @@ function simulatedProvider(app:express.Express,origin:string,subject:string,emai
   };
 }
 
-export async function launchPilot({fixture,db,guest,reader,aggregate,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false,contentUndo=false,canonicalSeeds=false){
+export async function launchPilot(
+  {fixture,db,guest,reader,aggregate,command}:PilotFixture,manual:boolean,decisions=false,supportKeys?:SupportKeys,
+  moderation=false,seedMode:boolean|Pick<Awaited<ReturnType<typeof pilotIntake>>,"keys"|"forOrigin">=false,contentUndo=false,
+  {canonicalSeeds=false,supportRealtime=false}:{canonicalSeeds?:boolean;supportRealtime?:boolean}={},
+){
+  if(supportRealtime&&(!supportKeys||manual))throw Error("Automated Support realtime rehearsal only");
   if(contentUndo&&(manual||!decisions))throw Error("Automated content undo rehearsal only");
   const seeding=!!seedMode;
   const shared=typeof seedMode==="object"?seedMode:null;
@@ -117,6 +126,8 @@ export async function launchPilot({fixture,db,guest,reader,aggregate,command}:Pi
   const id=randomUUID();
   let seedIntake:Awaited<ReturnType<typeof pilotIntake>>|undefined;
   let released=false;
+  let gateway:ReturnType<typeof attachSupportGateway>|undefined;
+  let realtimeAvailable=true;
   const status=(phase:string)=>{
     if(!manual)return;
     mkdirSync(review,{recursive:true});
@@ -129,6 +140,7 @@ export async function launchPilot({fixture,db,guest,reader,aggregate,command}:Pi
     if(released)return;
     released=true;
     try { await browser?.close(); } finally {
+      gateway?.close();
       server.closeAllConnections();
       await new Promise<void>(ok=>server.close(()=>ok()));
       await seedIntake?.close();
@@ -146,7 +158,15 @@ export async function launchPilot({fixture,db,guest,reader,aggregate,command}:Pi
       command:"postgresql://ops_command_login:distinct@postgres:5432/fixture",
       supportKeys, capabilities:["records","analytics","operations","audit","privateInspection",
         ...(decisions ? ["decisions"] : []),...(contentUndo ? ["contentUndo"] : []),...(supportKeys ? ["support"] : []),...(moderation ? ["moderation"] : []),...(seeding ? ["seeding"] : [])]});
-    const html=readFileSync(resolve(bundle,"index.html"));
+    const hasGate=(header:string|undefined)=>header?.split(";").some(part=>part.trim()===gate)===true;
+    if(supportRealtime&&supportKeys){
+      gateway=attachSupportGateway(server,{origin,path:founderSupportSocketPath,
+        checkRequest:request=>realtimeAvailable&&hasGate(request.headers.cookie),
+        admit:founderSupportAdmission(createSessions({reader,command,keys,capabilities:config.capabilities}),
+          createInbox(command,supportKeys))});
+    }
+    const html=readFileSync(resolve(bundle,"index.html"),"utf8").replace("</head>",
+      (supportRealtime?'<meta name="ee-support-realtime" content="founder">':"")+"</head>");
     const revision=process.env.MUSIC_C10_STANDALONE_POSTGRES_COMMIT;
     if(!revision||!/^[a-f0-9]{40}$/.test(revision))throw Error("Expected a test commit");
     const welcome=readFileSync(resolve(import.meta.dirname,"pilot-guide.html"),"utf8")
@@ -155,9 +175,9 @@ export async function launchPilot({fixture,db,guest,reader,aggregate,command}:Pi
     app.use((req,res,next)=>{
       res.set({"Cache-Control":"private, no-store","Referrer-Policy":"same-origin","X-Content-Type-Options":"nosniff",
         "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; "+
-        "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; "+
+        "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'"+(supportRealtime?" wss://"+host:"")+"; "+
         (req.path===walkthrough?"script-src 'unsafe-inline'":"script-src 'self'")});
-      if(req.get("host")!==host||!req.headers.cookie?.split(";").some(part=>part.trim()===gate)||
+      if(req.get("host")!==host||!hasGate(req.headers.cookie)||
         req.get("sec-fetch-site")==="cross-site"||(req.method==="POST"&&req.get("origin")!==origin))return res.status(404).end();
       next();
     });
@@ -195,6 +215,10 @@ export async function launchPilot({fixture,db,guest,reader,aggregate,command}:Pi
     });
     const guide=await context.newPage();
     function trackDownloads(page:typeof guide) {
+      if(supportRealtime)page.on("websocket",socket=>{
+        const url=new URL(socket.url());
+        if(url.origin!=="wss://"+host||url.pathname!==founderSupportSocketPath+"/")outbound++;
+      });
       page.on("download",async download=>{
         const notes=page===guide && download.url().startsWith("blob:"+origin+"/") &&
           download.suggestedFilename()==="super-admin-walkthrough.txt";
@@ -239,6 +263,11 @@ export async function launchPilot({fixture,db,guest,reader,aggregate,command}:Pi
         if(!client.isConnected()||!context.pages().length)finish();
       });
     };
-    return {origin,browser:client,context,guide,externalRequests:()=>outbound,waitForFounder,close};
+    const setSupportRealtimeAvailable=(available:boolean)=>{
+      if(!gateway)throw Error("Support realtime rehearsal is disabled");
+      realtimeAvailable=available;
+      if(!available)gateway.disconnectTransports();
+    };
+    return {origin,browser:client,context,guide,setSupportRealtimeAvailable,externalRequests:()=>outbound,waitForFounder,close};
   } catch(error) { await close();throw error; }
 }

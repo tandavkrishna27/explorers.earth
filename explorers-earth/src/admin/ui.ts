@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type SetStateAction } from 'react';
 import { AdminError, adminFetch } from './api';
+import type { SupportHintSubscription } from "../lib/supportHints";
 import { watchSupportChanges } from '../lib/watchSupportChanges';
 import type { LookupGroups, LookupInput } from '../../../tunes/shared/admin/records';
 
@@ -32,7 +33,7 @@ export type Resource<T> = {
   data?: T; error?: unknown; updated?: string; retry: () => void;
 };
 
-export function useRead<T>(path: string | null, payload?: unknown, delay = 0, watch = false): Resource<T> {
+export function useRead<T>(path: string | null, payload?: unknown, delay = 0, watch: boolean | SupportHintSubscription = false): Resource<T> {
   const [revision, setRevision] = useState(0);
   const body = JSON.stringify(payload);
   const key = JSON.stringify([path, body, revision]);
@@ -60,7 +61,7 @@ export function useRead<T>(path: string | null, payload?: unknown, delay = 0, wa
         throw error;
       }
       return false;
-    },{current:null},error=>error instanceof AdminError?error.retryAfter??0:0) : undefined;
+    },{current:null},error=>error instanceof AdminError?error.retryAfter??0:0, typeof watch==='function'?watch:undefined) : undefined;
     return () => { clearTimeout(timer); controller.abort(); stopWatching?.(); };
   }, [path, body, key, delay, watch]);
   const retry = useCallback(() => setRevision(r => r + 1), []);
