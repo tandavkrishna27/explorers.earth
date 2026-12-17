@@ -189,8 +189,13 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await generalMessage.getByRole("button",{name:"Correct reply",exact:true}).click();
   const corrected = "The duplicate listing is now with our team.";
   await chat.getByRole("textbox",{name:"Corrected text",exact:true}).fill(corrected);
+  const correction=page.waitForResponse(response=>response.url().endsWith("/chat/commands") &&
+    response.request().postDataJSON()?.operation==="correct");
   await chat.getByRole("button",{name:"Save correction",exact:true}).click();
-  await preview.getByText(corrected,{exact:true}).waitFor();
+  const correctedResponse=await correction;
+  expect(correctedResponse.status(),await correctedResponse.text()).toBe(200);
+  expect(await correctedResponse.json()).toMatchObject({ok:true,version:2});
+  await preview.locator("article.s-message").getByText(corrected,{exact:true}).waitFor();
   expect((await scenario.requesterChat()).messages).toMatchObject([{body:corrected,edited:true,version:2}]);
   await chat.getByRole("button",{name:"Close chat",exact:true}).click();
   await chat.getByRole("button",{name:"Confirm close chat",exact:true}).click();
@@ -199,7 +204,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const privateChatNote = "Only support staff can see my investigation notes.";
   await chat.getByRole("textbox",{name:"Private note",exact:true}).fill(privateChatNote);
   await chat.getByRole("button",{name:"Save private note",exact:true}).click();
-  await preview.getByText(privateChatNote,{exact:true}).waitFor();
+  await preview.locator("article.s-message").getByText(privateChatNote,{exact:true}).waitFor();
   expect(await scenario.requesterChat()).toMatchObject({state:"closed",messages:[{body:corrected}]});
   expect(await reader()).toEqual(beforeTargetedReply);
   expect((await secondary.read()).messages.map(message=>message.body)).toEqual([secondary.body,targetedReply]);
