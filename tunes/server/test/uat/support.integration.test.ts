@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { workspaceDatabase } from "../admin/workspaceDatabase";
 import { launchPilot } from "./pilotHost";
-import { founderSupportSocketPath } from "../../socket/supportGateway";
+import { founderSupportSocketPath } from "./supportGateway";
 import { supportScenario } from "./supportScenario";
 
 const built = existsSync(resolve("../explorers-earth/dist/super-admin/index.html"));

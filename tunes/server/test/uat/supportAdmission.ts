@@ -1,8 +1,8 @@
 import type { IncomingMessage } from "node:http";
-import type { createSupport, SupportCaller } from "../application/support";
-import { checkProof } from "../admin/auth/requireFounder";
-import { readToken, type Sessions } from "../admin/auth/sessions";
-import type { createInbox } from "../admin/inbox";
+import type { createSupport, SupportCaller } from "../../application/support";
+import { checkProof } from "../../admin/auth/requireFounder";
+import { readToken, type Sessions } from "../../admin/auth/sessions";
+import type { createInbox } from "../../admin/inbox";
 import { z } from "zod";
 
 const requesterProof = z.strictObject({intent: z.string().max(160)});
