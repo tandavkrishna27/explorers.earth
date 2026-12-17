@@ -182,7 +182,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const generalReply = "Both listings are now with our team.";
   await chat.getByRole("textbox",{name:"Message to requester",exact:true}).fill(generalReply);
   await send.click();
-  const generalMessage = preview.locator("article").filter({has:preview.getByText(generalReply,{exact:true})}).last();
+  const generalMessage = preview.locator("article").filter({has:page.getByText(generalReply,{exact:true})}).last();
   await generalMessage.getByText(generalReply,{exact:true}).waitFor();
   expect((await scenario.requesterChat()).messages.map(message=>message.body)).toEqual([generalReply]);
   expect(await scenario.otherChat()).toMatchObject({messages:[]});

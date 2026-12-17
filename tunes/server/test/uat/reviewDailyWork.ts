@@ -88,8 +88,16 @@ export async function reviewDailyWork(page: Page, supportEnabled=false) {
   expect(await listFilter.inputValue()).toBe("list");
   await fits("Mobile account-traffic geography");
   await page.getByRole("link",{name:"Back to analytics",exact:true}).click();
+  await page.waitForURL(url=>url.pathname==="/super-admin/analytics/traffic" && url.searchParams.get("target")==="list");
+  expect(await range.inputValue()).toBe("7");
   expect(await listFilter.inputValue()).toBe("list");
+  await metric("Views",Number(listReport.views).toLocaleString("en-US"));
+  const restored=page.waitForResponse(response => response.url().endsWith("/analytics/traffic") &&
+    response.request().postDataJSON()?.mode==="traffic" && !response.request().postDataJSON()?.target);
   await listFilter.selectOption("");
+  const restoredReport = await restored;
+  expect(restoredReport.status()).toBe(200);
+  expect(await restoredReport.json()).toMatchObject({qr:178,filter:{range:"7",mode:"traffic"}});
   await metric("QR views","178");
   await page.setViewportSize({width:1400,height:890});
   await page.getByRole("link",{name:"Map views",exact:true}).click();
