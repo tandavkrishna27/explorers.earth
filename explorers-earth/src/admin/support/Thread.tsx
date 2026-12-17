@@ -17,7 +17,7 @@ const actions:Record<Operation,string> = {
   acknowledge:'Mark reviewed', note:'Save note', reply:'Send reply', in_review:'Start review', waiting:'Set follow-up',
   resolved:'Resolve ticket', reopen:'Reopen', link:'Link investigation', unlink:'Unlink thread',
 };
-const ticketActions = {waiting:'Waiting',resolved:'Resolve',link:'Link'} as const;
+const ticketActions = {waiting:'Schedule follow-up',resolved:'Resolve'} as const;
 const resolutionOptions = {answered:'Answered',duplicate:'Duplicate',no_action:'No action needed',completed:'Completed'};
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const emptyDraft = {note:'',reply:'',waiting:'',resolved:'',link:''};
@@ -114,16 +114,22 @@ function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(upd
         {ticket.needsReview && <button onClick={() => send({operation:'acknowledge'})}>Mark reviewed</button>}
         {ticket.status !== 'in_review' && <button onClick={() => send({operation:'in_review'})}>Start review</button>}
       </>}
-      {ticket.related.length > 0 && <button onClick={() => show({operation:'unlink'})}>Unlink thread</button>}
     </div>
     {isGuest && <div className="callout">Guest contact has no signed-in thread. Record any separate email contact in a private note.</div>}
     <div className="tabs" role="group" aria-label="Ticket actions">
       {(Object.keys(ticketActions) as (keyof typeof ticketActions)[]).map(key =>
-        (!closed || key==='link') &&
+        !closed &&
         <button key={key} aria-current={mode===key ? 'page' : undefined} onClick={() => {switchMode(key); fail('');}}>
           {ticketActions[key]}
         </button>)}
     </div>
+    <details>
+      <summary>More actions</summary>
+      <div className="row">
+        <button type="button" onClick={()=>{switchMode('link');fail('');}}>Link related ticket</button>
+        {ticket.related.length > 0 && <button type="button" onClick={() => show({operation:'unlink'})}>Unlink thread</button>}
+      </div>
+    </details>
     <form className="stack" onSubmit={event => {event.preventDefault(); prepare();}}>
       <div className={messaging ? 's-compose-box' : undefined} role="group" aria-label="Ticket composer">
         <div className="row s-compose-modes" role="group" aria-label="Message type">

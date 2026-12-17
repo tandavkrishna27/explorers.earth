@@ -15,7 +15,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const text = (body:string) => page.getByText(body,{exact:true});
   const title = (name:string) => page.getByRole("heading",{name,exact:true,level:1});
   const field = (name:string) => page.getByLabel(name,{exact:true});
-  const row = (subject:string) => page.getByRole("link").filter({hasText:subject});
+  const row = (subject:string) => page.locator("[data-live-queue]").getByRole("link").filter({hasText:subject});
   const update = async (id:string, action:string, status:string) => {
     const path = adminApi+"/inbox/"+id;
     const [saved,refresh] = await Promise.all([
@@ -62,7 +62,8 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await button("Reply").count()).toBe(0);
   expect(await button("Open conversation preview").count()).toBe(0);
   expect(await link("View account").count()).toBe(0);
-  await button("Link").click();
+  await page.getByText("More actions",{exact:true}).click();
+  await button("Link related ticket").click();
   await field("Primary ticket ID").fill(primary.id);
   await button("Review link").click();
   await update(guest.id,"Link investigation","new");
@@ -108,7 +109,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await otherPreview()).toMatchObject({items:[],tickets:[],unread:false});
   if(previousViewport)await page.setViewportSize(previousViewport);
 
-  await button("Waiting").click();
+  await button("Schedule follow-up").click();
   await field("Private waiting reason").fill("Founder only: check progress");
   await page.getByRole("combobox",{name:"Waiting for",exact:true}).selectOption("founder");
   const deadline = new Date(Date.now()+3_600_000).toISOString().slice(0,16);
