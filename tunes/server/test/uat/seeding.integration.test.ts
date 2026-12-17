@@ -255,7 +255,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      expect((await openProfile())?.status()).toBe(200);
      await guest.getByText("Unclaimed · Added by Explorers").waitFor();
      expect(await guest.locator("link[rel=canonical]").getAttribute("href")).toBe(canonical);
-     expect(await guest.getByRole("link",{name:"Original profile",exact:true}).getAttribute("href")).toBe(identity.url);
+     expect(await guest.getByRole("link",{name:"Original profile",exact:true}).getAttribute("href")).toBe(original.source);
      expect(await sitemap()).toContain("<loc>"+canonical+"</loc>");
      expect(await qrTarget()).toBe(canonical);
      await guest.goto(route("/hub/discover?q=ana"));
