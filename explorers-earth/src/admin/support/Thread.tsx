@@ -9,6 +9,7 @@ import { label, useMemory, usePages, useRead, utc } from '../ui';
 
 import { PreviewContents } from "./ConversationPreview";
 import { threadPath, useQueue } from "./queue";
+import { Pending } from "../metrics/parts";
 
 type Change = Omit<TicketChange,'version'|'key'>;
 type Operation = Change['operation'];
@@ -211,7 +212,7 @@ function TicketHistory({userId,id,status}:{userId:string;id:string;status:QueueS
     {open&&<>
       <Select name="Ticket history filter" choices={{all:'All tickets',open:'Open tickets',resolved:'Resolved tickets'}}
         value={filter} set={value=>setFilter(value as typeof filter)}/>
-      {!read.data?<Waiting resource={{error:read.error,retry:read.refresh}}/>:<>
+      {!read.data?<Pending source="Ticket history" resource={read}/>:<>
         <Coverage page={read.data} retry={read.refresh}/>
         <nav className="stack tight" aria-label="Ticket history">
           {read.data.items.map(row=><Link key={row.id} aria-current={row.id===id?'page':undefined}

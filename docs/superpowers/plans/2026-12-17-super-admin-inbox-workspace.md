@@ -8,10 +8,12 @@
 
 ## 1. Inbox layout
 
-- [ ] In `Thread.tsx` and `ConversationPreview.tsx`, open the bounded merged conversation on eligible ticket routes. Show the selected ticket on the right and retain a ticket-scoped fallback when the merged reader is unavailable.
-- [ ] Place open and past ticket links, ticket actions, and existing staff-only notes on the right. Keep the reply composer and ticket cards in the conversation. Activate the selected ticket and focus its actions from a card or the ticket history.
-- [ ] Adapt `support.css` to desktop columns and a keyboard-accessible Details disclosure on narrow screens. Preserve exact ticket result and return paths, note privacy, and existing route gates.
-- [ ] Update `Inbox.test.tsx` and `reviewSupport.ts` for the new roles and placement. Verify fresh navigation between two linked tickets, the guest fallback, and requester invisibility of staff messages.
+- [x] In `Thread.tsx` and `ConversationPreview.tsx`, open the bounded merged conversation on eligible ticket routes. Show the selected ticket on the right and retain a ticket-scoped fallback when the merged reader is unavailable.
+- [x] Place open and past ticket links, ticket actions, and existing staff-only notes on the right. Keep the reply composer and ticket cards in the conversation. Activate the selected ticket and focus its actions from a card or the ticket history.
+- [x] Adapt `support.css` to desktop columns and a keyboard-accessible Details disclosure on narrow screens. Preserve exact ticket result and return paths, note privacy, and existing route gates.
+- [x] Update `Inbox.test.tsx` and `reviewSupport.ts` for the new roles and placement. Verify fresh navigation between two linked tickets, the guest fallback, and requester invisibility of staff messages.
+
+The combined walkthrough and both Support browser cases passed on 473f9468. The ticket history checks verified a resolved ticket reappeared in the right panel without leaving the conversation. The focused Inbox and requester suites passed 26 tests, and the web TypeScript check passed after using the shared queue loading state.
 
 ## Code review findings
 
@@ -22,11 +24,15 @@
 
 ## 2. Account notes
 
+Add a founder reader and write command scoped to the exact account. Store encrypted text with the author grant and time. A ticket reference is optional and accepted only after checking the retained authenticated requester and the account relationship in the same transaction. A retry with the same request key and body returns its receipt. A changed body or relationship triggers a fresh review. Use the same reader from the Inbox and the account record.
+
 - [ ] Specify the founder-only command and reader, stable account binding, optional verified ticket reference, encrypted note body, receipt and retention. An unverified ticket retains its existing ticket-local note.
 - [ ] Render account notes with actor and timestamp in the right panel and account activity. Preserve existing note attribution and location without duplicating or silently backfilling notes.
 - [ ] Exercise duplicate keys, changed account-to-ticket relationship, erasure, recovery and requester exclusion in disposable PostgreSQL before opening the feature.
 
 ## 3. Founder-created tickets
+
+Add a founder command scoped to the conversation. Derive and lock the requester association in the database before creating any ticket. Preview the requester-visible subject and first message. Save private notes through the separate note command. Link the new ticket to the existing conversation and add a card after the server returns its receipt. Verify how an explicit requester-visible message affects a closed chat and keep staff-only actions outside requester delivery.
 
 - [ ] Add a right-panel create flow and a private command against the verified conversation. Use an atomic receipt, ticket, requester association and initial message. Reuse queue state, audit events and requester audience rules.
 - [ ] Use a bounded ticket search for related investigations. Verify guest fallback and duplicate link handling separately.
