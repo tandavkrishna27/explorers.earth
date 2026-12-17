@@ -114,9 +114,9 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
     app.all("/api/explorers/v1/support/notices",wrong);
   }
   if(service.chatEnabled){
-    app.get(prefix+"/chat",handle("chat"));
-    app.post(prefix+"/chat",handle("chatSend"));
-    app.all(prefix+"/chat",wrong);
+    app.get("/api/explorers/v1/support/chat",handle("chat"));
+    app.post("/api/explorers/v1/support/chat",handle("chatSend"));
+    app.all("/api/explorers/v1/support/chat",wrong);
   }
   if(service.conversationPreviewEnabled){
     app.get("/api/explorers/v1/support/conversation",handle("conversation"));

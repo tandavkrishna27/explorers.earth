@@ -72,6 +72,22 @@ describe("F6 optional private runtime",()=>{
    }
    expect(on.query).not.toHaveBeenCalled();
  });
+ it("mounts test chat in the support workspace and rejects creator cookies",async()=>{
+   const supportKeys={environment:"test",encryptionVersion:2,encryption:{2:"ef".repeat(32)}};
+   const pool={query:vi.fn(async()=>({rows:[]}))} as any;
+   const runtime=parseConfig({...config,supportKeys,capabilities:["support"]});
+   const app=createAdminApp({config:runtime,command:pool,reader:pool,aggregate:pool,ready:async()=>true,
+     endpoints:workspaceEndpoints(runtime,pool)});
+   const id="00000000-0000-4000-8000-000000000003";
+   for(const path of ["/inbox/conversations/"+id,"/inbox/"+id+"/chat"])
+     await request(app).get(adminApi+path).set("Cookie","user=normal").expect(401);
+   for(const path of ["/inbox/conversations/list","/inbox/conversations/"+id+"/commands","/inbox/"+id+"/chat/commands"])
+     await request(app).post(adminApi+path).set("Origin",origin).set("Cookie","user=normal").send({}).expect(401);
+   expect(pool.query).not.toHaveBeenCalled();
+   const production=parseConfig({...config,origin:"https://explorers.earth",keys:{...config.keys,environment:"production"},
+     supportKeys:{...supportKeys,environment:"production"},capabilities:["support"]});
+   expect(workspaceEndpoints(production,pool).map(route=>route.path)).toEqual(["/inbox","/inbox/:id","/inbox/:id/update"]);
+ });
  it("mounts hold reviews only for records, rejects creator cookies and never exposes GET",async()=>{
    const path=adminApi+"/holds/query";
    await request(fixture(["analytics"]).app).post(path).set("Origin",origin).send({}).expect(404);

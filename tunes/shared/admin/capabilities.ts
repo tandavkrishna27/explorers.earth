@@ -7,6 +7,8 @@ export const workspaceRoutes = {
   "GET /analytics":"analytics","POST /analytics":"analytics","GET /analytics/geo":"analytics","POST /analytics/geo":"analytics","POST /analytics/growth-series":"analytics",
   "POST /analytics/traffic":"analytics","POST /analytics/accounts/:id":"analytics",
   "POST /inbox":"support","GET /inbox/:id":"support","POST /inbox/:id/update":"support","POST /inbox/:id/conversation-preview":"support","POST /avatar":"records",
+  "POST /inbox/conversations/list":"support","GET /inbox/conversations/:id":"support",
+  "POST /inbox/conversations/:id/commands":"support","GET /inbox/:id/chat":"support","POST /inbox/:id/chat/commands":"support",
   "POST /lookup":"records", "GET /accounts/:id":"records","GET /users/:id":"records",
   "POST /accounts/:id/activity":"records","POST /users/:id/activity":"records",
   "POST /inspections":"privateInspection","POST /inspections/close":"privateInspection",
