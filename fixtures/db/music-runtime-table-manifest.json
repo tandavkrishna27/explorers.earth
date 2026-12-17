@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0109_super_admin_activation_funnel",
+    "expectedId": "0110_super_admin_inbox_operations",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -112,7 +112,8 @@
       "0106_super_admin_traffic_drilldown.sql",
       "0107_super_admin_support_chat.sql",
       "0108_super_admin_support_delivery.sql",
-      "0109_super_admin_activation_funnel.sql"
+      "0109_super_admin_activation_funnel.sql",
+      "0110_super_admin_inbox_operations.sql"
     ],
     "controlTables": [
       "music_schema_migrations",

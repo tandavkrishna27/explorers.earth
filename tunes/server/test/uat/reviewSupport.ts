@@ -229,4 +229,34 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await scenario.catchUp(recovered.cursor)).toMatchObject({cursor:recovered.cursor,messages:[]});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   if(previousViewport)await page.setViewportSize(previousViewport);
+  await page.goto(thread);
+  await title(primary.subject).waitFor();
+  await text("Account notes").click();
+  const accountNote="Internal account context remains with River Club.";
+  const accountNoteField=page.getByRole("textbox",{name:"Account note",exact:true});
+  await accountNoteField.fill(accountNote);
+  await button("Save account note").click();
+  await text(accountNote).waitFor();
+  expect(await preview.getByText(accountNote,{exact:true}).count()).toBe(0);
+  expect(JSON.stringify(await requesterPreview())).not.toContain(accountNote);
+  await link("View account").click();
+  await link("Messages").click();
+  await text("Account notes").click();
+  await text(accountNote).waitFor();
+
+  await page.goto(thread);
+  await button("Create ticket").click();
+  const create=page.getByRole("dialog",{name:"Create ticket",exact:true});
+  const newSubject="Founder opened follow-up";
+  const firstMessage="We are following up on the confirmed issue.";
+  await create.getByLabel("Subject",{exact:true}).fill(newSubject);
+  await create.getByLabel("First message",{exact:true}).fill(firstMessage);
+  await button("Preview ticket").click();
+  const confirmation=page.getByRole("dialog",{name:"Send ticket to requester",exact:true});
+  await confirmation.getByText(newSubject,{exact:true}).waitFor();
+  expect(JSON.stringify(await requesterPreview())).not.toContain(newSubject);
+  await button("Create and send").click();
+  await title(newSubject).waitFor();
+  expect(await requesterPreview()).toMatchObject({items:expect.arrayContaining([expect.objectContaining({body:firstMessage})])});
+  expect(JSON.stringify(await otherPreview())).not.toContain(newSubject);
 }

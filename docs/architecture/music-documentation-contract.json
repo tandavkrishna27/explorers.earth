@@ -138,7 +138,8 @@
     "0106_super_admin_traffic_drilldown",
     "0107_super_admin_support_chat",
     "0108_super_admin_support_delivery",
-    "0109_super_admin_activation_funnel"
+    "0109_super_admin_activation_funnel",
+    "0110_super_admin_inbox_operations"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

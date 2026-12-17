@@ -3020,6 +3020,27 @@
     },
     {
       "method": "POST",
+      "path": "/inbox/accounts/:id/notes/read",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/accounts/:id/notes",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/:id/create-ticket",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
       "path": "/inbox/conversations/list",
       "classification": "private-admin-support",
       "source": "tunes/server/admin/auth/requireFounder.ts",
@@ -3399,6 +3420,27 @@
     {
       "method": "ALL",
       "path": "/avatar",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/accounts/:id/notes/read",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/accounts/:id/notes",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id/create-ticket",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57

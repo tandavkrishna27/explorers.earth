@@ -79,7 +79,13 @@ const PRIVATE_CELLS = `
   UNION ALL SELECT id, 'content_revisions.before_ciphertext', before_ciphertext, NULL, NULL FROM ops.content_revisions`;
 
 async function keysAvailable(client: PoolClient, environment: OpsEnvironment, keyFile?: string): Promise<boolean> {
-  await client.query(`DECLARE protected_cells NO SCROLL CURSOR FOR SELECT * FROM (${PRIVATE_CELLS}) cells WHERE value IS NOT NULL`);
+  const { rows:[catalog] } = await client.query<{notes:boolean}>(
+    "SELECT to_regclass('ops.support_account_notes') IS NOT NULL AS notes"
+  );
+  const accountNotes = catalog.notes
+    ? " UNION ALL SELECT id, 'support_account_notes.body_ciphertext', body_ciphertext, NULL, NULL FROM ops.support_account_notes"
+    : "";
+  await client.query(`DECLARE protected_cells NO SCROLL CURSOR FOR SELECT * FROM (${PRIVATE_CELLS}${accountNotes}) cells WHERE value IS NOT NULL`);
   let keys: unknown;
   for (;;) {
     const { rows } = await client.query<ProtectedCell>("FETCH FORWARD 128 FROM protected_cells");

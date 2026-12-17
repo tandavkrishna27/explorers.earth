@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0109_super_admin_activation_funnel" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0110_super_admin_inbox_operations" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -108,6 +108,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0106_super_admin_traffic_drilldown",
   "0107_super_admin_support_chat",
   "0108_super_admin_support_delivery",
+  "0109_super_admin_activation_funnel",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -221,6 +222,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0106_super_admin_traffic_drilldown",
   "0107_super_admin_support_chat",
   "0108_super_admin_support_delivery",
+  "0109_super_admin_activation_funnel",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

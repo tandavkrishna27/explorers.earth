@@ -13,6 +13,7 @@ import { age } from '../metrics/format';
 import type { ChatMessage, ChatState, FounderChat, FounderChatList } from '../../../../tunes/shared/admin/support';
 import { FounderChatControls, FounderChatMessage } from './FounderChatControls';
 import { Thread } from './Thread';
+import { AccountSupportNotes } from './InboxOperations';
 import './support.css';
 
 const tabs = {
@@ -141,7 +142,9 @@ function useSupport() {
 }
 const disabled = <Notice title="Inbox unavailable">Support is disabled in this workspace.</Notice>;
 export function AccountMessages({accountId}:{accountId:string}) {
-  return useSupport() ? <Queue accountId={accountId} status="all"/> : disabled;
+  const test=useContext(SessionContext)?.session.environment==='test';
+  return useSupport() ? <div className="stack s-inbox"><Queue accountId={accountId} status="all"/>
+    {test&&<AccountSupportNotes key={accountId} accountId={accountId}/>}</div> : disabled;
 }
 export function UserMessages({userId}:{userId:string}) {
   return useSupport() ? <Queue userId={userId} status="all"/> : disabled;

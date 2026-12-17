@@ -20,6 +20,13 @@ const chatInput=z.discriminatedUnion("operation",[
   z.strictObject({key:id,operation:z.literal("correct"),body,messageId:id,version:z.number().int().positive().max(2147483646),
     reason:z.enum(["accuracy","clarity","privacy"])}),
 ]);
+const noteScope=z.strictObject({ticketId:id.optional()});
+const noteInput=noteScope.extend({key:id,body});
+const createTicketInput=z.strictObject({key:id,topic:z.enum(["account_access","technical","incorrect_content","other"]),
+  subject:z.string().trim().min(1).max(160),body});
+const storedNotes=z.strictObject({items:z.array(z.strictObject({id,ticketId:id.nullable(),authorId:id,
+  at:z.iso.datetime({offset:true}),body:z.string()})).max(25),more:z.boolean()});
+const idReceipt=z.strictObject({id});
 const updateInput=z.discriminatedUnion("operation",[
   z.strictObject({...base,operation:z.enum(["in_review","acknowledge","reopen","unlink"])}),
   z.strictObject({...base,operation:z.enum(["note","reply"]),body}),
@@ -141,6 +148,46 @@ export function createInbox(pool:Pool,keys:SupportKeys){
     });
   }
 
+  async function workspace(ctx:AdminContext,operation:string,scope:string,input:unknown):Promise<unknown>{
+    if(ctx.environment!=="test"||keys.environment!=="test"||ctx.signal.aborted)throw new AdminError(403,"DENIED");
+    const {parameters}=adminAuthority(ctx);
+    let result:{value:unknown}|undefined;
+    try {
+      result=(await pool.query<{value:unknown}>(
+        "SELECT ops.founder_inbox_workspace($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS value",
+        [...parameters,operation,parse(id,scope),input])).rows[0];
+    } catch(error) {
+      const code=(error as {code?:string}).code;
+      if(code==="28000")throw new AdminError(401,"SESSION_REQUIRED");
+      if(code&&["23505","23514","40001","40P01"].includes(code))throw new AdminError(409,"TICKET_CHANGED");
+      throw new AdminError(503,"INBOX_UNAVAILABLE");
+    }
+    if(ctx.signal.aborted||!result)throw new AdminError(503,"INBOX_UNAVAILABLE");
+    const rejected=z.object({error:z.union([z.literal(404),z.literal(409),z.literal(422)])}).safeParse(result.value);
+    if(rejected.success)throw new AdminError(rejected.data.error,"INBOX_COMMAND_UNAVAILABLE");
+    return result.value;
+  }
+  function workspaceDigest(ctx:AdminContext,op:string,scope:string,input:unknown) {
+    return createHmac("sha256",Buffer.from(keys.encryption[keys.encryptionVersion],"hex"))
+      .update(JSON.stringify(["ops/v1:inbox-workspace",ctx.environment,op,scope,input])).digest("hex");
+  }
+  async function readNotes(ctx:AdminContext,scope:string,raw:unknown){
+    const out=storedNotes.parse(await workspace(ctx,"read_notes",scope,parse(noteScope,raw)));
+    return {...out,items:out.items.map(note=>({...note,body:reveal("support_account_notes.body_ciphertext",note.id,note.body)}))};
+  }
+  async function writeNote(ctx:AdminContext,scope:string,raw:unknown){
+    const input=parse(noteInput,raw), noteId=randomUUID();
+    return idReceipt.parse(await workspace(ctx,"write_note",scope,{id:noteId,key:input.key,ticketId:input.ticketId,
+      digest:workspaceDigest(ctx,"write_note",scope,input),
+      bodyCipher:sealSupport(keys,"support_account_notes.body_ciphertext",noteId,input.body).toString("hex")}));
+  }
+  async function createTicket(ctx:AdminContext,scope:string,raw:unknown){
+    const input=parse(createTicketInput,raw), ticketId=randomUUID(),messageId=randomUUID();
+    return idReceipt.parse(await workspace(ctx,"create_ticket",scope,{id:ticketId,messageId,key:input.key,topic:input.topic,
+      digest:workspaceDigest(ctx,"create_ticket",scope,input),
+      subjectCipher:sealSupport(keys,"tickets.subject_ciphertext",ticketId,input.subject).toString("hex"),
+      bodyCipher:sealSupport(keys,"ticket_messages.body_ciphertext",messageId,input.body).toString("hex")}));
+  }
   const endpoints:AdminEndpoint[]=[
     {method:"POST",path:"/inbox",handler:queue},
     {method:"GET",path:"/inbox/:id",handler:(ctx,_,p)=>detail(ctx,p.id)},
@@ -148,6 +195,9 @@ export function createInbox(pool:Pool,keys:SupportKeys){
   ];
   if(keys.environment==="test")endpoints.push(
     {method:"POST",path:"/inbox/:id/conversation-preview",handler:(ctx,input,p)=>preview(ctx,p.id,input)},
+    {method:"POST",path:"/inbox/accounts/:id/notes/read",handler:(ctx,input,p)=>readNotes(ctx,p.id,input)},
+    {method:"POST",path:"/inbox/accounts/:id/notes",handler:(ctx,input,p)=>writeNote(ctx,p.id,input)},
+    {method:"POST",path:"/inbox/:id/create-ticket",handler:(ctx,input,p)=>createTicket(ctx,p.id,input)},
     {method:"POST",path:"/inbox/conversations/list",handler:listChats},
     {method:"GET",path:"/inbox/conversations/:id",handler:(ctx,_,p)=>readChat(ctx,p.id,false)},
     {method:"POST",path:"/inbox/conversations/:id/commands",handler:(ctx,input,p)=>writeChat(ctx,p.id,input,false)},

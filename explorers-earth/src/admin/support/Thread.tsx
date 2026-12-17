@@ -10,6 +10,7 @@ import { label, useMemory, usePages, useRead, utc } from '../ui';
 import { PreviewContents } from "./ConversationPreview";
 import { threadPath, useQueue } from "./queue";
 import { Pending } from "../metrics/parts";
+import { AccountSupportNotes, CreateSupportTicket } from "./InboxOperations";
 
 type Change = Omit<TicketChange,'version'|'key'>;
 type Operation = Change['operation'];
@@ -24,6 +25,30 @@ const resolutionOptions = {answered:'Answered',duplicate:'Duplicate',no_action:'
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const emptyDraft = {note:'',reply:'',waiting:'',resolved:'',link:''};
 type Attempt = {payload:TicketChange; state:'pending'|'uncertain'|'conflict'};
+
+function RelatedTicketPicker({ticketId,select}:{ticketId:string;select:(id:string)=>void}) {
+  const [search,setSearch]=useState('');
+  const [open,setOpen]=useState(false);
+  const pages=usePages('related-ticket-picker:'+ticketId,'all');
+  const read=useQueue(open,{status:'all',cursor:pages.cursor});
+  const term=search.trim().toLocaleLowerCase();
+  const matches=read.data?.items.filter(row=>row.id!==ticketId&&
+    (!term||row.subject.toLocaleLowerCase().includes(term)||row.reference.toLowerCase().includes(term)))??[];
+  return <details className="stack tight" onToggle={event=>setOpen(event.currentTarget.open)}>
+    <summary>Find tickets by subject or reference</summary>
+    {open&&<>
+      <label>Search this page<input value={search} maxLength={160} onChange={event=>setSearch(event.target.value)}/></label>
+      {!read.data?<Pending source="Related tickets" resource={read}/>:<>
+        <Coverage page={read.data} retry={read.refresh}/>
+        {matches.map(row=><button type="button" key={row.id} onClick={()=>select(row.id)}>
+          {row.subject} · {label(row.status)} · {row.reference}
+        </button>)}
+        {!matches.length&&<small>No matching tickets on this page.</small>}
+        <Pages pages={pages} next={read.data.next}/>
+      </>}
+    </>}
+  </details>;
+}
 
 function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(updated?:boolean)=>void;allowReply:boolean}) {
   const [mode, switchMode] = useState<Compose>('note');
@@ -156,6 +181,7 @@ function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(upd
       {!messaging && <>
         {mode==='resolved' && <Select name="Resolution" value={reason} choices={resolutionOptions}
           set={value => setReason(value as typeof reason)}/>}
+        {mode==='link'&&<RelatedTicketPicker ticketId={ticket.id} select={id=>saveDraft({...draft,link:id})}/>}
         <label>{inputLabel[mode]}
           {mode==='link' ? <input type="text" required autoComplete="off" value={draft.link}
             onChange={e => saveDraft({...draft,link:e.target.value})}/> :
@@ -172,7 +198,7 @@ function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(upd
           I verified the outcome of any intervention. Resolution keeps existing restrictions in place.
         </label>}
         <small>{mode==='waiting' ? privateHelp
-          : mode==='link' ? 'Enter the internal ticket ID. Linked requesters keep separate threads.'
+          : mode==='link' ? 'Select a ticket above or enter its internal ID. Linked requesters keep separate threads.'
           : isGuest ? 'No automatic email will be sent.' : 'Use a safe summary. The requester can read it in their signed-in thread.'}</small>
         <div>{submitButton}</div>
       </>}
@@ -310,6 +336,8 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
         </div>
         <div id="support-details" className="stack s-inbox-details" data-expanded={expanded}>
           <Details ticket={ticket} status={status}/>
+          {unified&&<CreateSupportTicket anchor={ticket.id} status={status}/>}
+          {unified&&ticket.accountId&&<AccountSupportNotes accountId={ticket.accountId} ticketId={ticket.id}/>}
           <div ref={setDetails}/>
           {ticket.userId&&<TicketHistory userId={ticket.userId} id={ticket.id} status={status}/>}
           <section className="panel stack tight" aria-label="Private ticket notes">
