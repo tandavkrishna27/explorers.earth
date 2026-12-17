@@ -169,7 +169,7 @@ describe("Populated test-founder drafts",()=>{
       const entityId=randomUUID(),sourceId=randomUUID(),foreignId=randomUUID();
       gameId=randomUUID();
       await db.query("INSERT INTO public.entities(id,kind,title,origin) VALUES($1,'game','Already published game','manual')",[entityId]);
-      await db.query("INSERT INTO public.collections(id,account_id,category,title,slug,visibility,publication_state) VALUES($1,$2,'games','Original list','source-games','public','published')",
+      await db.query("INSERT INTO public.collections(id,account_id,category,title,slug,display_order,visibility,publication_state) VALUES($1,$2,'games','Original list','source-games',1,'public','published')",
         [sourceId,accountId]);
       await db.query("INSERT INTO public.recommendations(id,account_id,entity_id,category,publication_state) VALUES($1,$2,$3,'games','published'),($4,$5,$3,'games','published')",
         [gameId,accountId,entityId,foreignId,unclaimed]);
