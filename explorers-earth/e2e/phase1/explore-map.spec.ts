@@ -280,3 +280,40 @@ test("[X16] map only reviewed public Experience stops",async({session})=>{
   await results.getByRole("button",{name:"Search worldwide",exact:true}).click();
   await expect(results.getByRole("button",{name:"Sunrise surf lesson",exact:true})).toBeVisible();
 });
+
+
+test("[X17] keep repeated Experience stops distinct from area and private logistics",async({session})=>{
+  const visitor=await session("guest");
+  const page=await visitor.newPage();
+  await page.goto("/explore");
+  await page.getByRole("button",{name:"experiences",exact:true}).click();
+  await page.getByRole("button",{name:"Map view",exact:true}).click();
+  const map=page.getByRole("region",{name:"Recommendation map"});
+  const results=page.getByRole("region",{name:"Explore results"});
+  await expect(map.getByTestId("provider-map")).toBeVisible();
+
+  const all=await moveFixtureMap(page,[-1,-1,7,1],2);
+  const targetIds=all.flatMap(group=>group.targetIds);
+  expect(new Set(targetIds).size).toBe(1);
+  const equator=await moveFixtureMap(page,[-1,-1,1,1],17);
+  expect(equator).toEqual([expect.objectContaining({latitude:0,longitude:0,targetIds:[targetIds[0]]})]);
+  const marker=map.getByRole("button",{name:"Sunrise surf lesson",exact:true});
+  await marker.click();
+  await map.getByRole("region",{name:"Mapped recommendations"})
+    .getByRole("button",{name:"Sunrise surf lesson",exact:true}).click();
+  await expect(results.getByRole("heading",{name:"Sunrise surf lesson",exact:true})).toBeVisible();
+  await results.getByRole("region",{name:"Hosted dates"}).getByRole("button").first().click();
+  const date=results.getByRole("region",{name:"Hosted date"});
+  await expect(date.getByRole("button",{name:"Join free",exact:true})).toBeVisible();
+  await expect(date.getByText("Fixture meeting")).toHaveCount(0);
+  await date.getByRole("button",{name:"Back to recommendation"}).click();
+  await results.getByRole("button",{name:"Back to results"}).click();
+
+  const second=await moveFixtureMap(page,[2,-1,4,1],17);
+  expect(second).toEqual([expect.objectContaining({latitude:0,longitude:3,targetIds:equator[0].targetIds})]);
+  expect(await moveFixtureMap(page,[5,-1,7,1],17)).toEqual([]);
+  await map.getByRole("button",{name:"Search this area",exact:true}).click();
+  await expect(results.getByText("No recommendations match these filters.")).toBeVisible();
+  await results.getByRole("button",{name:"Search worldwide",exact:true}).click();
+  await expect(results.getByRole("button",{name:"Sunrise surf lesson",exact:true})).toBeVisible();
+});

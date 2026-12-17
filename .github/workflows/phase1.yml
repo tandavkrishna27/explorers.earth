@@ -281,15 +281,17 @@ jobs:
           npm --prefix tunes run test:phase1:e2e -- --case X12
           npm --prefix tunes run test:phase1:e2e -- --case X14
           npm --prefix tunes run test:phase1:e2e -- --case X16
+          npm --prefix tunes run test:phase1:e2e -- --case X17
           npm --prefix tunes run test:phase1:e2e -- --case X18
           npm --prefix tunes run test:phase1:e2e -- --case X19
           npm --prefix tunes run test:phase1:e2e -- --case X20
           npm --prefix tunes run test:phase1:e2e -- --case X22
           npm --prefix tunes run test:phase1:e2e -- --case X23
-      - name: Verify Explore keyboard access and viewport fit
+      - name: Verify Explore keyboard access, viewport fit and recovery
         run: |
           npm --prefix tunes run test:phase1:e2e -- --case D01
           npm --prefix tunes run test:phase1:e2e -- --case D03
+          npm --prefix tunes run test:phase1:e2e -- --case D05
       - name: Retain redacted case outcomes
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

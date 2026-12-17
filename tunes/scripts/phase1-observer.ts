@@ -158,10 +158,10 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
-    const hosting=['E03','E04','E05','E06','E07','T06','T09','X16','X22','X23'].includes(entry.id);
+    const hosting=['E03','E04','E05','E06','E07','T06','T09','X16','X17','X22','X23'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
     const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
-    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X12","X14","X16","X18","X19","X20","X22","X23","X25","X26","X27","D01","D03"].includes(entry.id);
+    const explore=["X01","X02","X03","X04","X05","X06","X07","X09","X11","X12","X14","X16","X17","X18","X19","X20","X22","X23","X25","X26","X27","D01","D03","D05"].includes(entry.id);
     const saved=["R06","R07","R08","G03","G07","X01","X18","X22","T05"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const accessRehearsal=subjects||['T01','T03','T04','T06','T07','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
@@ -170,7 +170,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T06","T07","T08","T09","X16","X22","X23"].includes(entry.id),guideStandaloneExpenses:["T04","T06"].includes(entry.id),guidePlanWriter:["T01","T02","T03","T04","T05","T06","T07","T08","T09"].includes(entry.id),trips:["T05","T06","T07","T08","T09"].includes(entry.id),explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T06","T07","T08","T09","X16","X17","X22","X23"].includes(entry.id),guideStandaloneExpenses:["T04","T06"].includes(entry.id),guidePlanWriter:["T01","T02","T03","T04","T05","T06","T07","T08","T09"].includes(entry.id),trips:["T05","T06","T07","T08","T09"].includes(entry.id),explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){
@@ -283,7 +283,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       }
     }
     const hostedTargets:{lessonTargetId?:string;secondLessonTargetId?:string;requestTargetId?:string}={};
-    if(["T06","T09","X16","X22","X23"].includes(entry.id)){
+    if(["T06","T09","X16","X17","X22","X23"].includes(entry.id)){
       await db.query("ALTER TABLE account_category_settings DROP CONSTRAINT experience_setting_hidden");
       await db.query("UPDATE creator_accounts SET public_profile=true WHERE id=$1",[owner.accountId]);
       await db.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category IN ('experiences','guides')",[owner.accountId]);
@@ -293,7 +293,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         if(!response.ok)throw Error("Trip fixture command failed with "+response.status);
         return response.json();
       };
-      const exploreParticipation=["X16","X22","X23"].includes(entry.id);
+      const exploreParticipation=["X16","X17","X22","X23"].includes(entry.id);
       if(exploreParticipation){
         // Only these disposable fixtures simulate activation of published Experience recommendations.
         await db.query("ALTER TABLE collections DROP CONSTRAINT experience_collection_disabled");
@@ -349,6 +349,13 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         "FROM experience_offerings CROSS JOIN (VALUES "+
         "(0,'venue','Reviewed surf venue',115,'explore-approved:browser-public'),"+
         "(1,'stop','Unreviewed surf stop',77,NULL)) point(position,role,label,lng,source_ref) WHERE id=$1",[sunrise]);
+      if(entry.id==="X17")await db.query(
+        "INSERT INTO experience_locations(hosted,parent_id,position,role,label,lat,lng,source_ref,expires_at) "+
+        "SELECT true,target_id,point.position,point.role,point.label,point.lat,point.lng,'explore-approved:route-fixture',now()+interval '1 day' "+
+        "FROM experience_offerings CROSS JOIN (VALUES "+
+        "(0,'stop','Equator stop',0,0),(1,'stop','Same coordinates',0,0),"+
+        "(2,'stop','Second route stop',0,3),(3,'area','Coarse area only',0,6)) "+
+        "point(position,role,label,lat,lng) WHERE id=$1",[sunrise]);
       hostedTargets.lessonTargetId=await publishDate(sunrise,"2035-01-10","06:00","10:00","instant",exploreParticipation?1:4);
       if(exploreParticipation){
         hostedTargets.secondLessonTargetId=await publishDate(sunrise,"2035-01-11","06:00","10:00","instant",4);

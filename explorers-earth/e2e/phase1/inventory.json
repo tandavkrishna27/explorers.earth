@@ -84,6 +84,7 @@
   {"id":"X12","stage":"M6","spec":"explore-search.spec.ts","variant":"restore the Books list and author filter after viewing a book","project":"chromium","fixture":"owner"},
   {"id":"X14","stage":"M6","spec":"explore-search.spec.ts","variant":"return to a later result and discard an abandoned continuation","project":"chromium","fixture":"owner"},
   {"id":"X16","stage":"M6","spec":"explore-map.spec.ts","variant":"map only reviewed public Experience stops","project":"chromium","fixture":"owner"},
+  {"id":"X17","stage":"M6","spec":"explore-map.spec.ts","variant":"keep repeated Experience stops distinct from area and private logistics","project":"chromium","fixture":"owner"},
   {"id":"X18","stage":"M6","spec":"explore-actions.spec.ts","variant":"expand public opinions without duplicating authors or changing Saved","project":"chromium","fixture":"owner"},
   {"id":"X19","stage":"M6","spec":"explore-actions.spec.ts","variant":"preview up to four other recommenders and preserve keyboard focus","project":"chromium","fixture":"owner"},
   {"id":"X20","stage":"M6","spec":"explore-actions.spec.ts","variant":"preview a recommender and return from their public list","project":"chromium","fixture":"owner"},
@@ -99,5 +100,6 @@
   {"id":"T02","stage":"M5","spec":"journeys-guides.spec.ts","variant":"copy a Guide and revoke its scanned restricted link","project":"chromium","fixture":"owner"},
   {"id":"D01","stage":"M7","spec":"devices.spec.ts","variant":"keep Explore search and detail controls within four viewport widths","project":"chromium","fixture":"owner"},
   {"id":"D03","stage":"M7","spec":"devices.spec.ts","variant":"use Explore search and return from previews with the keyboard","project":"chromium","fixture":"owner"},
-  {"id":"D03","stage":"M7","spec":"devices.spec.ts","variant":"use Explore search and return from previews with the keyboard","project":"chromium-touch","fixture":"owner"}
+  {"id":"D03","stage":"M7","spec":"devices.spec.ts","variant":"use Explore search and return from previews with the keyboard","project":"chromium-touch","fixture":"owner"},
+  {"id":"D05","stage":"M7","spec":"devices.spec.ts","variant":"retain Explore search draft through resize and detail retry","project":"chromium","fixture":"owner"}
 ]
