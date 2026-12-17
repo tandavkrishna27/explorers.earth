@@ -410,3 +410,70 @@ test("[X23] withhold hosted dates when the organizer hides their profile during 
   expect((await page.request.get(base+"/public/hosted/"+secondLessonTargetId)).status()).toBe(404);
   expect(await roster(owner.request,secondLessonTargetId)).toEqual([]);
 });
+
+
+test("[X23] close a cancelled hosted date during sign-in without switching dates",async({session,accounts})=>{
+  const {lessonTargetId,secondLessonTargetId}=accounts;
+  if(!lessonTargetId||!secondLessonTargetId)throw Error("Missing hosted dates");
+  const owner=await session("owner");
+  const page=await (await session("guest")).newPage();
+  const {date,instant}=await openHostedDate(page,"Sunrise surf lesson",lessonTargetId);
+  await signIn(page,date.getByRole("button",{name:"Join free",exact:true}),accounts.callbackCode,page.url(),false,async()=>{
+    const path="/targets/"+lessonTargetId;
+    const change={action:"cancel"};
+    const preview=await command(owner.request,"post",path+"/change-preview",{change});
+    expect(preview.ok(),await preview.text()).toBe(true);
+    const {token}=await preview.json();
+    const applied=await command(owner.request,"post",path+"/change",{change,token});
+    expect(applied.ok(),await applied.text()).toBe(true);
+  });
+  await expect(date.getByRole("status")).toHaveText("This date has been cancelled.");
+  await expect(date.locator("time").first()).toHaveAttribute("datetime",instant);
+  await expect(date.getByRole("button",{name:/Join free|Confirm join/})).toHaveCount(0);
+  expect(await timeline(page.request)).toEqual([]);
+  expect(await roster(owner.request,lessonTargetId)).toEqual([]);
+  await date.getByRole("button",{name:"Back to recommendation"}).click();
+  const remaining=page.getByRole("region",{name:"Hosted dates"}).getByRole("button");
+  await expect(remaining).toHaveCount(1);
+  await remaining.click();
+  expect(new URL(page.url()).searchParams.get("date")).toBe(secondLessonTargetId);
+  expect(await roster(owner.request,secondLessonTargetId)).toEqual([]);
+});
+
+
+test("[X21] keep the recommender distinct from five hosts and open the selected date",async({session,accounts})=>{
+  const {lessonTargetId,secondLessonTargetId}=accounts;
+  if(!lessonTargetId||!secondLessonTargetId)throw Error("Missing hosted dates");
+  const visitor=await session("guest");
+  const page=await visitor.newPage();
+  const title="Sunrise surf lesson";
+  const {date}=await openHostedDate(page,title,secondLessonTargetId);
+  await expect(date.getByText("Hosted by Alex Explorer",{exact:true})).toBeVisible();
+  await expect(date.getByRole("link",{name:"Open full Experience"})).toHaveAttribute(
+    "href","/"+accounts.other.handle+"/experiences/hosted/"+secondLessonTargetId);
+  await date.getByRole("button",{name:"Back to recommendation"}).click();
+
+  async function assertSources(){
+    const hosts=page.getByRole("region",{name:"Hosted dates"}).getByRole("button");
+    await expect(hosts).toHaveCount(5);
+    await expect(hosts.nth(1)).toContainText("Hosted by Alex Explorer");
+    await expect(page.getByText("1 recommender",{exact:true})).toBeVisible();
+    await expect(page.getByRole("link",{name:"Maya Explorer",exact:true})).toBeVisible();
+    await expect(page.getByRole("link",{name:"Alex Explorer",exact:true})).toHaveCount(0);
+    return hosts;
+  }
+
+  await assertSources();
+  await page.getByRole("button",{name:"Back to results",exact:true}).click();
+  await page.getByRole("searchbox",{name:"Recommended by"}).fill("Maya Explorer");
+  await page.getByRole("button",{name:"Maya Explorer · @"+accounts.owner.handle,exact:true}).click();
+  await page.getByRole("button",{name:title,exact:true}).click();
+  const hosts=await assertSources();
+  await hosts.nth(1).click();
+  expect(new URL(page.url()).searchParams.get("date")).toBe(secondLessonTargetId);
+  await expect(date.getByText("Hosted by Alex Explorer",{exact:true})).toBeVisible();
+  await date.getByRole("button",{name:"Back to recommendation"}).click();
+  await page.getByRole("button",{name:"Back to results",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Clear Maya Explorer",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:title,exact:true})).toBeFocused();
+});

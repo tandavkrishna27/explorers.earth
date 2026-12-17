@@ -130,7 +130,7 @@ function ExploreDetail({target,source,author,confirmSave,onBack,onProfile,onList
           {detail.hostedDates.map(date=><button key={date.targetId} type="button" className="rounded-xl border p-3 text-left"
             onClick={()=>onDate(date.targetId)}>
             <span className="block font-medium">{date.title}</span>
-            <span className="block">{date.host.displayName??date.host.handle}</span>
+            <span className="block">Hosted by {date.host.displayName??date.host.handle}</span>
             <ScheduledStart instant={date.start.instant} eventZone={date.start.zone} offset={date.start.offset}/>
           </button>)}
         </div>

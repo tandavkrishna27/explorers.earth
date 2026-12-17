@@ -256,6 +256,12 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: explorers-earth
       - run: docker pull postgres:15-alpine
+      - name: Verify Explore region counting and coordinate rules
+        run: >-
+          npm --prefix tunes test --
+          server/test/phase1/exploreOrigins.test.ts
+          server/test/phase1/exploreContract.test.ts
+          server/test/phase1/exploreGroups.test.ts
       - name: Verify Trip cutoff, copy and public Explore scope
         run: >-
           npm --prefix tunes run test:phase1:sql --
@@ -286,6 +292,7 @@ jobs:
           npm --prefix tunes run test:phase1:e2e -- --case X18
           npm --prefix tunes run test:phase1:e2e -- --case X19
           npm --prefix tunes run test:phase1:e2e -- --case X20
+          npm --prefix tunes run test:phase1:e2e -- --case X21
           npm --prefix tunes run test:phase1:e2e -- --case X22
           npm --prefix tunes run test:phase1:e2e -- --case X23
       - name: Verify Explore keyboard access, viewport fit and recovery
