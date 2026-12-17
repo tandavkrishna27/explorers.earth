@@ -37,3 +37,7 @@ Add a founder command scoped to the conversation. Derive and lock the requester 
 - [ ] Add a right-panel create flow and a private command against the verified conversation. Use an atomic receipt, ticket, requester association and initial message. Reuse queue state, audit events and requester audience rules.
 - [ ] Use a bounded ticket search for related investigations. Verify guest fallback and duplicate link handling separately.
 - [ ] Run the built founder and requester browser rehearsal for create, note, waiting, resolve, reopen and unrelated requester denial. Record desktop and phone results in the acceptance matrix.
+
+## Local operations candidate
+
+The operations worktree uses disposable data. The account note body is retained for 90 days. An account deletion removes the note through the account relationship. Creating a ticket starts in review and explicitly publishes its first message to the verified requester. An existing closed chat reopens on that requester-visible message.
