@@ -1,6 +1,8 @@
 import { useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import type { ChatMessage, FounderChat } from '../../../../tunes/shared/admin/support';
 import { AdminError, adminFetch } from '../api';
+import { Modal } from '../Common';
 import { useMemory, utc } from '../ui';
 
 export type ReplyTarget = {id:string; title:string; version:string};
@@ -16,16 +18,19 @@ export function FounderChatMessage({message,correct}:{message:ChatMessage;correc
   </article>;
 }
 
-export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,refresh}:{
+export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,refresh,privateNoteTarget}:{
   path:string;chat:FounderChat;target?:ReplyTarget;clearTarget:()=>void;
+  privateNoteTarget?:HTMLElement|null;
   edit?:ChatMessage;setEdit:(edit?:ChatMessage)=>void;refresh:()=>void;
 }) {
   const memory='support-chat:'+(chat.anchor??chat.id??path);
   const [drafts,saveDrafts]=useMemory(memory+':drafts',empty);
   const [attempt,setAttempt]=useMemory<Attempt|null>(memory+':attempt',null);
+  const separateNotes=privateNoteTarget!==undefined;
   const [mode,setMode]=useState<'message'|'note'>('message');
   const [reason,setReason]=useState('accuracy');
   const [confirm,setConfirm]=useState(false);
+  const [replyPreview,setReplyPreview]=useState<Attempt>();
   const [feedback,setFeedback]=useState('');
   const [busy,setBusy]=useState(false);
   const sending=useRef(false);
@@ -48,6 +53,7 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         saveDrafts(remainder);
         if(next.draft.startsWith('ticket:'))clearTarget();
         if(next.draft.startsWith('edit:'))setEdit();
+        if(next.draft==='note'&&separateNotes)setMode('message');
       }
       setConfirm(false);
       setFeedback('Update saved.');
@@ -70,7 +76,7 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
     if(frozen||!body)return;
     const key=crypto.randomUUID();
     if(edit)void submit({path:commands,draft,payload:{operation:'correct',key,messageId:edit.id,version:edit.version,body,reason}});
-    else if(mode==='message'&&target)void submit({path:'/inbox/'+target.id+'/update',draft,
+    else if(mode==='message'&&target)setReplyPreview({path:'/inbox/'+target.id+'/update',draft,
       payload:{operation:'reply',key,version:target.version,body}});
     else void submit({path:commands,draft,payload:{operation:mode,key,body}});
   }
@@ -80,6 +86,15 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
   }
 
   return <section className="stack" aria-label="Chat controls">
+    {privateNoteTarget&&createPortal(<section className="panel stack tight" aria-label="Add conversation note">
+      <h2>Private conversation note</h2>
+      {mode==='note'&&!edit?<form className="stack tight" onSubmit={event=>{compose(event);}}>
+        <label>Conversation note<textarea maxLength={4000} autoComplete="off" value={value} disabled={frozen}
+          onChange={event=>saveDrafts({...drafts,[draft]:event.target.value})}/></label>
+        <div className="row"><button className="primary" type="submit" disabled={frozen||!value.trim()}>Save private note</button>
+          <button type="button" disabled={frozen} onClick={()=>setMode('message')}>Back to reply</button></div>
+      </form>:<button type="button" disabled={frozen||!!edit} onClick={()=>setMode('note')}>Add conversation note</button>}
+    </section>,privateNoteTarget)}
     <div className="between"><span>Chat {chat.state}</span>
       {chat.state==='closed'?<button type="button" disabled={frozen} onClick={()=>setChatState('open')}>Reopen chat</button>:
         <button type="button" disabled={frozen} onClick={()=>chat.openIssues?setConfirm(true):setChatState('close')}>Close chat</button>}
@@ -91,10 +106,10 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         <button type="button" disabled={frozen} onClick={()=>setChatState('close')}>Confirm close chat</button>
       </div>
     </div>}
-    <form className="s-compose-box stack" onSubmit={compose}>
+    {(!separateNotes||mode!=='note'||edit)&&<form className="s-compose-box stack" onSubmit={compose}>
       {edit?<div className="between"><strong>Correct founder reply</strong>
         <button type="button" disabled={frozen} onClick={()=>setEdit()}>Cancel correction</button>
-      </div>:<div className="row s-compose-modes" role="group" aria-label="Chat message type">
+      </div>:!separateNotes&&<div className="row s-compose-modes" role="group" aria-label="Chat message type">
         <button type="button" disabled={frozen} aria-pressed={mode==='message'} onClick={()=>setMode('message')}>Reply</button>
         <button type="button" disabled={frozen} aria-pressed={mode==='note'} onClick={()=>setMode('note')}>Private note</button>
       </div>}
@@ -114,9 +129,19 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         <small>{edit?'The requester will see the corrected text.':mode==='note'?'Visible to founders only.':
           'Visible in the requester’s support chat.'}</small>
         <button className="primary" type="submit" disabled={frozen||!value.trim()}>
-          {edit?'Save correction':mode==='note'?'Save private note':'Send'}</button>
+          {edit?'Save correction':mode==='note'?'Save private note':target?'Preview reply':'Send'}</button>
       </div>
-    </form>
+    </form>}
+    {replyPreview&&target&&<Modal title="Send reply" close={()=>setReplyPreview(undefined)}>
+      <p>The requester can read this reply in {target.title}.</p>
+      <div className="s-preview"><p>{String(replyPreview.payload.body)}</p></div>
+      <div className="row"><button type="button" onClick={()=>setReplyPreview(undefined)}>Cancel</button>
+        <button type="button" className="primary" onClick={()=>{
+          const confirmed=replyPreview;
+          setReplyPreview(undefined);
+          void submit(confirmed);
+        }}>Send reply</button></div>
+    </Modal>}
     {attempt&&!busy&&<div className="callout stack" role="status">
       <p>Delivery is unconfirmed. Retry the same request.</p>
       <button type="button" onClick={()=>void submit(attempt)}>Retry same request</button>

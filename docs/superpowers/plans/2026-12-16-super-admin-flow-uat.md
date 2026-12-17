@@ -87,6 +87,20 @@ The dashboard and Support UI passed 274 unit tests. The final integrated replay 
 
 All 12 founder decisions remain pending. The available local walkthrough and automated evidence are ready for the joint review.
 
+### Founder walkthrough feedback · 17 December
+
+- River Club overview (U03c, U04). Explain the scope and reason of the Books list hold and which action is due. Use a direct label such as “List under moderation hold · Review overdue.” Show the list’s own publication status separately. The sample hold is on the private Winter reading shortlist.
+- River Club recent activity (U03). Describe the retained activity the page includes and the earliest available date. “Some records are missing” suggests the page failed to load.
+- Mira Reads (U07, U11a). The founder saved and reopened a biography edit and found its activity entry. Use a brief success toast after verification. Show which field changed and offer an authorized before-and-after view when the values are retained.
+- Inbox (U06). “Missing reading list” is the subject of River Club’s sample complaint. Name the navigation path in the walkthrough. Keep private notes clearly separate from the requester-visible resolution.
+
+- River Club is a managed Business fixture. The review deadline belongs to the moderation hold. Routine private lists and drafts stay out of the restriction queue. Super Admin can explicitly inspect private material when needed for a support issue or an existing moderation review.
+- Inbox should open one continuous conversation. Show requester messages and founder replies in the center, with ticket cards that open details in the right panel. Present requester and account context, staff notes and the selected ticket’s actions in that panel. Offer a Details drawer at narrow widths. Remove the conversation-preview toggle and duplicate timeline.
+- Store account notes against the verified account with the author and timestamp and an optional reference to the current ticket. Keep existing ticket and chat notes in founder-only context. For guests and requesters without a verified account, private notes stay scoped to the ticket. Do not auto-link contacts by email or user-supplied references.
+- Use plain-language ticket actions. Waiting records whose response is needed and the next follow-up. Resolve closes only the ticket and previews what the requester sees. Reopen returns the ticket to review. A secondary duplicate action should search by ticket subject or reference, then confirm the destination. Ticket creation from the right panel needs a founder command and a ticket card in the same conversation.
+
+These observations record the founder’s feedback on individual screens. No group result was changed.
+
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.

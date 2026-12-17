@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { LockKeyhole } from 'lucide-react';
 import { z } from 'zod';
@@ -26,7 +27,6 @@ const previewSchema = z.object({
 
 const kinds = { note: 'Private note', reply: 'Founder reply', requester: 'Requester', system: 'System' };
 
-type PreviewProps = { ticket: Pick<FounderThread, 'id' | 'userId'>; status: QueueStatus };
 type Ticket = z.infer<typeof previewSchema>['tickets'][number];
 
 function readTimeline(value: unknown, anchor: string) {
@@ -44,7 +44,9 @@ function ticketTitle(ticket: Ticket) {
   return ticket.subject ?? 'Subject unavailable';
 }
 
-export function PreviewContents({ id, status, close }: { id: string; status: QueueStatus; close: () => void }) {
+export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
+  id:string;status:QueueStatus;close?:()=>void;fallback?:ReactNode;details?:HTMLElement|null;onChatReady?:(ready:boolean)=>void;
+}) {
   const {session}=useAdmin();
   const watch=session.environment==='test';
   const read = useRead<unknown>('/inbox/' + encodeURIComponent(id) + '/conversation-preview', {},0,watch);
@@ -55,6 +57,9 @@ export function PreviewContents({ id, status, close }: { id: string; status: Que
   const [edit,setEdit]=useState<ChatMessage>();
   const loading = read.data === undefined && read.error === undefined;
   const timeline = readTimeline(read.data, id);
+  const workspace = fallback !== undefined;
+  const ready = !!chat.data && !!timeline;
+  useEffect(() => { onChatReady?.(ready); }, [onChatReady, ready]);
   const cards = useRef(new Map<string, HTMLElement>());
   const [selection, select] = useState<string>();
   const {retry:retryPreview}=read;
@@ -69,7 +74,7 @@ export function PreviewContents({ id, status, close }: { id: string; status: Que
   }, [retry]);
 
   function originClick(event: MouseEvent<HTMLAnchorElement>, ticketId: string) {
-    if (ticketId === id && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) close();
+    if (ticketId === id && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) close?.();
   }
 
   function jumpTo(ticketId: string) {
@@ -103,29 +108,48 @@ export function PreviewContents({ id, status, close }: { id: string; status: Que
   const preview = timeline?.preview;
   const firstMessages = new Map<string, string>();
   for (const message of preview?.messages ?? []) {
+    if (workspace && message.kind==='note') continue;
     if (!firstMessages.has(message.ticketId)) firstMessages.set(message.ticketId, message.id);
   }
 
   const ordered=mergeSupportTimeline(
-    (preview?.messages??[]).map(message=>({legacy:message,at:message.at,id:message.id})),
-    (chat.data?.messages??[]).map(message=>({general:message,at:message.at,id:message.id})),
+    (preview?.messages??[]).filter(message=>!workspace||message.kind!=='note').map(message=>({legacy:message,at:message.at,id:message.id})),
+    (chat.data?.messages??[]).filter(message=>!workspace||message.kind!=='note').map(message=>({general:message,at:message.at,id:message.id})),
   );
   const target=replyTo&&getTarget.data?.id===replyTo&&getTarget.data.status!=='resolved'
     ?{id:replyTo,version:getTarget.data.version,title:getTarget.data.subject}:undefined;
   const currentEdit=edit&&chat.data?.messages.find(message=>message.id===edit.id);
 
-  return <div className="stack">
-    <div><button type="button" onClick={retry} disabled={loading}>Refresh conversation preview</button></div>
-    {loading ? <p role="status">Loading conversation preview…</p> :
-      !timeline || !preview ? <p role="status">Conversation preview unavailable.</p> : <>
+  const otherNotes = preview?.messages.filter(message=>message.ticketId!==id&&message.kind==='note') ?? [];
+  const chatNotes = chat.data?.messages.filter(message=>message.kind==='note') ?? [];
+  return <section className={workspace?'panel stack s-conversation-preview':'stack'} aria-label={workspace?'Requester conversation':undefined}>
+    <div className="between">{workspace&&<h2>Conversation</h2>}
+      <button type="button" onClick={retry} disabled={loading}>{workspace?'Refresh conversation':'Refresh conversation preview'}</button>
+    </div>
+    {workspace&&details&&createPortal(<div className="stack">
+      {preview&&<section className="panel stack tight">
+        <h2>Tickets</h2>
+        <nav className="stack tight" aria-label="Conversation tickets">
+          {preview.tickets.map(ticket=><Link key={ticket.id} aria-current={ticket.id===id?'page':undefined}
+            to={threadPath(ticket.id,status)+'#ticket-actions'}>{ticketTitle(ticket)} · {label(ticket.status)}</Link>)}
+        </nav>
+      </section>}
+      {(otherNotes.length>0||chatNotes.length>0)&&<section className="panel stack tight" aria-label="Other private notes">
+        <h2>Conversation notes</h2>
+        {otherNotes.map(note=><article key={note.id} className="s-message note"><small>{utc(note.at)}</small><p>{note.body}</p></article>)}
+        {chatNotes.map(note=><FounderChatMessage key={note.id} message={note}/>)}
+      </section>}
+    </div>,details)}
+    {loading ? <p role="status">Loading conversation…</p> :
+      !timeline || !preview ? <><p role="status">Conversation history is unavailable.</p>{fallback}</> : <>
         {(preview.coverage === 'partial' || preview.moreTickets || preview.moreMessages) &&
           <ul aria-label="Conversation coverage">
             {preview.coverage === 'partial' && <li>Some retained records are unavailable in this preview.</li>}
             {preview.moreTickets && <li>More tickets are outside this preview.</li>}
             {preview.moreMessages && <li>More messages are outside this preview.</li>}
           </ul>}
-        <div className="s-timeline-layout">
-          <nav className="stack tight s-timeline-index" aria-label="Conversation tickets">
+        <div className={workspace?'stack':'s-timeline-layout'}>
+          {!workspace&&<nav className="stack tight s-timeline-index" aria-label="Conversation tickets">
             <h3>Tickets</h3>
             <ul className="stack tight">
               {preview.tickets.map(ticket => <li key={ticket.id}>
@@ -133,9 +157,9 @@ export function PreviewContents({ id, status, close }: { id: string; status: Que
                   onClick={() => jumpTo(ticket.id)}>{ticketTitle(ticket)}</button>
               </li>)}
             </ul>
-          </nav>
+          </nav>}
           <div className="stack tight">
-            <h3>Timeline</h3>
+            {!workspace&&<h3>Timeline</h3>}
             {ordered.length === 0 && <p className="muted">No messages are available in this preview.</p>}
             {ordered.map(entry => {
               if('general' in entry)return <FounderChatMessage key={entry.id} message={entry.general}
@@ -169,40 +193,11 @@ export function PreviewContents({ id, status, close }: { id: string; status: Que
       {getTarget.error||getTarget.data?'This ticket is unavailable for replies.':'Checking the selected ticket…'}</p>
       <button type="button" onClick={()=>setReplyTo(undefined)}>Remove ticket</button>
     </div>}
-    {chat.data&&(!replyTo||target)&&<>
+    {chat.data&&(!workspace||ready)&&(!replyTo||target)&&<>
       {chat.data.more&&<p>Showing the latest 25 general messages.</p>}
       <FounderChatControls path={chatPath} chat={chat.data} target={target?{...target,title:target.title||'Ticket'}:undefined}
-        clearTarget={()=>setReplyTo(undefined)} edit={currentEdit} setEdit={setEdit} refresh={retry}/>
+        clearTarget={()=>setReplyTo(undefined)} edit={currentEdit} setEdit={setEdit} refresh={retry}
+        privateNoteTarget={workspace?details:undefined}/>
     </>}
-  </div>;
-}
-
-function PreviewControl({ id, status }: { id: string; status: QueueStatus }) {
-  const headingId = useId();
-  const panelId = useId();
-  const [open, setOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
-  function close() {
-    setOpen(false);
-    toggle.current?.focus();
-  }
-  return <section className="panel stack s-conversation-preview" aria-labelledby={headingId}>
-    <div className="between">
-      <h2 id={headingId}>Requester conversation preview</h2>
-      <button type="button" ref={toggle} aria-expanded={open} aria-controls={panelId}
-        onClick={() => open ? close() : setOpen(true)}>
-        {open ? 'Close conversation preview' : 'Open conversation preview'}
-      </button>
-    </div>
-    <div id={panelId} hidden={!open}>
-      {open && <PreviewContents id={id} status={status} close={close}/>}
-    </div>
   </section>;
-}
-
-export function ConversationPreview({ ticket, status }: PreviewProps) {
-  const { session } = useAdmin();
-  if (session.environment !== 'test' || !session.capabilities.includes('support') || !ticket.userId) return null;
-  return <PreviewControl key={JSON.stringify([session.sessionId, session.generation, ticket.id, ticket.userId])}
-    id={ticket.id} status={status}/>;
 }
