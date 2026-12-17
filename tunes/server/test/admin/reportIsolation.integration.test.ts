@@ -151,67 +151,91 @@ describe("Reporting pool isolation", () => {
     }
 
     const reportsInPeak = metricEndpoints.filter(route => route.method === "POST");
-    const scenarios = ["disabled", "peak filters", "failed worker"] as const;
+    const scenarios = ["no report requests", "concurrent report filters", "failed worker record"] as const;
     type Scenario = typeof scenarios[number];
-    const observations = new Map(scenarios.map(scenario => [scenario, { timings: [] as number[], headroom: Infinity }]));
     const samplesPerRound = 36;
-
-    async function sample(scenario: Scenario, run: Awaited<ReturnType<typeof newWorkload>>) {
-      const observation = observations.get(scenario)!;
-      let maxPublicClients = 0;
-      const measureConnections = setInterval(() => {
-        maxPublicClients = Math.max(maxPublicClients, guest.totalCount - guest.idleCount);
-      }, 2);
-      try {
-        for (let i = 0; i < samplesPerRound; i++) {
-          const report = scenario === "disabled" ? Promise.resolve() :
-            reportRead(reportsInPeak[i % reportsInPeak.length]).expect(200).then(() => undefined);
-          const started = performance.now();
-          await Promise.all([run().then(() => { observation.timings.push(performance.now() - started); }), report]);
-        }
-      } finally {
-        clearInterval(measureConnections);
-      }
-      observation.headroom = Math.min(observation.headroom, (guest.options.max ?? 4) - maxPublicClients);
-    }
+    // Repeat the same request mix and counts at each level. The larger batch uses
+    // the full public pool size while reports share a separate one-client pool.
+    const publicPoolSize = guest.options.max ?? 4;
+    const levels = [1, publicPoolSize];
 
     await db.query("SELECT ops.capture_metrics('test')");
     const analyticsRoute = reportsInPeak.find(route => route.path === "/analytics")!;
     const lastKnown = (await reportRead(analyticsRoute).expect(200)).body.snapshots;
     expect(lastKnown).toContainEqual(expect.objectContaining({ capturedAt: expect.any(String) }));
-    for (let round = 0; round < scenarios.length; round++) {
-      // New synthetic HTTP hosts keep each round within the real public limiter.
-      // Rotate scenario order so warm-up and catalog growth do not always favor the same case.
-      const workload = await newWorkload();
-      await workload();
-      for (const offset of scenarios.keys()) {
-        const scenario = scenarios[(offset + round) % scenarios.length];
-        if (scenario !== "failed worker") {
-          await sample(scenario, workload);
-          continue;
-        }
-        const { rows: [failed] } = await db.query(`INSERT INTO ops.job_runs(environment,job_key,state,started_at,finished_at)
-          VALUES('test','reporting','failed',now(),now()) RETURNING id`);
+
+    for (const concurrency of levels) {
+      const observations = new Map(scenarios.map(scenario => [
+        scenario, { timings: [] as number[], minPoolHeadroom: publicPoolSize, maxPublicWaiters: 0 },
+      ]));
+
+      async function sample(scenario: Scenario) {
+        const observation = observations.get(scenario)!;
+        // Use a fresh HTTP host for each sample to start with the same rate limits.
+        const run = await newWorkload();
+        await run();
+        const observePool = () => {
+          observation.minPoolHeadroom = Math.min(observation.minPoolHeadroom,
+            publicPoolSize - (guest.totalCount - guest.idleCount));
+          observation.maxPublicWaiters = Math.max(observation.maxPublicWaiters, guest.waitingCount);
+        };
+        const timer = setInterval(observePool, 2);
         try {
-          await sample(scenario, workload);
-          await reportRead(analyticsRoute).expect(200).expect(response => expect(response.body.snapshots).toEqual(lastKnown));
+          for (let i = 0; i < samplesPerRound; i += concurrency) {
+            const batchSize = Math.min(concurrency, samplesPerRound - i);
+            const batch = Array.from({ length: batchSize }, (_, offset) => {
+              const index = i + offset;
+              const started = performance.now();
+              const publicFlow = run().then(() => { observation.timings.push(performance.now() - started); });
+              const report = scenario === "no report requests" ? Promise.resolve() :
+                reportRead(reportsInPeak[index % reportsInPeak.length]).expect(200);
+              return [publicFlow, report];
+            }).flat();
+            observePool();
+            // Drain the full batch before releasing the failure fixture or tearing down the pools.
+            for (const result of await Promise.allSettled(batch)) {
+              if (result.status === "rejected") throw result.reason;
+            }
+          }
         } finally {
-          await db.query("DELETE FROM ops.job_runs WHERE id=$1", [failed.id]);
+          clearInterval(timer);
         }
       }
+
+      for (let round = 0; round < scenarios.length; round++) {
+        // Rotate order to balance warm-up and growth of the shared synthetic catalog.
+        for (const offset of scenarios.keys()) {
+          const scenario = scenarios[(offset + round) % scenarios.length];
+          if (scenario !== "failed worker record") {
+            await sample(scenario);
+            continue;
+          }
+          const { rows: [failed] } = await db.query(`INSERT INTO ops.job_runs(environment,job_key,state,started_at,finished_at)
+            VALUES('test','reporting','failed',now(),now()) RETURNING id`);
+          try {
+            await sample(scenario);
+            await reportRead(analyticsRoute).expect(200).expect(response => expect(response.body.snapshots).toEqual(lastKnown));
+          } finally {
+            await db.query("DELETE FROM ops.job_runs WHERE id=$1", [failed.id]);
+          }
+        }
+      }
+
+      const benchmark = scenarios.map(scenario => {
+        const { timings, minPoolHeadroom, maxPublicWaiters } = observations.get(scenario)!;
+        expect(timings).toHaveLength(samplesPerRound * scenarios.length);
+        timings.sort((a, b) => a - b);
+        const quantile = (q: number) => Number(timings[Math.ceil(q * timings.length) - 1].toFixed(2));
+        return { scenario, concurrency, samples: timings.length, p95Ms: quantile(0.95), p99Ms: quantile(0.99),
+          minPoolHeadroom, maxPublicWaiters };
+      });
+      const baseline = benchmark[0];
+      console.log("Local synthetic reporting rehearsal (pool counts sampled every 2 ms)");
+      console.table(benchmark.map(row => ({ ...row,
+        p95ChangePct: Number((100 * (row.p95Ms / baseline.p95Ms - 1)).toFixed(1)),
+        p99ChangePct: Number((100 * (row.p99Ms / baseline.p99Ms - 1)).toFixed(1)),
+      })));
     }
-    const benchmark = scenarios.map(scenario => {
-      const { timings, headroom } = observations.get(scenario)!;
-      expect(timings).toHaveLength(samplesPerRound * scenarios.length);
-      timings.sort((a, b) => a - b);
-      const quantile = (q: number) => Number(timings[Math.ceil(q * timings.length) - 1].toFixed(2));
-      return { scenario, samples: timings.length, p95Ms: quantile(0.95), p99Ms: quantile(0.99), minPublicPoolHeadroom: headroom };
-    });
-    const baseline = benchmark[0];
-    console.table(benchmark.map(row => ({ ...row,
-      p95ChangePct: Number((100 * (row.p95Ms / baseline.p95Ms - 1)).toFixed(1)),
-      p99ChangePct: Number((100 * (row.p99Ms / baseline.p99Ms - 1)).toFixed(1)),
-    })));
 
     await closeAggregate();
     for (const route of metricEndpoints) await reportRead(route).expect(503);
