@@ -370,7 +370,8 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
       if (scroll?.contains(target)) {
         scroll.scrollTop+=target.getBoundingClientRect().top-scroll.getBoundingClientRect().top;
       }
-      (target.querySelector('summary')??target).focus({preventScroll:true});
+      const focus=target instanceof HTMLDetailsElement?target.querySelector('summary'):target;
+      focus?.focus({preventScroll:true});
     });
   }
   const shortcuts=[
