@@ -75,7 +75,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
     'more',EXISTS(SELECT 1 FROM ops.support_chat_messages m WHERE m.thread_id=b.id AND m.kind<>'note'
       AND m.received_at>statement_timestamp()-interval '90 days' OFFSET 25),
     'position',n.value::text,'snapshot',false,'pending',n.value<b.position)
-  END
+  END || jsonb_build_object('retainedAfter',statement_timestamp()-interval '90 days')
   FROM bounds b CROSS JOIN next_position n;
 $$;
 
@@ -104,6 +104,10 @@ BEGIN
       after_position:=(p_data->>'after')::bigint;
     END IF;
     answer:=ops.read_support_chat_delivery(p_user,after_position);
+    IF after_position IS DISTINCT FROM (answer->>'position')::bigint OR (answer->>'snapshot')::boolean THEN
+      INSERT INTO ops.audit_events(environment,actor,request_id,event_type,user_scope_ref,outcome_code)
+        VALUES(p_env,'requester',p_request,'support_chat_read',sha256(convert_to('user:'||p_user,'UTF8')),'allowed');
+    END IF;
   ELSIF p_op='read' THEN
     answer:=ops.read_support_chat(p_user,false);
     INSERT INTO ops.audit_events(environment,actor,request_id,event_type,user_scope_ref,outcome_code)

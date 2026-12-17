@@ -17,7 +17,7 @@ export type ChatState = "open" | "closed";
 export type ChatMessage = { id:string; kind:"requester"|"reply"|"note"; at:string; body:string; edited:boolean; version:number };
 export type SupportChat = { state:ChatState; messages:ChatMessage[]; more:boolean };
 export type SupportChatSync = SupportChat & {
-  cursor:string; snapshot:boolean; pending:boolean; context?:SupportContext;
+  cursor:string; snapshot:boolean; pending:boolean; retainedAfter:string; context?:SupportContext;
 };
 export type FounderChat = SupportChat & { id:string|null; version:number; anchor:string|null; openIssues:number };
 export type FounderChatList = { chats:{id:string; name:string; activeAt:string}[]; more:boolean };

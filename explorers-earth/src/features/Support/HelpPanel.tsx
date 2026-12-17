@@ -58,7 +58,7 @@ function Requester({source,email,related}:Props) {
   const [notices,setNotices]=useState<RequesterNotices|null>();
   const description=useRef<HTMLTextAreaElement>(null);
   const [draft,setDraft]=useState(()=>newDraft(related));
-  const [chat,setChat]=useState<{current:SupportChat; history:RequesterConversationPreview|null}>();
+  const [chat,setChat]=useState<{current:SupportChat; history?:RequesterConversationPreview|null}>();
   const [chatVisible,showChat]=useState(false);
   const [target,setTarget]=useState<TicketSummary>();
   const [chatDrafts,saveChatDrafts]=useState<Record<string,string>>({});
@@ -75,7 +75,6 @@ function Requester({source,email,related}:Props) {
   const controller=useRef<AbortController|null>(null);
   const background=useRef<AbortController|null>(null);
   const chatCursor=useRef<string>(undefined);
-  const historyPaged=useRef(false);
   const [syncDelayed,setSyncDelayed]=useState(false);
   const generation=useAuthStore(state=>state.generation);
 
@@ -83,7 +82,7 @@ function Requester({source,email,related}:Props) {
     setContext(undefined);setNotices(undefined);setPage(undefined);setThread(undefined);setReceipt(undefined);
     setReply({body:"",appeal:false,requestKey:crypto.randomUUID()});
     setDraft(newDraft());
-    chatCursor.current=undefined;historyPaged.current=false;
+    chatCursor.current=undefined;
     setChat(undefined);showChat(false);setTarget(undefined);saveChatDrafts({});setChatAttempt(undefined);setAppeal(false);
     setError("Your session changed. Retry to start a new form.");
   }
@@ -153,25 +152,18 @@ function Requester({source,email,related}:Props) {
         throw reason;
       });
     const activeContext=next.context??context;
-    const history=next.pending?undefined:await request<RequesterConversationPreview>("/conversation",signal,activeContext)
-      .catch(reason=>{
-        if(reason instanceof Failure&&reason.status===409)return null;
-        throw reason;
-      });
-    signal.throwIfAborted();
-    chatCursor.current=next.cursor;
-    const paged=historyPaged.current;
-    setChat(previous=>{
-      const current=mergeChatChanges(previous?.current,next);
-      if(history===undefined)return {current,history:previous?.history??null};
-      if(!history||!paged||!previous?.history)return {current,history};
-      const retained=new Set(history.tickets.map(ticket=>ticket.reference));
-      const latest=new Set(history.items.map(item=>item.id));
-      const earlier=previous.history.items.filter(item=>retained.has(item.ticketReference)&&!latest.has(item.id));
-      const items=[...earlier,...history.items];
-      return {current,history:{...history,items,next:previous.history.next}};
-    });
-    if(next.context)setContext(next.context);
+    let history:RequesterConversationPreview|null|undefined;
+    try {
+      if(!next.pending)history=await request<RequesterConversationPreview>("/conversation",signal,activeContext);
+    } catch(reason) {
+      if(reason instanceof Failure&&reason.status===409)history=null;
+      else throw reason;
+    } finally {
+      signal.throwIfAborted();
+      chatCursor.current=next.cursor;
+      setChat(previous=>({current:mergeChatChanges(previous?.current,next),history}));
+      if(next.context)setContext(next.context);
+    }
     setSyncDelayed(false);
     return next.pending;
   }
@@ -203,12 +195,19 @@ function Requester({source,email,related}:Props) {
     if(!context||busy||!chat?.history?.next)return;
     const {history}=chat;
     void run(async signal=>{
-      const older=await request<RequesterConversationPreview>(
-        "/conversation?cursor="+encodeURIComponent(history.next!),signal,context);
+      let older:RequesterConversationPreview;
+      try {
+        older=await request<RequesterConversationPreview>("/conversation?cursor="+encodeURIComponent(history.next!),signal,context);
+      } catch(reason) {
+        if(!(reason instanceof Failure)||reason.status!==422)throw reason;
+        setChat(previous=>previous&&({...previous,history:undefined}));
+        const first=await request<RequesterConversationPreview>("/conversation",signal,context);
+        setChat(previous=>previous&&({...previous,history:first}));
+        return;
+      }
       const retained=new Set(older.tickets.map(ticket=>ticket.reference));
       const messages=new Map([...older.items,...history.items.filter(item=>retained.has(item.ticketReference))]
         .map(item=>[item.id,item]));
-      historyPaged.current=true;
       setChat(previous=>previous&&({...previous,history:{...older,items:[...messages.values()]}}));
     });
   }

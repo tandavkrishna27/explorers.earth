@@ -1,7 +1,9 @@
 import type { SupportChat, SupportChatSync } from "../../../../tunes/shared/admin/support";
 
 export function mergeChatChanges(current:SupportChat|undefined,next:SupportChatSync):SupportChat {
-  const messages=new Map((next.snapshot?[]:current?.messages??[]).map(message=>[message.id,message]));
+  const cutoff=Date.parse(next.retainedAfter);
+  const messages=new Map((next.snapshot?[]:current?.messages??[])
+    .filter(message=>Date.parse(message.at)>cutoff).map(message=>[message.id,message]));
   for(const message of next.messages){
     const previous=messages.get(message.id);
     if(!previous||message.version>previous.version)messages.set(message.id,message);

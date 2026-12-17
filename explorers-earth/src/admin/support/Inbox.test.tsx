@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Inbox } from './Inbox';
-import { MemoryContext } from '../ui';
+import { MemoryContext, useRead } from '../ui';
 import { SessionContext } from '../session';
 import { at, session } from '../__tests__/records';
 import { AdminError, adminFetch } from '../api';
@@ -252,4 +252,20 @@ it('withholds a response that references a ticket outside the verified timeline 
   expect(region.queryByText('Outside the conversation')).toBeNull();
   expect(region.queryByText('Private investigation detail')).toBeNull();
   expect(screen.getByRole('button',{name:'Save note'})).toBeVisible();
+});
+
+it('does not display an initial protected read that ends after a newer denial',async()=>{
+  let finish!:(value:unknown)=>void;
+  const initial=new Promise(resolve=>{finish=resolve;});
+  let firstSignal:AbortSignal|undefined|null;
+  vi.mocked(adminFetch)
+    .mockImplementationOnce((_path,init)=>{firstSignal=init?.signal;return initial;})
+    .mockRejectedValueOnce(new AdminError(403,'denied'));
+  const view=renderHook(()=>useRead('/inbox/conversations/'+id,undefined,0,true));
+  fireEvent(window,new Event('online'));
+  await waitFor(()=>expect(view.result.current.error).toBeInstanceOf(AdminError));
+  expect(firstSignal?.aborted).toBe(true);
+  await act(async()=>finish({secret:'previously retained'}));
+  expect(view.result.current.data).toBeUndefined();
+  expect(view.result.current.error).toBeInstanceOf(AdminError);
 });

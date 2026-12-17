@@ -49,6 +49,8 @@ export function useRead<T>(path: string | null, payload?: unknown, delay = 0, wa
     const timer = delay ? setTimeout(load, delay) : undefined;
     if (!delay) load();
     const stopWatching = watch ? watchSupportChanges(async pollSignal => {
+      clearTimeout(timer);
+      controller.abort();
       try {
         const data = await adminFetch<T>(path,{method:body===undefined?'GET':'POST',body,signal:pollSignal});
         if(!pollSignal.aborted)setState({key,data,updated:new Date().toISOString()});
