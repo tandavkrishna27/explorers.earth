@@ -64,13 +64,14 @@ describe("M4 isolated worker admission", () => {
     });
     const pool={query} as unknown as Parameters<typeof captureReporting>[0];
     await expect(captureReporting(pool,{environment:"test",retention:true},new Date("2027-01-02T00:40:00Z"))).rejects.toThrow();
-    expect(query.mock.calls.slice(0,4).map(([sql])=>sql)).toEqual([
+    expect(query.mock.calls.slice(0,5).map(([sql])=>sql)).toEqual([
       "SELECT ops.capture_metrics($1)",
       "SELECT ops.expire_admin_attempts()",
       "SELECT ops.expire_metrics()",
-      "SELECT ops.expire_content_revisions($1)"
+      "SELECT ops.expire_content_revisions($1)",
+      "SELECT ops.expire_support_chat($1)"
     ]);
-    expect(query.mock.calls).toHaveLength(18);
+    expect(query.mock.calls).toHaveLength(19);
   });
 
 });

@@ -2,6 +2,8 @@ import { randomUUID,createHmac } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { openSupport,sealSupport,type SupportKeys } from "../application/supportCrypto";
+import { founderChatList, founderChatPage, revealChatMessages } from "../application/supportChat";
+import type { ChatReceipt, FounderChat, FounderChatList } from "../../shared/admin/support";
 import type { Summary,FounderThread,QueuePage,SupportConversationPreview } from "../../shared/admin/inbox";
 import { AdminError,type AdminEndpoint } from "./endpoints";
 import { adminAuthority,type AdminContext } from "./context";
@@ -12,6 +14,12 @@ const query=z.strictObject({accountId:id.optional(),userId:z.string().min(1).max
   cursor:id.nullish(),status:z.enum(["all","open","needs_review","new","in_review","waiting","resolved","appeals"]).default("all")});
 const base={version:z.string().regex(/^[1-9][0-9]{0,18}$/),key:id};
 const body=z.string().trim().min(1).max(4000);
+const chatInput=z.discriminatedUnion("operation",[
+  z.strictObject({key:id,operation:z.enum(["message","note"]),body}),
+  z.strictObject({key:id,operation:z.enum(["open","close"]),version:z.number().int().positive().max(2147483647)}),
+  z.strictObject({key:id,operation:z.literal("correct"),body,messageId:id,version:z.number().int().positive().max(2147483646),
+    reason:z.enum(["accuracy","clarity","privacy"])}),
+]);
 const updateInput=z.discriminatedUnion("operation",[
   z.strictObject({...base,operation:z.enum(["in_review","acknowledge","reopen","unlink"])}),
   z.strictObject({...base,operation:z.enum(["note","reply"]),body}),
@@ -92,11 +100,54 @@ export function createInbox(pool:Pool,keys:SupportKeys){
       messages:result.messages.map(row=>({...row,body:reveal("ticket_messages.body_ciphertext",row.id,row.body)}))};
   }
 
+  async function runChat<T>(ctx:AdminContext,op:string,scope:string|null,input:unknown):Promise<T>{
+    if(ctx.environment!=="test"||keys.environment!=="test"||ctx.signal.aborted)throw new AdminError(404,"CHAT_UNAVAILABLE");
+    const {rows}=await pool.query<{value:T&{error?:string}}>(
+      "SELECT ops.founder_chat($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS value",
+      [...adminAuthority(ctx).parameters,op,scope,input]
+    ).catch((error:{code?:string})=>{
+      if(error.code==="28000")throw new AdminError(401,"SESSION_REQUIRED");
+      if(["23505","40001","40P01"].includes(error.code??""))throw new AdminError(409,"CHAT_CHANGED");
+      throw new AdminError(503,"CHAT_UNAVAILABLE");
+    });
+    const result=rows[0]?.value;
+    if(!result||ctx.signal.aborted)throw new AdminError(503,"CHAT_UNAVAILABLE");
+    if(result.error)throw new AdminError({missing:404,conflict:409,invalid:422}[result.error]??503,"CHAT_UNAVAILABLE");
+    return result;
+  }
+  async function listChats(ctx:AdminContext,raw:unknown):Promise<FounderChatList>{
+    const query=parse(z.strictObject({state:z.enum(["open","closed"])}),raw);
+    return founderChatList.parse(await runChat(ctx,"list",null,query));
+  }
+  async function readChat(ctx:AdminContext,scope:string,ticket:boolean):Promise<FounderChat>{
+    const result=founderChatPage.parse(await runChat(ctx,ticket?"read_ticket":"read",parse(id,scope),{}));
+    return {...result,messages:revealChatMessages(keys,result.messages)};
+  }
+  async function writeChat(ctx:AdminContext,scope:string,raw:unknown,ticket:boolean):Promise<ChatReceipt>{
+    const change=parse(chatInput,raw);
+    // The digest is over normalized content and independent of the fresh envelope.
+    const digest=createHmac("sha256",Buffer.from(keys.encryption[keys.encryptionVersion],"hex"))
+      .update("ops/v1:support-chat:"+ctx.environment+":"+JSON.stringify(change)).digest("hex");
+    const envelopeId=randomUUID();
+    const field=change.operation==="correct"?"support_chat_revisions.body_ciphertext":"support_chat_messages.body_ciphertext";
+    const {body:plain,...rest}=change as typeof change & {body?:string};
+    return runChat(ctx,ticket?"write_ticket":"write",parse(id,scope),{
+      ...rest,digest,envelopeId,body:plain?sealSupport(keys,field,envelopeId,plain).toString("hex"):undefined,
+    });
+  }
+
   const endpoints:AdminEndpoint[]=[
     {method:"POST",path:"/inbox",handler:queue},
     {method:"GET",path:"/inbox/:id",handler:(ctx,_,p)=>detail(ctx,p.id)},
     {method:"POST",path:"/inbox/:id/update",handler:(ctx,input,p)=>update(ctx,p.id,input)}
   ];
-  if(keys.environment==="test")endpoints.push({method:"POST",path:"/inbox/:id/conversation-preview",handler:(ctx,input,p)=>preview(ctx,p.id,input)});
+  if(keys.environment==="test")endpoints.push(
+    {method:"POST",path:"/inbox/:id/conversation-preview",handler:(ctx,input,p)=>preview(ctx,p.id,input)},
+    {method:"POST",path:"/inbox/conversations/list",handler:listChats},
+    {method:"GET",path:"/inbox/conversations/:id",handler:(ctx,_,p)=>readChat(ctx,p.id,false)},
+    {method:"POST",path:"/inbox/conversations/:id/commands",handler:(ctx,input,p)=>writeChat(ctx,p.id,input,false)},
+    {method:"GET",path:"/inbox/:id/chat",handler:(ctx,_,p)=>readChat(ctx,p.id,true)},
+    {method:"POST",path:"/inbox/:id/chat/commands",handler:(ctx,input,p)=>writeChat(ctx,p.id,input,true)},
+  );
   return {queue,detail,update,preview,endpoints};
 }

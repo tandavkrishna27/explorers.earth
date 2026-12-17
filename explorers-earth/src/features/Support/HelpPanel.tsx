@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import type {
-  RequesterNotices, RequesterTickets, SupportContext, TicketInput, TicketReceipt, TicketThread, TicketTopic,
+  ChatReceipt, RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportChat, TicketSummary, SupportContext, TicketInput, TicketReceipt, TicketThread, TicketTopic,
 } from "../../../../tunes/shared/admin/support";
 import useAuthStore from "../../store/store";
 
@@ -55,6 +55,13 @@ function Requester({source,email,related}:Props) {
   const [notices,setNotices]=useState<RequesterNotices|null>();
   const description=useRef<HTMLTextAreaElement>(null);
   const [draft,setDraft]=useState(()=>newDraft(related));
+  const [chat,setChat]=useState<{current:SupportChat; history:RequesterConversationPreview|null}>();
+  const [chatVisible,showChat]=useState(false);
+  const [target,setTarget]=useState<TicketSummary>();
+  const [chatDrafts,saveChatDrafts]=useState<Record<string,string>>({});
+  const [chatAttempt,setChatAttempt]=useState<{key:string;body:string;target?:TicketSummary;appeal:boolean}>();
+  const [appeal,setAppeal]=useState(false);
+  const draftName=target?.reference??"general";
   const [page,setPage]=useState<RequesterTickets>();
   const [thread,setThread]=useState<TicketThread>();
   const [receipt,setReceipt]=useState<TicketReceipt>();
@@ -78,6 +85,7 @@ function Requester({source,email,related}:Props) {
         setContext(undefined);setPage(undefined);setThread(undefined);setReceipt(undefined);
         setReply({body:"",appeal:false,requestKey:crypto.randomUUID()});
         setDraft(newDraft());
+        setChat(undefined);showChat(false);setTarget(undefined);saveChatDrafts({});setChatAttempt(undefined);setAppeal(false);
         setError("Your session changed. Retry to start a new form.");
       }else if(problem?.status===429)setError("Please retry in "+problem.wait+" seconds.");
       else if(problem?.status===409)setError("This request changed. Check My tickets or contact us by email before trying again.");
@@ -90,6 +98,7 @@ function Requester({source,email,related}:Props) {
   }
 
   function start(){
+    showChat(false);
     void run(async signal=>{
       const next=await request<SupportContext>("/context",signal,undefined,{source});
       setNotices(undefined);setContext(next);setReceipt(undefined);setCopied(false);setThread(undefined);setPage(undefined);
@@ -120,6 +129,64 @@ function Requester({source,email,related}:Props) {
     return ()=>current.abort();
   },[thread,context]);
 
+  async function loadChat(signal:AbortSignal) {
+    if(!context?.chat)return;
+    const [current,history]=await Promise.all([
+      request<SupportChat>("/chat",signal,context),
+      request<RequesterConversationPreview>("/conversation",signal,context).catch(reason=>{
+        if(reason instanceof Failure&&reason.status===409)return null;
+        throw reason;
+      }),
+    ]);
+    setChat({current,history});
+  }
+
+  function openChat(){
+    if(busy)return;
+    showChat(true);setThread(undefined);setPage(undefined);setReceipt(undefined);
+    void run(loadChat);
+  }
+
+  function olderChat(){
+    if(!context||busy||!chat?.history?.next)return;
+    const {current,history}=chat;
+    void run(async signal=>{
+      const older=await request<RequesterConversationPreview>(
+        "/conversation?cursor="+encodeURIComponent(history.next!),signal,context);
+      const retained=new Set(older.tickets.map(ticket=>ticket.reference));
+      const messages=new Map([...older.items,...history.items.filter(item=>retained.has(item.ticketReference))]
+        .map(item=>[item.id,item]));
+      setChat({current,history:{...older,items:[...messages.values()]}});
+    });
+  }
+
+  function sendChat(event:FormEvent) {
+    event.preventDefault();
+    if(!context?.chat||busy)return;
+    const text=chatDrafts[draftName]?.trim();
+    const attempt=chatAttempt??(text?{key:crypto.randomUUID(),body:text,target,appeal}:undefined);
+    if(!attempt)return;
+    setChatAttempt(attempt);
+    void run(async signal=>{
+      const {key,body,target,appeal}=attempt;
+      try {
+        if(target)await request<TicketThread>("/tickets/"+target.reference+"/messages",signal,context,
+          {requestKey:key,body,version:target.version,appeal});
+        else await request<ChatReceipt>("/chat",signal,context,{key,body});
+      } catch(reason) {
+        if(reason instanceof Failure&&[404,409,422].includes(reason.status)){
+          setChatAttempt(undefined);
+          if(reason.status===409)await loadChat(signal);
+        }
+        throw reason;
+      }
+      setChatAttempt(undefined);
+      saveChatDrafts(previous=>({...previous,[target?.reference??"general"]:""}));
+      setTarget(undefined);setAppeal(false);
+      await loadChat(signal);
+    });
+  }
+
   function send(event:FormEvent) {
     event.preventDefault();
     if(!context||busy)return;
@@ -133,12 +200,13 @@ function Requester({source,email,related}:Props) {
   function tickets(cursor?:string|null) {
     void run(async signal=>{
       const next=await request<RequesterTickets>("/tickets"+(cursor?"?cursor="+encodeURIComponent(cursor):""),signal,context);
-      setThread(undefined);setPage(next);setReceipt(undefined);
+      showChat(false);setThread(undefined);setPage(next);setReceipt(undefined);
     });
   }
   function view(reference:string,cursor?:string|null) {
     void run(async signal=>{
       const result=await request<TicketThread>("/tickets/"+reference+(cursor?"?cursor="+encodeURIComponent(cursor):""),signal,context);
+      showChat(false);
       if(!cursor)setReply({body:"",appeal:false,requestKey:crypto.randomUUID()});
       setThread(cursor&&thread?{...thread,next:result.next,messages:[...result.messages,...thread.messages]}:result);
     });
@@ -152,12 +220,45 @@ function Requester({source,email,related}:Props) {
     });
   }
 
+  const timeline=[
+    ...(chat?.history?.items??[]).map(item=>({id:item.id,at:item.at,body:item.body,
+      sender:item.sender,ticket:item.ticketReference,edited:false})),
+    ...(chat?.current.messages??[]).map(item=>({id:item.id,at:item.at,body:item.body,
+      sender:item.kind==="requester"?"requester":"founder",ticket:null,edited:item.edited})),
+  ].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
+
+  const inlineTickets=chat?.history?.tickets??[];
+  const sources=new Map(inlineTickets.map(ticket=>[ticket.reference,ticket]));
+  const firstMessages=new Map<string,string>();
+  for(const entry of timeline){
+    if(entry.ticket&&!firstMessages.has(entry.ticket))firstMessages.set(entry.ticket,entry.id);
+  }
+  function ticketCard(ticket:TicketSummary) {
+    return <article className="space-y-2 rounded-lg border border-stone-300 p-3">
+      <div className="flex justify-between gap-2">
+        <strong>{ticket.subject??"Subject no longer available"}</strong>
+        <span>{statuses[ticket.status]}</span>
+      </div>
+      <p className="font-mono text-xs">{ticket.reference}</p>
+      <div className="flex flex-wrap gap-2">
+        <button className={secondary} type="button" disabled={busy||!!chatAttempt}
+          onClick={()=>{setTarget(ticket);setAppeal(false);}}>
+          Reply to {ticket.subject??"ticket"}
+        </button>
+        <button className={secondary} type="button" disabled={busy}
+          onClick={()=>view(ticket.reference)}>Open ticket</button>
+      </div>
+    </article>;
+  }
+  const staleTarget=target&&sources.get(target.reference)?.version!==target.version;
+
   return <div className="space-y-4 text-left text-slate-900 [overflow-wrap:anywhere]" aria-busy={busy}>
     {context?.signedIn&&<div className="flex flex-wrap gap-2">
-      {context.intake&&<button className={secondary} type="button" onClick={start} disabled={busy||(!page&&!thread&&!receipt)}>New ticket</button>}
+      {context.intake&&<button className={secondary} type="button" onClick={start} disabled={busy||(!chatVisible&&!page&&!thread&&!receipt)}>New ticket</button>}
+      {context.chat&&<button className={secondary} type="button" onClick={openChat} disabled={busy}>Support chat</button>}
       <button className={secondary} type="button" onClick={()=>tickets()} disabled={busy}>My tickets</button>
     </div>}
-    {context?.signedIn&&context.notices&&!page&&!thread&&!receipt&&(notices===null
+    {context?.signedIn&&context.notices&&!chatVisible&&!page&&!thread&&!receipt&&(notices===null
       ? <p className="text-sm">We could not load account notices. You can still contact support.</p>
       : notices&&notices.items.length>0&&<section aria-label="Account notices" className="space-y-3 rounded-xl bg-stone-50 p-4">
         <h3 className="font-semibold">Account notices</h3>
@@ -178,13 +279,58 @@ function Requester({source,email,related}:Props) {
     {error&&<p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">{error}</p>}
     {!context&&error&&<button className={secondary} type="button" onClick={start}>Retry</button>}
     {busy&&<p role="status" className="text-sm">Please wait…</p>}
-    {context&&(receipt?<section role="status" className="space-y-3 rounded-xl bg-emerald-50 p-4">
+    {context&&chatVisible?<section aria-label="Support chat" className="space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="font-semibold">Support chat</h3>
+        <button type="button" className={secondary} disabled={busy} onClick={()=>void run(loadChat)}>Refresh chat</button>
+      </div>
+      {chat&&<>
+        <p className="text-sm">{chat.current.state==="closed"?"Chat closed. Sending a message reopens it.":"Chat open"}</p>
+        {chat.history===null&&<p>Some tickets are unavailable here. Use My tickets to open them.</p>}
+        {chat.history?.coverage==="partial"&&<p>Some ticket history is unavailable in chat. Open a ticket to review it.</p>}
+        {chat.current.more&&<p>Showing the latest 25 general messages.</p>}
+        {chat.history?.next&&<button type="button" className={secondary} disabled={busy} onClick={olderChat}>Earlier ticket messages</button>}
+        {!timeline.length&&!inlineTickets.length&&<p>No messages yet.</p>}
+        <ol className="space-y-3">{timeline.map(entry=>{
+          const ticket=entry.ticket?sources.get(entry.ticket):undefined;
+          return <li className="space-y-2" key={entry.id}>
+            {ticket&&firstMessages.get(ticket.reference)===entry.id&&ticketCard(ticket)}
+            <article className="rounded-xl bg-stone-100 p-3">
+              <p className="mb-1 text-xs text-stone-600">{entry.sender==="requester"?"You":"Support"} · {format(entry.at)}
+                {entry.edited&&" · Edited"}{ticket&&" · "+(ticket.subject??"Ticket")}</p>
+              <p className="whitespace-pre-wrap">{entry.body??"Message no longer available"}</p>
+            </article>
+          </li>;
+        })}</ol>
+        {inlineTickets.filter(ticket=>!firstMessages.has(ticket.reference)).map(ticket=><div key={ticket.reference}>{ticketCard(ticket)}</div>)}
+        <form className="space-y-3" onSubmit={sendChat}>
+          {target&&<div className="flex flex-wrap items-center gap-2">
+            <span>Replying to {target.subject??target.reference}</span>
+            <button className={secondary} type="button" disabled={busy||!!chatAttempt}
+              onClick={()=>{setTarget(undefined);setAppeal(false);}}>Remove ticket</button>
+          </div>}
+          {staleTarget&&!chatAttempt&&<p role="status">The ticket changed. Select it again to send this draft.</p>}
+          <label className={label}>Message to support<textarea required className={field} rows={3} maxLength={2000}
+            disabled={busy||!!chatAttempt} value={chatDrafts[draftName]??""}
+            onChange={event=>saveChatDrafts({...chatDrafts,[draftName]:event.target.value})}/></label>
+          {target?.status==="resolved"&&<label className="flex min-h-11 items-center gap-2">
+            <input type="checkbox" checked={appeal} disabled={busy||!!chatAttempt}
+              onChange={event=>setAppeal(event.target.checked)}/>Appeal this decision
+          </label>}
+          {chatAttempt&&!busy&&<p role="status">Delivery is unconfirmed. Retry the same message.</p>}
+          <button type="submit" className={action} disabled={busy||(!chatAttempt&&(!chatDrafts[draftName]?.trim()||
+            !!staleTarget||(target?.status==="resolved"&&!appeal)))}>
+            {chatAttempt?"Retry send":"Send"}
+          </button>
+        </form>
+      </>}
+    </section>:context&&(receipt?<section role="status" className="space-y-3 rounded-xl bg-emerald-50 p-4">
       <h3 className="font-semibold">Request received</h3>
       <p className="font-mono text-sm">{receipt.reference}</p>
       <button className={secondary} onClick={()=>{void navigator.clipboard.writeText(receipt.reference)
         .then(()=>setCopied(true)).catch(()=>setError("Select the reference above to copy it."));}}>
         {copied?"Copied":"Copy reference"}</button>
-      {context.signedIn?<button type="button" onClick={()=>view(receipt.reference)} className={action}>Read conversation</button>
+      {context.signedIn?<button type="button" onClick={()=>context.chat?openChat():view(receipt.reference)} className={action}>Read conversation</button>
         :<p>Keep this reference for email follow-up. We’ll use the address you provided to reply.</p>}
     </section>:thread?<section className="space-y-3">
       <h3 className="font-semibold">{thread.subject??"Subject no longer available"}</h3>

@@ -144,3 +144,34 @@ it("keeps ordinary help usable when the notice check is unavailable",async()=>{
   expect(screen.getByLabelText("Description")).toBeVisible();
   expect(screen.getByRole("button",{name:"My tickets"})).toBeEnabled();
 });
+
+it("retries the same general message and clears an explicit ticket target after delivery",async()=>{
+  const writes:{path:string;body:Record<string,unknown>}[]=[];
+  const summary={reference,subject:"Printer issue",status:"in_review",version:2,updatedAt:new Date().toISOString(),unread:false};
+  vi.stubGlobal("fetch",async(path:string,init:RequestInit)=>{
+    if(path===root+"/context")return Response.json({...context,signedIn:true,chat:true});
+    if(path===root+"/conversation")return Response.json({items:[],tickets:[summary],next:null,unread:false,more:false,coverage:"complete"});
+    if(!init.body&&path===root+"/chat")return Response.json({state:"open",messages:[],more:false});
+    writes.push({path,body:JSON.parse(String(init.body))});
+    if(writes.length===1)throw Error("lost acknowledgement");
+    return Response.json({ok:true,id:reference,version:1});
+  });
+  render(<HelpPanel source="dashboard" email="help@example.invalid"/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Support chat"}));
+  fireEvent.change(await screen.findByLabelText("Message to support"),{target:{value:"General message"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send",exact:true}));
+  fireEvent.click(await screen.findByRole("button",{name:"Retry send"}));
+  await waitFor(()=>expect(screen.getByLabelText("Message to support")).toHaveValue(""));
+  expect(writes[1]).toEqual(writes[0]);
+  expect(writes[0]).toEqual({path:root+"/chat",body:{key:expect.any(String),body:"General message"}});
+
+  fireEvent.click(screen.getByRole("button",{name:"Reply to Printer issue"}));
+  fireEvent.change(screen.getByLabelText("Message to support"),{target:{value:"Targeted reply"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send",exact:true}));
+  await waitFor(()=>expect(screen.queryByText("Replying to Printer issue")).toBeNull());
+  expect(writes[2]).toEqual({path:root+"/tickets/"+reference+"/messages",
+    body:{requestKey:expect.any(String),body:"Targeted reply",version:2,appeal:false}});
+  fireEvent.change(screen.getByLabelText("Message to support"),{target:{value:"Another general message"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send",exact:true}));
+  await waitFor(()=>expect(writes[3]?.path).toBe(root+"/chat"));
+});

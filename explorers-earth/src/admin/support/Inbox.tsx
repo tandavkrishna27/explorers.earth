@@ -1,13 +1,16 @@
-import { useContext } from 'react';
+import { useContext, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Mail, MessageSquare } from 'lucide-react';
 import type { QueueQuery, QueueStatus, Summary } from '../../../../tunes/shared/admin/inbox';
-import { Coverage, Notice, Pages, Refresh, ResultLink } from '../Common';
-import { label, usePages, utc } from '../ui';
+import { Coverage, Notice, Pages, Refresh, ResultLink, Waiting } from '../Common';
+import { label, usePages, useRead, utc } from '../ui';
 import { SessionContext } from '../session';
 import { queueStatus, threadPath, useQueue } from './queue';
 import { Pending } from '../metrics/parts';
 import { age } from '../metrics/format';
+import type { ChatMessage, ChatState, FounderChat, FounderChatList } from '../../../../tunes/shared/admin/support';
+import { PreviewContents } from './ConversationPreview';
+import { FounderChatControls, FounderChatMessage } from './FounderChatControls';
 import { Thread } from './Thread';
 import './support.css';
 
@@ -70,6 +73,48 @@ function Queue({status, accountId, userId}:QueueQuery & {status:QueueStatus}) {
   </div>;
 }
 
+function ChatDirectory({state}:{state:ChatState}) {
+  const result=useRead<FounderChatList>('/inbox/conversations/list',{state});
+  return <section className="panel stack s-inbox">
+    <div className="between"><h1>Support chats</h1><Refresh retry={result.retry}/></div>
+    <nav className="tabs" aria-label="Chat status">
+      <Link aria-current={state==='open'?'page':undefined} to="/inbox?chats=open">Open chats</Link>
+      <Link aria-current={state==='closed'?'page':undefined} to="/inbox?chats=closed">Closed chats</Link>
+      <Link to="/inbox">Ticket queue</Link>
+    </nav>
+    {!result.data?<Waiting resource={result}/>:
+      <>
+        {!result.data.chats.length&&<p>No {state} chats.</p>}
+        <ul className="stack tight">{result.data.chats.map(chat=><li key={chat.id}>
+          <Link to={'/inbox?chat='+chat.id+'&chats='+state}>{chat.name||'Requester'} · {utc(chat.activeAt)}</Link>
+        </li>)}</ul>
+        {result.data.more&&<p>Showing the 25 most recent chats.</p>}
+      </>}
+  </section>;
+}
+
+function StandaloneChat({id,state}:{id:string;state:ChatState}) {
+  const path='/inbox/conversations/'+id;
+  const result=useRead<FounderChat>(path);
+  const [edit,setEdit]=useState<ChatMessage>();
+  const chat=result.data;
+  return <section className="panel stack s-inbox">
+    <div className="between">
+      <Link to={'/inbox?chats='+state}>Back to chats</Link><Refresh retry={result.retry}/>
+    </div>
+    <h1>Support chat</h1>
+    {!chat?<Waiting resource={result}/>:chat.anchor?
+      <PreviewContents id={chat.anchor} status="all" close={result.retry}/>:
+      <>
+        {chat.messages.map(message=><FounderChatMessage key={message.id} message={message}
+          correct={message.kind==='reply'?()=>setEdit(message):undefined}/>)}
+        {chat.more&&<p>Showing the latest 25 general messages.</p>}
+        <FounderChatControls path={path} chat={chat} clearTarget={()=>undefined}
+          edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry}/>
+      </>}
+  </section>;
+}
+
 function useSupport() {
   return useContext(SessionContext)?.session.capabilities.includes('support') ?? false;
 }
@@ -84,11 +129,20 @@ export function UserMessages({userId}:{userId:string}) {
 export function Inbox() {
   const {pathname,search} = useLocation();
   const enabled = useSupport();
-  const requested = new URLSearchParams(search).get('status');
+  const query=new URLSearchParams(search);
+  const requested=query.get('status');
+  const isTest=useContext(SessionContext)?.session.environment==='test';
+  const view=query.get('chats');
+  const chat=query.get('chat');
   const active = queueStatus(requested) ?? 'needs_review';
   const id = /^\/inbox\/([a-f0-9-]{36})\/?$/i.exec(pathname)?.[1];
   if (!enabled) return disabled;
   if (id) return <Thread key={id} id={id} status={active} back={queuePath(active)}/>;
   if (pathname !== '/inbox' && pathname !== '/inbox/') return <Notice title="Ticket unavailable"><Link to="/inbox">Back to Inbox</Link></Notice>;
-  return <Queue status={active}/>;
+  if(isTest&&chat&&/^[a-f0-9-]{36}$/i.test(chat))return <StandaloneChat key={chat} id={chat} state={view==='closed'?'closed':'open'}/>;
+  if(isTest&&(view==='open'||view==='closed'))return <ChatDirectory state={view}/>;
+  return <>
+    {isTest&&<nav className="tabs" aria-label="Support work"><Link to="/inbox?chats=open">Support chats</Link></nav>}
+    <Queue status={active}/>
+  </>;
 }

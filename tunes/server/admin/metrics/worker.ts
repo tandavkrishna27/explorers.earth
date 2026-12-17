@@ -50,6 +50,7 @@ export async function captureReporting(
       await pool.query("SELECT ops.expire_admin_attempts()");
       await pool.query("SELECT ops.expire_metrics()");
       await pool.query("SELECT ops.expire_content_revisions($1)",[100]);
+      if (plan.environment==="test") await pool.query("SELECT ops.expire_support_chat($1)",[100]);
     }
   } catch (error) {
     errors.push(error);
@@ -81,6 +82,7 @@ async function run() {
       await pool.query("SELECT ops.expire_admin_attempts()");
       await pool.query("SELECT ops.expire_metrics()");
       await pool.query("SELECT ops.expire_content_revisions($1)",[100]);
+      if (plan.environment==="test") await pool.query("SELECT ops.expire_support_chat($1)",[100]);
     }
   } finally { await pool.end(); }
 }

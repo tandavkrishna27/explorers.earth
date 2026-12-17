@@ -9,7 +9,7 @@ const contextBody=z.strictObject({source:z.enum(["contact","dashboard"])});
 const ackBody=z.strictObject({acknowledgement:z.string().max(96)});
 const cursor=z.strictObject({cursor:z.string().regex(/^[1-9]\d{0,7}$/).optional()});
 const conversationCursor=z.strictObject({cursor:z.string().max(83).optional()});
-type Operation="context"|"notices"|"conversation"|"list"|"read"|"submit"|"reply"|"ack";
+type Operation="context"|"notices"|"chat"|"chatSend"|"conversation"|"list"|"read"|"submit"|"reply"|"ack";
 type Lookup=(request:Request)=>Promise<Extract<SupportCaller,{userId:string}>|null>;
 
 function failure(response:Response,status:number){
@@ -47,7 +47,7 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
   const handle=(op:Operation):RequestHandler=>async(req,res)=>{
     res.set({"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"});
     try{
-      const get=op==="read"||op==="list"||op==="notices"||op==="conversation";
+      const get=op==="read"||op==="list"||op==="notices"||op==="conversation"||op==="chat";
       if(req.method!==(get?"GET":"POST"))return failure(res,405);
       if((!get&&req.get("origin")!==options.origin)||(req.get("origin")&&req.get("origin")!==options.origin)||
         (req.get("sec-fetch-site")&&req.get("sec-fetch-site")!=="same-origin"))return failure(res,403);
@@ -55,8 +55,8 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
       if(!get&&(!req.is("application/json")||!req.body||Object.keys(req.query).length))return failure(res,422);
       if(!get&&Buffer.byteLength(JSON.stringify(req.body))>16_384)return failure(res,413);
       const query=(op==="conversation" ? conversationCursor : cursor).safeParse(req.query);
-      if(!query.success||(op==="notices"&&Object.keys(req.query).length))return failure(res,422);
-      const writing=["submit","reply","ack"].includes(op);
+      if(!query.success||(["notices","chat"].includes(op)&&Object.keys(req.query).length))return failure(res,422);
+      const writing=["submit","reply","ack","chatSend"].includes(op);
       const wait=allow("network",req.ip??req.socket.remoteAddress??"unknown",writing);
       if(wait){res.set("Retry-After",String(wait));return failure(res,429);}
       const user=await readSession(req);
@@ -85,6 +85,10 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
         res.json(await service.submitTicket(caller,intent,req.body));
       }else if(op==="notices"){
         res.json(await service.listNotices(caller,intent));
+      }else if(op==="chat"){
+        res.json(await service.readChat(caller,intent));
+      }else if(op==="chatSend"){
+        res.json(await service.sendChat(caller,intent,req.body));
       }else if(op==="conversation"){
         res.json(await service.previewConversation(caller,intent,query.data.cursor));
       }else if(op==="list"){
@@ -108,6 +112,11 @@ export function setupSupportRoutes(app:Express,options:SupportOptions,readSessio
   if(service.noticesEnabled){
     app.get("/api/explorers/v1/support/notices",handle("notices"));
     app.all("/api/explorers/v1/support/notices",wrong);
+  }
+  if(service.chatEnabled){
+    app.get(prefix+"/chat",handle("chat"));
+    app.post(prefix+"/chat",handle("chatSend"));
+    app.all(prefix+"/chat",wrong);
   }
   if(service.conversationPreviewEnabled){
     app.get("/api/explorers/v1/support/conversation",handle("conversation"));

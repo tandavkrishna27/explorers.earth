@@ -1,0 +1,126 @@
+import { useRef, useState, type FormEvent } from 'react';
+import type { ChatMessage, FounderChat } from '../../../../tunes/shared/admin/support';
+import { AdminError, adminFetch } from '../api';
+import { useMemory, utc } from '../ui';
+
+export type ReplyTarget = {id:string; title:string; version:string};
+type Attempt = {path:string; payload:Record<string,unknown>; draft?:string};
+const empty:Record<string,string> = {};
+
+export function FounderChatMessage({message,correct}:{message:ChatMessage;correct?:()=>void}) {
+  return <article className={'s-message '+message.kind}>
+    <div className="between"><strong>{message.kind==='note'?'Private note':message.kind==='reply'?'Founder reply':'Requester'}</strong>
+      <small>{utc(message.at)}{message.edited&&' · Edited'}</small></div>
+    <p>{message.body}</p>
+    {correct&&<button type="button" onClick={correct}>Correct reply</button>}
+  </article>;
+}
+
+export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,refresh}:{
+  path:string;chat:FounderChat;target?:ReplyTarget;clearTarget:()=>void;
+  edit?:ChatMessage;setEdit:(edit?:ChatMessage)=>void;refresh:()=>void;
+}) {
+  const memory='support-chat:'+(chat.anchor??chat.id??path);
+  const [drafts,saveDrafts]=useMemory(memory+':drafts',empty);
+  const [attempt,setAttempt]=useMemory<Attempt|null>(memory+':attempt',null);
+  const [mode,setMode]=useState<'message'|'note'>('message');
+  const [reason,setReason]=useState('accuracy');
+  const [confirm,setConfirm]=useState(false);
+  const [feedback,setFeedback]=useState('');
+  const [busy,setBusy]=useState(false);
+  const sending=useRef(false);
+  const draft=edit?'edit:'+edit.id:mode==='note'?'note':target?'ticket:'+target.id:'message';
+  const value=drafts[draft]??edit?.body??'';
+  const frozen=busy||!!attempt;
+  const commands=path+'/commands';
+
+  async function submit(next:Attempt) {
+    if(sending.current)return;
+    sending.current=true;
+    setBusy(true);setAttempt(next);setFeedback('');
+    try {
+      const result=await adminFetch<{ok:true}>(next.path,{method:'POST',body:JSON.stringify(next.payload)});
+      if(result?.ok!==true)throw new Error('Unknown result');
+      setAttempt(null);
+      if(next.draft){
+        const remainder={...drafts};
+        delete remainder[next.draft];
+        saveDrafts(remainder);
+        if(next.draft.startsWith('ticket:'))clearTarget();
+        if(next.draft.startsWith('edit:'))setEdit();
+      }
+      setConfirm(false);
+      setFeedback('Update saved.');
+      refresh();
+      window.dispatchEvent(new Event('ee:inbox-updated'));
+    } catch(error) {
+      if(error instanceof AdminError&&[403,404,409,422].includes(error.status)){
+        setAttempt(null);setFeedback('Review the latest conversation and try again.');
+        if(error.status===409)refresh();
+      }
+    } finally {
+      sending.current=false;
+      setBusy(false);
+    }
+  }
+
+  function compose(event:FormEvent) {
+    event.preventDefault();
+    const body=value.trim();
+    if(frozen||!body)return;
+    const key=crypto.randomUUID();
+    if(edit)void submit({path:commands,draft,payload:{operation:'correct',key,messageId:edit.id,version:edit.version,body,reason}});
+    else if(mode==='message'&&target)void submit({path:'/inbox/'+target.id+'/update',draft,
+      payload:{operation:'reply',key,version:target.version,body}});
+    else void submit({path:commands,draft,payload:{operation:mode,key,body}});
+  }
+
+  function setChatState(operation:'open'|'close') {
+    void submit({path:commands,payload:{operation,key:crypto.randomUUID(),version:chat.version}});
+  }
+
+  return <section className="stack" aria-label="Chat controls">
+    <div className="between"><span>Chat {chat.state}</span>
+      {chat.state==='closed'?<button type="button" disabled={frozen} onClick={()=>setChatState('open')}>Reopen chat</button>:
+        <button type="button" disabled={frozen} onClick={()=>chat.openIssues?setConfirm(true):setChatState('close')}>Close chat</button>}
+    </div>
+    {confirm&&chat.state==='open'&&<div className="callout stack" role="group" aria-label="Close chat with unresolved tickets">
+      <p>{chat.openIssues===21?'21 or more':chat.openIssues} unresolved {chat.openIssues===1?'ticket remains':'tickets remain'} in the ticket queue.</p>
+      <div className="row">
+        <button type="button" disabled={frozen} onClick={()=>setConfirm(false)}>Cancel</button>
+        <button type="button" disabled={frozen} onClick={()=>setChatState('close')}>Confirm close chat</button>
+      </div>
+    </div>}
+    <form className="s-compose-box stack" onSubmit={compose}>
+      {edit?<div className="between"><strong>Correct founder reply</strong>
+        <button type="button" disabled={frozen} onClick={()=>setEdit()}>Cancel correction</button>
+      </div>:<div className="row s-compose-modes" role="group" aria-label="Chat message type">
+        <button type="button" disabled={frozen} aria-pressed={mode==='message'} onClick={()=>setMode('message')}>Reply</button>
+        <button type="button" disabled={frozen} aria-pressed={mode==='note'} onClick={()=>setMode('note')}>Private note</button>
+      </div>}
+      {!edit&&mode==='message'&&target&&<div className="between">
+        <span>Replying to {target.title}</span><button type="button" disabled={frozen} onClick={clearTarget}>Remove ticket</button>
+      </div>}
+      <label className="s-compose-writing">{edit?'Corrected text':mode==='note'?'Private note':'Message to requester'}
+        <textarea required maxLength={4000} autoComplete="off" value={value} disabled={frozen}
+          onChange={event=>saveDrafts({...drafts,[draft]:event.target.value})}/>
+      </label>
+      {edit&&<label>Correction reason
+        <select value={reason} disabled={frozen} onChange={event=>setReason(event.target.value)}>
+          <option value="accuracy">Accuracy</option><option value="clarity">Clarity</option><option value="privacy">Privacy</option>
+        </select>
+      </label>}
+      <div className="between s-compose-footer">
+        <small>{edit?'The requester will see the corrected text.':mode==='note'?'Visible to founders only.':
+          'Visible in the requester’s support chat.'}</small>
+        <button className="primary" type="submit" disabled={frozen||!value.trim()}>
+          {edit?'Save correction':mode==='note'?'Save private note':'Send'}</button>
+      </div>
+    </form>
+    {attempt&&!busy&&<div className="callout stack" role="status">
+      <p>Delivery is unconfirmed. Retry the same request.</p>
+      <button type="button" onClick={()=>void submit(attempt)}>Retry same request</button>
+    </div>}
+    {feedback&&<p role="status">{feedback}</p>}
+  </section>;
+}

@@ -2,8 +2,9 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { z } from "zod";
 import { RESERVED_HANDLES } from "../../shared/explorersReservedHandles";
 import type {
-  RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
+  ChatReceipt, SupportChat, RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportContext, TicketReceipt, TicketSummary, TicketThread,
 } from "../../shared/admin/support";
+import { requesterChatPage, revealChatMessages } from "./supportChat";
 import { openSupport, sealSupport, type SupportKeys } from "./supportCrypto";
 
 type Source = "contact" | "dashboard";
@@ -130,12 +131,14 @@ export function createSupport(options:SupportOptions) {
   const open=(field:Parameters<typeof openSupport>[1],id:string,hex:string|null)=>
     hex===null?null:openSupport(keys,field,id,Buffer.from(hex,"hex"));
 
-  async function command<T>(caller:SupportCaller,op:string,data:object):Promise<T>{
+  async function command<T>(caller:SupportCaller,op:string,data:object,chat=false):Promise<T>{
     if(!options.inbox)fail(503);
     const user="userId" in caller?caller.userId:null;
     const session="sessionToken" in caller ? createHash("sha256").update(caller.sessionToken).digest("hex"):null;
     const {rows}=await pool.query(
-      "SELECT ops.requester_support($1,$2,$3,$4,$5,$6::jsonb) AS result WHERE current_user='ops_support_login' AND current_user=session_user",
+      chat
+        ? "SELECT ops.requester_chat($1,$2,$3,$4,$5,$6::jsonb) AS result WHERE current_user='ops_support_login' AND current_user=session_user"
+        : "SELECT ops.requester_support($1,$2,$3,$4,$5,$6::jsonb) AS result WHERE current_user='ops_support_login' AND current_user=session_user",
       [keys.environment,user,session,op,randomUUID(),JSON.stringify(data)]).catch((error:unknown)=>{
         if((error as {code?:string})?.code==="28000")fail(401);
         throw error;
@@ -181,6 +184,7 @@ export function createSupport(options:SupportOptions) {
   return {
     noticesEnabled:testRequesterReads,
     conversationPreviewEnabled:testRequesterReads,
+    chatEnabled:testRequesterReads,
     async context(caller:SupportCaller,source:Source):Promise<SupportContext>{
       if(!options.inbox)fail(503);
       const signedIn="userId" in caller;
@@ -189,7 +193,7 @@ export function createSupport(options:SupportOptions) {
       const expiry=String(Date.now()+15*60_000), nonce=randomBytes(24).toString("hex");
       const intent=[source,expiry,nonce,mac("intent",binding(caller),source,expiry,nonce)].join(".");
       return {signedIn,intent,expiresAt:new Date(Number(expiry)).toISOString(),intake:options.intake,
-        ...(signedIn&&testRequesterReads?{notices:true as const}:{})};
+        ...(signedIn&&testRequesterReads?{notices:true as const,chat:true as const}:{})};
     },
     async submitTicket(caller:SupportCaller,intent:string,input:unknown):Promise<TicketReceipt>{
       if(!options.intake)fail(503);
@@ -207,6 +211,24 @@ export function createSupport(options:SupportOptions) {
         name:data.name&&sealSupport(keys,"ticket_contacts.guest_name_ciphertext",ticketId,data.name).toString("hex"),
         email:data.email&&sealSupport(keys,"ticket_contacts.reply_address_ciphertext",ticketId,data.email).toString("hex"),
       });
+    },
+    async readChat(caller:SupportCaller,intent:string):Promise<SupportChat>{
+      if(!testRequesterReads)fail(404);
+      authorized(caller,intent);
+      const data=requesterChatPage.safeParse(await command(caller,"read",{},true));
+      if(!data.success)fail(503);
+      return {...data.data,messages:revealChatMessages(keys,data.data.messages)};
+    },
+    async sendChat(caller:SupportCaller,intent:string,input:unknown):Promise<ChatReceipt>{
+      if(!testRequesterReads)fail(404);
+      authorized(caller,intent);
+      const data=z.strictObject({key:z.uuid(),body:bounded(2000)}).safeParse(input);
+      if(!data.success)fail(422);
+      const envelopeId=randomUUID();
+      return command(caller,"message",{
+        key:data.data.key,envelopeId,digest:mac("chat-message",identity(caller),data.data),
+        body:sealSupport(keys,"support_chat_messages.body_ciphertext",envelopeId,data.data.body).toString("hex"),
+      },true);
     },
     async listNotices(caller:SupportCaller,intent:string):Promise<RequesterNotices>{
       if(!testRequesterReads)fail(404);

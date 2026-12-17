@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { LockKeyhole } from 'lucide-react';
 import { z } from 'zod';
 import type { FounderThread, QueueStatus } from '../../../../tunes/shared/admin/inbox';
+import type { ChatMessage, FounderChat } from '../../../../tunes/shared/admin/support';
+import { FounderChatControls, FounderChatMessage } from './FounderChatControls';
 import { useAdmin } from '../session';
 import { label, useRead, utc } from '../ui';
 import { threadPath } from './queue';
@@ -41,13 +43,23 @@ function ticketTitle(ticket: Ticket) {
   return ticket.subject ?? 'Subject unavailable';
 }
 
-function PreviewContents({ id, status, close }: { id: string; status: QueueStatus; close: () => void }) {
+export function PreviewContents({ id, status, close }: { id: string; status: QueueStatus; close: () => void }) {
   const read = useRead<unknown>('/inbox/' + encodeURIComponent(id) + '/conversation-preview', {});
+  const chatPath='/inbox/'+encodeURIComponent(id)+'/chat';
+  const chat=useRead<FounderChat>(chatPath);
+  const [replyTo,setReplyTo]=useState<string>();
+  const getTarget=useRead<FounderThread>(replyTo?'/inbox/'+encodeURIComponent(replyTo):null);
+  const [edit,setEdit]=useState<ChatMessage>();
   const loading = read.data === undefined && read.error === undefined;
   const timeline = readTimeline(read.data, id);
   const cards = useRef(new Map<string, HTMLElement>());
   const [selection, select] = useState<string>();
-  const retry = read.retry;
+  const {retry:retryPreview}=read;
+  const {retry:retryChat}=chat;
+  const {retry:retryTarget}=getTarget;
+  const retry=useCallback(()=>{
+    retryPreview();retryChat();retryTarget();
+  },[retryPreview,retryChat,retryTarget]);
   useEffect(() => {
     window.addEventListener('ee:inbox-updated', retry);
     return () => window.removeEventListener('ee:inbox-updated', retry);
@@ -75,6 +87,10 @@ function PreviewContents({ id, status, close }: { id: string; status: QueueStatu
       </div>
       <small>Reference {ticket.reference} · Updated {utc(ticket.updatedAt)}</small>
       {!hasMessages && <p className="muted">No messages from this ticket in the current window.</p>}
+      {chat.data&&ticket.status!=='resolved'&&<div><button type="button"
+        onClick={()=>{setEdit(undefined);setReplyTo(ticket.id);}}>
+        Reply to {ticketTitle(ticket)}
+      </button></div>}
       <div><Link to={threadPath(ticket.id, status) + '#ticket-actions'} onClick={event => originClick(event, ticket.id)}>
         Open actions for {ticketTitle(ticket)}
       </Link></div>
@@ -86,6 +102,14 @@ function PreviewContents({ id, status, close }: { id: string; status: QueueStatu
   for (const message of preview?.messages ?? []) {
     if (!firstMessages.has(message.ticketId)) firstMessages.set(message.ticketId, message.id);
   }
+
+  const ordered=[
+    ...(preview?.messages??[]).map(message=>({legacy:message,at:message.at,id:message.id})),
+    ...(chat.data?.messages??[]).map(message=>({general:message,at:message.at,id:message.id})),
+  ].sort((left,right)=>Date.parse(left.at)-Date.parse(right.at)||left.id.localeCompare(right.id));
+  const target=replyTo&&getTarget.data?.id===replyTo&&getTarget.data.status!=='resolved'
+    ?{id:replyTo,version:getTarget.data.version,title:getTarget.data.subject}:undefined;
+  const currentEdit=edit&&chat.data?.messages.find(message=>message.id===edit.id);
 
   return <div className="stack">
     <div><button type="button" onClick={retry} disabled={loading}>Refresh conversation preview</button></div>
@@ -109,8 +133,11 @@ function PreviewContents({ id, status, close }: { id: string; status: QueueStatu
           </nav>
           <div className="stack tight">
             <h3>Timeline</h3>
-            {preview.messages.length === 0 && <p className="muted">No messages are available in this preview.</p>}
-            {preview.messages.map(message => {
+            {ordered.length === 0 && <p className="muted">No messages are available in this preview.</p>}
+            {ordered.map(entry => {
+              if('general' in entry)return <FounderChatMessage key={entry.id} message={entry.general}
+                correct={entry.general.kind==='reply'?()=>setEdit(entry.general):undefined}/>;
+              const message=entry.legacy;
               const source = timeline.tickets.get(message.ticketId)!;
               return <div key={message.id} className="stack tight">
                 {firstMessages.get(source.id) === message.id && card(source, true)}
@@ -135,6 +162,15 @@ function PreviewContents({ id, status, close }: { id: string; status: QueueStatu
           </div>
         </div>
       </>}
+    {replyTo&&!target&&<div className="row"><p role="status">
+      {getTarget.error||getTarget.data?'This ticket is unavailable for replies.':'Checking the selected ticket…'}</p>
+      <button type="button" onClick={()=>setReplyTo(undefined)}>Remove ticket</button>
+    </div>}
+    {chat.data&&(!replyTo||target)&&<>
+      {chat.data.more&&<p>Showing the latest 25 general messages.</p>}
+      <FounderChatControls path={chatPath} chat={chat.data} target={target?{...target,title:target.title||'Ticket'}:undefined}
+        clearTarget={()=>setReplyTo(undefined)} edit={currentEdit} setEdit={setEdit} refresh={retry}/>
+    </>}
   </div>;
 }
 

@@ -8,6 +8,7 @@ export type SupportKeys = {
   encryption: Record<string,string>;
 };
 type Field = "tickets.subject_ciphertext" | "ticket_messages.body_ciphertext"
+  | "support_chat_messages.body_ciphertext" | "support_chat_revisions.body_ciphertext"
   | "ticket_contacts.guest_name_ciphertext" | "ticket_contacts.reply_address_ciphertext";
 
 function key(keys: SupportKeys, version: number) {
