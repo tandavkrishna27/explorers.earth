@@ -515,6 +515,12 @@ The integrated application build at 917f24b6 passed all 15 available Super Admin
 
 The matched workload ran 108 public workflows per condition against a disposable fixture with 10,800 events and 60 searchable recommendations. All public workflows succeeded. The final peak reporting sample measured 1.4% higher p99, and the failed-worker sample measured 11% lower p99. An earlier matched run measured 7.6% higher p99 in the failed-worker condition, so the proposed 5% budget still needs consistent production-sized evidence. The smallest observed public pool headroom was one connection.
 
+### Pilot release and migration rehearsal · 17 December
+
+At 6c55c8b0, the disposable PostgreSQL 15 drill through 0109 passed six recovery cases. The encrypted roundtrip included 124 tables and two synthetic media objects. The quarantined restore verified media hashes and private role and key boundaries, and left zero previous founder sessions, attempts, previews and unreconciled operations. The forward rehearsal applied only a synthetic newer marker and confirmed the earlier migrator rejected it without changing the journal.
+
+The independent 0106 upgrade rehearsal applied the exact migration from a 0105 fixture with 250,000 Analytics events across eight accounts. Four authenticated database writers each inserted 20 events and their receipts atomically. The pre-existing writer held a lock that delayed the index build. Later writers queued behind the migration and completed in 93–95 ms from dispatch, compared with 4–6 ms after warm-up without the migration. The migration finished in 148 ms and the valid BRIN index used 24 KiB. Measure the write queue, errors, retry and drain time on QA at its actual relation size and sustained ingest rate before using this result to choose a release window.
+
 ### Implementation evidence · 17 December
 
 The isolated application build at 614208cd passed 13 Super Admin browser scenarios across the combined run and a targeted rerun of the workspace navigation fixture at aac5da3a. All 11 Content database checks passed against migration 0107. The adjacent focused run verified all eight older Content actions, 17 Analytics cases, the Support authority and retention scenario, three migration checks and the reporting-isolation scenario. The frontend suite passed 261 tests. The server and release contracts passed 1,003 checks. Frontend type checking passed and the backend baseline reported no new diagnostics.

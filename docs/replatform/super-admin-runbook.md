@@ -63,6 +63,18 @@ npm --prefix tunes run test:admin-uat
 
 Stop if any scenario skips, the public checksum changes, or a prior binary accepts the forward probe. A local pass does not establish host rollback, real sign-in, backup freshness, deployment identity or founder acceptance. Keep the read pilot separate and the command routes disabled on every real host.
 
+### Record a hosted pilot candidate
+
+Record the approved QA origin and Google callback, source commit, private and public artifact digests, migration marker, enabled capabilities and the matching rollback artifact. Attach each result to this candidate in the [flow acceptance matrix](../superpowers/plans/2026-12-16-super-admin-flow-uat.md). The [QA environment template](../../deploy/environments/qa.example.json) needs approved environment values before use. Keep credential values in the environment secret store.
+
+| Area | Evidence to capture |
+| --- | --- |
+| Sign-in | Complete the founder Google redirect and deny an ordinary Google account on the same QA origin. Check ordinary sign-up and creator access in a separate context. |
+| Support | Reconnect a requester after a committed reply correction. Compare the message version with HTTPS catch-up, confirm the founder note stays private, and repeat with the socket service disabled. Track screenshot and email readiness as separate results. |
+| Seeding | Submit with a scoped client, check founder approval, and verify the ordinary guest URL and stable account identity across withdrawal and republication. Record whether attribution, the unclaimed label and seeded content appear on that guest page. Verify client revocation and preserve the blocked ownership result until Identity is approved. |
+| Analytics | Compare equivalent traffic and report suppression windows at the proposed volume. Record public p99, failures, connection headroom and writer impact across healthy and degraded reporting. |
+| Recovery | Use a separate restore target. Verify session fencing and public-service continuity after rolling back the application to the pinned compatible artifact. |
+
 ## Open the local founder walkthrough
 
 From the repository root, run `npm --prefix tunes run admin:walkthrough` with the same local prerequisites as the automated rehearsal. Keep the checkout on one commit until the window closes. The launcher validates a fresh dashboard build, uses the disposable PostgreSQL 15 runner, and opens an isolated Chromium window. No Google account or website credentials are needed.
