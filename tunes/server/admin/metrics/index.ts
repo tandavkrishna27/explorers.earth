@@ -3,6 +3,7 @@ import { adminAuthority, type AdminContext } from "../context";
 import { withAdminTx } from "../db";
 import { AdminError, type AdminEndpoint } from "../endpoints";
 import { externalProbes, jobState } from "./operations";
+import { trafficReport } from "./traffic";
 import { periodFor, reportFilter, retentionFor } from "./period";
 
 type Reports = {today:TodayReport; operations:OperationsReport; geo:GeoReport; analytics:AnalyticsReport};
@@ -91,6 +92,8 @@ const reportRoutes: Omit<AdminEndpoint, "workload">[] = [
   {method:"GET",path:"/analytics/geo",handler:(ctx,input) => geography(ctx,input ?? {})},
   {method:"POST",path:"/analytics",handler:(ctx,input) => analytics(ctx,input)},
   {method:"POST",path:"/analytics/geo",handler:(ctx,input) => geography(ctx,input)},
+  {method:"POST",path:"/analytics/traffic",handler:(ctx,input) => trafficReport(ctx,input)},
+  {method:"POST",path:"/analytics/accounts/:id",handler:(ctx,input,params) => trafficReport(ctx,input,params.id)},
   {method:"POST",path:"/analytics/growth-series",handler:(ctx,input) => growthSeries(ctx,input)},
 ];
 

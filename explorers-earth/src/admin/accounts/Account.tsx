@@ -10,6 +10,8 @@ import { Avatar, Breadcrumbs, Facts, Notice, Refresh, Waiting } from '../Common'
 import { Content } from '../Content';
 import { ModerationPanel } from '../ModerationPanel';
 import { InspectionBanner } from '../InspectionBanner';
+import { AccountAnalytics } from '../metrics/TrafficDetails';
+import { useAdmin } from '../session';
 import { useInspection } from '../inspection';
 import { categories, label, MemoryContext, useMemory, useRead } from '../ui';
 import { Activity, Events } from './Activity';
@@ -17,7 +19,7 @@ import { CategoryContent, ContentCategories, readContentCategory } from './Accou
 import { ItemDetail, SavedValues } from './ItemDetail';
 import { Links } from './Links';
 
-const tabs = { '': 'Overview', content: 'Content', links: 'Links & QR', account: 'Account', messages: 'Messages', activity: 'Activity' };
+const tabs = { '': 'Overview', content: 'Content', links: 'Links & QR', account: 'Account', messages: 'Messages', analytics: 'Analytics', activity: 'Activity' };
 
 function SavedProfile({ inspectionId }: { inspectionId: string }) {
   const result = useRead<PrivateProfile>('/inspections/profile', { inspectionId });
@@ -96,6 +98,8 @@ function AccountContentSection({ record, path, kind, itemId, inspectionId, refre
 export function Account() {
   const { id = '', '*': relative = '' } = useParams();
   const { search } = useLocation();
+  const {session} = useAdmin();
+  const canReport = session.capabilities.includes('analytics');
   const [tab, kind, itemId] = relative.split('/');
   const path = '/accounts/' + encodeURIComponent(id);
   const result = useRead<AccountRecord>(path);
@@ -134,7 +138,7 @@ export function Account() {
         {inspectable && <InspectionBanner accountId={id} inspection={inspection} />}
       </div>
       <nav className="tabs" aria-label="Account sections">
-        {Object.entries(tabs).map(([key, text]) => <NavLink key={key} state={message?.state} end={!key} to={key ? path + '/' + key : path}>{text}</NavLink>)}
+        {Object.entries(tabs).filter(([key]) => key !== 'analytics' || canReport).map(([key, text]) => <NavLink key={key} state={message?.state} end={!key} to={key ? path + '/' + key : path}>{text}</NavLink>)}
       </nav>
       <div key={inspectionId ?? 'guest'}>
         {!tab ? <Overview record={record} retry={result.retry} inspectionId={inspectionId} refresh={refresh} />
@@ -143,6 +147,7 @@ export function Account() {
           : tab === 'links' ? <Links record={record} />
           : tab === 'account' ? <div className="columns"><AccountControls record={record} /><ManageLogin record={record} inspecting={!!inspectionId} /></div>
           : tab === 'messages' ? <AccountMessages accountId={id} />
+          : tab === 'analytics' && canReport ? <AccountAnalytics accountId={record.id} guestVisible={record.guestVisible} />
           : tab === 'activity' ? <Activity path={path} /> : <Notice title="Section unavailable" />}
       </div>
     </>}

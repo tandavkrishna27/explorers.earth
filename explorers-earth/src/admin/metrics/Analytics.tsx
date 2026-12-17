@@ -1,37 +1,22 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useContext } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { accountTypes, categories, layers, ranges, sources, type AnalyticsReport, type GeoReport,
-  type Ranked, type ReportFilter, type TrafficDay } from '../../../../tunes/shared/admin/metrics';
+import { accountTypes, layers, type AnalyticsReport, type GeoReport,
+  type Ranked, type ReportFilter, type TrafficReport } from '../../../../tunes/shared/admin/metrics';
 import { Refresh, Select } from '../Common';
 import { DailyGrowth } from './DailyGrowth';
-import { useAdmin } from '../session';
+import { SessionContext, useAdmin } from '../session';
 import { useTodayInbox } from '../support/queue';
 import { label, utc } from '../ui';
 import { amount, cohortLink, rangeText, share } from './format';
 import { More, Pending, Stat } from './parts';
 import { useReport } from './useReport';
+import { CustomDates, rangeNames, reportDates, updateReportParams } from './reportDates';
+import { readTrafficFilter, TrafficDetails, TrafficFilters } from './TrafficDetails';
+import { TrafficTrend } from './TrafficTrend';
 
 const Geography = lazy(() => import('./Geography'));
-const sections = ['overview','growth','content','traffic','maps','inbox'] as const;
-const rangeNames = { '7': 'Last 7 complete days', today: 'Today so far', '30': 'Last 30 complete days',
-  '90': 'Last 90 complete days', custom: 'Custom dates' };
+const sections = ['overview','growth','content','traffic','qr','maps','inbox'] as const;
 const layerNames = {views:'Views', qr:'QR views', profiles:'Public profiles', places:'Public places'};
-const categoryNames = Object.fromEntries(categories.map(item => [item,label(item)]));
-
-function dayAgo(n: number) { return new Date(Date.now() - n*86_400_000).toISOString().slice(0,10); }
-
-function CustomDates({ params, apply }: {params: URLSearchParams; apply: (input: Record<string,string>) => void}) {
-  const [from, setFrom] = useState(params.get('from') || dayAgo(7));
-  const [through, setThrough] = useState(params.get('through') || dayAgo(1));
-  const length = (Date.parse(through)-Date.parse(from))/86_400_000 + 1;
-  const valid = length >= 1 && length <= 90 && through <= dayAgo(1);
-  return <form className="row m-filters" onSubmit={event => { event.preventDefault(); if (valid) apply({from,through}); }}>
-    <label>From (UTC)<input required type="date" value={from} max={through} onChange={e => setFrom(e.target.value)}/></label>
-    <label>Through (UTC)<input required type="date" value={through} min={from} max={dayAgo(1)} onChange={e => setThrough(e.target.value)}/></label>
-    <button disabled={!valid} className="primary">Apply dates</button>
-    <small>{valid ? length + ' complete days' : 'Choose 1–90 complete UTC days.'}</small>
-  </form>;
-}
 
 function SourceTable({ rows }: {rows:Ranked[]}) {
   if (!rows.length) return <p className="muted">No source groups available.</p>;
@@ -118,43 +103,12 @@ function Content({data,full}:{data:AnalyticsReport;full:boolean}) {
   </section>;
 }
 
-const measures = {views:'Views',qr:'QR views',clicks:'Clicks',interactions:'Interactions'};
-function TrafficTrend({ rows }: { rows:TrafficDay[] }) {
-  const [measure,set] = useState<keyof typeof measures>('views');
-  const [selected,select] = useState('');
-  const max = Math.max(...rows.map(row => row[measure]),1);
-  const chosen = rows.find(row => row.day === selected) ?? rows[rows.length-1];
-  if (!chosen) return <p className="muted">Daily series unavailable.</p>;
-  return <div className="stack tight">
-    <div className="between">
-      <div><h3>{measures[measure]} by UTC day</h3>
-        <span aria-live="polite">{chosen.day} · <b>{amount(chosen[measure])}</b></span>
-      </div>
-      <Select name="Chart metric" choices={measures} value={measure} set={value => set(value as keyof typeof measures)}/>
-    </div>
-    <div className="m-chart" aria-label="Daily activity">
-      {rows.map(row => <button key={row.day} aria-label={row.day + ' · ' + amount(row[measure]) + ' ' + measures[measure]}
-        aria-pressed={chosen === row} onClick={() => select(row.day)} onFocus={() => select(row.day)} onPointerEnter={() => select(row.day)}>
-        <span style={{height: (100 * row[measure]/max)+'%'}}/>
-        <small>{row.day.slice(5)}</small>
-      </button>)}
-    </div>
-    <details><summary>Daily counts</summary>
-      <div className="m-table"><table><thead><tr><th>Day</th><th>Views</th><th>QR views</th><th>Clicks</th><th>Interactions</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.day}><th scope="row">{row.day}</th>
-          <td>{amount(row.views)}</td><td>{amount(row.qr)}</td><td>{amount(row.clicks)}</td><td>{amount(row.interactions)}</td>
-        </tr>)}</tbody>
-      </table></div>
-    </details>
-  </div>;
-}
-
-function Traffic({data,full}:{data:AnalyticsReport;full:boolean}) {
+function Traffic({data}:{data:AnalyticsReport}) {
   const {current:c,previous:p,filter} = data;
   const target = (section:string, qr=false) => '/analytics/' + section + query({...filter,
     ...(qr ? {source:undefined, layer:'qr'} : {})});
   return <section className="panel stack">
-    <div className="between"><h2>Visitor activity</h2><More to={target(full?'maps':'traffic')}>{full ? 'Map views' : 'Traffic details'}</More></div>
+    <div className="between"><h2>Visitor activity</h2><More to={target('traffic')}>Traffic details</More></div>
     <div className="m-stats">
       <Stat name="Views" value={c.views} previous={p.views}/>
       <Stat name="QR views" value={filter.source ? null : c.qr} previous={filter.source ? undefined : p.qr}
@@ -166,23 +120,6 @@ function Traffic({data,full}:{data:AnalyticsReport;full:boolean}) {
     <small>Accepted events by occurrence time, counted once per account and client key. Guide opens count as interactions.
       QR views carry both QR tags and may repeat. Physical scans and unique people are unknown.</small>
     {c.views === null ? <p className="muted">No reportable population for these filters.</p> : <TrafficTrend rows={c.daily}/>}
-    {full && <>
-      <div><h3>Sources · All views in category</h3>
-        <small>Campaign source first, then referring domain, then direct. Unrecognized tags and domains are grouped.
-          Groups below five combine into Other, with additional suppression when needed.</small>
-        <SourceTable rows={c.sources}/>
-      </div>
-      <div><h3>Most viewed now-public records</h3><small>Up to ten per group by attributed views in range. Minimum five views.</small></div>
-      <div className="m-columns">
-        <div><h3>Creators</h3>{c.creators.length ? <SourceTable rows={c.creators}/> : <small>No eligible creators.</small>}</div>
-        <div><h3>Lists & Guides</h3>
-          {c.listsRanked.map((row,i) => <div key={i} className="m-line between">
-            <span>{row.name}<small>@{row.creator}</small></span><b>{amount(row.count)}</b>
-          </div>)}
-          {!c.listsRanked.length && <small>No eligible lists or Guides.</small>}
-        </div>
-      </div>
-    </>}
   </section>;
 }
 
@@ -216,72 +153,59 @@ function query(filter:ReportFilter) {
 function dateQuery({range,from,through}:ReportFilter) { return query({range,from,through}); }
 
 export function AnalyticsPage() {
-  const {pathname} = useLocation();
+  const {pathname,search} = useLocation();
+  const auth = useContext(SessionContext);
   const [params, setParams] = useSearchParams();
   const tab = sections.find(item => pathname === '/analytics/' + item) ?? 'overview';
   const map = tab === 'maps';
   const layer = layers.find(value => value === params.get('layer')) ?? 'views';
   const inventory = map && (layer === 'places' || layer === 'profiles');
-  const traffic = tab === 'traffic' || map && !inventory;
-  const range = ranges.find(value => value === params.get('range')) ?? '7';
-  const category = categories.find(value => value === params.get('category'));
-  const source = sources.find(value => value === params.get('source'));
+  const traffic = tab === 'traffic' || tab === 'qr' || map && !inventory;
+  const dates = reportDates(params);
   const accountType = accountTypes.find(value => value === params.get('accountType'));
-  const filter:ReportFilter = inventory ? {layer, ...(layer === 'profiles' ? {accountType} : {})} : {
-    range, ...(range === 'custom' ? {from:params.get('from') ?? dayAgo(7),through:params.get('through') ?? dayAgo(1)} : {}),
-    ...(traffic ? {category,source:map && layer === 'qr' ? undefined : source} : {}), ...(map ? {layer} : {}),
-  };
-  function apply(values:Record<string,string>) {
-    const next = new URLSearchParams(params);
-    for (const [key,value] of Object.entries(values)) {
-      if (value) next.set(key,value); else next.delete(key);
-    }
-    if (values.layer === 'qr') next.delete('source');
-    if (values.range && values.range !== 'custom') { next.delete('from'); next.delete('through'); }
-    setParams(next);
-  }
-  const analytics = useReport<AnalyticsReport>(map ? null : '/analytics',filter);
-  const geography = useReport<GeoReport>(map ? '/analytics/geo' : null,filter);
-  const report = map ? geography : analytics;
+  const inventoryFilter:ReportFilter = layer === 'profiles' ? {layer,accountType} : {layer};
+  const trafficFilter = readTrafficFilter(params,map ? layer === 'qr' ? 'geo_qr' : 'geo_views' : tab === 'qr' ? 'qr' : 'traffic');
+  const apply = (values:Record<string,string>) => setParams(updateReportParams(params,values));
+  const analytics = useReport<AnalyticsReport>(map || traffic ? null : '/analytics',dates);
+  const geography = useReport<GeoReport>(inventory ? '/analytics/geo' : null,inventoryFilter);
+  const activity = useReport<TrafficReport>(traffic ? '/analytics/traffic' : null,trafficFilter);
+  const report = traffic ? activity : inventory ? geography : analytics;
   const data = report.data;
-  const rows = geography.data?.sources ?? analytics.data?.current.sources ?? [];
-  const choices = Object.fromEntries(rows.filter(item => sources.some(name => item.name===name)).map(row => [row.name,label(row.name)]));
-  if (source && !choices[source]) choices[source] = label(source);
   return <div className="metrics stack">
     <div className="between"><h1>Analytics</h1><Refresh retry={report.refresh} at={data?.asOf}/></div>
     <nav className="tabs" aria-label="Analytics sections">{sections.map(item =>
       <Link key={item} aria-current={tab === item ? 'page' : undefined}
-        to={(item === 'overview' ? '/analytics' : '/analytics/' + item) + (params.size ? '?' + params : '')}>
-        {label(item)}
+        to={(item === 'overview' ? '/analytics' : '/analytics/' + item) + search}>
+        {item === 'qr' ? 'QR' : label(item)}
       </Link>)}</nav>
     <div className="stack tight">
       <div className="row m-filters">
         {map && <Select name="Layer" value={layer} choices={layerNames} set={layer => apply({layer})}/>}
-        {!inventory && <Select name={tab === 'content' ? 'Snapshot history' : 'Date range'} value={range} choices={rangeNames}
-          set={range => apply({range})}/>}
-        {traffic && <Select name="Category" value={category} choices={{'':'All categories',...categoryNames}} set={category => apply({category})}/>}
-        {traffic && !(map && layer === 'qr') && <Select name="Source" value={source}
-          choices={{'':'All sources',...choices}} set={source => apply({source})}/>}
-        {map && layer === 'profiles' && <Select name="Account type" value={accountType}
+        {!inventory && !traffic && <Select name={tab === 'content' ? 'Snapshot history' : 'Date range'} value={dates.range}
+          choices={rangeNames} set={range => apply({range})}/>}
+        {inventory && layer === 'profiles' && <Select name="Account type" value={accountType}
           choices={{'':'All types',...Object.fromEntries(accountTypes.map(type => [type,type]))}} set={accountType => apply({accountType})}/>}
       </div>
-      {!inventory && range === 'custom' && <CustomDates key={params.toString()} params={params} apply={apply}/>}
-      {data?.period && <small>{rangeText(data.period.start,data.period.end)}
-        {!map && tab !== 'content' && ' · Compared with ' + rangeText(data.period.priorStart,data.period.priorEnd)}</small>}
+      {traffic && <TrafficFilters params={params} filter={trafficFilter} apply={apply}/>}
+      {!inventory && !traffic && dates.range === 'custom' && <CustomDates key={search} params={params} apply={apply}/>}
+      {analytics.data?.period && <small>{rangeText(analytics.data.period.start,analytics.data.period.end)}
+        {tab !== 'content' && ' · Compared with ' + rangeText(analytics.data.period.priorStart,analytics.data.period.priorEnd)}</small>}
       {inventory && <small>Current guest-visible inventory · Date filters do not apply.</small>}
     </div>
     {!data && <Pending source={map ? 'Map data' : 'Analytics'} resource={report}/>}
     {analytics.data && <>
       {(tab === 'overview' || tab === 'growth') && <Growth data={analytics.data} full={tab==='growth'}/>}
-      {(tab === 'overview' || tab === 'traffic') && <Traffic data={analytics.data} full={tab==='traffic'}/>}
+      {tab === 'overview' && <Traffic data={analytics.data}/>}
       {(tab === 'overview' || tab === 'content') && <Content data={analytics.data} full={tab==='content'}/>}
       {tab === 'inbox' && <InboxMetrics data={analytics.data}/>}
     </>}
-    {tab === 'growth' && <DailyGrowth filter={filter}/>}
+    {tab === 'growth' && <DailyGrowth filter={dates}/>}
     {geography.data && <Suspense fallback={<p role="status">Loading geography…</p>}>
-      <Geography key={params.toString()} report={geography.data}/>
+      <Geography key={search} report={geography.data}/>
     </Suspense>}
-    {data && <small>Definition v{data.version} · Partial coverage. Traffic expires after 366 days. Late arrivals and deletions can change historical counts.
+    {activity.data && <TrafficDetails key={search} report={activity.data} origin={pathname+search}
+      allowAccountLinks={auth?.session.capabilities.includes('records')}/>}
+    {data && !traffic && <small>Definition v{data.version} · Partial coverage. Traffic expires after 366 days. Late arrivals and deletions can change historical counts.
       {data.retention !== 'within' && ' This interval extends outside traffic retention.'}</small>}
   </div>;
 }

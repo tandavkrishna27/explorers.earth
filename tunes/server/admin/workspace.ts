@@ -19,7 +19,7 @@ export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoin
     ...(has("support")&&config.supportKeys?createInbox(command,config.supportKeys).endpoints:[]),
     ...recordEndpoints.filter(e=>has("records")&&(!e.path.startsWith("/inspections")||has("privateInspection"))),
     ...metricEndpoints.filter(e=>e.path==="/operations"?has("operations"):e.path==="/today"?
-      has("analytics")&&has("operations"):has("analytics"))
+      has("analytics")&&has("operations"):e.path==="/analytics/accounts/:id"?has("analytics")&&has("records"):has("analytics"))
   ];
   for(const route of routes){
     const key=route.method+" "+route.path;

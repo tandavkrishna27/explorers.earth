@@ -125,10 +125,10 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
     </div>
     <p className="muted">{description[layer]}</p>
     <div className="m-stats">
-      <Stat name={'Worldwide · ' + names[layer]} value={total}/>
+      <Stat name={'Worldwide · ' + names[layer]} value={total === null && report.protectedTraffic ? 'Withheld' : total}/>
       <Stat name="Known country" value={total ? share(known,total) : total === 0 ? 'No observations' : null}
         note={total ? amount(known) + ' of ' + amount(total) : undefined}/>
-      {layer === 'qr' && <Stat name="QR share of views" value={report.comparable ? share(total,report.comparable) : 'No views'}
+      {layer === 'qr' && <Stat name="QR share of views" value={report.comparable ? share(total,report.comparable) : total === 0 ? 'No views' : null}
         note={amount(report.comparable) + ' comparable views'}/>}
       {layer === 'places' && <><Stat name="Distinct authors" value={report.authors ?? null}/>
         <Stat name="Recommendations" value={report.recommendations ?? null}/></>}
@@ -139,7 +139,8 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
       {canLoadMap && atlas === undefined && <p role="status">Loading map…</p>}
       {!tableOnly && atlas && mapRows.length > 0 &&
         <Atlas topology={atlas.topology} rows={mapRows} selected={selected} select={select}/>}
-      {!known && <p>Country data is missing for all observations.</p>}
+      {known === 0 && <p>Country data is missing for all observations.</p>}
+      {report.protectedTraffic && !rows.length && <p>No country groups can be shown for these filters.</p>}
       <div aria-live="polite">
         {selected && <div className="m-selected stack tight">
           <div className="between"><h3>{getCountryName(selected.name)} · {amount(selected.count)} {names[layer].toLowerCase()}</h3>
@@ -148,7 +149,7 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
           {layer === 'places' && <p>{amount(selected.recommendations)} recommendations · {amount(selected.authors)} authors</p>}
           {report.period && (selected.trend ? <div className="row">{selected.trend.map(day =>
             <span className="badge" key={day.day}>{day.day} · {amount(day.count)}</span>)}</div> :
-            <small>Daily trend withheld because some days have fewer than five observations.</small>)}
+            <small>{report.protectedTraffic ? 'Daily country breakdowns are unavailable.' : 'Daily trend withheld because some days have fewer than five observations.'}</small>)}
         </div>}
       </div>
       <div className="m-table">
@@ -165,6 +166,6 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
         </table>
       </div>
     </>}
-    <small>Other combines countries under five observations and additional groups when needed. Unknown means the country is missing or ambiguous.</small>
+    <small>{report.protectedTraffic ? 'Small groups may be withheld. Unknown indicates missing or ambiguous country data.' : 'Other combines countries under five observations and additional groups when needed. Unknown means the country is missing or ambiguous.'}</small>
   </section>;
 }

@@ -1,7 +1,7 @@
 /** Aggregate reports never carry visitor identities, private locations or requester content. */
 export const ranges = ["7", "today", "30", "90", "custom"] as const;
 export const layers = ["views", "qr", "profiles", "places"] as const;
-export const categories = ["places", "guides", "books", "movies", "games", "apps", "products", "people", "music"] as const;
+export const categories = ["places", "guides", "books", "movies", "games", "apps", "products", "people"] as const;
 export const accountTypes = ["Personal", "Business", "Creator"] as const;
 export const sources = ["direct", "referral", "campaign", "instagram", "facebook", "google", "youtube",
   "linkedin", "newsletter", "whatsapp", "qr_code_scan"] as const;
@@ -79,7 +79,7 @@ export type GeoRow = Ranked & {
 export type GeoReport = Report & {
   period: Period | null; filter: ReportFilter; rows: GeoRow[];
   total: number | null; known: number | null; comparable?:number; authors?:number; recommendations?:number;
-  sources?: Ranked[]; retention: AnalyticsReport["retention"];
+  sources?: Ranked[]; protectedTraffic?: boolean; retention: AnalyticsReport["retention"];
 };
 export type TodayReport = Report & {
   support: null; conflicts:number; dueHolds:number; exceptions:number; pendingActions:number;
@@ -104,4 +104,24 @@ export type OperationsReport = Report & {
     account:string; reference:string|null; kind:string; state:string; first_seen:string; changed:string;
     eligible:string|null; overdue:boolean; issue:boolean; code:string|null; initiator:string;
   }[];
+};
+
+export const trafficTargets = ["profile", "list", "guide", "recommendation", "category", "other"] as const;
+export const trafficModes = ["traffic", "qr", "geo_views", "geo_qr"] as const;
+export type TrafficFilter = Omit<ReportFilter, "layer" | "accountType"> & {
+  mode: typeof trafficModes[number];
+  target?: typeof trafficTargets[number];
+};
+export type TrafficCounts = Record<"views" | "qr" | "clicks" | "interactions", number | null>;
+export type TrafficReport = Report & Partial<TrafficCounts> & {
+  status: "available" | "limited" | "no_coverage" | "outside";
+  filter: TrafficFilter;
+  account: string | null;
+  period: Period;
+  retention: AnalyticsReport["retention"];
+  known?: number | null;
+  comparable?: number | null;
+  daily?: (TrafficCounts & {day: string})[];
+  groups?: (Ranked & {dimension:"target" | "source" | "basis" | "country"})[];
+  accounts?: {id:string; handle:string; count:number}[];
 };

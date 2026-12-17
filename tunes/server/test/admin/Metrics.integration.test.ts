@@ -3,6 +3,7 @@ import pg, { type PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAdminContext } from "../../admin/context";
 import { createAdminPool } from "../../admin/db";
+import { trafficReport } from "../../admin/metrics/traffic";
 import { analytics, geography, operations, today } from "../../admin/metrics";
 import { provisionMusicRuntimeLogin } from "../../db/music-runtime-role";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
@@ -215,6 +216,59 @@ describe.sequential("M1–M5 restricted reports", () => {
     expect((await geography(context(),{layer:"places"})).total).toBe(0);
     expect((await geography(context(),{layer:"qr", source:"direct"})).total).toBe(5);
   });
+  it("scopes the same accepted traffic to a target, account, QR tags and country", async () => {
+    const profile = { range: "7", target: "profile" } as const;
+    const date = new Date(Date.UTC(instant.getUTCFullYear(),instant.getUTCMonth(),instant.getUTCDate()-1));
+    await owner.query(`INSERT INTO public.analytics_events
+      (account_id,client_event_id,event_type,page,category,collection_id,occurred_at,canonical_path,utm,country_code,consent_version)
+      SELECT $1::uuid,'traffic-profile-'||n,'view','public-profile',NULL,NULL,$2::timestamptz,'/private-marker',
+        CASE WHEN n<=5 THEN '{"utm_source":"qr_code_scan","utm_medium":"qr_code"}'::jsonb
+          WHEN n=6 THEN '{"utm_source":"qr_code_scan"}'::jsonb ELSE '{}'::jsonb END,
+        CASE WHEN n<=5 THEN 'IN' ELSE 'JP' END,
+        CASE WHEN n<=5 THEN 'explorers-anonymous-v1' ELSE 'explorers-analytics-v1' END
+      FROM generate_series(1,10) n
+      UNION ALL
+      SELECT $1::uuid,'traffic-list-'||n,'view','public-books','books',
+        (SELECT id FROM public.collections WHERE account_id=$1 AND slug='collection-1'),
+        $2::timestamptz,'/private-marker','{}'::jsonb,'GB','explorers-analytics-v1' FROM generate_series(1,5) n`,[seed.linked,date]);
+    try {
+      const scoped = await trafficReport(context(),profile,seed.linked);
+      expect(scoped).toMatchObject({status:"available",account:seed.linked,views:10,qr:5,clicks:0});
+      expect(scoped.groups).toEqual(expect.arrayContaining([
+        {dimension:"target",name:"profile",count:10},
+        {dimension:"basis",name:"anonymous",count:5},
+        {dimension:"basis",name:"consented",count:5},
+      ]));
+      const global = await trafficReport(context(),profile);
+      expect(global.accounts).toEqual([expect.objectContaining({id:seed.linked,count:10})]);
+      const day = date.toISOString().slice(0,10);
+      const filters = {...profile,range:"custom",from:day,through:day};
+      expect(await trafficReport(context(),{...filters,mode:"qr"},seed.linked)).toMatchObject({
+        views:5,qr:5,clicks:null,daily:[{day,views:5,qr:5}],
+      });
+      const geo = await trafficReport(context(),{...filters,mode:"geo_qr"},seed.linked);
+      expect(geo).toMatchObject({views:5,known:5,comparable:10,groups:[{dimension:"country",name:"IN",count:5}]});
+      expect(JSON.stringify(geo)).not.toMatch(/private-marker|traffic-profile|canonical_path|consent_version/);
+      expect(await trafficReport(context(),{range:"7",target:"list",category:"books"},seed.linked)).toMatchObject({views:5,qr:0});
+      expect(await trafficReport(context(),{range:"7",target:"guide",category:"guides"},seed.linked)).toMatchObject({views:0});
+      expect(await trafficReport(context(),{range:"7",target:"category",category:"guides"},seed.linked)).toMatchObject({views:20});
+      expect(await trafficReport(context(),{...profile,source:"direct"},seed.linked)).toMatchObject({views:null});
+      expect(await trafficReport(context(),{range:"custom",from:"2020-01-01",through:"2020-01-01"},seed.linked))
+        .toMatchObject({status:"outside"});
+      await expect(trafficReport(context(),{mode:"qr",source:"direct"})).rejects.toMatchObject({status:400});
+      await expect(trafficReport(context(),{accountId:seed.linked})).rejects.toMatchObject({status:400});
+      await expect(trafficReport(context(),{},randomUUID())).rejects.toMatchObject({status:403});
+      await expect(trafficReport(context(Buffer.alloc(32,6)),{},seed.linked)).rejects.toMatchObject({status:403});
+      await expect(reader.query("SELECT account_id FROM public.analytics_events")).rejects.toMatchObject({code:"42501"});
+      await owner.query("UPDATE public.creator_accounts SET public_profile=false WHERE id=$1",[seed.linked]);
+      await expect(trafficReport(context(),{},seed.linked)).rejects.toMatchObject({status:403});
+      expect((await trafficReport(context(),profile)).accounts).toEqual([]);
+    } finally {
+      await owner.query("UPDATE public.creator_accounts SET public_profile=true WHERE id=$1",[seed.linked]);
+      await owner.query("DELETE FROM public.analytics_events WHERE client_event_id LIKE 'traffic-%'");
+    }
+  });
+
   it("keeps unknown country codes outside known geography and preserves valid territories",async()=>{
     expect((await owner.query("SELECT ops.report_country('ZZ') AS unknown, ops.report_country('uk') AS britain, ops.report_country('AX') AS territory")).rows[0])
       .toEqual({unknown:null,britain:"GB",territory:"AX"});

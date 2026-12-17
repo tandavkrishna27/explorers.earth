@@ -95,6 +95,17 @@ async function fixture(context: BrowserContext, support = false, reviews: HoldRo
         if (key === '/logout') { active = false; return route.fulfill({ status: 204 }); }
         if (key === '/inspections/close') return route.fulfill({ status: 204 });
         if (key === '/analytics') replies[key] = { ...(replies[key] as object), filter: route.request().postDataJSON() };
+        if (key === '/analytics/traffic' || key === '/analytics/accounts/' + river.id) {
+          const filter = route.request().postDataJSON();
+          const qr = filter.mode === 'qr' || filter.mode === 'geo_qr';
+          const groups = (filter.mode === 'geo_views' || filter.mode === 'geo_qr')
+            ? [{dimension:'country',name:'IN',count:qr?137:1250}, ...(!qr ? [{dimension:'country',name:'CA',count:877},
+                {dimension:'country',name:'Unknown',count:20}] : [])]
+            : [{dimension:'target',name:filter.target ?? 'profile',count:qr?137:2147}];
+          replies[key] = { ...numbers, filter, groups, views:qr?137:2147, known:qr?137:2127, comparable:2147,
+            account:key.endsWith(river.id)?river.id:null, asOf:at, period, version:1, retention:'within',status:'available',
+            accounts:[{id:river.id,handle:river.handle,count:200}] };
+        }
         if (key === '/holds/query') replies[key] = reviewPage(reviews, route.request().postDataJSON());
         if (listHeld && key === '/content/query') replies[key] = route.request().postDataJSON().inspectionId === 'scope-a'
           ? { ...group([item]), restrictedCount: 0 } : { ...group([]), restrictedCount: 1 };
@@ -332,10 +343,10 @@ test.describe('maps on a touch-enabled phone', () => {
 
 test('map toggle is absent when the report has no country in the atlas', async ({ page, context }) => {
   await fixture(context);
-  await page.route(origin + api + '/analytics/geo', async route => {
+  await page.route(origin + api + '/analytics/traffic', async route => {
     await route.fulfill({
-      json: { asOf: at, period, filter: { layer: 'views' }, total: 55, known: 55,
-        rows: [{ name: 'SG', count: 55 }], sources: [], version: 1, retention: 'within' },
+      json: { asOf: at, period, filter: { mode: 'geo_views' }, status: 'available', views: 55, known: 55,
+        groups: [{ dimension: 'country', name: 'SG', count: 55 }], version: 1, retention: 'within' },
       headers: { 'X-Admin-Session': session.sessionId, 'X-Admin-Generation': session.generation },
     });
   });
