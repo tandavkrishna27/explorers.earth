@@ -220,7 +220,8 @@ BEGIN
       WHERE s.account_id=owner_id AND s.category=target.category AND s.is_public)
       AND NOT EXISTS (SELECT FROM public.collection_items i
         WHERE i.collection_id=subject AND i.account_id=owner_id AND NOT EXISTS (
-          SELECT FROM public.guest_recommendations r WHERE r.id=i.recommendation_id AND r.account_id=owner_id));
+          SELECT FROM public.guest_recommendations r JOIN public.entities e ON e.id=r.entity_id
+          WHERE r.id=i.recommendation_id AND r.account_id=owner_id AND e.kind='game' AND e.origin='manual'));
   END IF;
   IF NOT guest_visible AND NOT coalesce(founder_draft,false) AND NOT ((p_mode='status' OR operation='undo' OR operation='publish') AND EXISTS(
     SELECT FROM ops.actions d JOIN ops.admin_grants g ON g.id=d.actor_grant_id
@@ -236,7 +237,9 @@ BEGIN
     IF target.category='games' THEN
       member_id:=(change->>'recommendationId')::uuid;
       SELECT e.title INTO member_title FROM public.guest_recommendations r JOIN public.entities e ON e.id=r.entity_id
-      WHERE (r.id,r.account_id,r.category)=(member_id,owner_id,'games') AND r.revision::text=change->>'recommendationVersion';
+      WHERE (r.id,r.account_id,r.category)=(member_id,owner_id,'games') AND r.revision::text=change->>'recommendationVersion'
+        AND e.kind='game' AND e.origin='manual'
+      FOR SHARE OF e;
       IF NOT FOUND THEN RETURN '{"error":"conflict"}'; END IF;
     ELSE
       member_title:=change->>'title';
@@ -252,7 +255,8 @@ BEGIN
       SELECT coalesce(jsonb_agg(to_jsonb(entry) ORDER BY entry.title,entry.id),'[]') INTO options
       FROM (
         SELECT r.id,r.revision::text AS version,e.title FROM public.guest_recommendations r
-        JOIN public.entities e ON e.id=r.entity_id WHERE r.account_id=owner_id AND r.category='games'
+        JOIN public.entities e ON e.id=r.entity_id
+        WHERE r.account_id=owner_id AND r.category='games' AND e.kind='game' AND e.origin='manual'
         ORDER BY e.title,r.id LIMIT 25
       ) entry;
     END IF;
