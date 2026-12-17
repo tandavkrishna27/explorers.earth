@@ -509,6 +509,12 @@ The [flow acceptance matrix](2026-12-16-super-admin-flow-uat.md) is the checklis
 The December 16 product changes authorize a gated founder content-operations workstream and replace the earlier hide-only wording for that workstream. The PRD's no-impersonation, visibility, audit and appeal guarantees still apply. The test-only 0087 and 0088 pilots cover title and description edits, archive, Undo and eligible publication transitions for public lists and guides. 0098 also qualifies rating edit, clearance and Undo for a shared public Games recommendation in test. 0103 adds the private draft creation and Undo pilot for lists and guides. Other recommendation mutations, populated drafts, live claims, production activation and routine hold retirement remain pending.
 
 
+### Delivery, Seeding and reporting evidence · 17 December
+
+The integrated application build at 917f24b6 passed all 15 available Super Admin UAT scenarios and the reporting-isolation check with migrations through 0109. The focused database verification also passed activation, publication, scoped local MCP, retention and fresh/upgrade migration checks. The frontend suite passed 274 checks and server, route-security and release contracts passed 1,008. Dashboard and main web Vite builds passed. The backend type baseline reported no new diagnostics.
+
+The matched workload ran 108 public workflows per condition against a disposable fixture with 10,800 events and 60 searchable recommendations. All public workflows succeeded. The final peak reporting sample measured 1.4% higher p99, and the failed-worker sample measured 11% lower p99. An earlier matched run measured 7.6% higher p99 in the failed-worker condition, so the proposed 5% budget still needs consistent production-sized evidence. The smallest observed public pool headroom was one connection.
+
 ### Implementation evidence · 17 December
 
 The isolated application build at 614208cd passed 13 Super Admin browser scenarios across the combined run and a targeted rerun of the workspace navigation fixture at aac5da3a. All 11 Content database checks passed against migration 0107. The adjacent focused run verified all eight older Content actions, 17 Analytics cases, the Support authority and retention scenario, three migration checks and the reporting-isolation scenario. The frontend suite passed 261 tests. The server and release contracts passed 1,003 checks. Frontend type checking passed and the backend baseline reported no new diagnostics.

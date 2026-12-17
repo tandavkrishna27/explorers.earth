@@ -63,6 +63,14 @@ Build 614208cd with migration 0107 passed 13 browser scenarios across the combin
 
 The analytics walkthrough checked the filtered CSV, QR-only request, account drill-down, responsive country map and the filter state on return. The Support walkthrough checked the saved correction, private-note isolation, chat closure with unresolved tickets, idempotent requester reply and reopening without changing ticket status. Requester UI component and isolated authority tests supplement the founder browser scenario. Live release and the 12 founder acceptance outcomes remain pending.
 
+### Delivery and Seeding rehearsal · 17 December
+
+The integrated application build at 917f24b6 passed all 15 available Super Admin UAT scenarios and the reporting-isolation check with migrations through 0109.
+
+The combined phone and desktop rehearsal captured the requester cursor, skipped reads while the founder corrected a reply and added a private note, and recovered public changes from the original cursor. The UI and database tests covered visibility, retention, session changes and replay. Seeding retained the canonical account ID and guest preview URL through withdrawal and republication. The browser checked attribution, discovery, sitemap, QR and the Manage account return. Analytics showed the covered activation and Seeding series, retained the QR denominator and explicitly reported the Discovery coverage gap.
+
+All 12 founder acceptance results are pending. Hosted client authorization, canonical guest publication, Socket.IO, attachments, and email are separate from this rehearsal.
+
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.
