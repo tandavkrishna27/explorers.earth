@@ -83,6 +83,8 @@ At 5af7ed41, all 31 browser and PostgreSQL scenarios passed. The dashboard walkt
 
 At 94bae36d, the optional built requester browser also passed. A committed message arrived once through HTTPS after reconnect. It used a disposable requester session. The ordinary Contact and dashboard entries with real Better Auth, hosted socket budgets, screenshots and offline email still need their own checks.
 
+The dashboard and Support UI passed 274 unit tests. The final integrated replay at 8aa06777 passed all six checks across the combined walkthrough, Seeding, founder Support and requester Support suites. The admin, contract and release run on the same build passed 4,808 tests and reported 28 skips. The private dashboard, ordinary public web and optional Support bundles built successfully.
+
 All 12 founder decisions remain pending. The available local walkthrough and automated evidence are ready for the joint review.
 
 ### Evidence entry
