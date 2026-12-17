@@ -1,13 +1,17 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { createServer, request } from "node:https";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
+import { resolve } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import express from "express";
 import { io, type Socket } from "socket.io-client";
 import { describe, expect, it } from "vitest";
 import { createSessions, sessionCookie } from "../../admin/auth/sessions";
 import { createInbox } from "../../admin/inbox";
+import { localMusicOsEnvironment } from "../../../scripts/music-local-state";
 import { setupSupportRoutes } from "../../routes/support";
 import { founderSupportAdmission, requesterSupportAdmission } from "./supportAdmission";
 import { attachSupportGateway, founderSupportSocketPath, requesterSupportSocketPath } from "./supportGateway";
@@ -18,6 +22,8 @@ import { pilotIntake } from "./supportScenario";
 
 const api = "/api/explorers/v1/support";
 const intervalMs = 120;
+const requesterBundle=resolve("../explorers-earth/dist/support-uat");
+const requesterEntry=resolve(requesterBundle,"e2e/support/index.html");
 
 async function host(pem: string, app = express()) {
   const server = createServer({key:pem,cert:pem},app);
@@ -216,6 +222,89 @@ describe("Support realtime HTTPS loopback rehearsal",()=>{
       sockets.forEach(socket=>socket.disconnect());
       gateways.forEach(stop=>stop());
       await Promise.all([requester.close(),founder.close()]);
+      await intake.close();
+    }
+  },90_000);
+
+  it.skipIf(!existsSync(requesterEntry))("recovers the built requester panel after transport loss",async()=>{
+    const html=readFileSync(requesterEntry,"utf8");
+    const {db,fixture}=state();
+    const {pem,digest}=certificate();
+    const requester=await host(pem);
+    const intake=await pilotIntake(db,requester.origin);
+    let gateway:ReturnType<typeof attachSupportGateway>|undefined;
+    let browser:import("../../../../explorers-earth/node_modules/playwright").Browser|undefined;
+    try {
+      const actor={userId:fixture.creator,sessionToken:randomBytes(32).toString("base64url")};
+      const cookieName="__Host-ee_support_fixture";
+      await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$1,'google',$1,now())",[actor.userId]);
+      await db.query("INSERT INTO auth_session(id,token,user_id,expires_at,updated_at) VALUES ($1,$2,$3,now()+interval '1 hour',now())",
+        [randomUUID(),actor.sessionToken,actor.userId]);
+      const lookup=async(req:IncomingMessage)=>req.headers.cookie===cookieName+"="+actor.sessionToken?actor:null;
+      const origin=requester.origin;
+      const wsOrigin=origin.replace("https:","wss:");
+      requester.app.use(async(req,res,next)=>{
+        res.set({"Cache-Control":"private, no-store","X-Robots-Tag":"noindex, nofollow",
+          "Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self' "+wsOrigin+"; frame-ancestors 'none'"});
+        if(!await lookup(req))return res.sendStatus(404);
+        next();
+      },express.json());
+      requester.app.get("/support-uat/",(_req,res)=>res.type("html").send(html));
+      requester.app.use("/support-uat/assets",express.static(resolve(requesterBundle,"assets"),{index:false,redirect:false}));
+      const service=setupSupportRoutes(requester.app,{...intake.optionsForOrigin(origin),realtime:true},lookup)!;
+      let available=true;
+      gateway=attachSupportGateway(requester.server,{origin,path:requesterSupportSocketPath,
+        checkRequest:()=>available,admit:requesterSupportAdmission(service,lookup),intervalMs});
+
+      const project=createRequire(resolve("../explorers-earth/package.json"));
+      const {chromium}=project("playwright") as typeof import("../../../../explorers-earth/node_modules/playwright");
+      browser=await chromium.launch({headless:true,env:localMusicOsEnvironment(process.env) as Record<string,string>,
+        args:["--ignore-certificate-errors-spki-list="+digest,"--disable-background-networking","--disable-sync"]});
+      const context=await browser.newContext({serviceWorkers:"block"});
+      await context.addCookies([{name:cookieName,value:actor.sessionToken,url:origin+"/",secure:true,httpOnly:true,sameSite:"Strict"}]);
+      let outbound=0;
+      await context.route("**/*",route=>{
+        if(new URL(route.request().url()).origin===origin)return route.continue();
+        outbound++;
+        return route.abort();
+      });
+      const page=await context.newPage();
+      page.setDefaultTimeout(14_000);
+      const isRealtime=(url:string)=>{
+        const endpoint=new URL(url);
+        return endpoint.origin===wsOrigin&&endpoint.pathname===requesterSupportSocketPath+"/";
+      };
+      page.on("websocket",socket=>{if(!isRealtime(socket.url()))outbound++;});
+      const admitted=()=>page.waitForEvent("websocket",socket=>isRealtime(socket.url())).then(async socket=>{
+        await socket.waitForEvent("framereceived",frame=>String(frame.payload).startsWith("40{"));
+        return socket;
+      });
+      expect((await page.goto(origin+"/support-uat/"))?.status()).toBe(200);
+      await page.getByRole("button",{name:"Get help",exact:true}).click();
+      const [socket]=await Promise.all([admitted(),page.getByRole("button",{name:"Support chat",exact:true}).click()]);
+      await page.getByText("No messages yet.",{exact:true}).waitFor();
+      const {intent}=await service.context(actor,"contact");
+      const send=(body:string)=>service.sendChat(actor,intent,{body,key:randomUUID()});
+      const hint=socket.waitForEvent("framereceived",frame=>String(frame.payload)==='42["change"]');
+      await send("Requester text during the live session");
+      await hint;
+      await page.getByText("Requester text during the live session",{exact:true}).waitFor();
+
+      const closed=socket.waitForEvent("close");
+      available=false;
+      gateway.disconnectTransports();
+      await closed;
+      await send("Requester text committed during the outage");
+      const resumed=admitted();
+      available=true;
+      await resumed;
+      await page.getByText("Requester text committed during the outage",{exact:true}).waitFor();
+      expect(await page.getByText("Requester text committed during the outage",{exact:true}).count()).toBe(1);
+      expect(outbound).toBe(0);
+    } finally {
+      await browser?.close();
+      gateway?.close();
+      await requester.close();
       await intake.close();
     }
   },90_000);
