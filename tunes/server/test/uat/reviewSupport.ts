@@ -11,6 +11,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const {primary,guest,reader,other,requesterPreview,otherPreview} = scenario;
 
   const link = (name:string) => page.getByRole("link",{name,exact:true});
+  const shortcuts=page.getByRole("navigation",{name:"Details shortcuts"});
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   const text = (body:string) => page.getByText(body,{exact:true});
   const title = (name:string) => page.getByRole("heading",{name,exact:true,level:1});
@@ -79,7 +80,8 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const requesterBeforeNote=await requesterPreview();
   const previousViewport=page.viewportSize();
   await page.setViewportSize({width:390,height:844});
-  await button("Details").click();
+  await shortcuts.waitFor();
+  await shortcuts.getByRole("button",{name:"Ticket actions"}).click();
   const composer=page.getByRole("group",{name:"Ticket composer",exact:true});
   const noteMode=composer.getByRole("button",{name:"Private note",exact:true});
   await noteMode.click();
@@ -90,7 +92,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await update(primary.id,"Save note","in_review");
   await disclosure("Private ticket notes").click();
   await page.locator('[aria-label="Private ticket notes"]').getByText(note,{exact:true}).waitFor();
-  await button("Hide details").click();
+  await button("Collapse details").click();
   expect(await requesterPreview()).toEqual(requesterBeforeNote);
   const preview=page.getByRole("region",{name:"Requester conversation",exact:true});
   expect(await preview.getByText(note,{exact:true}).count()).toBe(0);
@@ -206,8 +208,9 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(page.url()).toBe(conversationUrl);
   const actions=page.getByRole("region",{name:"Actions for this ticket"});
   await expect.poll(()=>actions.evaluate(element=>document.activeElement===element)).toBe(true);
+  expect(await shortcuts.isVisible()).toBe(false);
   await button("Reply on this ticket").click();
-  await button("Hide details").click();
+  await button("Collapse details").click();
   const targetedReply = "We are checking the duplicate listing.";
   await chat.getByRole("textbox",{name:"Message to requester",exact:true}).fill(targetedReply);
   await chat.getByRole("button",{name:"Preview reply",exact:true}).click();
@@ -247,7 +250,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await preview.getByText("Chat closed",{exact:true}).waitFor();
   const otherTab=await scenario.catchUp();
   expect(otherTab).toMatchObject({snapshot:true,state:"closed"});
-  await button("Details").click();
+  await shortcuts.getByRole("button",{name:"Ticket actions"}).click();
   await disclosure("Private conversation note").click();
   const addNote=page.locator('[aria-label="Add conversation note"]');
   await addNote.getByRole("button",{name:"Add conversation note",exact:true}).click();
@@ -256,7 +259,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await addNote.getByRole("button",{name:"Save private note",exact:true}).click();
   await disclosure("Conversation notes").click();
   await page.locator('[aria-label="Other private notes"]').getByText(privateChatNote,{exact:true}).waitFor();
-  await button("Hide details").click();
+  await button("Collapse details").click();
   expect(await preview.getByText(privateChatNote,{exact:true}).count()).toBe(0);
   expect(await scenario.requesterChat()).toMatchObject({state:"closed",messages:[{body:corrected}]});
   expect(await scenario.catchUp(otherTab.cursor)).toMatchObject({cursor:otherTab.cursor,snapshot:false,messages:[]});
@@ -313,9 +316,21 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(await tray.getByRole("link").count()).toBe(3);
   await tray.getByRole("link",{name:new RegExp(primary.subject)}).waitFor();
   await tray.getByRole("link",{name:new RegExp(secondary.subject)}).waitFor();
-  const shortcuts=page.getByRole("navigation",{name:"Details shortcuts"});
-  await shortcuts.getByRole("button",{name:"Collapse details"}).click();
+  expect(await shortcuts.isVisible()).toBe(false);
+  expect(await button("Details").count()).toBe(0);
+  expect(await button("Collapse details").count()).toBe(1);
+  expect(await page.locator(".s-inbox-workspace").evaluate(workspace=>{
+    const [conversation,sidebar]=Array.from(workspace.children);
+    return parseFloat(getComputedStyle(conversation).borderRadius)>0
+      && parseFloat(getComputedStyle(sidebar).borderRadius)>0
+      && conversation.getBoundingClientRect().right<sidebar.getBoundingClientRect().left;
+  })).toBe(true);
+  await button("Collapse details").click();
+  await expect.poll(()=>shortcuts.getByRole("button",{name:"Tickets",exact:true})
+    .evaluate(element=>document.activeElement===element)).toBe(true);
   expect(await actions.isVisible()).toBe(false);
+  expect(await button("Collapse details").isVisible()).toBe(false);
+  expect(await button("Hide details").count()).toBe(0);
   await shortcuts.getByRole("button",{name:"Ticket actions"}).click();
   await title(newSubject).waitFor();
   await expect.poll(()=>actions.evaluate(element=>document.activeElement===element)).toBe(true);

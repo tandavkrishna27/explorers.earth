@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { History, List, LockKeyhole, MessageSquare, NotebookPen, PanelRightClose, SlidersHorizontal, UserRound } from 'lucide-react';
+import { History, List, LockKeyhole, MessageSquare, NotebookPen, SlidersHorizontal, UserRound } from 'lucide-react';
 import type { FounderThread, QueueStatus, TicketChange } from '../../../../tunes/shared/admin/inbox';
 import { Coverage, Facts, Modal, Notice, Pages, Refresh, Select, Waiting } from '../Common';
 import { AdminError, adminFetch } from '../api';
@@ -11,6 +11,7 @@ import { PreviewContents } from "./ConversationPreview";
 import { threadPath, useQueue } from "./queue";
 import { Pending } from "../metrics/parts";
 import { AccountSupportNotes, CreateSupportTicket } from "./InboxOperations";
+import { DetailsSidebar, useDetailsSidebar } from "./DetailsSidebar";
 
 type Change = Omit<TicketChange,'version'|'key'>;
 type Operation = Change['operation'];
@@ -298,7 +299,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
   const [saved,confirm] = useState(false);
   const [details,setDetails] = useState<HTMLDivElement|null>(null);
   const [ticketList,setTicketList] = useState<HTMLDivElement|null>(null);
-  const [expanded,setExpanded] = useState(()=>!window.matchMedia?.('(max-width: 850px)')?.matches);
+  const [expanded,setExpanded] = useDetailsSidebar();
   const [chatReady,setChatReady] = useState(false);
   const [replyTo,setReplyTo] = useState<string>();
   const {session} = useAdmin();
@@ -307,7 +308,6 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
   const ticket = selected===id?root:root?.userId&&other.data?.userId===root.userId?other.data:undefined;
   const actionsRef = useRef<HTMLDivElement>(null);
   const detailsScrollRef = useRef<HTMLDivElement>(null);
-  const toggleRef = useRef<HTMLButtonElement>(null);
   const focusSelection = useRef(false);
   const location = useLocation();
   const retryAnchor=anchor.retry;
@@ -334,13 +334,6 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
     if (detailsScrollRef.current) detailsScrollRef.current.scrollTop=0;
     actionsRef.current?.focus({preventScroll:true});
   },[ticket,expanded]);
-  useEffect(()=>{
-    const query=window.matchMedia?.('(max-width: 850px)');
-    if (!query) return;
-    const sync=()=>setExpanded(!query.matches);
-    query.addEventListener('change',sync);
-    return ()=>query.removeEventListener('change',sync);
-  },[]);
   function selectTicket(ticketId:string) {
     confirm(false);
     select(ticketId);
@@ -351,10 +344,6 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
       if (detailsScrollRef.current) detailsScrollRef.current.scrollTop=0;
       actionsRef.current?.focus({preventScroll:true});
     }
-  }
-  function closeDetails() {
-    setExpanded(false);
-    toggleRef.current?.focus({preventScroll:true});
   }
   function refresh(updated=false) {
     confirm(updated);
@@ -388,27 +377,17 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
       <div className="row">
         {saved&&<span role="status">Ticket updated.</span>}
         <Refresh retry={()=>void refresh()} at={ticket?.updatedAt}/>
-        {root&&<button ref={toggleRef} className="s-inbox-details-toggle" type="button" aria-expanded={expanded}
-          aria-controls="support-details" onClick={()=>expanded?closeDetails():setExpanded(true)}>
-          {expanded?'Hide details':'Details'}
-        </button>}
       </div>
     </div>
-    {!root?<Waiting resource={anchor}/>:<div className="s-inbox-workspace s-inbox-with-rail" data-expanded={expanded}>
+    {!root?<Waiting resource={anchor}/>:<div className="s-inbox-workspace" data-expanded={expanded}>
       <div className="s-inbox-conversation">
         {unified?<PreviewContents id={id} selectedId={selected} status={status} ticketList={ticketList} details={details}
           onSelect={selectTicket} onChatReady={setChatReady} replyTo={replyTo} setReplyTo={setReplyTo} fallback={<TicketConversation ticket={root} embedded/>}/>:
           <div className="s-chat-scroll" data-chat-scroll tabIndex={0}><TicketConversation ticket={root}/></div>}
       </div>
-      <aside id="support-details" aria-label="Conversation details" className="s-inbox-details" hidden={!expanded}
-        onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented)closeDetails();}}>
-        <header id="support-tickets" tabIndex={-1} className="s-details-header stack tight">
-          <div className="between"><h2>Tickets</h2>
-            {unified&&<CreateSupportTicket anchor={id} onCreated={selectTicket}/>}
-            <button type="button" className="s-details-close" onClick={closeDetails}>Close details</button>
-          </div>
-          <div ref={setTicketList}/>
-        </header>
+      <DetailsSidebar expanded={expanded} onCollapse={()=>setExpanded(false)} onOpen={openDetail} shortcuts={shortcuts}
+        title="Tickets" headingId="support-tickets" headerAction={unified&&<CreateSupportTicket anchor={id} onCreated={selectTicket}/>}
+        headerContent={<div ref={setTicketList}/> }>
         <div ref={detailsScrollRef} className="s-details-scroll stack tight">
           {!ticket?other.data?<Notice title="Open this ticket separately">
             <Link to={threadPath(selected,status)}>Open ticket</Link>
@@ -436,14 +415,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
           <div ref={setDetails}/>
           {root.userId&&<TicketHistory userId={root.userId} id={selected} status={status} onSelect={selectTicket}/>}
         </div>
-      </aside>
-      <nav className="s-details-rail" aria-label="Details shortcuts">
-        {expanded&&<button type="button" title="Collapse details" aria-label="Collapse details" onClick={closeDetails}>
-          <PanelRightClose size={18} aria-hidden/>
-        </button>}
-        {shortcuts.map(({name,id,Icon})=><button key={id} type="button" title={name} aria-label={name}
-          aria-controls={id} onClick={()=>openDetail(id)}><Icon size={18} aria-hidden/></button>)}
-      </nav>
+      </DetailsSidebar>
     </div>}
   </div>;
 }

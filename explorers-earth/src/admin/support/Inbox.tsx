@@ -1,6 +1,6 @@
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Mail, MessageSquare } from 'lucide-react';
+import { Mail, MessageSquare, NotebookPen } from 'lucide-react';
 import type { QueueQuery, QueueStatus, Summary } from '../../../../tunes/shared/admin/inbox';
 import { Coverage, Notice, Pages, Refresh, ResultLink, Waiting } from '../Common';
 import { label, usePages, useRead, utc } from '../ui';
@@ -14,6 +14,7 @@ import type { ChatMessage, ChatState, FounderChat, FounderChatList } from '../..
 import { FounderChatControls, FounderChatMessage } from './FounderChatControls';
 import { Thread } from './Thread';
 import { AccountSupportNotes } from './InboxOperations';
+import { DetailsSidebar, useDetailsSidebar } from './DetailsSidebar';
 import './support.css';
 
 const tabs = {
@@ -109,30 +110,11 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
   const chat=result.data;
   const [details,setDetails]=useState<HTMLDivElement|null>(null);
   const [headerActions,setHeaderActions]=useState<HTMLDivElement|null>(null);
-  const [expanded,setExpanded]=useState(()=>!window.matchMedia?.('(max-width: 850px)')?.matches);
-  const toggle=useRef<HTMLButtonElement>(null);
-  useEffect(()=>{
-    const query=window.matchMedia?.('(max-width: 850px)');
-    if (!query) return;
-    const sync=()=>setExpanded(!query.matches);
-    query.addEventListener('change',sync);
-    return ()=>query.removeEventListener('change',sync);
-  },[]);
-  function closeDetails() {
-    setExpanded(false);
-    toggle.current?.focus({preventScroll:true});
-  }
+  const [expanded,setExpanded]=useDetailsSidebar();
   const back='/inbox?chats='+state;
   if(chat?.anchor)return <Thread key={chat.anchor} id={chat.anchor} status="all" back={back}/>;
   return <section className="s-inbox s-inbox-desk">
-    <div className="between s-desk-toolbar"><Link to={back}>Back to chats</Link>
-      <div className="row">
-        {chat&&<button ref={toggle} className="s-inbox-details-toggle" type="button" aria-expanded={expanded}
-          aria-controls="support-details" onClick={()=>expanded?closeDetails():setExpanded(true)}>
-          {expanded?'Hide details':'Details'}
-        </button>}
-      </div>
-    </div>
+    <div className="between s-desk-toolbar"><Link to={back}>Back to chats</Link></div>
     {!chat?<Waiting resource={result}/>:<div className="s-inbox-workspace" data-expanded={expanded}>
       <section className="s-conversation-preview" aria-label="Requester conversation">
         <header className="between s-chat-header"><h1>Support chat</h1>
@@ -148,11 +130,9 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
         <FounderChatControls path={path} chat={chat} clearTarget={()=>undefined}
           edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry} privateNoteTarget={details} headerActions={headerActions}/>
       </section>
-      <aside id="support-details" aria-label="Conversation details" className="s-inbox-details" hidden={!expanded}
-        onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented)closeDetails();}}>
-        <header className="between s-details-header"><h2>Details</h2>
-          <button type="button" className="s-details-close" onClick={closeDetails}>Close details</button>
-        </header>
+      <DetailsSidebar expanded={expanded} onCollapse={()=>setExpanded(false)}
+        onOpen={id=>{setExpanded(true);requestAnimationFrame(()=>document.getElementById(id)?.focus({preventScroll:true}));}}
+        shortcuts={[{name:'Private notes',id:'support-chat-notes',Icon:NotebookPen}]} title="Private notes" headingId="support-chat-notes">
         <div className="s-details-scroll stack tight">
           <div ref={setDetails}/>
           {chat.messages.some(message=>message.kind==='note')&&<details className="panel stack tight" aria-label="Other private notes">
@@ -160,7 +140,7 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
             {chat.messages.filter(message=>message.kind==='note').map(note=><FounderChatMessage key={note.id} message={note}/>)}
           </details>}
         </div>
-      </aside>
+      </DetailsSidebar>
     </div>}
   </section>;
 }
