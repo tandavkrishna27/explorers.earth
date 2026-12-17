@@ -19,7 +19,7 @@ const decisionNames = new Map([
   ['change_handle', 'Change username'], ['change_type', 'Change account type'],
   ['verify', 'Verify account'], ['revoke_verification', 'Revoke verification'],
   ['content_edit', 'Edit content'], ['content_archive', 'Archive content'], ['content_undo', 'Undo content change'],
-  ['content_create', 'Create private draft'], ['content_unpublish', 'Unpublish content'], ['content_publish', 'Publish content'],
+  ['content_create', 'Create private draft'], ['content_populate', 'Add draft content'], ['content_unpublish', 'Unpublish content'], ['content_publish', 'Publish content'],
 ]);
 
 const tabs = { all: 'All events', actions: 'Decisions', pending: 'Pending results', access: 'Access history', support: 'Support' };
@@ -36,7 +36,7 @@ function AuditLinks({ event }: { event: AuditRow }) {
   const recommendationAction = event.target === 'recommendation' &&
     ['content_edit','content_undo'].includes(event.action ?? '');
   const contentAction = session.capabilities.includes('contentUndo') &&
-    ['content_create','content_edit','content_archive','content_undo','content_unpublish','content_publish'].includes(event.action ?? '') &&
+    ['content_create','content_populate','content_edit','content_archive','content_undo','content_unpublish','content_publish'].includes(event.action ?? '') &&
     (recommendationAction || ['list','guide'].includes(event.target ?? '')) && uuid().safeParse(event.id).success;
   const located = useRead<{ accountId: string; id: string; type: 'list' | 'guide' | 'recommendation' }>(
     contentAction && requested ? '/content/history/locate' : null,

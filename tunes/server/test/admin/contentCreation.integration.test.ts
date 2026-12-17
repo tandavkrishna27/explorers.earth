@@ -1,5 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { PublicContentService } from "../../application/publicContent";
+import { publicDestination } from "../../admin/records/inputs";
+import { SharePageService } from "../../routes/explorersSharePageRoutes";
+import { PostgresPublicProfileGateway } from "../../publicProfile/postgresPublicProfileGateway";
+import { holdFixtures } from "./holdFixtures";
 import { createContentActions } from "../../admin/contentActions";
 import { ExplorersRecommendationRepository } from "../../repositories/explorersRecommendationRepository";
 import { workspaceDatabase } from "./workspaceDatabase";
@@ -18,7 +23,7 @@ function endpoint(name:string,input:unknown) {
   return route.handler(instance.ctx(),input,{});
 }
 
-async function proposal(category:"books" | "guides" | "places"="books",slug="founder-private-draft") {
+async function proposal(category:"books" | "guides" | "places" | "games"="books",slug="founder-private-draft") {
   const {db,fixture:{linked}}=env();
   const {rows:[owner]}=await db.query<{version:string;handle:string}>(
     "SELECT revision::text AS version,handle FROM creator_accounts WHERE id=$1",[linked]);
@@ -146,5 +151,134 @@ describe("Private drafts through the restricted founder command login",()=>{
     const secondUndo=await confirm(undo(second,secondApplied));
     await db.query("UPDATE creator_accounts SET revision=revision+1 WHERE id=$1",[second.accountId]);
     await expect(endpoint("commit",secondUndo)).rejects.toMatchObject({status:409});
+  });
+});
+
+describe("Populated test-founder drafts",()=>{
+  it.each(["games","guides"] as const)("publishes, withdraws and restores a %s draft on the same guest URL",async category=>{
+    const {db,guest,fixture:{linked:accountId,unclaimed}}=env();
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[accountId]);
+    await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,$2,true,0)",[accountId,category]);
+    const input=await proposal(category,"founder-populated-draft");
+    const {id,type}=input;
+    const target={id,accountId,type};
+    const created=await create(input);
+    let entry:object={type:"populate",entry:"section",title:"Opening itinerary",description:"Begin at the station."};
+    let gameId:string|undefined;
+    if(category==="games") {
+      const entityId=randomUUID(),sourceId=randomUUID(),foreignId=randomUUID();
+      gameId=randomUUID();
+      await db.query("INSERT INTO public.entities(id,kind,title,origin) VALUES($1,'game','Already published game','manual')",[entityId]);
+      await db.query("INSERT INTO public.collections(id,account_id,category,title,slug,visibility,publication_state) VALUES($1,$2,'games','Original list','source-games','public','published')",
+        [sourceId,accountId]);
+      await db.query("INSERT INTO public.recommendations(id,account_id,entity_id,category,publication_state) VALUES($1,$2,$3,'games','published'),($4,$5,$3,'games','published')",
+        [gameId,accountId,entityId,foreignId,unclaimed]);
+      await db.query("INSERT INTO public.collection_items(collection_id,recommendation_id,account_id,category,display_order) VALUES($1,$2,$3,'games',0)",
+        [sourceId,gameId,accountId]);
+      entry={type:"populate",entry:"game",recommendationId:gameId,recommendationVersion:"1"};
+      await expect(endpoint("preview",{...target,version:created.version,requestKey:randomUUID(),reason:"support",
+        change:{...entry,recommendationId:foreignId}})).rejects.toMatchObject({status:409});
+      expect(await endpoint("status",target)).toMatchObject({draftEntry:"game",availableGames:[{id:gameId,version:"1",title:"Already published game"}]});
+    }
+    const action=(version:string,change:object)=>({...target,version,requestKey:randomUUID(),reason:"support",change});
+    async function verifyGuest(visible:boolean) {
+      const username="river-club";
+      const path="/"+username+"/"+category+"/"+input.change.slug;
+      const origin="https://guest.example";
+      const share=new SharePageService(guest,origin);
+      const publicContent=new PublicContentService(guest,"guest-read-secret");
+      const projection=new PostgresPublicProfileGateway(guest,"guest-read-secret");
+      expect((await share.page(path)).status).toBe(visible ? 200 : 404);
+      expect(!!await publicContent.getCollectionById(id)).toBe(visible);
+      const directory=category==="guides" ? await projection.resolveCategory(username,category,10)
+        : await publicContent.page({username,category,limit:10});
+      expect(JSON.stringify(directory).includes(input.change.slug)).toBe(visible);
+      if(visible) {
+        const urls=publicDestination(origin,path);
+        expect(urls.url).toBe(origin+path);
+        expect(new URL(urls.qrUrl!).searchParams.get("utm_source")).toBe("qr_code_scan");
+        expect((await share.page(new URL(urls.qrUrl!).pathname+new URL(urls.qrUrl!).search)).status).toBe(200);
+        const detail=category==="guides" ? await projection.resolveDetail(username,category,input.change.slug,10)
+          : await publicContent.page({username,category,slug:input.change.slug,limit:10});
+        expect(JSON.stringify(detail)).toContain(category==="games" ? "Already published game" : "Opening itinerary");
+      }
+      if(category==="games") {
+        const results=publicContent.searchRecommendations({scope:"public",category,collectionId:id,creatorHandle:username});
+        if(visible) expect((await results).items.map(result=>result.id)).toEqual([gameId]);
+        else await expect(results).rejects.toMatchObject({status:404});
+      }
+    }
+    await verifyGuest(false);
+    await expect(endpoint("preview",action(created.version,{type:"publish"}))).rejects.toMatchObject({status:409});
+    const proposal=action(created.version,entry);
+    const populatedInput=await confirm(proposal);
+    const populated=await endpoint("commit",populatedInput) as Receipt;
+    expect(populated).toMatchObject({publication:"draft",version:"2"});
+    expect(await endpoint("commit",populatedInput)).toEqual(populated);
+    await verifyGuest(false);
+    expect((await db.query("SELECT visibility FROM public.collections WHERE id=$1",[id])).rows).toEqual([{visibility:"private"}]);
+    expect(await endpoint("status",target)).toMatchObject({canPublish:true,version:populated.version});
+    for(const receipt of [created,populated]) {
+      const {rows:[event]}=await db.query<{id:string}>("SELECT id FROM ops.audit_events WHERE action_id=$1",[receipt.actionId]);
+      expect(await endpoint("locate",{eventId:event.id})).toEqual(target);
+    }
+    const publish=await confirm(action(populated.version,{type:"publish"}));
+    const release=await holdFixtures(env).hide(type as "list"|"guide",id);
+    await expect(endpoint("commit",publish)).rejects.toMatchObject({status:409});
+    await verifyGuest(false);
+    await release();
+    const published=await endpoint("commit",publish) as Receipt;
+    await verifyGuest(true);
+
+    const undoPublish=await confirm(action(published.version,{type:"undo",revisionId:published.revisionId}));
+    const withdrawn=await endpoint("commit",await confirm(action(published.version,{type:"unpublish"}))) as Receipt;
+    await expect(endpoint("commit",undoPublish)).rejects.toMatchObject({status:409});
+    await verifyGuest(false);
+    const undo=await confirm(action(withdrawn.version,{type:"undo",revisionId:withdrawn.revisionId}));
+    const restored=await endpoint("commit",undo) as Receipt;
+    expect(await endpoint("commit",undo)).toEqual(restored);
+    await verifyGuest(true);
+    const {rows:[event]}=await db.query<{id:string}>("SELECT id FROM ops.audit_events WHERE action_id=$1",[restored.actionId]);
+    expect(await endpoint("locate",{eventId:event.id})).toEqual(target);
+    expect((await db.query("SELECT FROM ops.creator_publication_origins WHERE account_id=$1 AND target_id=$2",[accountId,id])).rowCount).toBe(0);
+    expect((await db.query("SELECT milestone FROM ops.creator_milestones WHERE account_id=$1 AND milestone IN ('first_publication','first_original_save')",[accountId])).rows).toEqual([]);
+  });
+
+  it("rejects a publish preview after the creator changes only a guide section",async()=>{
+    const {db,fixture:{linked:accountId}}=env();
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[accountId]);
+    await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,'guides',true,0)",[accountId]);
+    const input=await proposal("guides","founder-guide-change");
+    const created=await create(input);
+    const {id,type}=input;
+    const action=(version:string,change:object)=>({id,type,accountId,version,change,requestKey:randomUUID(),reason:"support"});
+    const populated=await endpoint("commit",await confirm(action(created.version,{
+      type:"populate",entry:"section",title:"Original section",description:null,
+    }))) as Receipt;
+    const publication=await confirm(action(populated.version,{type:"publish"}));
+    await db.query("UPDATE public.guide_sections SET title='Changed by the creator' WHERE collection_id=$1",[id]);
+    await expect(endpoint("commit",publication)).rejects.toMatchObject({status:409});
+    expect(await endpoint("status",{id,type,accountId})).toMatchObject({canPublish:false,version:populated.version});
+    expect((await db.query("SELECT s.title,c.visibility,c.publication_state FROM public.guide_sections s JOIN public.collections c ON c.id=s.collection_id WHERE c.id=$1",[id])).rows)
+      .toEqual([{title:"Changed by the creator",visibility:"private",publication_state:"draft"}]);
+  });
+
+  it("restores private visibility when Undo reverses the first publication",async()=>{
+    const {db}=env();
+    const accountId=env().fixture.linked;
+    await db.query("INSERT INTO public.account_presentation(account_id) VALUES($1)",[accountId]);
+    await db.query("INSERT INTO public.account_category_settings(account_id,category,is_public,display_order) VALUES($1,'guides',true,0)",[accountId]);
+    const created=await create(await proposal("guides","first-publication-undo"));
+    const target={id:created.id,accountId,type:"guide"};
+    const action=async(version:string,change:object)=>await endpoint("commit",await confirm({
+      ...target,version,change,requestKey:randomUUID(),reason:"support",
+    })) as Receipt;
+    const populated=await action(created.version,{type:"populate",entry:"section",title:"Keep this section",description:null});
+    const published=await action(populated.version,{type:"publish"});
+    await action(published.version,{type:"undo",revisionId:published.revisionId});
+    expect((await db.query("SELECT visibility,publication_state FROM public.collections WHERE id=$1",[target.id])).rows)
+      .toEqual([{visibility:"private",publication_state:"draft"}]);
+    expect((await db.query("SELECT title FROM public.guide_sections WHERE collection_id=$1",[target.id])).rows)
+      .toEqual([{title:"Keep this section"}]);
   });
 });

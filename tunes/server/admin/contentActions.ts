@@ -28,12 +28,18 @@ const decisionFields = target.extend({
         createCollectionSchema.safeParse({category,title,slug,description}).success)
       .transform(change => ({...change,title:change.title.trim()})),
     z.strictObject({type:z.literal("undo_create"),revisionId:uuid}),
+    z.discriminatedUnion("entry",[
+      z.strictObject({type:z.literal("populate"),entry:z.literal("game"),recommendationId:uuid,recommendationVersion:version}),
+      z.strictObject({type:z.literal("populate"),entry:z.literal("section"),title:text.trim().min(1).max(200),
+        description:text.trim().max(2000).nullable()}),
+    ]),
     z.strictObject({type:z.literal("unpublish")}),
     z.strictObject({type:z.literal("publish")}),
     z.strictObject({type:z.literal("undo"),revisionId:uuid}),
   ]),
 });
 function validChange(input:z.infer<typeof decisionFields>) {
+  if (input.change.type==="populate") return input.type===(input.change.entry==="section" ? "guide" : "list");
   if (input.change.type==="create") return input.type===(input.change.category==="guides" ? "guide" : "list");
   return input.type === "recommendation"
     ? input.change.type === "edit_rating" || input.change.type === "undo"
@@ -44,17 +50,19 @@ const confirmation = decisionFields.extend({previewId:uuid,confirmation:text.min
 const statusResult = z.object({
   id:uuid, version, archived:z.boolean(), publication:publication.optional(),
   rating:rating.optional(), canPublish:z.boolean().optional(), canUnpublish:z.boolean().optional(),
+  draftEntry:z.enum(["game","section"]).nullable().optional(),
+  availableGames:z.array(z.object({id:uuid,version,title:text})).max(25).optional(),
   undo:z.object({revisionId:uuid,expiresAt:stamp,creation:z.literal(true).optional()}).nullable(),
 });
 const previewResult = z.object({requestKey:uuid,previewId:uuid,expiresAt:stamp,confirmation:text,summary:text,
-  targetTitle:text.optional(),targetSlug:text.optional(),targetCategory:contentCategorySchema.optional(),rating:rating.optional()});
+  entryTitle:text.optional(),targetTitle:text.optional(),targetSlug:text.optional(),targetCategory:contentCategorySchema.optional(),rating:rating.optional()});
 const receiptResult = z.object({requestKey:uuid,actionId:uuid,state:z.literal("applied"),id:uuid.optional(),version,archived:z.boolean(),publication:publication.optional(),revisionId:uuid.nullable().optional(),rating:rating.optional()});
 const preparedResult = z.union([
   z.object({receipt:receiptResult}),
   z.object({actionId:uuid,capturedAt:stamp,snapshot:z.unknown().optional(),undoCiphertext:z.string().regex(/^(?:[a-f0-9]{2})+$/).nullable().optional()}),
 ]);
 const snapshotHeader = z.object({target,revision:version,record:z.record(z.string(),z.unknown())});
-const restoreFields = z.object({title:text,description:text.nullable(),archived_at:stamp.nullable(),publication_state:publication.optional()});
+const restoreFields = z.object({title:text,description:text.nullable(),archived_at:stamp.nullable(),publication_state:publication.optional(),visibility:z.enum(["private","public"]).optional()});
 const restoreRating = z.object({user_rating:rating});
 const failureCodes: Readonly<Record<string,number>> = {
   not_found:404, stale_record:409, conflict:409, expired:409, invalid_input:422, verification_required:403,
@@ -130,8 +138,8 @@ export function createContentActions(pool:Pool,keys:AuthKeys): AdminEndpoint[] {
           absent:true,target:{accountId:input.accountId,id:input.id,type:input.type},
         }));
         receipt=await query(client,ctx,"apply",{...request,revisionId,beforeCiphertext:encrypted.toString("hex")},receiptResult,true);
-      } else if (input.change.type==="undo_create") {
-        receipt=await query(client,ctx,"apply",request,receiptResult,true);
+      } else if (input.change.type==="undo_create" || input.change.type==="populate") {
+        receipt=await query(client,ctx,"apply",request,receiptResult,isCreation);
       } else {
         const at=new Date(prepared.capturedAt);
         const selected={accountId:input.accountId,id:input.id,type:input.type};

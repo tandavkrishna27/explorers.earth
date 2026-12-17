@@ -7,22 +7,27 @@ import { useRead, utc } from './ui';
 type Target = { accountId: string; id: string; type: 'list' | 'guide' | 'recommendation' };
 type HistoryStatus = {
   id: string; version: string; archived: boolean; canPublish?: boolean; canUnpublish?: boolean; rating?: number | null;
+  draftEntry?: 'game' | 'section' | null;
+  availableGames?: { id: string; title: string; version: string }[];
   undo: null | { revisionId: string; expiresAt: string; creation?: true };
 };
 type Change = { type: 'edit'; title: string; description: string | null } | { type: 'archive' } |
   { type: 'publish' } | { type: 'unpublish' } | { type: 'undo'; revisionId: string } |
+  { type: 'populate'; entry: 'section'; title: string; description: string | null } |
+  { type: 'populate'; entry: 'game'; recommendationId: string; recommendationVersion: string } |
   { type: 'edit_rating'; rating: number | null } | { type: 'undo_create'; revisionId: string };
 type PreviewInput = Target & { requestKey: string; version: string; change: Change; reason: string };
 type Preview = {
   requestKey: string; previewId: string; expiresAt: string; confirmation: string; summary: string;
-  targetTitle?: string; targetSlug?: string; rating?: number | null;
+  entryTitle?: string; targetTitle?: string; targetSlug?: string; rating?: number | null;
 };
 type CommitInput = PreviewInput & { previewId: string; confirmation: string };
 type Receipt = { requestKey: string; actionId: string; state: 'applied'; version: string; archived: boolean };
 type Props = Target & { version?: string; record?: ContentDetail; showVersion: (version: string) => void };
 
-const verbs = { edit: 'Edit', archive: 'Archive', publish: 'Publish', unpublish: 'Unpublish', undo: 'Undo', undo_create: 'Undo', edit_rating: 'Edit rating' };
+const verbs = { populate: 'Add draft content', edit: 'Edit', archive: 'Archive', publish: 'Publish', unpublish: 'Unpublish', undo: 'Undo', undo_create: 'Undo', edit_rating: 'Edit rating' };
 const feedbackByChange: Partial<Record<Change['type'], string>> = {
+  populate: 'Content added to the private draft.',
   edit_rating: 'Rating updated.',
   publish: 'Content published.',
   unpublish: 'Content unpublished.',
@@ -69,7 +74,8 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
     ? receivedRating : undefined;
   const undo = current?.undo?.revisionId && undoEnds > now && (type !== 'recommendation' || gameRating !== undefined)
     ? current.undo : undefined;
-  const canEdit = type !== 'recommendation' && matchesRevision;
+  const canEdit = type !== 'recommendation' && matchesRevision && current?.draftEntry == null && record.guestVisible;
+  const availableGames = current?.availableGames ?? [];
 
   const canPublish = type !== 'recommendation' && !current?.archived && current?.canPublish === true;
   const canUnpublish = canEdit && record.guestVisible && record.publication === 'published' && current.canUnpublish === true;
@@ -85,6 +91,10 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
 
   function canChange(change: Change) {
     switch (change.type) {
+      case 'populate':
+        if (current?.draftEntry !== change.entry) return false;
+        return change.entry === 'section' ? !!change.title.trim() :
+          availableGames.some(game => game.id === change.recommendationId && game.version === change.recommendationVersion);
       case 'edit_rating': return gameRating !== undefined && isRating(change.rating) && change.rating !== gameRating;
       case 'publish': return canPublish;
       case 'unpublish': return canUnpublish;
@@ -155,6 +165,7 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
       } else if (failure instanceof AdminError && failure.status === 422) {
         if (commit) recheck('The change was rejected. Review the current content before trying again.');
         else setError(input.change.type === 'edit_rating' ? 'Choose a rating from 1 to 10 or No rating.'
+          : input.change.type === 'populate' ? 'Check the draft content before previewing the change again.'
           : 'Check the title and description before previewing the change again.');
       } else {
         setError(commit ? 'The outcome is unconfirmed. Retry the same change to check the result.'
@@ -172,7 +183,9 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
     if (!choice || !current || pending || !canChange(choice)) return;
     const change = choice.type === 'edit'
       ? { ...choice, title: choice.title.trim(), description: choice.description?.trim() || null }
-      : choice;
+      : choice.type === 'populate' && choice.entry === 'section'
+        ? { ...choice, title: choice.title.trim(), description: choice.description?.trim() || null }
+        : choice;
     if (change.type === 'edit' && (!change.title || (change.description?.length ?? 0) > descriptionLimit)) return;
     const input: PreviewInput = { accountId, id, type, version: current.version, requestKey: crypto.randomUUID(), change, reason };
     if (new TextEncoder().encode(JSON.stringify(input)).length > 32_000) {
@@ -216,15 +229,22 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
           <button onClick={() => select({ type: 'edit', title: record.title, description: record.description })}>Edit {type}</button>
           <button onClick={() => select({ type: 'archive' })}>Archive {type}</button>
         </>}
+        {current.draftEntry === 'game' && (availableGames.length ?
+          <button onClick={() => select({ type: 'populate', entry: 'game', recommendationId: '', recommendationVersion: '' })}>Add recommendation</button>
+          : <small>No published Games recommendations are available for this account.</small>)}
+        {current.draftEntry === 'section' && <button onClick={() => select({ type: 'populate', entry: 'section', title: '', description: null })}>Add guide section</button>}
         {gameRating !== undefined && <button onClick={() => select({ type: 'edit_rating', rating: gameRating })}>Edit rating</button>}
         {canUnpublish && <button onClick={() => select({ type: 'unpublish' })}>Unpublish {type}</button>}
         {canPublish && <button onClick={() => select({ type: 'publish' })}>Publish {type}</button>}
         {undo && <button onClick={() => select({ type: undo.creation ? 'undo_create' : 'undo', revisionId: undo.revisionId })}>
           {undo.creation ? 'Undo draft creation' : 'Undo last change'}</button>}
       </div> : <div className="stack rule">
-        <h3>{choice.type === 'edit_rating' ? verbs.edit_rating : verbs[choice.type] + ' ' + (choice.type === 'undo_create' ? 'draft creation' : choice.type === 'undo' ? 'last change' : type)}</h3>
+        <h3>{choice.type === 'populate' || choice.type === 'edit_rating' ? verbs[choice.type] : verbs[choice.type] + ' ' + (choice.type === 'undo_create' ? 'draft creation' : choice.type === 'undo' ? 'last change' : type)}</h3>
         {preview ? <>
           <p>{preview.result.summary}</p>
+          {preview.result.entryTitle && <strong>{preview.result.entryTitle}</strong>}
+          {preview.input.change.type === 'populate' && preview.input.change.entry === 'section' && preview.input.change.description &&
+            <p className="prose">{preview.input.change.description}</p>}
           {preview.input.change.type === 'edit' && <div className="stack tight">
             <strong>{preview.input.change.title}</strong>
             {preview.input.change.description && <p className="prose">{preview.input.change.description}</p>}
@@ -256,6 +276,20 @@ export function ContentActions({ accountId, id, type, version, record, showVersi
               <label>Description<textarea aria-label="Description" rows={4} maxLength={descriptionLimit} value={choice.description ?? ''}
                 onChange={event => choose({ ...choice, description: event.target.value })} /></label>
               <small>Up to {descriptionLimit.toLocaleString()} characters.</small>
+            </>}
+            {choice.type === 'populate' && choice.entry === 'game' && <label>Recommendation<select
+              value={choice.recommendationId} onChange={event => {
+                const game = availableGames.find(entry => entry.id === event.target.value);
+                choose({ ...choice, recommendationId: game?.id ?? '', recommendationVersion: game?.version ?? '' });
+              }}>
+              <option value="">Select a published recommendation</option>
+              {availableGames.map(game => <option key={game.id} value={game.id}>{game.title}</option>)}
+            </select></label>}
+            {choice.type === 'populate' && choice.entry === 'section' && <>
+              <label>Section title<input maxLength={200} value={choice.title}
+                onChange={event => choose({ ...choice, title: event.target.value })} /></label>
+              <label>Section description<textarea rows={4} maxLength={2000} value={choice.description ?? ''}
+                onChange={event => choose({ ...choice, description: event.target.value })} /></label>
             </>}
             {choice.type === 'edit_rating' && <label>Rating<select value={choice.rating ?? 'none'} onChange={event => {
               const value = event.target.value === 'none' ? null : Number(event.target.value);
