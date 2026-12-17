@@ -210,8 +210,7 @@ describe("Populated test-founder drafts",()=>{
     }
     await verifyGuest(false);
     await expect(endpoint("preview",action(created.version,{type:"publish"}))).rejects.toMatchObject({status:409});
-    const proposal=action(created.version,entry);
-    const populatedInput=await confirm(proposal);
+    const populatedInput=await confirm(action(created.version,entry));
     const populated=await endpoint("commit",populatedInput) as Receipt;
     expect(populated).toMatchObject({publication:"draft",version:"2"});
     expect(await endpoint("commit",populatedInput)).toEqual(populated);
