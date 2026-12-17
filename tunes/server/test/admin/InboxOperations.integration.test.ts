@@ -67,6 +67,9 @@ describe("Founder Inbox operations",()=>{
       const {rows}=await env.db.query("SELECT actor,event_type FROM ops.ticket_events WHERE ticket_id=$1",
         [(first as {id:string}).id]);
       expect(rows).toEqual([{actor:"founder",event_type:"founder_ticket_created"}]);
+      for(let index=0;index<18;index++) await open(scenario.primary.id,{...command,key:randomUUID()});
+      await expect(open(scenario.primary.id,{...command,key:randomUUID()})).rejects.toMatchObject({status:409});
+      expect(await open(scenario.primary.id,command)).toEqual(first);
     }finally{await scenario.close();}
   });
 });

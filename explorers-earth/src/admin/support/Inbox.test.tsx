@@ -178,6 +178,23 @@ it('lists past tickets using the exact requester filter in Details', async () =>
   ]);
 });
 
+it('selects a related ticket by subject without typing its ID', async()=>{
+  mountConversationPreview();
+  const actions=within(await screen.findByRole('region',{name:'Actions for this ticket'}));
+  const more=actions.getByText('More actions').closest('details')!;
+  more.open=true;
+  fireEvent(more,new Event('toggle'));
+  fireEvent.click(actions.getByRole('button',{name:'Link related ticket'}));
+  const picker=actions.getByText('Find tickets by subject or reference').closest('details')!;
+  picker.open=true;
+  fireEvent(picker,new Event('toggle'));
+  const search=actions.getByLabelText('Search this page');
+  fireEvent.change(search,{target:{value:'Earlier request'}});
+  fireEvent.click(await actions.findByRole('button',{name:/Earlier request/}));
+  expect(actions.getByLabelText('Primary ticket ID')).toHaveValue(previewTicketId);
+  expect(actions.getByRole('button',{name:'Review link'})).toBeEnabled();
+});
+
 it('cancels pending conversation history when returning to results', async () => {
   let deliver: (value:unknown)=>void = () => undefined;
   const delayed = new Promise(resolve => { deliver = resolve; });

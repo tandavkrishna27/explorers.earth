@@ -26,18 +26,20 @@ The combined walkthrough and both Support browser cases passed on 473f9468. The 
 
 Add a founder reader and write command scoped to the exact account. Store encrypted text with the author grant and time. A ticket reference is optional and accepted only after checking the retained authenticated requester and the account relationship in the same transaction. A retry with the same request key and body returns its receipt. A changed body or relationship triggers a fresh review. Use the same reader from the Inbox and the account record.
 
-- [ ] Specify the founder-only command and reader, stable account binding, optional verified ticket reference, encrypted note body, receipt and retention. An unverified ticket retains its existing ticket-local note.
-- [ ] Render account notes with actor and timestamp in the right panel and account activity. Preserve existing note attribution and location without duplicating or silently backfilling notes.
-- [ ] Exercise duplicate keys, changed account-to-ticket relationship, erasure, recovery and requester exclusion in disposable PostgreSQL before opening the feature.
+- [x] Specify the founder-only command and reader, stable account binding, optional verified ticket reference, encrypted note body, receipt and retention. An unverified ticket retains its existing ticket-local note.
+- [x] Render account notes with actor and timestamp in the right panel and account activity. Preserve existing note attribution and location without duplicating or silently backfilling notes.
+- [x] Exercise duplicate keys, changed account-to-ticket relationship, erasure, recovery and requester exclusion in disposable PostgreSQL before opening the feature.
 
 ## 3. Founder-created tickets
 
 Add a founder command scoped to the conversation. Derive and lock the requester association in the database before creating any ticket. Preview the requester-visible subject and first message. Save private notes through the separate note command. Link the new ticket to the existing conversation and add a card after the server returns its receipt. Verify how an explicit requester-visible message affects a closed chat and keep staff-only actions outside requester delivery.
 
-- [ ] Add a right-panel create flow and a private command against the verified conversation. Use an atomic receipt, ticket, requester association and initial message. Reuse queue state, audit events and requester audience rules.
-- [ ] Use a bounded ticket search for related investigations. Verify guest fallback and duplicate link handling separately.
-- [ ] Run the built founder and requester browser rehearsal for create, note, waiting, resolve, reopen and unrelated requester denial. Record desktop and phone results in the acceptance matrix.
+- [x] Add a right-panel create flow and a private command against the verified conversation. Use an atomic receipt, ticket, requester association and initial message. Reuse queue state, audit events and requester audience rules.
+- [x] Use a bounded ticket search for related investigations. Verify guest fallback and duplicate link handling separately.
+- [x] Run the built founder and requester browser rehearsal for create, note, waiting, resolve, reopen and unrelated requester denial. Record desktop and phone results in the acceptance matrix.
 
 ## Local operations candidate
 
 The operations worktree uses disposable data. Founder ticket creation requires a retained authenticated ticket anchor and runs only in the test environment. It stops at 20 retained tickets while the merged timeline has that limit. Paginated ticket history remains available. Ticket links preserve the existing verified account when the relationship still holds. The account note body is retained for 90 days. An account deletion removes the note through the account relationship. Creating a ticket starts in review and explicitly publishes its first message to the verified requester. An existing closed chat reopens on that requester-visible message. A same-key retry uses the active Support encryption version, so key rotation can require reconciliation before retrying.
+
+The 0110 catalog was measured from the prior PostgreSQL 15 prefix. The upgrade, clean install and stale-reader checks passed. The pinned operations suite, combined founder walkthrough and both Support browser cases passed. The six recovery cases passed, including encrypted account notes in the backup. The focused frontend suite passed 27 tests. Founder acceptance and hosted activation are tracked separately.
