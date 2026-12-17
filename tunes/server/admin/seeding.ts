@@ -70,7 +70,7 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
     const {rows:[result]}=await db.query<SeedPage>(`WITH filtered AS (
       SELECT d.client_id,d.id AS "draftId",d.revision,d.status,d.updated_at AS "updatedAt",
         e.payload->>'name' AS name,e.payload->>'username' AS username,e.payload->>'accountType' AS "accountType",
-        a.account_id AS "accountId",p.username AS public_name,p.revision AS "publishedRevision",p.withdrawn_at AS "withdrawnAt",
+        p.account_id AS "accountId",p.username AS public_name,p.revision AS "publishedRevision",p.withdrawn_at AS "withdrawnAt",
         p.claimed_at IS NOT NULL AS claimed,p.draft_id IS NOT NULL AND p.withdrawn_at IS NULL AS published,
         CASE WHEN p.draft_id IS NULL THEN 'unpublished'
           WHEN p.claimed_at IS NOT NULL THEN 'claimed' ELSE 'unclaimed' END AS ownership,
@@ -78,7 +78,6 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
           WHEN p.withdrawn_at IS NOT NULL THEN 'withdrawn' ELSE 'published' END AS "publicationStatus"
       FROM ops.seed_drafts d JOIN ops.seed_editions e ON e.client_id=d.client_id AND e.draft_id=d.id AND e.revision=d.revision
       LEFT JOIN ops.seed_publications p ON p.draft_id=d.id
-      LEFT JOIN ops.seed_fixture_accounts a ON a.draft_id=d.id
       WHERE ($1='' OR position(lower($1) in lower(concat(e.payload->>'name',' @',e.payload->>'username',' @',p.username)))>0)
         AND ($2='' OR d.status=$2)
         AND ($3='' OR $3=CASE WHEN p.draft_id IS NULL THEN 'unpublished'
@@ -273,7 +272,7 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false){
         const authorized=await db.query("SELECT FROM ops.seed_clients WHERE id=$1 AND environment='test' AND write_enabled AND revoked_at IS NULL AND expires_at>clock_timestamp() AND 'seed:submit'=ANY(scopes)",[d.client_id]);
         if(prefs.paused||!authorized.rowCount)throw stale();
       }
-      await db.query(`SELECT FROM ops.seed_fixture_accounts mapping JOIN public.creator_accounts account ON account.id=mapping.account_id
+      await db.query(`SELECT FROM ops.seed_publications mapping JOIN public.creator_accounts account ON account.id=mapping.account_id
         WHERE mapping.draft_id=$1 FOR UPDATE OF mapping,account`,[d.id]);
       const row=await reviewRow(db,d.id);
       if(row.claimed||row.revision!==x.revision||row.digest!==x.digest||row.username!==x.confirmation)throw stale();
