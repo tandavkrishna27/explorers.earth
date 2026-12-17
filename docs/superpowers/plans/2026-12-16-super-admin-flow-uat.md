@@ -101,6 +101,20 @@ All 12 founder decisions remain pending. The available local walkthrough and aut
 
 These observations record the founder’s feedback on individual screens. No group result was changed.
 
+### Integrated release candidate · 17 December
+
+Candidate `2b921ea4` joins the pilot-release and Inbox histories. The merge preserved the Inbox source and migration `0110_super_admin_inbox_operations`. Both generated Docker fixture allowlists include the new sidebar component.
+
+| Gate | Result |
+| --- | --- |
+| Builds and frontend | Public frontend, private dashboard, requester Support fixture and API built locally. Frontend TypeScript passed, along with 277 dashboard and requester tests. |
+| Server and release contracts | 4,808 checks passed. The bounded contract run recorded 28 skips. The exact fixture allowlist and private release assembly checks passed. |
+| Automated UAT | All 18 cases in 11 suites passed on the integrated candidate. This includes the built requester after transport loss, the separate founder access checks, guest and requester isolation, Content Undo conflicts, gated Seeding publication, and the Inbox sidebar and ticket flow. |
+| Schema and access | 85 PostgreSQL checks passed. The clean install and upgrade reached 0110, preserved the earlier journal, and refused stale binaries. The suite covered founder session and role boundaries, Inbox writes, and the future-journal refusal. |
+| Independent recovery | Six tests passed on a separate disposable PostgreSQL 15 fixture. The dump and restore preserved the schema fingerprint, retained key boundaries and revoked old workspace access under quarantine. |
+| Reporting isolation | Functional isolation passed across 648 public journeys. At concurrency four, p99 was 127.14 ms at baseline, 135.82 ms with report filters (+6.8%), and 129.90 ms under failed-worker simulation (+2.2%). Concurrent reports raised p95 by 6.0%. All three concurrency-four conditions reached zero available public connections and up to eight waiters. The proposed 5% budget remains open. |
+| Founder and hosted qualification | The twelve founder acceptance results remain pending. Hosted Google sign-in, ordinary-user isolation and compatible hosted rollback require the approved QA deployment and actual enrolled founder. Ownership mutation and founder account deletion remain gated. |
+
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.
