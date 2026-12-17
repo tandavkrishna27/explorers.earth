@@ -62,7 +62,7 @@ function csvCell(value:string | number | null | undefined) {
   if (value == null) return '';
   const content = String(value);
   const safe = typeof value === 'string' && /^[\s]*[=+@-]/.test(content) ? "'" + content : content;
-  return '"' + safe.replaceAll('"','""') + '"';
+  return '"' + safe.split('"').join('""') + '"';
 }
 
 export function trafficCsv(report:TrafficReport) {
