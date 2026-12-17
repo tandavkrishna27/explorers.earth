@@ -93,9 +93,12 @@ describe.skipIf(!existsSync(site))("Q1 synthetic integrated browser rehearsal",(
           await inspect();
         }
         await end.click();
-        const analytics=page.waitForResponse(r=>new URL(r.url()).pathname===adminApi+"/analytics");
-        await page.getByRole("link",{name:"Analytics",exact:true}).click();
-        expect((await analytics).status()).toBe(200);
+        const workspace=page.getByRole("navigation",{name:"Workspace",exact:true});
+        const [analytics]=await Promise.all([
+          page.waitForResponse(r=>new URL(r.url()).pathname===adminApi+"/analytics"),
+          workspace.getByRole("link",{name:"Analytics",exact:true}).click(),
+        ]);
+        expect(analytics.status()).toBe(200);
         await page.getByRole("heading",{name:"Analytics",exact:true}).waitFor();
         const today=page.waitForResponse(r=>new URL(r.url()).pathname===adminApi+"/today");
         await page.getByRole("link",{name:"Today",exact:true}).first().click();
