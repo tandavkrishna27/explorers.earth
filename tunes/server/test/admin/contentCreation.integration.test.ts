@@ -4,6 +4,7 @@ import { PublicContentService } from "../../application/publicContent";
 import { publicDestination } from "../../admin/records/inputs";
 import { SharePageService } from "../../routes/explorersSharePageRoutes";
 import { PostgresPublicProfileGateway } from "../../publicProfile/postgresPublicProfileGateway";
+import { discardGamePublicResult } from "../../publicProfile/publicGamesProjection";
 import { holdFixtures } from "./holdFixtures";
 import { createContentActions } from "../../admin/contentActions";
 import { ExplorersRecommendationRepository } from "../../repositories/explorersRecommendationRepository";
@@ -190,16 +191,19 @@ describe("Populated test-founder drafts",()=>{
       const projection=new PostgresPublicProfileGateway(guest,"guest-read-secret");
       expect((await share.page(path)).status).toBe(visible ? 200 : 404);
       expect(!!await publicContent.getCollectionById(id)).toBe(visible);
-      const directory=category==="guides" ? await projection.resolveCategory(username,category,10)
-        : await publicContent.page({username,category,limit:10});
+      const directory=await projection.resolveCategory(username,category,10);
+      const detail=await projection.resolveDetail(username,category,input.change.slug,10);
+      if(category==="games") {
+        discardGamePublicResult(directory);
+        discardGamePublicResult(detail);
+      }
       expect(JSON.stringify(directory).includes(input.change.slug)).toBe(visible);
+      expect(!!detail).toBe(visible);
       if(visible) {
         const urls=publicDestination(origin,path);
         expect(urls.url).toBe(origin+path);
         expect(new URL(urls.qrUrl!).searchParams.get("utm_source")).toBe("qr_code_scan");
         expect((await share.page(new URL(urls.qrUrl!).pathname+new URL(urls.qrUrl!).search)).status).toBe(200);
-        const detail=category==="guides" ? await projection.resolveDetail(username,category,input.change.slug,10)
-          : await publicContent.page({username,category,slug:input.change.slug,limit:10});
         expect(JSON.stringify(detail)).toContain(category==="games" ? "Already published game" : "Opening itinerary");
       }
       if(category==="games") {
