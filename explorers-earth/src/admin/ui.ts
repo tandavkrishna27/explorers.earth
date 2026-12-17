@@ -33,19 +33,20 @@ export type Resource<T> = {
   data?: T; error?: unknown; updated?: string; retry: () => void;
 };
 
-export function useRead<T>(path: string | null, payload?: unknown, delay = 0, watch: boolean | SupportHintSubscription = false): Resource<T> {
+export function useRead<T>(path: string | null, payload?: unknown, delay = 0, watch: boolean | SupportHintSubscription = false, retainOnRetry = false): Resource<T> {
   const [revision, setRevision] = useState(0);
   const body = JSON.stringify(payload);
-  const key = JSON.stringify([path, body, revision]);
-  const [state, setState] = useState<{ key: string; data?: T; error?: unknown; updated?: string }>();
+  const source = JSON.stringify([path, body]);
+  const key = JSON.stringify([source, revision]);
+  const [state, setState] = useState<{ key: string; source: string; data?: T; error?: unknown; updated?: string }>();
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     const signal = controller.signal;
     const load = () => {
       adminFetch<T>(path, { method: body === undefined ? 'GET' : 'POST', body, signal })
-        .then(data => { if (!signal.aborted) setState({ key, data, updated: new Date().toISOString() }); })
-        .catch(error => { if (!signal.aborted) setState({ key, error }); });
+        .then(data => { if (!signal.aborted) setState({ key, source, data, updated: new Date().toISOString() }); })
+        .catch(error => { if (!signal.aborted) setState({ key, source, error }); });
     };
     const timer = delay ? setTimeout(load, delay) : undefined;
     if (!delay) load();
@@ -54,18 +55,18 @@ export function useRead<T>(path: string | null, payload?: unknown, delay = 0, wa
       controller.abort();
       try {
         const data = await adminFetch<T>(path,{method:body===undefined?'GET':'POST',body,signal:pollSignal});
-        if(!pollSignal.aborted)setState({key,data,updated:new Date().toISOString()});
+        if(!pollSignal.aborted)setState({key,source,data,updated:new Date().toISOString()});
       }catch(error){
         if(pollSignal.aborted)return false;
-        if(error instanceof AdminError&&[401,403,404].includes(error.status))setState({key,error});
+        if(error instanceof AdminError&&[401,403,404].includes(error.status))setState({key,source,error});
         throw error;
       }
       return false;
     },{current:null},error=>error instanceof AdminError?error.retryAfter??0:0, typeof watch==='function'?watch:undefined) : undefined;
     return () => { clearTimeout(timer); controller.abort(); stopWatching?.(); };
-  }, [path, body, key, delay, watch]);
+  }, [path, body, source, key, delay, watch]);
   const retry = useCallback(() => setRevision(r => r + 1), []);
-  return { ...(state?.key === key ? state : {}), retry };
+  return { ...(state?.key === key || (retainOnRetry && path && state?.source === source && state.data !== undefined) ? state : {}), retry };
 }
 
 export function usePages(key: string, filter: unknown) {

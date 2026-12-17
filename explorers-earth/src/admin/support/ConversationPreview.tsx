@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { LockKeyhole } from 'lucide-react';
@@ -44,17 +44,18 @@ function ticketTitle(ticket: Ticket) {
   return ticket.subject ?? 'Subject unavailable';
 }
 
-export function PreviewContents({id,status,fallback,details,onChatReady}:{
-  id:string;status:QueueStatus;fallback:ReactNode;details:HTMLElement|null;onChatReady:(ready:boolean)=>void;
+export function PreviewContents({id,selectedId,status,fallback,ticketList,details,replyTo,setReplyTo,onSelect,onChatReady}:{
+  id:string;selectedId:string;status:QueueStatus;fallback:ReactNode;ticketList:HTMLElement|null;details:HTMLElement|null;
+  replyTo?:string;setReplyTo:(id?:string)=>void;onSelect:(id:string)=>void;onChatReady:(ready:boolean)=>void;
 }) {
   const {session}=useAdmin();
   const watch=session.environment==='test';
-  const read = useRead<unknown>('/inbox/' + encodeURIComponent(id) + '/conversation-preview', {},0,watch);
+  const read = useRead<unknown>('/inbox/' + encodeURIComponent(id) + '/conversation-preview', {},0,watch,true);
   const chatPath='/inbox/'+encodeURIComponent(id)+'/chat';
-  const chat=useRead<FounderChat>(chatPath,undefined,0,watch);
-  const [replyTo,setReplyTo]=useState<string>();
-  const getTarget=useRead<FounderThread>(replyTo?'/inbox/'+encodeURIComponent(replyTo):null);
+  const chat=useRead<FounderChat>(chatPath,undefined,0,watch,true);
+  const getTarget=useRead<FounderThread>(replyTo?'/inbox/'+encodeURIComponent(replyTo):null,undefined,0,false,true);
   const [edit,setEdit]=useState<ChatMessage>();
+  useEffect(()=>setEdit(undefined),[replyTo]);
   const loading = read.data === undefined && read.error === undefined;
   const timeline = readTimeline(read.data, id);
   const ready = !!chat.data && !!timeline;
@@ -70,8 +71,14 @@ export function PreviewContents({id,status,fallback,details,onChatReady}:{
     return () => window.removeEventListener('ee:inbox-updated', retry);
   }, [retry]);
 
+  function selectTicket(event:MouseEvent<HTMLAnchorElement>,ticketId:string) {
+    if(event.button!==0||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+    event.preventDefault();
+    onSelect(ticketId);
+  }
+
   function card(ticket: Ticket, hasMessages: boolean) {
-    return <article className="s-timeline-ticket stack tight" aria-label={ticketTitle(ticket)}>
+    return <article className="s-timeline-ticket stack tight" data-selected={ticket.id===selectedId} aria-label={ticketTitle(ticket)}>
       <div className="between">
         <h4>{ticketTitle(ticket)}</h4>
         <span className="badge">{label(ticket.status)}</span>
@@ -82,7 +89,7 @@ export function PreviewContents({id,status,fallback,details,onChatReady}:{
         onClick={()=>{setEdit(undefined);setReplyTo(ticket.id);}}>
         Reply to {ticketTitle(ticket)}
       </button></div>}
-      <div><Link to={threadPath(ticket.id, status) + '#ticket-actions'}>
+      <div><Link to={threadPath(ticket.id, status) + '#ticket-actions'} onClick={event=>selectTicket(event,ticket.id)}>
         Open actions for {ticketTitle(ticket)}
       </Link></div>
     </article>;
@@ -99,30 +106,33 @@ export function PreviewContents({id,status,fallback,details,onChatReady}:{
     (preview?.messages??[]).filter(message=>message.kind!=='note').map(message=>({legacy:message,at:message.at,id:message.id})),
     (chat.data?.messages??[]).filter(message=>message.kind!=='note').map(message=>({general:message,at:message.at,id:message.id})),
   );
-  const target=replyTo&&getTarget.data?.id===replyTo&&getTarget.data.status!=='resolved'
-    ?{id:replyTo,version:getTarget.data.version,title:getTarget.data.subject}:undefined;
+  const replyTicket=replyTo?timeline?.tickets.get(replyTo):undefined;
+  const target=replyTo?{id:replyTo,title:getTarget.data?.subject||replyTicket?.subject||'Selected ticket',
+    version:getTarget.data?.id===replyTo?getTarget.data.version:undefined,
+    blocked:getTarget.data?.id!==replyTo||getTarget.data.status==='resolved'}:undefined;
   const currentEdit=edit&&chat.data?.messages.find(message=>message.id===edit.id);
 
-  const otherNotes = preview?.messages.filter(message=>message.ticketId!==id&&message.kind==='note') ?? [];
+  const otherNotes = preview?.messages.filter(message=>message.ticketId!==selectedId&&message.kind==='note') ?? [];
   const chatNotes = chat.data?.messages.filter(message=>message.kind==='note') ?? [];
   return <section className="panel stack s-conversation-preview" aria-label="Requester conversation">
-    <div className="between"><h2>Conversation</h2>
+    <header className="between s-chat-header"><h2>Conversation</h2>
       <button type="button" onClick={retry} disabled={loading}>Refresh conversation</button>
-    </div>
+    </header>
+    {ticketList&&preview&&createPortal(<nav className="stack tight s-ticket-list" aria-label="Conversation tickets">
+      {preview.tickets.filter(ticket=>ticket.status!=='resolved'||ticket.id===selectedId).map(ticket=><Link key={ticket.id}
+        aria-current={ticket.id===selectedId?'page':undefined} onClick={event=>selectTicket(event,ticket.id)}
+        to={threadPath(ticket.id,status)+'#ticket-actions'}>
+        <span>{ticketTitle(ticket)}</span><span className="badge">{label(ticket.status)}</span>
+      </Link>)}
+    </nav>,ticketList)}
     {details&&createPortal(<div className="stack">
-      {preview&&<section className="panel stack tight">
-        <h2>Tickets</h2>
-        <nav className="stack tight" aria-label="Conversation tickets">
-          {preview.tickets.map(ticket=><Link key={ticket.id} aria-current={ticket.id===id?'page':undefined}
-            to={threadPath(ticket.id,status)+'#ticket-actions'}>{ticketTitle(ticket)} · {label(ticket.status)}</Link>)}
-        </nav>
-      </section>}
-      {(otherNotes.length>0||chatNotes.length>0)&&<section className="panel stack tight" aria-label="Other private notes">
-        <h2>Conversation notes</h2>
+      {(otherNotes.length>0||chatNotes.length>0)&&<details className="panel stack tight" aria-label="Other private notes">
+        <summary>Conversation notes</summary>
         {otherNotes.map(note=><article key={note.id} className="s-message note"><small>{utc(note.at)}</small><p>{note.body}</p></article>)}
         {chatNotes.map(note=><FounderChatMessage key={note.id} message={note}/>)}
-      </section>}
+      </details>}
     </div>,details)}
+    <div className="s-chat-scroll" data-chat-scroll tabIndex={0} aria-label="Conversation history">
     {loading ? <p role="status">Loading conversation…</p> :
       !timeline || !preview ? <><p role="status">Conversation history is unavailable.</p>{fallback}</> : <>
         {(preview.coverage === 'partial' || preview.moreTickets || preview.moreMessages) &&
@@ -147,7 +157,7 @@ export function PreviewContents({id,status,fallback,details,onChatReady}:{
                     <small>{utc(message.at)}</small>
                   </div>
                   <div className="row">
-                    <Link to={threadPath(message.ticketId, status)}>
+                    <Link to={threadPath(message.ticketId, status)} onClick={event=>selectTicket(event,message.ticketId)}>
                       <small>Source ticket · {ticketTitle(source)}</small>
                     </Link>
                     <small>{label(source.status)}</small>
@@ -160,15 +170,9 @@ export function PreviewContents({id,status,fallback,details,onChatReady}:{
               <div key={ticket.id}>{card(ticket, false)}</div>)}
         </div>
       </>}
-    {replyTo&&!target&&<div className="row"><p role="status">
-      {getTarget.error||getTarget.data?'This ticket is unavailable for replies.':'Checking the selected ticket…'}</p>
-      <button type="button" onClick={()=>setReplyTo(undefined)}>Remove ticket</button>
-    </div>}
-    {chat.data&&ready&&(!replyTo||target)&&<>
-      {chat.data.more&&<p>Showing the latest 25 general messages.</p>}
-      <FounderChatControls path={chatPath} chat={chat.data} target={target?{...target,title:target.title||'Ticket'}:undefined}
+    </div>
+    {chat.data&&ready&&<FounderChatControls path={chatPath} chat={chat.data} target={target}
         clearTarget={()=>setReplyTo(undefined)} edit={currentEdit} setEdit={setEdit} refresh={retry}
-        privateNoteTarget={details}/>
-    </>}
+        privateNoteTarget={details}/>}
   </section>;
 }

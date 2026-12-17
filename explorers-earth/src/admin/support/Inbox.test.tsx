@@ -46,6 +46,7 @@ it('shows one investigation and restores its queue after opening the requester t
   expect(row).toHaveTextContent(/3 threads/);
   fireEvent.click(row);
   expect(await screen.findByText('Please check')).toBeVisible();
+  screen.getByText('Requester',{selector:'summary'}).closest('details')!.open=true;
   expect(screen.getByText('someone@example.invalid')).toBeVisible();
   fireEvent.click(screen.getByRole('link',{name:/Back to results/}));
   expect(await screen.findByRole('link',{name:/A missing book/})).toHaveFocus();
@@ -147,7 +148,9 @@ function mountConversationPreview({
 it('shows one conversation and puts its ticket history and private notes in Details', async () => {
   const calls=mountConversationPreview();
   const conversation=within(await screen.findByRole('region',{name:'Requester conversation'}));
-  const notes=within(await screen.findByRole('region',{name:'Other private notes'}));
+  const notesDisclosure=await screen.findByLabelText('Other private notes');
+  (notesDisclosure as HTMLDetailsElement).open=true;
+  const notes=within(notesDisclosure);
   expect(notes.getByText('Private investigation detail')).toBeVisible();
   expect(conversation.queryByText('Private investigation detail')).toBeNull();
   expect(screen.queryByRole('button',{name:'Open conversation preview'})).toBeNull();
@@ -156,8 +159,9 @@ it('shows one conversation and puts its ticket history and private notes in Deta
   const card=conversation.getByRole('article',{name:'Earlier request'});
   expect(within(card).getByRole('link',{name:'Open actions for Earlier request'})).toHaveAttribute('href',earlier.getAttribute('href'));
   expect(calls()[0][1]).toMatchObject({method:'POST',body:'{}'});
-  fireEvent.click(earlier);
+  fireEvent.click(earlier,{button:0});
   expect(await screen.findByRole('heading',{name:'Earlier request',level:1})).toBeVisible();
+  expect(screen.getByRole('region',{name:'Requester conversation'})).toBe(conversation.getByLabelText('Conversation history').closest('section'));
   await waitFor(()=>expect(screen.getByRole('region',{name:'Actions for this ticket'})).toHaveFocus());
 });
 

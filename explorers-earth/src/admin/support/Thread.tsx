@@ -52,6 +52,7 @@ function RelatedTicketPicker({ticketId,select}:{ticketId:string;select:(id:strin
 
 function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(updated?:boolean)=>void;allowReply:boolean}) {
   const [mode, switchMode] = useState<Compose>('note');
+  const [noteOpen,setNoteOpen] = useState(false);
   const composeHelpId = useId();
   const [draft, saveDraft] = useMemory('ticket:draft:' + ticket.id,emptyDraft);
   const [attempt,setAttempt] = useMemory<Attempt|null>('ticket:attempt:' + ticket.id,null);
@@ -129,6 +130,7 @@ function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(upd
   </Notice>;
 
   const messaging = mode === 'note' || mode === 'reply';
+  const showEditor = messaging&&(mode!=='note'||allowReply||noteOpen);
   const submitButton = <button disabled={!valid} type="submit" className="primary">
     {mode==='reply' ? 'Preview reply' : mode==='resolved' ? 'Review resolution' : mode==='link' ? 'Review link' : actions[mode]}
   </button>;
@@ -160,13 +162,13 @@ function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(upd
     <form className="stack" onSubmit={event => {event.preventDefault(); prepare();}}>
       <div className={messaging ? 's-compose-box' : undefined} role="group" aria-label="Ticket composer">
         <div className="row s-compose-modes" role="group" aria-label="Message type">
-          <button type="button" aria-pressed={mode==='note'} onClick={() => {switchMode('note'); fail('');}}>
+          <button type="button" aria-pressed={mode==='note'&&(allowReply||noteOpen)} onClick={() => {setNoteOpen(mode!=='note'||!noteOpen);switchMode('note');fail('');}}>
             <LockKeyhole size={14} aria-hidden/>Private note
           </button>
           {allowReply && !isGuest && !closed && <button type="button" aria-pressed={mode==='reply'}
             onClick={() => {switchMode('reply'); fail('');}}>Reply</button>}
         </div>
-        {messaging && <>
+        {showEditor && <>
           <label className="s-compose-writing">{inputLabel[mode]}
             <textarea maxLength={4000} required value={draft[mode]} autoComplete="off" spellCheck={false}
               aria-describedby={composeHelpId} onChange={e => saveDraft({...draft,[mode]:e.target.value})}/>
@@ -228,7 +230,7 @@ function TicketConversation({ticket,embedded=false}:{ticket:FounderThread;embedd
   </section>;
 }
 
-function TicketHistory({userId,id,status}:{userId:string;id:string;status:QueueStatus}) {
+function TicketHistory({userId,id,status,onSelect}:{userId:string;id:string;status:QueueStatus;onSelect:(id:string)=>void}) {
   const [open,setOpen]=useState(false);
   const [filter,setFilter]=useState<'all'|'open'|'resolved'>('all');
   const pages=usePages('support-history:'+userId,filter);
@@ -242,7 +244,11 @@ function TicketHistory({userId,id,status}:{userId:string;id:string;status:QueueS
         <Coverage page={read.data} retry={read.refresh}/>
         <nav className="stack tight" aria-label="Ticket history">
           {read.data.items.map(row=><Link key={row.id} aria-current={row.id===id?'page':undefined}
-            to={threadPath(row.id,status)+'#ticket-actions'}>{row.subject} · {label(row.status)}</Link>)}
+            to={threadPath(row.id,status)+'#ticket-actions'} onClick={event=>{
+              if(event.button!==0||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+              event.preventDefault();
+              onSelect(row.id);
+            }}>{row.subject} · {label(row.status)}</Link>)}
         </nav>
         {!read.data.items.length&&<p>No tickets in this view.</p>}
         <Pages pages={pages} next={read.data.next}/>
@@ -258,8 +264,8 @@ function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
     ['new', 'in_review', 'waiting'].includes(ticket.status) && /^[1-9]\d*$/.test(ticket.version) && Number.isSafeInteger(Number(ticket.version));
   const accountState = linked ? { message: { ...state.message, accountId: ticket.accountId, version: Number(ticket.version) } } : state;
   return <aside className="stack s-side">
-    <section className="panel stack tight">
-      <h2>Requester</h2>
+    <details className="panel stack tight">
+      <summary>Requester</summary>
       <strong>{ticket.name || 'No name recorded'}</strong>
       <p>{ticket.email || 'No email recorded'}</p>
       <div className="row">
@@ -267,90 +273,146 @@ function Details({ticket,status}:{ticket:FounderThread;status:QueueStatus}) {
         {ticket.accountId && <Link state={accountState} to={'/accounts/'+encodeURIComponent(ticket.accountId)}>View account</Link>}
       </div>
       <small>Check the account relationship independently of the supplied contact details.</small>
-    </section>
-    <section className="panel stack tight">
-      <h2>Ticket details</h2>
+    </details>
+    <details className="panel stack tight">
+      <summary>Ticket details</summary>
       <Facts rows={[
         ['Reference',ticket.reference],['Ticket ID',ticket.id],['Issue',label(ticket.type)],['Source',label(ticket.source)],
         ['Priority',label(ticket.priority)],['Received',utc(ticket.receivedAt)],['First review due',utc(ticket.firstReviewDueAt)],
         ['Follow up',ticket.nextReviewAt ? utc(ticket.nextReviewAt) : 'None scheduled'],['Last update',utc(ticket.updatedAt)],
       ]}/>
-    </section>
-    {ticket.related.length>0 && <section className="panel s-related">
-      <h2>Linked threads</h2>
+    </details>
+    {ticket.related.length>0 && <details className="panel s-related">
+      <summary>Linked threads</summary>
       {ticket.related.map(row => <Link key={row.id} to={'/inbox/' + encodeURIComponent(row.id) + '?status=' + status}>
         {row.subject || 'Subject unavailable'}
       </Link>)}
-    </section>}
+    </details>}
   </aside>;
 }
 
 export function Thread({id,status,back}:{id:string;status:QueueStatus;back:string}) {
-  const read = useRead<FounderThread>('/inbox/'+id);
+  const anchor = useRead<FounderThread>('/inbox/'+id,undefined,0,false,true);
+  const [selected,select] = useState(id);
+  const other = useRead<FounderThread>(selected===id?null:'/inbox/'+selected,undefined,0,false,true);
   const [saved,confirm] = useState(false);
   const [details,setDetails] = useState<HTMLDivElement|null>(null);
-  const [expanded,setExpanded] = useState(false);
+  const [ticketList,setTicketList] = useState<HTMLDivElement|null>(null);
+  const [expanded,setExpanded] = useState(()=>!window.matchMedia?.('(max-width: 850px)')?.matches);
   const [chatReady,setChatReady] = useState(false);
-  const { session } = useAdmin();
-  const ticket = read.data;
-  const retryTicket = read.retry;
+  const [replyTo,setReplyTo] = useState<string>();
+  const {session} = useAdmin();
+  const root = anchor.data;
+  const selectedRead = selected===id?anchor:other;
+  const ticket = selected===id?root:root?.userId&&other.data?.userId===root.userId?other.data:undefined;
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const focusSelection = useRef(false);
+  const location = useLocation();
+  const retryAnchor=anchor.retry;
+  const retryOther=other.retry;
+
   useEffect(() => {
     function refreshChangedTicket(event:Event) {
-      if (event instanceof CustomEvent && event.detail===id) retryTicket();
+      if (!(event instanceof CustomEvent)) return;
+      if (event.detail===id) retryAnchor();
+      if (event.detail===selected&&selected!==id) retryOther();
     }
     window.addEventListener('ee:ticket-updated',refreshChangedTicket);
     return ()=>window.removeEventListener('ee:ticket-updated',refreshChangedTicket);
-  },[id,retryTicket]);
-  const unified = session.environment === 'test' && !!ticket?.userId;
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const focused = useRef<string>(undefined);
-  const location = useLocation();
-  useEffect(() => {
-    if (!ticket || location.hash !== '#ticket-actions' || focused.current === location.key) return;
-    focused.current = location.key;
+  },[id,selected,retryAnchor,retryOther]);
+  useEffect(()=>{
+    if (location.hash==='#ticket-actions') {
+      setExpanded(true);
+      focusSelection.current=true;
+    }
+  },[location.key,location.hash]);
+  useEffect(()=>{
+    if (!ticket||!expanded||!focusSelection.current) return;
+    focusSelection.current=false;
+    actionsRef.current?.focus({preventScroll:true});
+  },[ticket,expanded]);
+  useEffect(()=>{
+    const query=window.matchMedia?.('(max-width: 850px)');
+    if (!query) return;
+    const sync=()=>setExpanded(!query.matches);
+    query.addEventListener('change',sync);
+    return ()=>query.removeEventListener('change',sync);
+  },[]);
+  function selectTicket(ticketId:string) {
+    confirm(false);
+    select(ticketId);
     setExpanded(true);
-  }, [ticket, location.hash, location.key]);
-  useEffect(() => {
-    if (expanded && location.hash === '#ticket-actions') actionsRef.current?.focus();
-  }, [expanded, location.key, location.hash]);
+    focusSelection.current=true;
+    if (ticketId===selected&&expanded) {
+      focusSelection.current=false;
+      actionsRef.current?.focus({preventScroll:true});
+    }
+  }
+  function closeDetails() {
+    setExpanded(false);
+    toggleRef.current?.focus({preventScroll:true});
+  }
   function refresh(updated=false) {
     confirm(updated);
-    read.retry();
+    selectedRead.retry();
   }
-  return <div className="s-inbox stack">
-    <div className="between">
-      <Link to={back}>Back to results</Link><Refresh retry={() => void refresh()} at={ticket?.updatedAt}/>
-    </div>
-    {!ticket ? <Waiting resource={read}/> : <>
+  const unified=session.environment==='test'&&!!root?.userId;
+  return <div className="s-inbox s-inbox-desk">
+    <div className="between s-desk-toolbar">
+      <Link to={back}>Back to results</Link>
       <div className="row">
-        <span className={'badge ' + (ticket.priority==='urgent'?'bad':'')}>{label(ticket.priority)}</span>
-        <h1>{ticket.subject || 'Ticket'}</h1>
+        {saved&&<span role="status">Update saved.</span>}
+        <Refresh retry={()=>void refresh()} at={ticket?.updatedAt}/>
+        {root&&<button ref={toggleRef} className="s-inbox-details-toggle" type="button" aria-expanded={expanded}
+          aria-controls="support-details" onClick={()=>expanded?closeDetails():setExpanded(true)}>
+          {expanded?'Hide details':'Details'}
+        </button>}
       </div>
-      {saved && <div role="status">Update saved.</div>}
-      <button className="s-inbox-details-toggle" type="button" aria-expanded={expanded} aria-controls="support-details"
-        onClick={()=>setExpanded(open=>!open)}>{expanded?'Hide details':'Details'}</button>
-      <div className="s-inbox-workspace">
-        <div className="stack s-inbox-conversation">
-          {unified ? <PreviewContents id={ticket.id} status={status} details={details} onChatReady={setChatReady}
-            fallback={<TicketConversation ticket={ticket} embedded/>} /> : <TicketConversation ticket={ticket}/>}
-        </div>
-        <div id="support-details" className="stack s-inbox-details" data-expanded={expanded}>
-          <Details ticket={ticket} status={status}/>
-          {unified&&<CreateSupportTicket anchor={ticket.id} status={status}/>}
-          {unified&&ticket.accountId&&<AccountSupportNotes accountId={ticket.accountId} ticketId={ticket.id}/>}
-          <div ref={setDetails}/>
-          {ticket.userId&&<TicketHistory userId={ticket.userId} id={ticket.id} status={status}/>}
-          <section className="panel stack tight" aria-label="Private ticket notes">
-            <h2>Private notes</h2>
-            {ticket.messages.filter(message=>message.kind==='note').map((note,index)=><article className="s-message note" key={index}>
-              <small>{utc(note.at)}</small><p>{note.body ?? 'Note no longer retained.'}</p>
-            </article>)}
-          </section>
-          <div id="ticket-actions" tabIndex={-1} ref={actionsRef} role="region" aria-label="Actions for this ticket">
-            <Composer key={ticket.version+':'+chatReady} ticket={ticket} reload={refresh} allowReply={!chatReady}/>
+    </div>
+    {!root?<Waiting resource={anchor}/>:<div className="s-inbox-workspace" data-expanded={expanded}>
+      <div className="s-inbox-conversation">
+        {unified?<PreviewContents id={id} selectedId={selected} status={status} ticketList={ticketList} details={details}
+          onSelect={selectTicket} onChatReady={setChatReady} replyTo={replyTo} setReplyTo={setReplyTo} fallback={<TicketConversation ticket={root} embedded/>}/>:
+          <div className="s-chat-scroll" data-chat-scroll tabIndex={0}><TicketConversation ticket={root}/></div>}
+      </div>
+      <aside id="support-details" aria-label="Conversation details" className="s-inbox-details" hidden={!expanded}
+        onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented)closeDetails();}}>
+        <header className="s-details-header stack tight">
+          <div className="between"><h2>Tickets</h2>
+            {unified&&<CreateSupportTicket anchor={id} onCreated={selectTicket}/>}
+            <button type="button" className="s-details-close" onClick={closeDetails}>Close details</button>
           </div>
+          <div ref={setTicketList}/>
+        </header>
+        <div className="s-details-scroll stack tight">
+          {!ticket?other.data?<Notice title="Open this ticket separately">
+            <Link to={threadPath(selected,status)}>Open ticket</Link>
+          </Notice>:<Waiting resource={selectedRead}/>:<>
+            <section id="ticket-actions" className="stack" tabIndex={-1} ref={actionsRef}
+              aria-label="Actions for this ticket" role="region">
+              <header className="panel stack tight s-selected-ticket">
+                <span className="muted">Selected ticket</span>
+                <h1>{ticket.subject||'Ticket'}</h1>
+                <div className="between"><span className="badge">{label(ticket.status)}</span>
+                  {chatReady&&ticket.status!=='resolved'&&<button type="button" onClick={()=>setReplyTo(ticket.id)}>Reply on this ticket</button>}
+                </div>
+              </header>
+              <Composer key={ticket.id+':'+ticket.version+':'+chatReady} ticket={ticket} reload={refresh} allowReply={!chatReady}/>
+            </section>
+            <Details ticket={ticket} status={status}/>
+            {unified&&ticket.accountId&&<AccountSupportNotes key={ticket.id} accountId={ticket.accountId} ticketId={ticket.id}/>}
+            <details className="panel stack tight" aria-label="Private ticket notes">
+              <summary>Private ticket notes</summary>
+              {ticket.messages.filter(message=>message.kind==='note').map((note,index)=><article className="s-message note" key={index}>
+                <small>{utc(note.at)}</small><p>{note.body??'Note no longer retained.'}</p>
+              </article>)}
+            </details>
+          </>}
+          <div ref={setDetails}/>
+          {root.userId&&<TicketHistory userId={root.userId} id={selected} status={status} onSelect={selectTicket}/>}
         </div>
-      </div>
-    </>}
+      </aside>
+    </div>}
   </div>;
 }

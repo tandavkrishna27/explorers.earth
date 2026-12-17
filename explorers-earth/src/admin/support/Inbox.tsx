@@ -1,4 +1,4 @@
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Mail, MessageSquare } from 'lucide-react';
 import type { QueueQuery, QueueStatus, Summary } from '../../../../tunes/shared/admin/inbox';
@@ -104,36 +104,58 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
       scope:id,sessionId:session.sessionId,generation:session.generation,csrf:session.csrf,
     });
   },[id,session]);
-  const result=useRead<FounderChat>(path,undefined,0,watch);
+  const result=useRead<FounderChat>(path,undefined,0,watch,true);
   const [edit,setEdit]=useState<ChatMessage>();
   const chat=result.data;
   const [details,setDetails]=useState<HTMLDivElement|null>(null);
-  const [expanded,setExpanded]=useState(false);
+  const [expanded,setExpanded]=useState(()=>!window.matchMedia?.('(max-width: 850px)')?.matches);
+  const toggle=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    const query=window.matchMedia?.('(max-width: 850px)');
+    if (!query) return;
+    const sync=()=>setExpanded(!query.matches);
+    query.addEventListener('change',sync);
+    return ()=>query.removeEventListener('change',sync);
+  },[]);
+  function closeDetails() {
+    setExpanded(false);
+    toggle.current?.focus({preventScroll:true});
+  }
   const back='/inbox?chats='+state;
   if(chat?.anchor)return <Thread key={chat.anchor} id={chat.anchor} status="all" back={back}/>;
-  return <section className="panel stack s-inbox">
-    <div className="between"><Link to={back}>Back to chats</Link><Refresh retry={result.retry}/></div>
-    <h1>Support chat</h1>
-    {!chat?<Waiting resource={result}/>:<>
-      <button className="s-inbox-details-toggle" type="button" aria-expanded={expanded} aria-controls="support-details"
-        onClick={()=>setExpanded(open=>!open)}>{expanded?'Hide details':'Details'}</button>
-      <div className="s-inbox-workspace">
-        <div className="stack">
+  return <section className="s-inbox s-inbox-desk">
+    <div className="between s-desk-toolbar"><Link to={back}>Back to chats</Link>
+      <div className="row"><Refresh retry={result.retry}/>
+        {chat&&<button ref={toggle} className="s-inbox-details-toggle" type="button" aria-expanded={expanded}
+          aria-controls="support-details" onClick={()=>expanded?closeDetails():setExpanded(true)}>
+          {expanded?'Hide details':'Details'}
+        </button>}
+      </div>
+    </div>
+    {!chat?<Waiting resource={result}/>:<div className="s-inbox-workspace" data-expanded={expanded}>
+      <section className="s-conversation-preview" aria-label="Requester conversation">
+        <header className="s-chat-header"><h1>Support chat</h1></header>
+        <div className="s-chat-scroll stack" data-chat-scroll tabIndex={0} aria-label="Conversation history">
           {chat.messages.filter(message=>message.kind!=='note').map(message=><FounderChatMessage key={message.id} message={message}
             correct={message.kind==='reply'?()=>setEdit(message):undefined}/>)}
-          {chat.more&&<p>Showing the latest 25 general messages.</p>}
-          <FounderChatControls path={path} chat={chat} clearTarget={()=>undefined}
-            edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry} privateNoteTarget={details}/>
         </div>
-        <aside id="support-details" className="stack s-inbox-details" data-expanded={expanded}>
+        <FounderChatControls path={path} chat={chat} clearTarget={()=>undefined}
+          edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry} privateNoteTarget={details}/>
+      </section>
+      <aside id="support-details" aria-label="Conversation details" className="s-inbox-details" hidden={!expanded}
+        onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented)closeDetails();}}>
+        <header className="between s-details-header"><h2>Details</h2>
+          <button type="button" className="s-details-close" onClick={closeDetails}>Close details</button>
+        </header>
+        <div className="s-details-scroll stack tight">
           <div ref={setDetails}/>
-          {chat.messages.some(message=>message.kind==='note')&&<section className="panel stack tight" aria-label="Conversation notes">
-            <h2>Conversation notes</h2>
+          {chat.messages.some(message=>message.kind==='note')&&<details className="panel stack tight" aria-label="Other private notes">
+            <summary>Conversation notes</summary>
             {chat.messages.filter(message=>message.kind==='note').map(note=><FounderChatMessage key={note.id} message={note}/>)}
-          </section>}
-        </aside>
-      </div>
-    </>}
+          </details>}
+        </div>
+      </aside>
+    </div>}
   </section>;
 }
 

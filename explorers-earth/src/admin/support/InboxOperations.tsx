@@ -1,10 +1,7 @@
 import {useRef,useState,type FormEvent} from 'react';
-import {useNavigate} from 'react-router-dom';
-import type {QueueStatus} from '../../../../tunes/shared/admin/inbox';
 import {AdminError,adminFetch} from '../api';
 import {Modal,Select,Waiting} from '../Common';
 import {useMemory,useRead,utc} from '../ui';
-import {threadPath} from './queue';
 
 type Receipt = {id:string};
 type NotePage = {items:{id:string;ticketId:string|null;authorId:string;body:string;at:string}[];more:boolean};
@@ -76,8 +73,7 @@ export function AccountSupportNotes({accountId,ticketId}:{accountId:string;ticke
 }
 
 const topics={account_access:'Account access',technical:'Technical',incorrect_content:'Incorrect content',other:'Other'};
-export function CreateSupportTicket({anchor,status}:{anchor:string;status:QueueStatus}) {
-  const navigate=useNavigate();
+export function CreateSupportTicket({anchor,onCreated}:{anchor:string;onCreated:(id:string)=>void}) {
   const [open,setOpen]=useState(false);
   const [preview,setPreview]=useState(false);
   const [subject,setSubject]=useMemory('founder-ticket-subject:'+anchor,'');
@@ -86,7 +82,8 @@ export function CreateSupportTicket({anchor,status}:{anchor:string;status:QueueS
   const command=useInboxCommand('/inbox/'+encodeURIComponent(anchor)+'/create-ticket','create:'+anchor,receipt=>{
     setSubject('');setBody('');
     window.dispatchEvent(new Event('ee:inbox-updated'));
-    navigate(threadPath(receipt.id,status)+'#ticket-actions');
+    setOpen(false);setPreview(false);
+    onCreated(receipt.id);
   });
   const close=()=>{if(!command.busy){setOpen(false);setPreview(false);}};
   return <>

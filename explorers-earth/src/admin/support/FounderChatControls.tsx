@@ -5,7 +5,7 @@ import { AdminError, adminFetch } from '../api';
 import { Modal } from '../Common';
 import { useMemory, utc } from '../ui';
 
-export type ReplyTarget = {id:string; title:string; version:string};
+export type ReplyTarget = {id:string; title:string; version?:string; blocked?:boolean};
 type Attempt = {path:string; payload:Record<string,unknown>; draft?:string};
 const empty:Record<string,string> = {};
 
@@ -78,7 +78,7 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
   function compose(event:FormEvent) {
     event.preventDefault();
     const body=value.trim();
-    if(frozen||!body)return;
+    if(frozen||!body||(!edit&&target?.blocked))return;
     const key=crypto.randomUUID();
     if(edit)void submit({path:commands,draft,payload:{operation:'correct',key,messageId:edit.id,version:edit.version,body,reason}});
     else if(mode==='message'&&target)setReplyPreview({path:'/inbox/'+target.id+'/update',draft,
@@ -90,9 +90,9 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
     void submit({path:commands,payload:{operation,key:crypto.randomUUID(),version:chat.version}});
   }
 
-  return <section className="stack" aria-label="Chat controls">
-    {privateNoteTarget&&createPortal(<section className="panel stack tight" aria-label="Add conversation note">
-      <h2>Private conversation note</h2>
+  return <section className="stack s-chat-controls" aria-label="Chat controls">
+    {privateNoteTarget&&createPortal(<details className="panel stack tight" aria-label="Add conversation note">
+      <summary>Private conversation note</summary>
       {showNote?<form className="stack tight" onSubmit={event=>{
         event.preventDefault();
         if (frozen||!noteBody.trim()) return;
@@ -103,7 +103,7 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         <div className="row"><button className="primary" type="submit" disabled={frozen||!noteBody.trim()}>Save private note</button>
           <button type="button" disabled={frozen} onClick={()=>setShowNote(false)}>Cancel note</button></div>
       </form>:<button type="button" disabled={frozen} onClick={()=>setShowNote(true)}>Add conversation note</button>}
-    </section>,privateNoteTarget)}
+    </details>,privateNoteTarget)}
     <div className="between"><span>Chat {chat.state}</span>
       {chat.state==='closed'?<button type="button" disabled={frozen} onClick={()=>setChatState('open')}>Reopen chat</button>:
         <button type="button" disabled={frozen} onClick={()=>chat.openIssues?setConfirm(true):setChatState('close')}>Close chat</button>}
@@ -122,9 +122,12 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         <button type="button" disabled={frozen} aria-pressed={mode==='message'} onClick={()=>setMode('message')}>Reply</button>
         <button type="button" disabled={frozen} aria-pressed={mode==='note'} onClick={()=>setMode('note')}>Private note</button>
       </div>}
-      {!edit&&mode==='message'&&target&&<div className="between">
-        <span>Replying to {target.title}</span><button type="button" disabled={frozen} onClick={clearTarget}>Remove ticket</button>
+      {!edit&&mode==='message'&&<div className="between s-reply-destination">
+        <small>Reply destination · <strong>{target?.title??'General chat'}</strong></small>
+        {target&&<button type="button" disabled={frozen} onClick={clearTarget}>Switch to general chat</button>}
       </div>}
+      {!edit&&target?.blocked&&<small className="s-reply-destination" role="status">This ticket is currently unavailable for replies. Your draft is retained.</small>}
+      {chat.more&&<small className="s-reply-destination">Showing the latest 25 general messages.</small>}
       <label className="s-compose-writing">{edit?'Corrected text':mode==='note'?'Private note':'Message to requester'}
         <textarea required maxLength={4000} autoComplete="off" value={value} disabled={frozen}
           onChange={event=>saveDrafts({...drafts,[draft]:event.target.value})}/>
@@ -137,7 +140,7 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
       <div className="between s-compose-footer">
         <small>{edit?'The requester will see the corrected text.':mode==='note'?'Visible to founders only.':
           'Visible in the requester’s support chat.'}</small>
-        <button className="primary" type="submit" disabled={frozen||!value.trim()}>
+        <button className="primary" type="submit" disabled={frozen||!value.trim()||(!edit&&target?.blocked)}>
           {edit?'Save correction':mode==='note'?'Save private note':target?'Preview reply':'Send'}</button>
       </div>
     </form>

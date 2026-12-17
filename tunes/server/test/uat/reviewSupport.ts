@@ -14,6 +14,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   const text = (body:string) => page.getByText(body,{exact:true});
   const title = (name:string) => page.getByRole("heading",{name,exact:true,level:1});
+  const disclosure=(name:string)=>page.locator("summary").filter({hasText:new RegExp("^"+name+"$")});
   const field = (name:string) => page.getByLabel(name,{exact:true});
   const row = (subject:string) => page.locator("[data-live-queue]").getByRole("link").filter({hasText:subject});
   const update = async (id:string, action:string, status:string) => {
@@ -44,6 +45,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const thread = page.url();
   expect(new URL(thread).search).toBe("?status=new");
   for (const [action,path] of [["View user","/users/"+creator],["View account","/accounts/"+linked]]) {
+    await disclosure("Requester").click();
     await link(action).click();
     await title(action==="View user"?userName:"River Club").waitFor();
     expect(new URL(page.url()).pathname).toBe("/super-admin"+path);
@@ -58,6 +60,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
 
   await row(guest.subject).click();
   await title(guest.subject).waitFor();
+  await disclosure("Requester").click();
   await text(guest.email).waitFor();
   expect(await button("Reply").count()).toBe(0);
   expect(await button("Open conversation preview").count()).toBe(0);
@@ -68,6 +71,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await button("Review link").click();
   await update(guest.id,"Link investigation","new");
   await update(guest.id,"Mark reviewed","in_review");
+  await disclosure("Linked threads").click();
   await link(primary.subject).click();
   await title(primary.subject).waitFor();
   expect(await page.getByText(guest.body).count()).toBe(0);
@@ -78,13 +82,15 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await button("Details").click();
   const composer=page.getByRole("group",{name:"Ticket composer",exact:true});
   const noteMode=composer.getByRole("button",{name:"Private note",exact:true});
+  await noteMode.click();
   expect(await noteMode.getAttribute("aria-pressed")).toBe("true");
   await composer.getByRole("button",{name:"Save note",exact:true}).waitFor();
   const note = "Founder only: compare with guest report";
   await field("Private note").fill(note);
   await update(primary.id,"Save note","in_review");
-  const privateNotes=page.getByRole("region",{name:"Private ticket notes",exact:true});
-  await privateNotes.getByText(note,{exact:true}).waitFor();
+  await disclosure("Private ticket notes").click();
+  await page.locator('[aria-label="Private ticket notes"]').getByText(note,{exact:true}).waitFor();
+  await button("Hide details").click();
   expect(await requesterPreview()).toEqual(requesterBeforeNote);
   const preview=page.getByRole("region",{name:"Requester conversation",exact:true});
   expect(await preview.getByText(note,{exact:true}).count()).toBe(0);
@@ -131,6 +137,27 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await link("Review ticket").click();
   await title(primary.subject).waitFor();
 
+  const secondary = await scenario.submitAnotherTicket();
+  await button("Refresh conversation").click();
+  const tray=page.getByRole("navigation",{name:"Conversation tickets",exact:true});
+  const choosePrimary=tray.getByRole("link",{name:new RegExp(primary.subject)});
+  const chooseSecondary=tray.getByRole("link",{name:new RegExp(secondary.subject)});
+  await chooseSecondary.waitFor();
+  const draft=chat.getByRole("textbox",{name:"Message to requester",exact:true});
+  await button("Reply on this ticket").click();
+  await draft.fill("Keep this ticket draft");
+  const scroll=page.locator("[data-chat-scroll]");
+  await scroll.evaluate(node=>{node.scrollTop=40;});
+  const position=await scroll.evaluate(node=>node.scrollTop);
+  const conversationUrl=page.url();
+  await chooseSecondary.click();
+  await title(secondary.subject).waitFor();
+  expect(await draft.inputValue()).toBe("Keep this ticket draft");
+  expect(await chat.locator(".between.s-reply-destination").textContent()).toContain(primary.subject);
+  expect(await scroll.evaluate(node=>node.scrollTop)).toBe(position);
+  expect(page.url()).toBe(conversationUrl);
+  await choosePrimary.click();
+  await title(primary.subject).waitFor();
   await button("Resolve").click();
   const resolution = "We confirmed that the listing is now visible.";
   await field("Requester-visible resolution summary").fill(resolution);
@@ -138,6 +165,10 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await page.getByRole("checkbox",{name:/I verified the outcome/}).check();
   await button("Review resolution").click();
   await update(primary.id,"Resolve ticket","resolved");
+  expect(await draft.inputValue()).toBe("Keep this ticket draft");
+  expect(await chat.locator(".between.s-reply-destination").textContent()).toContain(primary.subject);
+  await chat.getByText("This ticket is currently unavailable for replies. Your draft is retained.").waitFor();
+  await button("Switch to general chat").click();
   await text("Browse ticket history").click();
   await page.getByRole("combobox",{name:"Ticket history filter",exact:true}).selectOption("resolved");
   const history=page.getByRole("navigation",{name:"Ticket history",exact:true});
@@ -149,21 +180,32 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect((await reader()).status).toBe("in_review");
   expect((await db.query("SELECT FROM ops.ticket_messages WHERE ticket_id=$1 AND erase_after IS NOT NULL",[primary.id])).rowCount).toBe(0);
 
-  const secondary = await scenario.submitAnotherTicket();
   const beforeTargetedReply = await reader();
   await page.setViewportSize({width:390,height:844});
   const secondaryCard=preview.getByRole("article",{name:secondary.subject,exact:true});
   await button("Refresh conversation").click();
   await preview.getByRole("article",{name:primary.subject,exact:true}).waitFor();
   await preview.getByText(secondary.body,{exact:true}).waitFor();
+  const fixedEdges=()=>preview.evaluate(element=>[
+    element.querySelector(".s-chat-header")!.getBoundingClientRect().top,
+    element.querySelector(".s-chat-controls")!.getBoundingClientRect().bottom,
+  ]);
+  const edges=await fixedEdges();
+  expect(edges[1]).toBeLessThanOrEqual(844);
+  expect(await scroll.evaluate(element=>{
+    element.scrollTop=element.scrollHeight;
+    return element.scrollTop;
+  })).toBeGreaterThan(0);
+  expect(await fixedEdges()).toEqual(edges);
   expect(await preview.getByText(guest.body,{exact:true}).count()).toBe(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   await secondaryCard.getByRole("link",{name:"Open actions for "+secondary.subject}).click();
   await title(secondary.subject).waitFor();
-  expect(new URL(page.url()).pathname).toBe("/super-admin/inbox/"+secondary.id);
+  expect(page.url()).toBe(conversationUrl);
   const actions=page.getByRole("region",{name:"Actions for this ticket"});
   await expect.poll(()=>actions.evaluate(element=>document.activeElement===element)).toBe(true);
-  await preview.getByRole("button",{name:"Reply to "+secondary.subject,exact:true}).click();
+  await button("Reply on this ticket").click();
+  await button("Hide details").click();
   const targetedReply = "We are checking the duplicate listing.";
   await chat.getByRole("textbox",{name:"Message to requester",exact:true}).fill(targetedReply);
   await chat.getByRole("button",{name:"Preview reply",exact:true}).click();
@@ -203,12 +245,16 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await chat.getByText("Chat closed",{exact:true}).waitFor();
   const otherTab=await scenario.catchUp();
   expect(otherTab).toMatchObject({snapshot:true,state:"closed"});
-  const addNote=page.getByRole("region",{name:"Add conversation note",exact:true});
+  await button("Details").click();
+  await disclosure("Private conversation note").click();
+  const addNote=page.locator('[aria-label="Add conversation note"]');
   await addNote.getByRole("button",{name:"Add conversation note",exact:true}).click();
   const privateChatNote = "Only support staff can see my investigation notes.";
   await addNote.getByRole("textbox",{name:"Conversation note",exact:true}).fill(privateChatNote);
   await addNote.getByRole("button",{name:"Save private note",exact:true}).click();
-  await page.getByRole("region",{name:"Other private notes"}).getByText(privateChatNote,{exact:true}).waitFor();
+  await disclosure("Conversation notes").click();
+  await page.locator('[aria-label="Other private notes"]').getByText(privateChatNote,{exact:true}).waitFor();
+  await button("Hide details").click();
   expect(await preview.getByText(privateChatNote,{exact:true}).count()).toBe(0);
   expect(await scenario.requesterChat()).toMatchObject({state:"closed",messages:[{body:corrected}]});
   expect(await scenario.catchUp(otherTab.cursor)).toMatchObject({cursor:otherTab.cursor,snapshot:false,messages:[]});
@@ -239,6 +285,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await text(accountNote).waitFor();
   expect(await preview.getByText(accountNote,{exact:true}).count()).toBe(0);
   expect(JSON.stringify(await requesterPreview())).not.toContain(accountNote);
+  await disclosure("Requester").click();
   await link("View account").click();
   await link("Messages").click();
   await text("Account notes").click();
@@ -246,6 +293,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
 
   await page.goto(thread);
   await button("Create ticket").click();
+  const createUrl=page.url();
   const create=page.getByRole("dialog",{name:"Create ticket",exact:true});
   const newSubject="Founder opened follow-up";
   const firstMessage="We are following up on the confirmed issue.";
@@ -257,6 +305,8 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   expect(JSON.stringify(await requesterPreview())).not.toContain(newSubject);
   await button("Create and send").click();
   await title(newSubject).waitFor();
+  expect(page.url()).toBe(createUrl);
+  await preview.getByRole("article",{name:newSubject,exact:true}).waitFor();
   expect(await requesterPreview()).toMatchObject({items:expect.arrayContaining([expect.objectContaining({body:firstMessage})])});
   expect(JSON.stringify(await otherPreview())).not.toContain(newSubject);
 }
