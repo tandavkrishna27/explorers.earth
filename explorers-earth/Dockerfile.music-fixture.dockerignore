@@ -427,6 +427,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/admin/seedWorkspace.ts
 !explorers-earth/src/admin/session.ts
 !explorers-earth/src/admin/support/ConversationPreview.tsx
+!explorers-earth/src/admin/support/DetailsSidebar.tsx
 !explorers-earth/src/admin/support/FounderChatControls.tsx
 !explorers-earth/src/admin/support/Inbox.tsx
 !explorers-earth/src/admin/support/InboxOperations.tsx
