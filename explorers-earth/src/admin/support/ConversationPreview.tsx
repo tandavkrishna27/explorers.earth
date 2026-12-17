@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { LockKeyhole } from 'lucide-react';
@@ -44,8 +44,8 @@ function ticketTitle(ticket: Ticket) {
   return ticket.subject ?? 'Subject unavailable';
 }
 
-export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
-  id:string;status:QueueStatus;close?:()=>void;fallback?:ReactNode;details?:HTMLElement|null;onChatReady?:(ready:boolean)=>void;
+export function PreviewContents({id,status,fallback,details,onChatReady}:{
+  id:string;status:QueueStatus;fallback:ReactNode;details:HTMLElement|null;onChatReady:(ready:boolean)=>void;
 }) {
   const {session}=useAdmin();
   const watch=session.environment==='test';
@@ -57,11 +57,8 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
   const [edit,setEdit]=useState<ChatMessage>();
   const loading = read.data === undefined && read.error === undefined;
   const timeline = readTimeline(read.data, id);
-  const workspace = fallback !== undefined;
   const ready = !!chat.data && !!timeline;
   useEffect(() => { onChatReady?.(ready); }, [onChatReady, ready]);
-  const cards = useRef(new Map<string, HTMLElement>());
-  const [selection, select] = useState<string>();
   const {retry:retryPreview}=read;
   const {retry:retryChat}=chat;
   const {retry:retryTarget}=getTarget;
@@ -73,22 +70,8 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
     return () => window.removeEventListener('ee:inbox-updated', retry);
   }, [retry]);
 
-  function originClick(event: MouseEvent<HTMLAnchorElement>, ticketId: string) {
-    if (ticketId === id && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) close?.();
-  }
-
-  function jumpTo(ticketId: string) {
-    select(ticketId);
-    cards.current.get(ticketId)?.focus();
-  }
-
   function card(ticket: Ticket, hasMessages: boolean) {
-    return <article className="s-timeline-ticket stack tight" tabIndex={-1} aria-label={ticketTitle(ticket)}
-      data-selected={selection === ticket.id ? '' : undefined}
-      ref={element => {
-        if (element) cards.current.set(ticket.id, element);
-        else cards.current.delete(ticket.id);
-      }}>
+    return <article className="s-timeline-ticket stack tight" aria-label={ticketTitle(ticket)}>
       <div className="between">
         <h4>{ticketTitle(ticket)}</h4>
         <span className="badge">{label(ticket.status)}</span>
@@ -99,7 +82,7 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
         onClick={()=>{setEdit(undefined);setReplyTo(ticket.id);}}>
         Reply to {ticketTitle(ticket)}
       </button></div>}
-      <div><Link to={threadPath(ticket.id, status) + '#ticket-actions'} onClick={event => originClick(event, ticket.id)}>
+      <div><Link to={threadPath(ticket.id, status) + '#ticket-actions'}>
         Open actions for {ticketTitle(ticket)}
       </Link></div>
     </article>;
@@ -108,13 +91,13 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
   const preview = timeline?.preview;
   const firstMessages = new Map<string, string>();
   for (const message of preview?.messages ?? []) {
-    if (workspace && message.kind==='note') continue;
+    if (message.kind==='note') continue;
     if (!firstMessages.has(message.ticketId)) firstMessages.set(message.ticketId, message.id);
   }
 
   const ordered=mergeSupportTimeline(
-    (preview?.messages??[]).filter(message=>!workspace||message.kind!=='note').map(message=>({legacy:message,at:message.at,id:message.id})),
-    (chat.data?.messages??[]).filter(message=>!workspace||message.kind!=='note').map(message=>({general:message,at:message.at,id:message.id})),
+    (preview?.messages??[]).filter(message=>message.kind!=='note').map(message=>({legacy:message,at:message.at,id:message.id})),
+    (chat.data?.messages??[]).filter(message=>message.kind!=='note').map(message=>({general:message,at:message.at,id:message.id})),
   );
   const target=replyTo&&getTarget.data?.id===replyTo&&getTarget.data.status!=='resolved'
     ?{id:replyTo,version:getTarget.data.version,title:getTarget.data.subject}:undefined;
@@ -122,11 +105,11 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
 
   const otherNotes = preview?.messages.filter(message=>message.ticketId!==id&&message.kind==='note') ?? [];
   const chatNotes = chat.data?.messages.filter(message=>message.kind==='note') ?? [];
-  return <section className={workspace?'panel stack s-conversation-preview':'stack'} aria-label={workspace?'Requester conversation':undefined}>
-    <div className="between">{workspace&&<h2>Conversation</h2>}
-      <button type="button" onClick={retry} disabled={loading}>{workspace?'Refresh conversation':'Refresh conversation preview'}</button>
+  return <section className="panel stack s-conversation-preview" aria-label="Requester conversation">
+    <div className="between"><h2>Conversation</h2>
+      <button type="button" onClick={retry} disabled={loading}>Refresh conversation</button>
     </div>
-    {workspace&&details&&createPortal(<div className="stack">
+    {details&&createPortal(<div className="stack">
       {preview&&<section className="panel stack tight">
         <h2>Tickets</h2>
         <nav className="stack tight" aria-label="Conversation tickets">
@@ -148,18 +131,7 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
             {preview.moreTickets && <li>More tickets are outside this preview.</li>}
             {preview.moreMessages && <li>More messages are outside this preview.</li>}
           </ul>}
-        <div className={workspace?'stack':'s-timeline-layout'}>
-          {!workspace&&<nav className="stack tight s-timeline-index" aria-label="Conversation tickets">
-            <h3>Tickets</h3>
-            <ul className="stack tight">
-              {preview.tickets.map(ticket => <li key={ticket.id}>
-                <button type="button" aria-current={selection === ticket.id ? 'true' : undefined}
-                  onClick={() => jumpTo(ticket.id)}>{ticketTitle(ticket)}</button>
-              </li>)}
-            </ul>
-          </nav>}
-          <div className="stack tight">
-            {!workspace&&<h3>Timeline</h3>}
+        <div className="stack tight">
             {ordered.length === 0 && <p className="muted">No messages are available in this preview.</p>}
             {ordered.map(entry => {
               if('general' in entry)return <FounderChatMessage key={entry.id} message={entry.general}
@@ -175,7 +147,7 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
                     <small>{utc(message.at)}</small>
                   </div>
                   <div className="row">
-                    <Link to={threadPath(message.ticketId, status)} onClick={event => originClick(event, message.ticketId)}>
+                    <Link to={threadPath(message.ticketId, status)}>
                       <small>Source ticket · {ticketTitle(source)}</small>
                     </Link>
                     <small>{label(source.status)}</small>
@@ -186,18 +158,17 @@ export function PreviewContents({id,status,close,fallback,details,onChatReady}:{
             })}
             {preview.tickets.filter(ticket => !firstMessages.has(ticket.id)).map(ticket =>
               <div key={ticket.id}>{card(ticket, false)}</div>)}
-          </div>
         </div>
       </>}
     {replyTo&&!target&&<div className="row"><p role="status">
       {getTarget.error||getTarget.data?'This ticket is unavailable for replies.':'Checking the selected ticket…'}</p>
       <button type="button" onClick={()=>setReplyTo(undefined)}>Remove ticket</button>
     </div>}
-    {chat.data&&(!workspace||ready)&&(!replyTo||target)&&<>
+    {chat.data&&ready&&(!replyTo||target)&&<>
       {chat.data.more&&<p>Showing the latest 25 general messages.</p>}
       <FounderChatControls path={chatPath} chat={chat.data} target={target?{...target,title:target.title||'Ticket'}:undefined}
         clearTarget={()=>setReplyTo(undefined)} edit={currentEdit} setEdit={setEdit} refresh={retry}
-        privateNoteTarget={workspace?details:undefined}/>
+        privateNoteTarget={details}/>
     </>}
   </section>;
 }

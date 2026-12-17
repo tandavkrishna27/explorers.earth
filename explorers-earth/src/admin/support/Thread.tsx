@@ -182,10 +182,10 @@ function Composer({ticket, reload, allowReply}:{ticket:FounderThread;reload:(upd
   </section>;
 }
 
-export function TicketConversation({ ticket }: {ticket:FounderThread}) {
-  return <section className="panel stack">
-    <div className="between"><h2 className="row"><MessageSquare size={17}/>Conversation</h2>
-      <span className="badge">{label(ticket.status)}</span></div>
+function TicketConversation({ticket,embedded=false}:{ticket:FounderThread;embedded?:boolean}) {
+  return <section className={embedded?"stack":"panel stack"}>
+    {!embedded&&<div className="between"><h2 className="row"><MessageSquare size={17}/>Conversation</h2>
+      <span className="badge">{label(ticket.status)}</span></div>}
     {ticket.messages.filter(message=>message.kind!=='note').map((message,index) => <article key={index} className={'s-message '+message.kind}>
       <div className="between"><strong>{kinds[message.kind]}</strong><small>{utc(message.at)}</small></div>
       <p>{message.body ?? 'Message no longer retained.'}</p>
@@ -236,6 +236,14 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
   const [chatReady,setChatReady] = useState(false);
   const { session } = useAdmin();
   const ticket = read.data;
+  const retryTicket = read.retry;
+  useEffect(() => {
+    function refreshChangedTicket(event:Event) {
+      if (event instanceof CustomEvent && event.detail===id) retryTicket();
+    }
+    window.addEventListener('ee:ticket-updated',refreshChangedTicket);
+    return ()=>window.removeEventListener('ee:ticket-updated',refreshChangedTicket);
+  },[id,retryTicket]);
   const unified = session.environment === 'test' && !!ticket?.userId;
   const actionsRef = useRef<HTMLDivElement>(null);
   const focused = useRef<string>(undefined);
@@ -267,7 +275,7 @@ export function Thread({id,status,back}:{id:string;status:QueueStatus;back:strin
       <div className="s-inbox-workspace">
         <div className="stack s-inbox-conversation">
           {unified ? <PreviewContents id={ticket.id} status={status} details={details} onChatReady={setChatReady}
-            fallback={<TicketConversation ticket={ticket}/>} /> : <TicketConversation ticket={ticket}/>}
+            fallback={<TicketConversation ticket={ticket} embedded/>} /> : <TicketConversation ticket={ticket}/>}
         </div>
         <div id="support-details" className="stack s-inbox-details" data-expanded={expanded}>
           <Details ticket={ticket} status={status}/>

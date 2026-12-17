@@ -13,7 +13,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const link = (name:string) => page.getByRole("link",{name,exact:true});
   const button = (name:string) => page.getByRole("button",{name,exact:true});
   const text = (body:string) => page.getByText(body,{exact:true});
-  const title = (name:string) => page.getByRole("heading",{name,exact:true});
+  const title = (name:string) => page.getByRole("heading",{name,exact:true,level:1});
   const field = (name:string) => page.getByLabel(name,{exact:true});
   const row = (subject:string) => page.getByRole("link").filter({hasText:subject});
   const update = async (id:string, action:string, status:string) => {
@@ -115,7 +115,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await field("Follow up (UTC)").fill(deadline);
   await update(primary.id,"Set follow-up","waiting");
   await link("Today").click();
-  await title("Investigations needing review · 0").waitFor();
+  await page.getByRole("heading",{name:"Investigations needing review · 0",exact:true}).waitFor();
   // Advance only the synthetic ticket deadline, without waiting for real time to pass.
   const due = await db.query("UPDATE ops.tickets SET next_review_at=now()-interval '1 minute' WHERE id=$1 AND next_review_at=$2",
     [primary.id,deadline+":00Z"]);
@@ -125,7 +125,7 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await signedRow.getByText(/Overdue/).waitFor();
   expect(await signedRow.textContent()).toContain("2 threads");
   await link("Today").click();
-  await title("Investigations needing review · 1").waitFor();
+  await page.getByRole("heading",{name:"Investigations needing review · 1",exact:true}).waitFor();
   await text(primary.subject).waitFor();
   await link("Review ticket").click();
   await title(primary.subject).waitFor();

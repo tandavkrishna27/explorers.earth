@@ -11,7 +11,6 @@ import { queueStatus, threadPath, useQueue } from './queue';
 import { Pending } from '../metrics/parts';
 import { age } from '../metrics/format';
 import type { ChatMessage, ChatState, FounderChat, FounderChatList } from '../../../../tunes/shared/admin/support';
-import { PreviewContents } from './ConversationPreview';
 import { FounderChatControls, FounderChatMessage } from './FounderChatControls';
 import { Thread } from './Thread';
 import './support.css';
@@ -107,20 +106,33 @@ function StandaloneChat({id,state}:{id:string;state:ChatState}) {
   const result=useRead<FounderChat>(path,undefined,0,watch);
   const [edit,setEdit]=useState<ChatMessage>();
   const chat=result.data;
+  const [details,setDetails]=useState<HTMLDivElement|null>(null);
+  const [expanded,setExpanded]=useState(false);
+  const back='/inbox?chats='+state;
+  if(chat?.anchor)return <Thread key={chat.anchor} id={chat.anchor} status="all" back={back}/>;
   return <section className="panel stack s-inbox">
-    <div className="between">
-      <Link to={'/inbox?chats='+state}>Back to chats</Link><Refresh retry={result.retry}/>
-    </div>
+    <div className="between"><Link to={back}>Back to chats</Link><Refresh retry={result.retry}/></div>
     <h1>Support chat</h1>
-    {!chat?<Waiting resource={result}/>:chat.anchor?
-      <PreviewContents id={chat.anchor} status="all" close={result.retry}/>:
-      <>
-        {chat.messages.map(message=><FounderChatMessage key={message.id} message={message}
-          correct={message.kind==='reply'?()=>setEdit(message):undefined}/>)}
-        {chat.more&&<p>Showing the latest 25 general messages.</p>}
-        <FounderChatControls path={path} chat={chat} clearTarget={()=>undefined}
-          edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry}/>
-      </>}
+    {!chat?<Waiting resource={result}/>:<>
+      <button className="s-inbox-details-toggle" type="button" aria-expanded={expanded} aria-controls="support-details"
+        onClick={()=>setExpanded(open=>!open)}>{expanded?'Hide details':'Details'}</button>
+      <div className="s-inbox-workspace">
+        <div className="stack">
+          {chat.messages.filter(message=>message.kind!=='note').map(message=><FounderChatMessage key={message.id} message={message}
+            correct={message.kind==='reply'?()=>setEdit(message):undefined}/>)}
+          {chat.more&&<p>Showing the latest 25 general messages.</p>}
+          <FounderChatControls path={path} chat={chat} clearTarget={()=>undefined}
+            edit={edit&&chat.messages.find(message=>message.id===edit.id)} setEdit={setEdit} refresh={result.retry} privateNoteTarget={details}/>
+        </div>
+        <aside id="support-details" className="stack s-inbox-details" data-expanded={expanded}>
+          <div ref={setDetails}/>
+          {chat.messages.some(message=>message.kind==='note')&&<section className="panel stack tight" aria-label="Conversation notes">
+            <h2>Conversation notes</h2>
+            {chat.messages.filter(message=>message.kind==='note').map(note=><FounderChatMessage key={note.id} message={note}/>)}
+          </section>}
+        </aside>
+      </div>
+    </>}
   </section>;
 }
 

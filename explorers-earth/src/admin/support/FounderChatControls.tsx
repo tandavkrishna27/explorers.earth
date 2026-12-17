@@ -27,6 +27,8 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
   const [drafts,saveDrafts]=useMemory(memory+':drafts',empty);
   const [attempt,setAttempt]=useMemory<Attempt|null>(memory+':attempt',null);
   const separateNotes=privateNoteTarget!==undefined;
+  const [showNote,setShowNote]=useState(false);
+  const noteBody=drafts.note??'';
   const [mode,setMode]=useState<'message'|'note'>('message');
   const [reason,setReason]=useState('accuracy');
   const [confirm,setConfirm]=useState(false);
@@ -51,9 +53,12 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         const remainder={...drafts};
         delete remainder[next.draft];
         saveDrafts(remainder);
-        if(next.draft.startsWith('ticket:'))clearTarget();
+        if(next.draft.startsWith('ticket:')){
+          window.dispatchEvent(new CustomEvent('ee:ticket-updated',{detail:next.draft.slice('ticket:'.length)}));
+          clearTarget();
+        }
         if(next.draft.startsWith('edit:'))setEdit();
-        if(next.draft==='note'&&separateNotes)setMode('message');
+        if(next.draft==='note'&&separateNotes)setShowNote(false);
       }
       setConfirm(false);
       setFeedback('Update saved.');
@@ -88,12 +93,16 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
   return <section className="stack" aria-label="Chat controls">
     {privateNoteTarget&&createPortal(<section className="panel stack tight" aria-label="Add conversation note">
       <h2>Private conversation note</h2>
-      {mode==='note'&&!edit?<form className="stack tight" onSubmit={event=>{compose(event);}}>
-        <label>Conversation note<textarea maxLength={4000} autoComplete="off" value={value} disabled={frozen}
-          onChange={event=>saveDrafts({...drafts,[draft]:event.target.value})}/></label>
-        <div className="row"><button className="primary" type="submit" disabled={frozen||!value.trim()}>Save private note</button>
-          <button type="button" disabled={frozen} onClick={()=>setMode('message')}>Back to reply</button></div>
-      </form>:<button type="button" disabled={frozen||!!edit} onClick={()=>setMode('note')}>Add conversation note</button>}
+      {showNote?<form className="stack tight" onSubmit={event=>{
+        event.preventDefault();
+        if (frozen||!noteBody.trim()) return;
+        void submit({path:commands,draft:'note',payload:{operation:'note',key:crypto.randomUUID(),body:noteBody.trim()}});
+      }}>
+        <label>Conversation note<textarea maxLength={4000} autoComplete="off" value={noteBody} disabled={frozen}
+          onChange={event=>saveDrafts({...drafts,note:event.target.value})}/></label>
+        <div className="row"><button className="primary" type="submit" disabled={frozen||!noteBody.trim()}>Save private note</button>
+          <button type="button" disabled={frozen} onClick={()=>setShowNote(false)}>Cancel note</button></div>
+      </form>:<button type="button" disabled={frozen} onClick={()=>setShowNote(true)}>Add conversation note</button>}
     </section>,privateNoteTarget)}
     <div className="between"><span>Chat {chat.state}</span>
       {chat.state==='closed'?<button type="button" disabled={frozen} onClick={()=>setChatState('open')}>Reopen chat</button>:
@@ -106,7 +115,7 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         <button type="button" disabled={frozen} onClick={()=>setChatState('close')}>Confirm close chat</button>
       </div>
     </div>}
-    {(!separateNotes||mode!=='note'||edit)&&<form className="s-compose-box stack" onSubmit={compose}>
+    <form className="s-compose-box stack" onSubmit={compose}>
       {edit?<div className="between"><strong>Correct founder reply</strong>
         <button type="button" disabled={frozen} onClick={()=>setEdit()}>Cancel correction</button>
       </div>:!separateNotes&&<div className="row s-compose-modes" role="group" aria-label="Chat message type">
@@ -131,7 +140,7 @@ export function FounderChatControls({path,chat,target,clearTarget,edit,setEdit,r
         <button className="primary" type="submit" disabled={frozen||!value.trim()}>
           {edit?'Save correction':mode==='note'?'Save private note':target?'Preview reply':'Send'}</button>
       </div>
-    </form>}
+    </form>
     {replyPreview&&target&&<Modal title="Send reply" close={()=>setReplyPreview(undefined)}>
       <p>The requester can read this reply in {target.title}.</p>
       <div className="s-preview"><p>{String(replyPreview.payload.body)}</p></div>
