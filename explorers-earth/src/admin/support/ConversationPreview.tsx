@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { FounderThread, QueueStatus } from '../../../../tunes/shared/admin/inbox';
 import type { ChatMessage, FounderChat } from '../../../../tunes/shared/admin/support';
 import { FounderChatControls, FounderChatMessage } from './FounderChatControls';
+import { mergeSupportTimeline } from '../../lib/supportTimeline';
 import { useAdmin } from '../session';
 import { label, useRead, utc } from '../ui';
 import { threadPath } from './queue';
@@ -103,10 +104,10 @@ export function PreviewContents({ id, status, close }: { id: string; status: Que
     if (!firstMessages.has(message.ticketId)) firstMessages.set(message.ticketId, message.id);
   }
 
-  const ordered=[
-    ...(preview?.messages??[]).map(message=>({legacy:message,at:message.at,id:message.id})),
-    ...(chat.data?.messages??[]).map(message=>({general:message,at:message.at,id:message.id})),
-  ].sort((left,right)=>Date.parse(left.at)-Date.parse(right.at)||left.id.localeCompare(right.id));
+  const ordered=mergeSupportTimeline(
+    (preview?.messages??[]).map(message=>({legacy:message,at:message.at,id:message.id})),
+    (chat.data?.messages??[]).map(message=>({general:message,at:message.at,id:message.id})),
+  );
   const target=replyTo&&getTarget.data?.id===replyTo&&getTarget.data.status!=='resolved'
     ?{id:replyTo,version:getTarget.data.version,title:getTarget.data.subject}:undefined;
   const currentEdit=edit&&chat.data?.messages.find(message=>message.id===edit.id);

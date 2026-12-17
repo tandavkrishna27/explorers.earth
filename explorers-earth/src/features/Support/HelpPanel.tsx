@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import type {
   ChatReceipt, RequesterConversationPreview, RequesterNotices, RequesterTickets, SupportChat, TicketSummary, SupportContext, TicketInput, TicketReceipt, TicketThread, TicketTopic,
 } from "../../../../tunes/shared/admin/support";
+import { mergeSupportTimeline } from "../../lib/supportTimeline";
 import useAuthStore from "../../store/store";
 
 export type Props = { source:"contact"|"dashboard"; email:string; related?:string };
@@ -220,12 +221,12 @@ function Requester({source,email,related}:Props) {
     });
   }
 
-  const timeline=[
-    ...(chat?.history?.items??[]).map(item=>({id:item.id,at:item.at,body:item.body,
+  const timeline=mergeSupportTimeline(
+    (chat?.history?.items??[]).map(item=>({id:item.id,at:item.at,body:item.body,
       sender:item.sender,ticket:item.ticketReference,edited:false})),
-    ...(chat?.current.messages??[]).map(item=>({id:item.id,at:item.at,body:item.body,
+    (chat?.current.messages??[]).map(item=>({id:item.id,at:item.at,body:item.body,
       sender:item.kind==="requester"?"requester":"founder",ticket:null,edited:item.edited})),
-  ].sort((a,b)=>Date.parse(a.at)-Date.parse(b.at)||a.id.localeCompare(b.id));
+  );
 
   const inlineTickets=chat?.history?.tickets??[];
   const sources=new Map(inlineTickets.map(ticket=>[ticket.reference,ticket]));

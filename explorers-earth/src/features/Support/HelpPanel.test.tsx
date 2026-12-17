@@ -145,6 +145,29 @@ it("keeps ordinary help usable when the notice check is unavailable",async()=>{
   expect(screen.getByRole("button",{name:"My tickets"})).toBeEnabled();
 });
 
+it("preserves the server ticket order when paging alongside general messages",async()=>{
+  const at="2026-12-17T11:00:00.000Z";
+  const ticket={reference,subject:"Example issue",status:"new",version:3,updatedAt:at,unread:false};
+  const message=(id:string,body:string,sequence:number)=>({id,body,sequence,at,ticketReference:reference,sender:"founder"});
+  vi.stubGlobal("fetch",async(path:string)=>{
+    if(path===root+"/context")return Response.json({...context,signedIn:true,chat:true});
+    if(path===root+"/chat")return Response.json({state:"open",more:false,
+      messages:[{id:"general",body:"General chat message",kind:"reply",at,edited:false,version:1}]});
+    if(path===root+"/conversation")return Response.json({tickets:[ticket],
+      items:[message("z","First ticket message",2),message("a","Second ticket message",3)],
+      next:"older-boundary",more:true,coverage:"complete"});
+    if(path===root+"/conversation?cursor=older-boundary")return Response.json({tickets:[ticket],
+      items:[message("b","Earlier ticket message",1)],next:null,more:false,coverage:"complete"});
+    throw Error("Unexpected endpoint");
+  });
+  render(<HelpPanel source="dashboard" email="help@example.invalid"/>);
+  fireEvent.click(await screen.findByRole("button",{name:"Support chat"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Earlier ticket messages"}));
+  await screen.findByText("Earlier ticket message");
+  const rendered=screen.getAllByRole("listitem").map(item=>item.querySelector("article:last-child p:last-child")?.textContent);
+  expect(rendered).toEqual(["Earlier ticket message","First ticket message","Second ticket message","General chat message"]);
+});
+
 it("retries the same general message and clears an explicit ticket target after delivery",async()=>{
   const writes:{path:string;body:Record<string,unknown>}[]=[];
   const summary={reference,subject:"Printer issue",status:"in_review",version:2,updatedAt:new Date().toISOString(),unread:false};
