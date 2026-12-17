@@ -5,7 +5,7 @@ import { categories, sources, trafficModes, trafficTargets, type GeoReport, type
 import { Refresh, Select } from '../Common';
 import { label } from '../ui';
 import { useReport } from './useReport';
-import { amount, rangeText } from './format';
+import { amount, rangeText, qrViewShare } from './format';
 import { More, Pending, Stat } from './parts';
 import { CustomDates, rangeNames, reportDates, updateReportParams } from './reportDates';
 import { TrafficTrend } from './TrafficTrend';
@@ -139,7 +139,10 @@ export function TrafficDetails({report,origin,allowAccountLinks=false}: {
       <Geography report={trafficGeo(report)}/>
     </Suspense> : <section className="panel stack">
       <div className="between"><h2>{qr ? 'QR-tagged traffic' : 'Visitor activity'}</h2><More to={mapLink}>{qr ? 'Map QR views' : 'Map views'}</More></div>
-      <div className="m-stats">{metrics.map(key => <Stat key={key} name={titles[key]} value={report[key] ?? 'Withheld'}/>)}</div>
+      <div className="m-stats">
+        {metrics.map(key => <Stat key={key} name={titles[key]} value={report[key] ?? 'Withheld'}/>)}
+        {qr && <Stat name="QR share of views" {...qrViewShare(report.qr,report.comparable)}/>}
+      </div>
       <small>{qr ? 'Accepted views bearing both QR tags. Repeated views count again. Physical scans and unique visitors are unavailable.'
         : 'Accepted view, click and interaction events. A stored collection target attributes a list or guide. Events without an item reference remain at category level.'}</small>
       <TrafficTrend rows={report.daily ?? []} onlyQr={qr}/>
@@ -153,7 +156,7 @@ export function TrafficDetails({report,origin,allowAccountLinks=false}: {
         </div>;
       })}
       {allowAccountLinks && !!report.accounts?.length && <div>
-        <h3>Most viewed public accounts</h3>
+        <h3>{qr ? 'Public accounts by QR views' : 'Most viewed public accounts'}</h3>
         {report.accounts.map(row => <div className="m-line between" key={row.id}>
           <Link to={'/accounts/' + encodeURIComponent(row.id) + '/analytics' + trafficSearch(filter,
             {mode:filter.mode,...(origin ? {returnTo:origin} : {})})}>@{row.handle}</Link><b>{amount(row.count)}</b>

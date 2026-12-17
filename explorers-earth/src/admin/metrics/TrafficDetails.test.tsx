@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useParams } from 'react-router-dom';
 import type { TrafficReport } from '../../../../tunes/shared/admin/metrics';
@@ -6,7 +6,7 @@ import { adminFetch } from '../api';
 import { session } from '../__tests__/records';
 import { SessionContext } from '../session';
 import { AnalyticsPage } from './Analytics';
-import { AccountAnalytics, trafficCsv } from './TrafficDetails';
+import { AccountAnalytics, TrafficDetails, trafficCsv } from './TrafficDetails';
 
 vi.mock('../api', () => ({adminFetch:vi.fn()}));
 afterEach(() => { cleanup(); vi.resetAllMocks(); });
@@ -65,4 +65,19 @@ it('exports returned rows with their UTC filters, withheld cells, and escaped te
   expect(csv).toContain('"totals","","5",,,,,');
   expect(csv).toContain('"account","\'=2+2"');
   expect(trafficCsv({...report,status:'limited'})).toBeNull();
+});
+
+
+it.each([
+  {qr:5,comparable:20,display:'25%'},
+  {qr:0,comparable:20,display:'0%'},
+  {qr:0,comparable:0,display:'No views'},
+  {qr:5,comparable:null,display:'Withheld'},
+  {qr:null,comparable:20,display:'Withheld'},
+])('shows a QR share of $display from the protected totals', ({qr,comparable,display}) => {
+  const report = {...data({mode:'qr',range:'custom',target:'guide'}),qr,comparable};
+  render(<MemoryRouter><TrafficDetails report={report}/></MemoryRouter>);
+  const share = screen.getByText('QR share of views').closest('.m-stat')!;
+  expect(within(share as HTMLElement).getByText(display)).toBeVisible();
+  if (display === 'Withheld') expect(share).not.toHaveTextContent('accepted views with these filters');
 });

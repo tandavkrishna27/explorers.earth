@@ -1,14 +1,15 @@
 import { useId, useState } from 'react';
 import { growthBreakdownKeys, type GrowthBreakdownKey, type GrowthCapture as Capture,
-  type GrowthSeriesReport, type ReportFilter } from '../../../../tunes/shared/admin/metrics';
+  type GrowthSeriesReport } from '../../../../tunes/shared/admin/metrics';
 import { Select } from '../Common';
 import { utc } from '../ui';
 import { amount, rangeText } from './format';
 import { GrowthActivationCard } from './GrowthActivation';
 import { Pending } from './parts';
-import { useReport } from './useReport';
+import type { useReport } from './useReport';
 
 const baseKeys = ['users', 'accounts'] as const;
+const seedingKeys = ['seededCreated', 'handovers'] as const;
 type Metric = typeof baseKeys[number] | GrowthBreakdownKey;
 const measures: Record<Metric, { label: string; valueColumn: string; coveragePrefix: string }> = {
   users: { label: 'New users', valueColumn: 'new_users', coveragePrefix: 'users' },
@@ -129,7 +130,7 @@ function captureCsv(capture: ChartCapture, grain: Grain, length: number) {
   return [value ?? '', coverage, ...counts];
 }
 
-function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows: Point[], metrics: readonly Metric[]) {
+function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows: Point[], metrics: readonly Metric[], name: string) {
   const start = dayValue(from);
   const end = dayValue(toExclusive);
   const length = (end - start) / dayMs;
@@ -151,7 +152,7 @@ function growthCsv({ from, toExclusive }: GrowthSeriesReport, grain: Grain, rows
     lines.push([grain, from, through, row.day, last, row.boundary ? 'yes' : 'no', ...captures.flat()].join(','));
     nextDay = lastDay + dayMs;
   }
-  return { name: 'growth-' + grain + '-' + from + '-through-' + through + '.csv', text: lines.join('\r\n') + '\r\n' };
+  return { name: name + '-' + grain + '-' + from + '-through-' + through + '.csv', text: lines.join('\r\n') + '\r\n' };
 }
 
 function saveGrowthCsv(csv: { name: string; text: string }) {
@@ -181,15 +182,16 @@ function CaptureCell({ capture }: { capture: ChartCapture }) {
   </td>;
 }
 
-function GrowthTrend({ report, grain, setGrain }: {
-  report: GrowthSeriesReport; grain: Grain; setGrain: (grain: Grain) => void;
+function GrowthTrend({ report, grain, setGrain, seeding }: {
+  report: GrowthSeriesReport; grain: Grain; setGrain: (grain: Grain) => void; seeding: boolean;
 }) {
-  const [selectedMeasure, setMeasure] = useState<Metric>('users');
+  const [selectedMeasure, setMeasure] = useState<Metric>(seeding ? 'seededCreated' : 'users');
   const [selected, select] = useState('');
   const [exportError, setExportError] = useState('');
   const hasBreakdowns = report.rows.some(row => row.breakdowns);
-  const metrics: readonly Metric[] = hasBreakdowns ? [...baseKeys, ...growthBreakdownKeys] : baseKeys;
-  const measure = metrics.includes(selectedMeasure) ? selectedMeasure : 'users';
+  const metrics: readonly Metric[] = seeding ? seedingKeys : hasBreakdowns ? [...baseKeys, ...growthBreakdownKeys] : baseKeys;
+  const measure = metrics.includes(selectedMeasure) ? selectedMeasure : metrics[0];
+  const reportName = seeding ? 'seeding and claims' : 'growth';
   const choices = Object.fromEntries(metrics.map(metric => [metric, measures[metric].label]));
   const rows = growthPoints(report, grain, metrics);
   const chosen = rows.find(row => row.day === selected) ?? rows[rows.length - 1];
@@ -206,16 +208,16 @@ function GrowthTrend({ report, grain, setGrain }: {
   };
 
   function download() {
-    const csv = growthCsv(report, grain, rows, metrics);
+    const csv = growthCsv(report, grain, rows, metrics, seeding ? 'seeding-claims' : 'growth');
     if (!csv) {
-      setExportError('Growth CSV is unavailable for this range.');
+      setExportError(seeding ? 'Seeding and claims CSV is unavailable for this range.' : 'Growth CSV is unavailable for this range.');
       return;
     }
     try {
       saveGrowthCsv(csv);
       setExportError('');
     } catch {
-      setExportError('Growth CSV could not be downloaded.');
+      setExportError(seeding ? 'Seeding and claims CSV could not be downloaded.' : 'Growth CSV could not be downloaded.');
     }
   }
 
@@ -223,17 +225,17 @@ function GrowthTrend({ report, grain, setGrain }: {
     <div className="between">
       {chosen && <p aria-live="polite">{pointLabel(chosen)}</p>}
       <div className="row">
-        <Select name="Growth grouping" choices={groupNames} value={grain} set={value => {
+        <Select name={seeding ? 'Seeding and claims grouping' : 'Growth grouping'} choices={groupNames} value={grain} set={value => {
           setGrain(value as Grain);
           setExportError('');
         }}/>
-        <Select name="Growth metric" choices={choices} value={measure} set={value => setMeasure(value as Metric)}/>
-        <button type="button" disabled={!rows.length} onClick={download}>Download growth CSV</button>
+        <Select name={seeding ? 'Seeding and claims metric' : 'Growth metric'} choices={choices} value={measure} set={value => setMeasure(value as Metric)}/>
+        <button type="button" disabled={!rows.length} onClick={download}>Download {reportName} CSV</button>
       </div>
     </div>
     {exportError && <p role="status">{exportError}</p>}
     {!chosen ? <p className="muted">{grain === 'day'
-      ? 'No daily growth rows in this range.' : 'No growth rows are available for this grouping.'}</p> : <>
+      ? 'No daily ' + reportName + ' rows in this range.' : 'No ' + reportName + ' rows are available for this grouping.'}</p> : <>
       <div className="m-chart m-growth-chart" role="group" aria-label={measures[measure].label + ' by UTC ' + grain}>
         {rows.map(row => {
           const capture = measureCapture(row);
@@ -248,11 +250,11 @@ function GrowthTrend({ report, grain, setGrain }: {
       </div>
       {hasPartial && <small>Striped bars and dashed zero markers indicate partial captures.</small>}
       {grain !== 'day' && <small>Grouped counts sum the reported days within the selected dates.</small>}
-      {hasBreakdowns && <small>Organic counts use initial signup bindings. Founder-seeded counts use draft creation receipts.
+      {!seeding && hasBreakdowns && <small>Organic counts use initial signup bindings. Founder-seeded counts use draft creation receipts.
         Unknown origin means there is no proven origin on a covered date. Handovers count verified first claims on their claim date.</small>}
       <details><summary>{groupNames[grain]} counts</summary>
-        <div className="m-table" tabIndex={0} role="region" aria-label={groupNames[grain] + ' growth table'}>
-          <table aria-label={groupNames[grain] + ' growth by UTC ' + grain}>
+        <div className="m-table" tabIndex={0} role="region" aria-label={groupNames[grain] + ' ' + reportName + ' table'}>
+          <table aria-label={groupNames[grain] + ' ' + reportName + ' by UTC ' + grain}>
             <thead><tr><th scope="col">{grain === 'day' ? 'Day (UTC)' : 'Selected dates (UTC)'}</th>
               {metrics.map(metric => <th key={metric} scope="col">{measures[metric].label}</th>)}</tr></thead>
             <tbody>{rows.map(row => <tr key={row.day}>
@@ -266,20 +268,21 @@ function GrowthTrend({ report, grain, setGrain }: {
   </>;
 }
 
-export function DailyGrowth({ filter: { range, from, through } }: { filter: ReportFilter }) {
+export function DailyGrowth({ today, resource, seeding = false }: {
+  today: boolean; resource: ReturnType<typeof useReport<GrowthSeriesReport>>; seeding?: boolean;
+}) {
   const heading = useId();
   const [grain, setGrain] = useState<Grain>('day');
-  const today = range === 'today';
-  const headingText = (today ? groupNames.day : groupNames[grain]) + ' growth';
-  const resource = useReport<GrowthSeriesReport>(today ? null : '/analytics/growth-series', { range, from, through });
+  const headingText = seeding ? 'Seeding & Claims' : (today ? groupNames.day : groupNames[grain]) + ' growth';
   const report = resource.data;
   return <>
-    <GrowthActivationCard data={report?.activation} today={today} loading={!today && !report && !resource.failed}/>
+    {!seeding && <GrowthActivationCard data={report?.activation} today={today} loading={!today && !report && !resource.failed}/>}
     <section className="panel stack" aria-labelledby={heading}>
       <h2 id={heading}>{headingText}</h2>
-      {today ? <p>Daily growth uses complete UTC days.</p> : !report ? <Pending source={headingText} resource={resource}/> : <>
+      {seeding && <p>Founder-seeded accounts count draft creation receipts. Handovers count verified first claims on their claim date. Seed runs and published edition counts are unavailable in this series.</p>}
+      {today ? <p>{seeding ? 'Seeding and claims use complete UTC days.' : 'Daily growth uses complete UTC days.'}</p> : !report ? <Pending source={headingText} resource={resource}/> : <>
         <small>{rangeText(report.from, report.toExclusive)} · Reported {utc(report.asOf)}</small>
-        <GrowthTrend report={report} grain={grain} setGrain={setGrain}/>
+        <GrowthTrend report={report} grain={grain} setGrain={setGrain} seeding={seeding}/>
       </>}
     </section>
   </>;

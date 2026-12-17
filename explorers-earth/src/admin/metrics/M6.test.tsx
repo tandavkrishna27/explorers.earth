@@ -567,3 +567,70 @@ it('charts account origins and handovers from independent captures and exports t
     '1','partial','0','2','0','0', '4','complete','2','0','0','0',
   ]);
 });
+
+
+it('reports the ordered activation funnel from the audited series with a mature default range', async () => {
+  vi.mocked(adminFetch).mockResolvedValue({
+    ...dailyGrowth, activation:{...retainedActivation,activated:1,funnel:{setupCompleted:3,originalSaved:2}},
+  });
+  render(<MemoryRouter initialEntries={['/analytics/activation']}><AnalyticsPage/></MemoryRouter>);
+  const table = within(await screen.findByRole('table',{name:'Seven-day activation funnel'}));
+  for (const [step,count,percent] of [
+    ['Mature retained starters','4','100%'],
+    ['Completed setup','3','75%'],
+    ['Saved an original recommendation after setup','2','50%'],
+    ['Published after the first original save','1','25%'],
+  ]) {
+    const cells = within(table.getByRole('row',{name:new RegExp(step)})).getAllByRole('cell');
+    expect(cells.map(cell=>cell.textContent)).toEqual([count,percent]);
+  }
+  expect(screen.getByText(/Day 1, 7 and 30 retention and active creator counts are unavailable/)).toBeVisible();
+  expect(vi.mocked(adminFetch).mock.calls.map(([path,request])=>[path,JSON.parse(String(request?.body))]))
+    .toEqual([['/analytics/growth-series',{range:'30'}]]);
+});
+
+it('keeps Discovery unavailable without requesting general traffic or claiming a zero', () => {
+  render(<MemoryRouter initialEntries={['/analytics/discovery?range=90']}><AnalyticsPage/></MemoryRouter>);
+  expect(screen.getByRole('heading',{name:'Discovery'})).toBeVisible();
+  expect(screen.getByText(/Searches, zero-result rate and search result clicks are unavailable/)).toBeVisible();
+  expect(screen.queryByLabelText('Date range')).toBeNull();
+  expect(vi.mocked(adminFetch)).not.toHaveBeenCalled();
+});
+
+it('limits Seeding and Claims grouping and CSV to the two retained measures', async () => {
+  const download = captureGrowthDownload();
+  const missing = {value:null,coverage:'missing',capturedAt:null};
+  vi.mocked(adminFetch).mockResolvedValue({
+    ...dailyGrowth,toExclusive:'2026-12-13',rows:[
+      {...dailyGrowth.rows[0],breakdowns:{seededCreated:grainComplete(2),handovers:grainComplete(0)}},
+      {...dailyGrowth.rows[1],breakdowns:{seededCreated:missing,handovers:grainComplete(4)}},
+    ],
+  });
+  render(<MemoryRouter initialEntries={['/analytics/seeding?range=custom&from=2026-12-11&through=2026-12-12']}>
+    <AnalyticsPage/>
+  </MemoryRouter>);
+  const report = within(await screen.findByRole('region',{name:'Seeding & Claims'}));
+  const metric = await report.findByRole('combobox',{name:'Seeding and claims metric'});
+  expect(within(metric).getAllByRole('option').map(option=>option.textContent)).toEqual(['Founder-seeded accounts','Handovers']);
+  fireEvent.change(metric,{target:{value:'handovers'}});
+  expect(report.getByRole('button',{name:'2026-12-11 · 0 handovers'})).toBeVisible();
+  fireEvent.change(report.getByRole('combobox',{name:'Seeding and claims grouping'}),{target:{value:'week'}});
+  fireEvent.click(report.getByRole('button',{name:'Download seeding and claims CSV'}));
+  const {rows} = await download.readCsv();
+  expect(rows[0].slice(6).filter((_,i)=>i%6===0)).toEqual(['founder_seeded_accounts','handovers']);
+  expect(rows[1].slice(6)).toEqual(['2','partial','1','0','1','0','4','complete','2','0','0','0']);
+  expect(vi.mocked(adminFetch).mock.calls.map(([path])=>path)).toEqual(['/analytics/growth-series']);
+});
+
+
+it('keeps the QR map share withheld when zero tagged views have a withheld denominator', () => {
+  const {rerender} = render(<GeographyReport report={{
+    ...countryReport,filter:{layer:'qr'},protectedTraffic:true,total:0,known:0,rows:[],
+  }}/>);
+  const share = screen.getByText('QR share of views').closest('.m-stat') as HTMLElement;
+  expect(within(share).getByText('Withheld')).toBeVisible();
+  rerender(<GeographyReport report={{
+    ...countryReport,filter:{layer:'qr'},protectedTraffic:true,total:0,known:0,rows:[],comparable:0,
+  }}/>);
+  expect(within(share).getByText('No views')).toBeVisible();
+});

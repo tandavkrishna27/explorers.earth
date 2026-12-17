@@ -20,7 +20,7 @@ const coverageLabels = {
   unavailable: 'Cohort coverage unavailable',
 };
 
-function ActivationResult({ data }: { data: GrowthActivation }) {
+function ActivationResult({ data, showFunnel }: { data: GrowthActivation; showFunnel: boolean }) {
   const { starters, activated, observedFrom, observedToExclusive, firstCoveredDay, matureThroughExclusive } = data;
   const hasRate = data.rateStatus === 'available' && starters !== null && starters > 0 &&
     activated !== null && activated >= 0 && activated <= starters;
@@ -44,6 +44,19 @@ function ActivationResult({ data }: { data: GrowthActivation }) {
       <Stat name="Activation rate" value={share(activated, starters)}
         note={amount(activated) + ' of ' + amount(starters) + ' mature retained starters activated.'}/>
     </div> : <p>{rateMessages[data.rateStatus]}</p>}
+    {hasRate && showFunnel && (data.funnel ? <div className="m-table">
+      <table aria-label="Seven-day activation funnel">
+        <thead><tr><th scope="col">Milestone</th><th scope="col">Accounts</th><th scope="col">Share of starters</th></tr></thead>
+        <tbody>{([
+          ['Mature retained starters', starters],
+          ['Completed setup', data.funnel.setupCompleted],
+          ['Saved an original recommendation after setup', data.funnel.originalSaved],
+          ['Published after the first original save', activated],
+        ] as const).map(([step,count]) => <tr key={step}>
+          <th scope="row">{step}</th><td>{amount(count)}</td><td>{share(count,starters)}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p>Intermediate milestone counts are unavailable.</p>)}
     {exclusions.some(([, count]) => count > 0) && <dl className="m-activation-exclusions" aria-label="Excluded first-ownership accounts">
       {exclusions.map(([label, count]) => count > 0 && <div key={label}>
         <dt>{label}</dt><dd>{amount(count)}</dd>
@@ -52,14 +65,14 @@ function ActivationResult({ data }: { data: GrowthActivation }) {
   </>;
 }
 
-export function GrowthActivationCard({ data, today, loading }: {
-  data?: GrowthActivation; today: boolean; loading: boolean;
+export function GrowthActivationCard({ data, today, loading, showFunnel = false }: {
+  data?: GrowthActivation; today: boolean; loading: boolean; showFunnel?: boolean;
 }) {
   const heading = useId();
   return <section className="panel stack" aria-labelledby={heading}>
     <h2 id={heading}>Seven-day activation</h2>
     <p>Retained organic first ownership</p>
-    {today ? <p>Activation uses complete UTC days.</p> : data ? <ActivationResult data={data}/>
+    {today ? <p>Activation uses complete UTC days.</p> : data ? <ActivationResult data={data} showFunnel={showFunnel}/>
       : loading ? <p role="status">Loading activation…</p> : <p>{unavailable}</p>}
     <small>Activation means completing setup, saving a first original recommendation, and making a first guest publication in that order within seven days.</small>
   </section>;

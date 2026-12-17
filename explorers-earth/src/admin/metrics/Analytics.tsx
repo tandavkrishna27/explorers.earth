@@ -1,9 +1,10 @@
 import { lazy, Suspense, useContext } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { accountTypes, layers, type AnalyticsReport, type GeoReport,
+import { accountTypes, layers, type AnalyticsReport, type GeoReport, type GrowthSeriesReport,
   type Ranked, type ReportFilter, type TrafficReport } from '../../../../tunes/shared/admin/metrics';
 import { Refresh, Select } from '../Common';
 import { DailyGrowth } from './DailyGrowth';
+import { GrowthActivationCard } from './GrowthActivation';
 import { SessionContext, useAdmin } from '../session';
 import { useTodayInbox } from '../support/queue';
 import { label, utc } from '../ui';
@@ -15,7 +16,10 @@ import { readTrafficFilter, TrafficDetails, TrafficFilters } from './TrafficDeta
 import { TrafficTrend } from './TrafficTrend';
 
 const Geography = lazy(() => import('./Geography'));
-const sections = ['overview','growth','content','traffic','qr','maps','inbox'] as const;
+const sections = ['overview','growth','activation','content','traffic','discovery','qr','maps','seeding','inbox'] as const;
+const sectionNames: Partial<Record<typeof sections[number], string>> = {
+  activation:'Activation & Retention', qr:'QR', seeding:'Seeding & Claims',
+};
 const layerNames = {views:'Views', qr:'QR views', profiles:'Public profiles', places:'Public places'};
 
 function SourceTable({ rows }: {rows:Ranked[]}) {
@@ -145,6 +149,13 @@ function InboxMetrics({data}:{data:AnalyticsReport}) {
   </section>;
 }
 
+function Discovery() {
+  return <section className="panel stack" aria-labelledby="discovery-heading">
+    <h2 id="discovery-heading">Discovery</h2>
+    <p>Searches, zero-result rate and search result clicks are unavailable. The retained event stream does not record search activity.</p>
+  </section>;
+}
+
 function query(filter:ReportFilter) {
   const params = new URLSearchParams();
   for (const [key,value] of Object.entries(filter)) if (value) params.set(key,value);
@@ -161,51 +172,67 @@ export function AnalyticsPage() {
   const layer = layers.find(value => value === params.get('layer')) ?? 'views';
   const inventory = map && (layer === 'places' || layer === 'profiles');
   const traffic = tab === 'traffic' || tab === 'qr' || map && !inventory;
-  const dates = reportDates(params);
+  const series = tab === 'activation' || tab === 'seeding';
+  const discovery = tab === 'discovery';
+  const dates = tab === 'activation' && !params.has('range') ? {range:'30' as const} : reportDates(params);
+  const today = dates.range === 'today';
   const accountType = accountTypes.find(value => value === params.get('accountType'));
   const inventoryFilter:ReportFilter = layer === 'profiles' ? {layer,accountType} : {layer};
   const trafficFilter = readTrafficFilter(params,map ? layer === 'qr' ? 'geo_qr' : 'geo_views' : tab === 'qr' ? 'qr' : 'traffic');
   const apply = (values:Record<string,string>) => setParams(updateReportParams(params,values));
-  const analytics = useReport<AnalyticsReport>(map || traffic ? null : '/analytics',dates);
+  const analytics = useReport<AnalyticsReport>(map || traffic || series || discovery ? null : '/analytics',dates);
   const geography = useReport<GeoReport>(inventory ? '/analytics/geo' : null,inventoryFilter);
   const activity = useReport<TrafficReport>(traffic ? '/analytics/traffic' : null,trafficFilter);
-  const report = traffic ? activity : inventory ? geography : analytics;
+  const retained = useReport<GrowthSeriesReport>((series || tab === 'growth') && !today ? '/analytics/growth-series' : null, dates);
+  const report = series ? retained : traffic ? activity : inventory ? geography : analytics;
   const data = report.data;
+  const summary = analytics.data ?? geography.data;
   return <div className="metrics stack">
-    <div className="between"><h1>Analytics</h1><Refresh retry={report.refresh} at={data?.asOf}/></div>
+    <div className="between"><h1>Analytics</h1>{!discovery && !(series && today) && <Refresh retry={report.refresh} at={data?.asOf}/>}</div>
     <nav className="tabs" aria-label="Analytics sections">{sections.map(item =>
       <Link key={item} aria-current={tab === item ? 'page' : undefined}
         to={(item === 'overview' ? '/analytics' : '/analytics/' + item) + search}>
-        {item === 'qr' ? 'QR' : label(item)}
+        {sectionNames[item] ?? label(item)}
       </Link>)}</nav>
     <div className="stack tight">
       <div className="row m-filters">
         {map && <Select name="Layer" value={layer} choices={layerNames} set={layer => apply({layer})}/>}
-        {!inventory && !traffic && <Select name={tab === 'content' ? 'Snapshot history' : 'Date range'} value={dates.range}
+        {!inventory && !traffic && !discovery && <Select name={tab === 'content' ? 'Snapshot history' : 'Date range'} value={dates.range}
           choices={rangeNames} set={range => apply({range})}/>}
         {inventory && layer === 'profiles' && <Select name="Account type" value={accountType}
           choices={{'':'All types',...Object.fromEntries(accountTypes.map(type => [type,type]))}} set={accountType => apply({accountType})}/>}
       </div>
       {traffic && <TrafficFilters params={params} filter={trafficFilter} apply={apply}/>}
-      {!inventory && !traffic && dates.range === 'custom' && <CustomDates key={search} params={params} apply={apply}/>}
+      {!inventory && !traffic && !discovery && dates.range === 'custom' && <CustomDates key={search} params={params} apply={apply}/>}
       {analytics.data?.period && <small>{rangeText(analytics.data.period.start,analytics.data.period.end)}
         {tab !== 'content' && ' · Compared with ' + rangeText(analytics.data.period.priorStart,analytics.data.period.priorEnd)}</small>}
       {inventory && <small>Current guest-visible inventory · Date filters do not apply.</small>}
     </div>
-    {!data && <Pending source={map ? 'Map data' : 'Analytics'} resource={report}/>}
+    {!data && !discovery && !series && <Pending source={map ? 'Map data' : 'Analytics'} resource={report}/>}
+    {discovery && <Discovery/>}
+    {tab === 'activation' && <>
+      {retained.failed ? <Pending source="Activation" resource={retained}/> :
+        <GrowthActivationCard data={retained.data?.activation} today={today}
+          loading={!today && !retained.data} showFunnel/>}
+      <section className="panel stack">
+        <h2>Creator retention</h2>
+        <p>Day 1, 7 and 30 retention and active creator counts are unavailable. First milestones describe activation. Retention requires a covered record of subsequent creator activity.</p>
+      </section>
+    </>}
+    {tab === 'seeding' && <DailyGrowth today={today} resource={retained} seeding/>}
     {analytics.data && <>
       {(tab === 'overview' || tab === 'growth') && <Growth data={analytics.data} full={tab==='growth'}/>}
       {tab === 'overview' && <Traffic data={analytics.data}/>}
       {(tab === 'overview' || tab === 'content') && <Content data={analytics.data} full={tab==='content'}/>}
       {tab === 'inbox' && <InboxMetrics data={analytics.data}/>}
     </>}
-    {tab === 'growth' && <DailyGrowth filter={dates}/>}
+    {tab === 'growth' && <DailyGrowth today={today} resource={retained}/>}
     {geography.data && <Suspense fallback={<p role="status">Loading geography…</p>}>
       <Geography key={search} report={geography.data}/>
     </Suspense>}
     {activity.data && <TrafficDetails key={search} report={activity.data} origin={pathname+search}
       allowAccountLinks={auth?.session.capabilities.includes('records')}/>}
-    {data && !traffic && <small>Definition v{data.version} · Partial coverage. Traffic expires after 366 days. Late arrivals and deletions can change historical counts.
-      {data.retention !== 'within' && ' This interval extends outside traffic retention.'}</small>}
+    {summary && <small>Definition v{summary.version} · Partial coverage. Traffic expires after 366 days. Late arrivals and deletions can change historical counts.
+      {summary.retention !== 'within' && ' This interval extends outside traffic retention.'}</small>}
   </div>;
 }

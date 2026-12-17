@@ -4,7 +4,7 @@ import { ComposableMap, Geographies, Geography, ZoomableGroup } from 'react-simp
 import mapUrl from 'world-atlas/countries-110m.json?url';
 import type { GeoReport, GeoRow } from '../../../../tunes/shared/admin/metrics';
 import { countryCodeForGeography, getCountryName } from '../../features/Analytics/utils/countryMapping';
-import { amount, share } from './format';
+import { amount, qrViewShare, share } from './format';
 import { Stat } from './parts';
 
 const names = {views:'Views', qr:'QR views', profiles:'Public profiles', places:'Public places'};
@@ -128,8 +128,7 @@ export default function GeographyReport({ report }: { report:GeoReport }) {
       <Stat name={'Worldwide · ' + names[layer]} value={total === null && report.protectedTraffic ? 'Withheld' : total}/>
       <Stat name="Known country" value={total ? share(known,total) : total === 0 ? 'No observations' : null}
         note={total ? amount(known) + ' of ' + amount(total) : undefined}/>
-      {layer === 'qr' && <Stat name="QR share of views" value={report.comparable ? share(total,report.comparable) : total === 0 ? 'No views' : null}
-        note={amount(report.comparable) + ' comparable views'}/>}
+      {layer === 'qr' && <Stat name="QR share of views" {...qrViewShare(total,report.comparable)}/>}
       {layer === 'places' && <><Stat name="Distinct authors" value={report.authors ?? null}/>
         <Stat name="Recommendations" value={report.recommendations ?? null}/></>}
     </div>

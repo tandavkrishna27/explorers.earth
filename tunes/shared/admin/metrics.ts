@@ -46,6 +46,7 @@ export type GrowthActivation = {
   observedToExclusive: string | null;
   starters: number | null;
   activated: number | null;
+  funnel?: {setupCompleted: number; originalSaved: number} | null;
   excludedUncovered: number;
   younger: number;
   excludedDeleted: number;

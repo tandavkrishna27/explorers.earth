@@ -11,6 +11,15 @@ export function share(n: number | null, d: number | null) {
   return n == null || d == null ? 'Unavailable' : d === 0 ? 'No cohort' : percent.format(n / d);
 }
 
+export function qrViewShare(tagged: number | null | undefined, comparable: number | null | undefined) {
+  if (tagged == null || comparable == null) return {value:'Withheld'};
+  if (comparable === 0) return {value:'No views'};
+  return {
+    value:share(tagged,comparable),
+    note:amount(tagged) + ' of ' + amount(comparable) + ' accepted views with these filters',
+  };
+}
+
 export function changeLabel(current: number | null, previous: number | null) {
   if (current == null || previous == null) return 'No comparison';
   const diff = current - previous;

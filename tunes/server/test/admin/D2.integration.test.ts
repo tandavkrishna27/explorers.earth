@@ -69,7 +69,7 @@ describe("D2 · Daily growth series",()=>{
     expect((await db.query("SELECT 1 FROM ops.audit_events WHERE event_type='report_read' AND target_ref='growth_series'")).rowCount).toBe(1);
   });
   it("reports only mature covered retained organic activation and separates uncovered, younger and erased cohorts", async () => {
-    const {db,ctx}=workspace();
+    const {db,ctx,reader,guest}=workspace();
     const today=Math.floor(ctx().now.valueOf()/dayMs)*dayMs;
     const at=(age:number,hour=0)=>new Date(today-age*dayMs+hour*3_600_000);
     const on=(age:number)=>isoDay(at(age).valueOf());
@@ -103,14 +103,30 @@ describe("D2 · Daily growth series",()=>{
     expect(full).toMatchObject({
       cohort:"retained_organic",coverage:"partial",rateStatus:"available",starters:2,activated:1,
       excludedUncovered:2,younger:1,excludedDeleted:1,excludedSourceGap:1,
+      funnel:{setupCompleted:2,originalSaved:2},
     });
     const query=async(age:number)=>(await growthSeries(ctx(),{range:"custom",from:on(age),through:on(age)})).activation;
     expect(await query(14)).toMatchObject({rateStatus:"before_coverage",starters:null,activated:null});
     expect(await query(3)).toMatchObject({rateStatus:"awaiting_maturity",starters:null,activated:null});
     expect(await query(11)).toMatchObject({rateStatus:"only_deleted",starters:0,activated:0,excludedDeleted:1});
-    expect(await query(10)).toMatchObject({rateStatus:"available",starters:1,activated:0});
+    expect(await query(10)).toMatchObject({rateStatus:"available",starters:1,activated:0,funnel:{setupCompleted:1,originalSaved:1}});
     expect(await query(9)).toMatchObject({rateStatus:"source_gap",starters:0,activated:0,excludedSourceGap:1});
-    expect(await query(8)).toMatchObject({rateStatus:"empty",starters:0,activated:0});
+    expect(await query(8)).toMatchObject({rateStatus:"empty",starters:0,activated:0,funnel:null});
+
+    const outOfOrder=await organic(8);
+    const afterDeadline=await organic(8);
+    await db.query(`INSERT INTO ops.creator_milestones(account_id,milestone,occurred_at,coverage_start,observed_at)
+      SELECT id,key,occurred,$3,occurred FROM (VALUES
+        ($1::uuid,'onboarding_complete',$4::timestamptz),
+        ($1,'first_original_save',$5::timestamptz),
+        ($2,'onboarding_complete',$6::timestamptz)
+      ) milestone(id,key,occurred)`,[outOfOrder,afterDeadline,at(13,12),at(8,12),at(8,10),at(1,10)]);
+    expect(await query(8)).toMatchObject({
+      rateStatus:"available",starters:2,activated:0,funnel:{setupCompleted:1,originalSaved:0},
+    });
+    const direct="SELECT ops.report_retained_activation(current_date-10,current_date-9,now())";
+    await expect(reader.query(direct)).rejects.toMatchObject({code:"42501"});
+    await expect(guest.query(direct)).rejects.toMatchObject({code:"42501"});
   });
 
 });
