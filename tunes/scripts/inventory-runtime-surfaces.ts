@@ -208,7 +208,8 @@ export function inventoryRuntimeSurfaces(repositoryRoot: string): RuntimeSurface
               : "authoritative-strapi-bearer+immutable-binding+lifecycle-state";
             else if (classification === "native-session") policy = "standalone-native-only";
             else if (classification === "canonical-explorers-support") {
-              if (path === "/api/explorers/v1/support/chat") policy = "test-environment+verified-requester+scoped-intent";
+              if (path === "/api/explorers/v1/support/chat/sync") policy = "test-environment+verified-requester+session-bound-cursor";
+              else if (path === "/api/explorers/v1/support/chat") policy = "test-environment+verified-requester+scoped-intent";
               else if (method === "post" && ["/api/explorers/v1/support/context","/api/explorers/v1/support/tickets"].includes(path))
                 policy = "trusted-origin+scoped-intent+bounded-intake";
               else policy = "verified-session+original-requester+visible-thread";

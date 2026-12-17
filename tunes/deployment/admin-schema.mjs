@@ -22,6 +22,8 @@ const requesterOrdering = [...liveSupportAssociations, "support_requester_positi
 const supportChat = [...requesterOrdering, "support_chat_threads", "support_chat_messages",
   "support_chat_revisions", "support_chat_receipts"];
 
+const supportDelivery = [...supportChat, "support_chat_delivery"];
+
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
   ["0072_super_admin_foundation", [foundation, "b4cccd5740769420a319e5ec5d22101a9524df0c0c608f19276c81198bd764f9"]],
@@ -60,6 +62,8 @@ const versions = new Map([
   ["0105_super_admin_founder_draft_publication", [requesterOrdering, "4fefc169fbdc1535a1d9034bf82e7032be315bfd17db401d901674eb265c7381"]],
   ["0106_super_admin_traffic_drilldown", [requesterOrdering, "1d215eb3e22d5104e68c9b72264b9739ef58f15c24203a4d6a593a6fe146c5f7"]],
   ["0107_super_admin_support_chat", [supportChat, "787598ed3531c5976b2507cd96c69975e18f166c1ac70a990b4d5540b420f953"]],
+  ["0108_super_admin_support_delivery", [supportDelivery, "bbdcb816f35285a11bc69effb5ed00151d6c5b6d30ce909f101839b8ed665e61"]],
+  ["0109_super_admin_activation_funnel", [supportDelivery, "863411d0266169cd0cc51dacd5f078b98ee72fd408d96090f799051385e3c87d"]],
 ]);
 
 export function adminTables(marker) {

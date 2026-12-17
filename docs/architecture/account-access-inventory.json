@@ -1,10 +1,10 @@
 {
   "fixtures/db/music-runtime-table-manifest.json": {
     "memberships": [
-      173
+      175
     ],
     "bindings": [
-      467
+      469
     ]
   },
   "scripts/replatform-local.ts": {
@@ -27,7 +27,7 @@
   "tunes/deployment/admin-schema.mjs": {
     "memberships": [],
     "bindings": [
-      106
+      110
     ]
   },
   "tunes/migrations/0022_explorers_identity.sql": {
@@ -138,6 +138,12 @@
     ],
     "bindings": []
   },
+  "tunes/migrations/0109_super_admin_activation_funnel.sql": {
+    "memberships": [],
+    "bindings": [
+      49
+    ]
+  },
   "tunes/scripts/apps-browser-fixture.ts": {
     "memberships": [],
     "bindings": [
@@ -223,6 +229,12 @@
   "tunes/server/application/authorization.ts": {
     "memberships": [
       25
+    ],
+    "bindings": []
+  },
+  "tunes/server/application/seedPublication.ts": {
+    "memberships": [
+      89
     ],
     "bindings": []
   },
@@ -365,6 +377,12 @@
   "tunes/server/test/admin/seedDrafts.integration.test.ts": {
     "memberships": [
       26
+    ],
+    "bindings": []
+  },
+  "tunes/server/test/admin/seedPublication.integration.test.ts": {
+    "memberships": [
+      142
     ],
     "bindings": []
   },

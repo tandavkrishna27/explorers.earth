@@ -185,6 +185,8 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   const generalMessage = preview.locator("article").filter({has:page.getByText(generalReply,{exact:true})}).last();
   await generalMessage.getByText(generalReply,{exact:true}).waitFor();
   expect((await scenario.requesterChat()).messages.map(message=>message.body)).toEqual([generalReply]);
+  const disconnected=await scenario.catchUp();
+  expect(disconnected).toMatchObject({snapshot:true,state:"open",messages:[{body:generalReply,version:1}]});
   expect(await scenario.otherChat()).toMatchObject({messages:[]});
   await generalMessage.getByRole("button",{name:"Correct reply",exact:true}).click();
   const corrected = "The duplicate listing is now with our team.";
@@ -200,12 +202,15 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await chat.getByRole("button",{name:"Close chat",exact:true}).click();
   await chat.getByRole("button",{name:"Confirm close chat",exact:true}).click();
   await chat.getByText("Chat closed",{exact:true}).waitFor();
+  const otherTab=await scenario.catchUp();
+  expect(otherTab).toMatchObject({snapshot:true,state:"closed"});
   await chat.getByRole("button",{name:"Private note",exact:true}).click();
   const privateChatNote = "Only support staff can see my investigation notes.";
   await chat.getByRole("textbox",{name:"Private note",exact:true}).fill(privateChatNote);
   await chat.getByRole("button",{name:"Save private note",exact:true}).click();
   await preview.locator("article.s-message").getByText(privateChatNote,{exact:true}).waitFor();
   expect(await scenario.requesterChat()).toMatchObject({state:"closed",messages:[{body:corrected}]});
+  expect(await scenario.catchUp(otherTab.cursor)).toMatchObject({cursor:otherTab.cursor,snapshot:false,messages:[]});
   expect(await reader()).toEqual(beforeTargetedReply);
   expect((await secondary.read()).messages.map(message=>message.body)).toEqual([secondary.body,targetedReply]);
   const requesterReply = "Thanks for checking on the listing.";
@@ -215,6 +220,12 @@ export async function reviewSupport(page: Page, fixture: ReturnType<ReturnType<t
   await preview.getByText(requesterReply,{exact:true}).waitFor();
   await chat.getByText("Chat open",{exact:true}).waitFor();
   expect((await scenario.requesterChat()).messages.map(message=>message.body)).toEqual([corrected,requesterReply]);
+  const recovered=await scenario.catchUp(disconnected.cursor);
+  expect(recovered).toMatchObject({snapshot:false,pending:false,state:"open",messages:[
+    {id:disconnected.messages[0].id,body:corrected,version:2},
+    {body:requesterReply,version:1},
+  ]});
+  expect(await scenario.catchUp(recovered.cursor)).toMatchObject({cursor:recovered.cursor,messages:[]});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
   if(previousViewport)await page.setViewportSize(previousViewport);
 }

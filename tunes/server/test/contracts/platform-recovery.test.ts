@@ -660,7 +660,7 @@ describe("role bootstrap", () => {
   });
 
   const adminRoles = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
-  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0107_super_admin_support_chat" };
+  const privateManifest = { ...manifest, roles: [...manifest.roles, ...adminRoles], migrationMarker: "0109_super_admin_activation_funnel" };
   const privateGlobals = [globals, ...adminRoles.map(role =>
     `CREATE ROLE ${role};\nALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;`)].join("\n");
 
@@ -947,7 +947,7 @@ import { adminTables, expectedAdminFingerprint } from "../../../deployment/admin
 import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-drill";
 
 describe("private backup evidence", () => {
-  const marker = "0107_super_admin_support_chat";
+  const marker = "0109_super_admin_activation_funnel";
   const makePrivate = () => ({
     ...manifest(), migrationMarker: marker, roles: [...PERMITTED_RESTORE_ROLES],
     privateSchema: {
@@ -972,7 +972,7 @@ describe("private backup evidence", () => {
   it("requires exactly the qualified private inventory, the reviewed checksum and the capability set", () => {
     const source = makePrivate();
     const { tableRowCounts } = source.privateSchema;
-    expect(Object.keys(tableRowCounts)).toHaveLength(45);
+    expect(Object.keys(tableRowCounts)).toHaveLength(46);
     expect(backupManifestSchema.parse(buildManifest(source)).privateSchema).toEqual(source.privateSchema);
     for (const invalid of [
       { version: "ops/v2" }, { schemaChecksum: sha("0") },

@@ -2654,7 +2654,7 @@
       "policy": "trusted-origin+scoped-intent+bounded-intake",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 110
+      "line": 112
     },
     {
       "method": "ALL",
@@ -2664,7 +2664,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 111
+      "line": 113
     },
     {
       "method": "GET",
@@ -2674,7 +2674,7 @@
       "policy": "verified-session+original-requester+visible-thread",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 113
+      "line": 115
     },
     {
       "method": "ALL",
@@ -2684,7 +2684,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 114
+      "line": 116
     },
     {
       "method": "GET",
@@ -2694,7 +2694,7 @@
       "policy": "test-environment+verified-requester+scoped-intent",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 117
+      "line": 119
     },
     {
       "method": "POST",
@@ -2704,7 +2704,7 @@
       "policy": "test-environment+verified-requester+scoped-intent",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 118
+      "line": 120
     },
     {
       "method": "ALL",
@@ -2714,21 +2714,21 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
-      "line": 119
+      "line": 121
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/support/conversation",
+      "path": "/api/explorers/v1/support/chat/sync",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
-      "policy": "verified-session+original-requester+visible-thread",
+      "policy": "test-environment+verified-requester+session-bound-cursor",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 122
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/support/conversation",
+      "path": "/api/explorers/v1/support/chat/sync",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2738,27 +2738,17 @@
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/support/tickets",
+      "path": "/api/explorers/v1/support/conversation",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
       "policy": "verified-session+original-requester+visible-thread",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/support.ts",
-      "line": 125
-    },
-    {
-      "method": "POST",
-      "path": "/api/explorers/v1/support/tickets",
-      "classification": "canonical-explorers-support",
-      "ownerSource": "bound-guest-submission-or-original-verified-requester",
-      "policy": "trusted-origin+scoped-intent+bounded-intake",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 126
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/support/tickets",
+      "path": "/api/explorers/v1/support/conversation",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2768,37 +2758,27 @@
     },
     {
       "method": "GET",
-      "path": "/api/explorers/v1/support/tickets/:ref",
+      "path": "/api/explorers/v1/support/tickets",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
       "policy": "verified-session+original-requester+visible-thread",
-      "lifecycle": "request",
-      "source": "tunes/server/routes/support.ts",
-      "line": 128
-    },
-    {
-      "method": "ALL",
-      "path": "/api/explorers/v1/support/tickets/:ref",
-      "classification": "tombstone",
-      "ownerSource": "none-fail-closed",
-      "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 129
     },
     {
       "method": "POST",
-      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "path": "/api/explorers/v1/support/tickets",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
-      "policy": "verified-session+original-requester+visible-thread",
+      "policy": "trusted-origin+scoped-intent+bounded-intake",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 130
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "path": "/api/explorers/v1/support/tickets",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
@@ -2807,8 +2787,8 @@
       "line": 131
     },
     {
-      "method": "POST",
-      "path": "/api/explorers/v1/support/tickets/:ref/ack",
+      "method": "GET",
+      "path": "/api/explorers/v1/support/tickets/:ref",
       "classification": "canonical-explorers-support",
       "ownerSource": "bound-guest-submission-or-original-verified-requester",
       "policy": "verified-session+original-requester+visible-thread",
@@ -2818,13 +2798,53 @@
     },
     {
       "method": "ALL",
-      "path": "/api/explorers/v1/support/tickets/:ref/ack",
+      "path": "/api/explorers/v1/support/tickets/:ref",
       "classification": "tombstone",
       "ownerSource": "none-fail-closed",
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/support.ts",
       "line": 133
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 134
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 135
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/tickets/:ref/ack",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 136
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets/:ref/ack",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 137
     },
     {
       "method": "GET",

@@ -46,14 +46,18 @@ describe("runtime route/event/job inventory", () => {
     // 232 = 230 + WP11 Make it mine (POST /api/explorers/v1/collections/:id/make-it-mine and its ALL guard)
     // 234 = 232 + WP10 list links (POST/PATCH/DELETE links and their 2 ALL guards replace
     // the 2 Places location commands and their ALL guard).
-    // 252 = 234 + ten independently gated support operations and eight method guards.
-    expect(inventory.routes).toHaveLength(252);
+    // 254 = 234 + eleven independently gated Support operations and nine method guards.
+    expect(inventory.routes).toHaveLength(254);
     const support = inventory.routes.filter(route => route.path.startsWith("/api/explorers/v1/support/"));
-    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(10);
-    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(8);
+    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(11);
+    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(9);
     expect(support.filter(route => route.path === "/api/explorers/v1/support/chat")).toEqual([
       expect.objectContaining({method:"GET",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+scoped-intent"}),
       expect.objectContaining({method:"POST",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+scoped-intent"}),
+      expect.objectContaining({method:"ALL",classification:"tombstone"}),
+    ]);
+    expect(support.filter(route => route.path === "/api/explorers/v1/support/chat/sync")).toEqual([
+      expect.objectContaining({method:"GET",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+session-bound-cursor"}),
       expect.objectContaining({method:"ALL",classification:"tombstone"}),
     ]);
     expect(inventory.events).toHaveLength(15);
@@ -117,7 +121,7 @@ describe("runtime route/event/job inventory", () => {
     // tunes/server/routes/canonicalRetiredSurfaceRoutes.ts, which answers 410 on every
     // method for a retired path and calls next() for everything else.
     expect(inventory.routes.filter((route) => route.method === "ALL"
-      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(28); // Twenty existing guards plus eight Support fallbacks.
+      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(29); // Twenty existing guards plus nine Support fallbacks.
     // Decision D2. GET reports the address and must not write; POST performs it, which is
     // also what RFC 8058 one-click unsubscribe sends. Both are public: the authority is
     // the purpose-bound HMAC in the token, not the caller.

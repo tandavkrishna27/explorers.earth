@@ -22,33 +22,57 @@ const creatorConfig = resolveExplorersAuthConfig({
   GOOGLE_CLIENT_SECRET: "fixture-secret",
 });
 
-async function publicWorkload({ db, fixture, guest }: ReturnType<ReturnType<typeof workspaceDatabase>>) {
-  const { app, auth } = createCanonicalApp(guest, creatorConfig);
-  const creator = request(app);
-  const authContext = await auth.$context;
+async function preparePublicWorkload({ db, fixture, guest }: ReturnType<ReturnType<typeof workspaceDatabase>>) {
   await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$2,'google',$3,now())",
     [randomUUID(), "synthetic-google-creator", fixture.creator]);
   await db.query("INSERT INTO account_presentation(account_id) VALUES ($1)", [fixture.linked]);
   await db.query(`INSERT INTO account_category_settings(account_id,category,is_public,display_order)
     VALUES ($1,'books',true,0)`, [fixture.linked]);
-  return async () => {
-    const session = await authContext.internalAdapter.createSession(fixture.creator, false);
-    const signature = createHmac("sha256", creatorConfig.secret).update(session.token).digest("base64");
-    const cookie = authContext.authCookies.sessionToken.name + "=" + session.token + "." + signature;
-    const ownerHeaders = { Cookie: cookie, Origin: creatorConfig.baseURL };
-    const guestPath = publicApi + "/public/profiles/river-club/collections/books";
-    await Promise.all([
-      creator.get(publicApi + "/me").set("Cookie", cookie).expect(200),
-      creator.get(guestPath).expect(200),
-    ]);
-    const saved = await creator.post(publicApi + "/collections")
-      .set(ownerHeaders).set("Idempotency-Key", randomUUID())
-      .send({ category: "books", title: "Reading", slug: "reading-" + randomUUID() }).expect(201);
-    const { id, revision } = saved.body.collection;
-    const published = await creator.patch(publicApi + "/collections/" + id)
-      .set(ownerHeaders).set("Idempotency-Key", randomUUID())
-      .send({ expectedRevision: revision, publicationState: "published", visibility: "public" }).expect(200);
-    expect(published.body.collection).toMatchObject({ publicationState: "published", visibility: "public" });
+  const sample = (await db.query<{id:string}>(`INSERT INTO public.collections
+    (account_id,category,title,slug,display_order,visibility,publication_state)
+    VALUES ($1,'books','Report fixture books','report-fixture-books',0,'public','published') RETURNING id`,[fixture.linked])).rows[0];
+  await db.query(`WITH books AS (
+    INSERT INTO public.entities(kind,origin,title)
+    SELECT 'book','manual','Report fixture book '||i FROM generate_series(1,60) i RETURNING id
+  ), recommendations AS (
+    INSERT INTO public.recommendations(account_id,entity_id,category,publication_state)
+    SELECT $1,id,'books','published' FROM books RETURNING id
+  ) INSERT INTO public.collection_items(collection_id,recommendation_id,account_id,category,display_order)
+   SELECT $2,id,$1,'books',(row_number() OVER (ORDER BY id)-1)::integer FROM recommendations`,[fixture.linked,sample.id]);
+  await db.query(`INSERT INTO public.analytics_events
+    (account_id,client_event_id,event_type,page,category,collection_id,occurred_at,canonical_path,utm,country_code,consent_version)
+    SELECT $1,'report-load-'||d.day||'-'||n.event,'view','public-books','books',$2,
+      date_trunc('day',now(),'UTC')-d.day*interval '1 day'+n.event*interval '1 minute',
+      '/river-club/books/report-fixture-books',
+      CASE WHEN n.event % 5 = 0 THEN '{"utm_source":"qr_code_scan","utm_medium":"qr_code"}'::jsonb ELSE '{}'::jsonb END,
+      (ARRAY['IN','GB','US','CA',NULL])[1+(n.event % 5)],'explorers-anonymous-v1'
+    FROM generate_series(1,90) d(day) CROSS JOIN generate_series(1,120) n(event)`,[fixture.linked,sample.id]);
+
+  return async function newWorkload() {
+    const { app, auth } = createCanonicalApp(guest, creatorConfig);
+    const creator = request(app);
+    const authContext = await auth.$context;
+    return async function runPublic() {
+      const session = await authContext.internalAdapter.createSession(fixture.creator, false);
+      const signature = createHmac("sha256", creatorConfig.secret).update(session.token).digest("base64");
+      const cookie = authContext.authCookies.sessionToken.name + "=" + session.token + "." + signature;
+      const ownerHeaders = { Cookie: cookie, Origin: creatorConfig.baseURL };
+      const guestPath = publicApi + "/public/profiles/river-club/collections/books";
+      const [,,search] = await Promise.all([
+        creator.get(publicApi + "/me").set("Cookie", cookie).expect(200),
+        creator.get(guestPath).expect(200),
+        creator.get(publicApi + "/public/recommendations/search").query({ category: "books", query: "report fixture book", limit: 12 }).expect(200),
+      ]);
+      expect(search.body.items).toHaveLength(12);
+      const saved = await creator.post(publicApi + "/collections")
+        .set(ownerHeaders).set("Idempotency-Key", randomUUID())
+        .send({ category: "books", title: "Reading", slug: "reading-" + randomUUID() }).expect(201);
+      const { id, revision } = saved.body.collection;
+      const published = await creator.patch(publicApi + "/collections/" + id)
+        .set(ownerHeaders).set("Idempotency-Key", randomUUID())
+        .send({ expectedRevision: revision, publicationState: "published", visibility: "public" }).expect(200);
+      expect(published.body.collection).toMatchObject({ publicationState: "published", visibility: "public" });
+    };
   };
 }
 
@@ -90,7 +114,8 @@ describe("Reporting pool isolation", () => {
     const proof = { Cookie: cookie, Origin: origin, "X-Admin-Session": session.sessionId,
       "X-Admin-Generation": session.generation, "X-Admin-CSRF": session.csrf };
     const accountPath = adminApi + "/accounts/" + fixture.linked;
-    const runPublic = await publicWorkload(state());
+    const newWorkload = await preparePublicWorkload(state());
+    const runPublic = await newWorkload();
     const reportRead = ({ method, path }: typeof metricEndpoints[number]) => {
       const url = adminApi + path.replace(":id", fixture.linked);
       if (method === "GET") return host.get(url).set(proof);
@@ -126,51 +151,71 @@ describe("Reporting pool isolation", () => {
     }
 
     const reportsInPeak = metricEndpoints.filter(route => route.method === "POST");
-    const benchmark: { run: number; scenario: string; p95Ms: number; p99Ms: number; publicPoolHeadroom: number }[] = [];
+    const scenarios = ["disabled", "peak filters", "failed worker"] as const;
+    type Scenario = typeof scenarios[number];
+    const observations = new Map(scenarios.map(scenario => [scenario, { timings: [] as number[], headroom: Infinity }]));
+    const samplesPerRound = 36;
 
-    async function sample(run: number, scenario: string) {
-      const timings: number[] = [];
+    async function sample(scenario: Scenario, run: Awaited<ReturnType<typeof newWorkload>>) {
+      const observation = observations.get(scenario)!;
       let maxPublicClients = 0;
       const measureConnections = setInterval(() => {
         maxPublicClients = Math.max(maxPublicClients, guest.totalCount - guest.idleCount);
       }, 2);
       try {
-        for (let i = 0; i < 12; i++) {
+        for (let i = 0; i < samplesPerRound; i++) {
           const report = scenario === "disabled" ? Promise.resolve() :
             reportRead(reportsInPeak[i % reportsInPeak.length]).expect(200).then(() => undefined);
-          const start = performance.now();
-          await Promise.all([runPublic().then(() => { timings.push(performance.now() - start); }), report]);
+          const started = performance.now();
+          await Promise.all([run().then(() => { observation.timings.push(performance.now() - started); }), report]);
         }
       } finally {
         clearInterval(measureConnections);
       }
-      timings.sort((a, b) => a - b);
-      const quantile = (q: number) => Number(timings[Math.ceil(q * timings.length) - 1].toFixed(2));
-      benchmark.push({ run, scenario, p95Ms: quantile(0.95), p99Ms: quantile(0.99),
-        publicPoolHeadroom: 4 - maxPublicClients });
+      observation.headroom = Math.min(observation.headroom, (guest.options.max ?? 4) - maxPublicClients);
     }
 
     await db.query("SELECT ops.capture_metrics('test')");
     const analyticsRoute = reportsInPeak.find(route => route.path === "/analytics")!;
     const lastKnown = (await reportRead(analyticsRoute).expect(200)).body.snapshots;
     expect(lastKnown).toContainEqual(expect.objectContaining({ capturedAt: expect.any(String) }));
-    for (let run = 1; run <= 3; run++) {
-      await sample(run, "disabled");
-      await sample(run, "peak filters");
-      const { rows: [failed] } = await db.query(`INSERT INTO ops.job_runs(environment,job_key,state,started_at,finished_at)
-        VALUES('test','reporting','failed',now(),now()) RETURNING id`);
-      try {
-        await sample(run, "failed worker");
-        await reportRead(analyticsRoute).expect(200).expect(response => expect(response.body.snapshots).toEqual(lastKnown));
-      } finally {
-        await db.query("DELETE FROM ops.job_runs WHERE id=$1", [failed.id]);
+    for (let round = 0; round < scenarios.length; round++) {
+      // New synthetic HTTP hosts keep each round within the real public limiter.
+      // Rotate scenario order so warm-up and catalog growth do not always favor the same case.
+      const workload = await newWorkload();
+      await workload();
+      for (const offset of scenarios.keys()) {
+        const scenario = scenarios[(offset + round) % scenarios.length];
+        if (scenario !== "failed worker") {
+          await sample(scenario, workload);
+          continue;
+        }
+        const { rows: [failed] } = await db.query(`INSERT INTO ops.job_runs(environment,job_key,state,started_at,finished_at)
+          VALUES('test','reporting','failed',now(),now()) RETURNING id`);
+        try {
+          await sample(scenario, workload);
+          await reportRead(analyticsRoute).expect(200).expect(response => expect(response.body.snapshots).toEqual(lastKnown));
+        } finally {
+          await db.query("DELETE FROM ops.job_runs WHERE id=$1", [failed.id]);
+        }
       }
     }
-    console.table(benchmark);
+    const benchmark = scenarios.map(scenario => {
+      const { timings, headroom } = observations.get(scenario)!;
+      expect(timings).toHaveLength(samplesPerRound * scenarios.length);
+      timings.sort((a, b) => a - b);
+      const quantile = (q: number) => Number(timings[Math.ceil(q * timings.length) - 1].toFixed(2));
+      return { scenario, samples: timings.length, p95Ms: quantile(0.95), p99Ms: quantile(0.99), minPublicPoolHeadroom: headroom };
+    });
+    const baseline = benchmark[0];
+    console.table(benchmark.map(row => ({ ...row,
+      p95ChangePct: Number((100 * (row.p95Ms / baseline.p95Ms - 1)).toFixed(1)),
+      p99ChangePct: Number((100 * (row.p99Ms / baseline.p99Ms - 1)).toFixed(1)),
+    })));
 
     await closeAggregate();
     for (const route of metricEndpoints) await reportRead(route).expect(503);
     await host.get(accountPath).set(proof).expect(200);
     await host.get("/internal/ready").expect(200);
-  }, 90_000);
+  }, 150_000);
 });
