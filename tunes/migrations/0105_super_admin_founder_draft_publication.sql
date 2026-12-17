@@ -92,7 +92,7 @@ DECLARE
   member_title text;
   options jsonb;
   section_blocks constant jsonb := '{
-    "version":"guide-section-blocks/v1","items":[],"transport":{"segments":[]},"stay":{"accommodations":[]},
+    "version":"guide-section-blocks/v2","items":[],"transport":{"segments":[]},"stay":{"accommodations":[]},
     "activities":{"activities":[]},"budget":{"entries":[]},"mapDetails":null,"packingList":{"items":[]},
     "preTasks":{"items":[]},"tags":[]
   }';
@@ -449,7 +449,7 @@ BEGIN
         public.recommendations_place_photo_guard DEFERRED;
     ELSE
       INSERT INTO public.guide_sections(collection_id,account_id,display_order,block_version,title,description,blocks)
-      VALUES(subject,owner_id,0,'guide-section-blocks/v1',member_title,change->>'description',section_blocks);
+      VALUES(subject,owner_id,0,'guide-section-blocks/v2',member_title,change->>'description',section_blocks);
       SET CONSTRAINTS public.guide_section_media_registry IMMEDIATE;
       SET CONSTRAINTS public.guide_section_media_registry DEFERRED;
     END IF;
