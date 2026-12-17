@@ -77,6 +77,14 @@ At 76f5f91a, all 15 Seeding PostgreSQL and HTTPS checks passed. The test account
 
 The public API projection covers the profile and social links. The disposable preview supplies the unclaimed label and seeded list and guide content. Hosted Codex and Claude access, canonical content and claim handover remain open. Record those results on the hosted candidate separately. Founder acceptance remains pending.
 
+### Integrated local pilot · 17 December
+
+At 5af7ed41, all 31 browser and PostgreSQL scenarios passed. The dashboard walkthrough covered existing workflows, including Content Undo conflicts. The focused Seeding suites checked stable profile identity, withdrawal, revision and MCP revocation. The founder browser and isolated requester gateway recovered Support messages after transport loss.
+
+At 94bae36d, the optional built requester browser also passed. A committed message arrived once through HTTPS after reconnect. It used a disposable requester session. The ordinary Contact and dashboard entries with real Better Auth, hosted socket budgets, screenshots and offline email still need their own checks.
+
+All 12 founder decisions remain pending. The available local walkthrough and automated evidence are ready for the joint review.
+
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.
