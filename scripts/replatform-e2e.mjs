@@ -523,6 +523,18 @@ export function retainAppsFixtureFailure(record,child,lane){
  const lines=stderr.split('\n'),index=lines.findIndex(line=>line.startsWith('Apps owned fixture failed:'));
  if(index<0||index===lines.length-1)return undefined;const diagnostic=decodeAppsFixtureFailureLine(lines[index]);if(!diagnostic)return undefined;
  const pairs=diagnostic.slice('Apps owned fixture failed: '.length).split('; '),fields=Object.fromEntries(pairs.map(pair=>pair.split('=')));
+ const casesPerProject=r.lane.value==='apps'?4:2;
+ let artifactBrowserAttempts;
+ if(fields.artifactBrowserStatuses){
+  const codes={p:'passed',f:'failed',t:'timedOut',s:'skipped',i:'interrupted',n:'notRun'};
+  const statuses=fields.artifactBrowserStatuses.slice(2);
+  if(statuses.length!==2*casesPerProject)return undefined;
+  artifactBrowserAttempts=Object.freeze([...statuses].map((code,index)=>Object.freeze({
+   caseIndex:index%casesPerProject,
+   project:index<casesPerProject?'apps-desktop':'apps-mobile',
+   status:codes[code],
+  })));
+ }
  const vite=fields.viteOrigin?Object.freeze({origin:fields.viteOrigin,childCode:fields.viteChildCode==='null'?null:Number(fields.viteChildCode),childSignal:fields.viteChildSignal,stdioClosed:fields.viteStdioClosed==='true',advertised:fields.viteAdvertised==='true',httpReady:fields.viteHttpReady==='true',probeOutcome:fields.viteProbeOutcome,stderr:fields.viteStderr,stderrBytes:Number(fields.viteStderrBytes),stderrOverflow:fields.viteStderrOverflow==='true'}):undefined;
  const databaseAcquisition=fields.databaseAcquisitionStage?Object.freeze({stage:fields.databaseAcquisitionStage}):undefined;
  const preflightStep=fields.preflightStep;
@@ -539,16 +551,21 @@ export function retainAppsFixtureFailure(record,child,lane){
   if(fields.enrichmentResetStage)enrichmentReset=Object.freeze({state:fields.enrichmentResetState,stage:fields.enrichmentResetStage,caseIndex,project,repeat:0,epoch,...(fields.enrichmentResetNativePhase?{nativePhase:fields.enrichmentResetNativePhase}:{}),...(fields.enrichmentResetSourceProofMs===undefined?{}:{sourceProofMs:Number(fields.enrichmentResetSourceProofMs)}),...(fields.enrichmentResetNativeStatus===undefined?{}:{nativeStatus:Number(fields.enrichmentResetNativeStatus)}),...(fields.enrichmentResetNativeDeadlineExpired==='true'?{nativeDeadlineExpired:true}:{})});
   else enrichmentRefresh=Object.freeze({stage:fields.enrichmentRefreshStage,caseIndex,project,repeat:0,epoch});
  }
- const evidence=Object.freeze({stage:fields.stage,category:fields.category,marker:diagnostic,...(preflightStep?{preflightStep}:{}),...(enrichmentReset?{enrichmentReset}:{}),...(enrichmentRefresh?{enrichmentRefresh}:{}),...(databaseAcquisition?{databaseAcquisition}:{}),...(vite?{vite}:{})});
+ const evidence=Object.freeze({stage:fields.stage,category:fields.category,marker:diagnostic,...(artifactBrowserAttempts?{artifactBrowserAttempts}:{}),...(preflightStep?{preflightStep}:{}),...(enrichmentReset?{enrichmentReset}:{}),...(enrichmentRefresh?{enrichmentRefresh}:{}),...(databaseAcquisition?{databaseAcquisition}:{}),...(vite?{vite}:{})});
  try{Object.defineProperty(record,'appsFixtureFailure',{value:evidence,enumerable:true,configurable:false,writable:false});}catch{return undefined;}return diagnostic;
 }
 export function decodeAppsFixtureFailureLine(line){
  if(typeof line!=='string'||Buffer.byteLength(line,'utf8')>1024||/[\r\n]/.test(line))return undefined;
- if(line.includes('; artifactBrowserCounts')){
-  const suffix=/; artifactBrowserCounts=([0-8])\/([0-8])\/([0-8])\/([0-8])$/.exec(line);
+ if(line.includes('; artifactBrowserCounts')||line.includes('; artifactBrowserStatuses')){
+  const suffix=/; artifactBrowserCounts=([0-8])\/([0-8])\/([0-8])\/([0-8])(?:; artifactBrowserStatuses=1\/([pftsin]{4}|[pftsin]{8}))?$/.exec(line);
   if(!suffix||Number(suffix[2])+Number(suffix[3])+Number(suffix[4])>Number(suffix[1]))return undefined;
+  if(suffix[5]){
+   const statuses=[...suffix[5]];
+   const totals=[statuses.filter(code=>code!=='n').length,...['f','t','i'].map(code=>statuses.filter(value=>value===code).length)];
+   if(totals.some((count,index)=>count!==Number(suffix[index+1])))return undefined;
+  }
   const base=line.slice(0,suffix.index);
-  if(base.includes('; artifactBrowserCounts')||!/^Apps owned fixture failed: stage=execution; category=refusal(?:;|$)/.test(base)||!/; nativeUnknownOrigin=artifact-unexpected-nested; nativeUnknownStage=execution(?:;|$)/.test(base))return undefined;
+  if(base.includes('; artifactBrowserCounts')||base.includes('; artifactBrowserStatuses')||!/^Apps owned fixture failed: stage=execution; category=refusal(?:;|$)/.test(base)||!/; nativeUnknownOrigin=artifact-unexpected-nested; nativeUnknownStage=execution(?:;|$)/.test(base))return undefined;
   return decodeAppsFixtureFailureLine(base)?line:undefined;
  }
  if(line.includes('; enrichmentReset')){const reset=/^Apps owned fixture failed: stage=execution; category=refusal; enrichmentResetState=(pending|failed); enrichmentResetStage=([a-z-]+); enrichmentResetCaseIndex=(0|1); enrichmentResetProject=(apps-desktop|apps-mobile); enrichmentResetRepeat=0; enrichmentResetEpoch=([1-4])(?:; enrichmentResetNativePhase=(native-custody|native-http|native-json))?(?:; enrichmentResetSourceProofMs=(0|[1-9][0-9]{0,4}))?(?:; enrichmentResetNativeStatus=([1-5][0-9]{2}))?(?:; enrichmentResetNativeDeadlineExpired=(true))?((?:; nativeUnknownOrigin=(?:capture-rejection|child-stdio-open|artifact-capture|artifact-report-unavailable|artifact-inventory-unknown|artifact-unexpected-nested); nativeUnknownStage=execution)?)$/.exec(line);if(!reset||!['pending-drain','prior-binding-read','prior-binding-disable','owner-seed','row-seed','collection-readback','recommendation-readback','reset-validate','response-write'].includes(reset[2])||Number(reset[5])!==(reset[4]==='apps-desktop'?1:3)+Number(reset[3])||(reset[6]&&!['prior-binding-read','prior-binding-disable','collection-readback','recommendation-readback'].includes(reset[2]))||(reset[7]!==undefined&&(!['native-http','native-json'].includes(reset[6])||Number(reset[7])>15000))||((reset[8]!==undefined||reset[9]!==undefined)&&!['native-http','native-json'].includes(reset[6])))return undefined;return decodeAppsFixtureFailureLine('Apps owned fixture failed: stage=execution; category=refusal'+reset[10])?line:undefined;}

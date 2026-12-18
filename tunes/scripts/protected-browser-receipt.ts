@@ -88,15 +88,27 @@ export async function createProtectedReceipt(root:string,laneName:string,options
    if(!['apps','apps-enrichment'].includes(laneName)||!artifactPolicy)throw new Error('Protected artifact allocation missing');
    const decoded=contract.decodeProtectedReport(report,lane,root,true,artifactPolicy);
    if(!playwright||decoded.playwright!==playwright)throw new Error('Protected browser tool version changed');
-   const attempts=decoded.results.flatMap((result:{attempts:{status:string;retry:number}[]})=>{
-    if(result.attempts.length>1||result.attempts.some(attempt=>attempt.retry!==0||!['passed','failed','timedOut','skipped','interrupted'].includes(attempt.status)))throw new Error('Protected execution attempts invalid');
-    return result.attempts;
-   }) as {status:string}[];
+   const codes: Readonly<Record<string,string>>={passed:'p',failed:'f',timedOut:'t',skipped:'s',interrupted:'i'};
+   const byIdentity=new Map<string,string>();
+   for(const result of decoded.results){
+    const attempt=result.attempts[0];
+    if(result.attempts.length>1||(attempt&&(attempt.retry!==0||!Object.hasOwn(codes,attempt.status))))throw new Error('Protected execution attempts invalid');
+    byIdentity.set(contract.identityKey(result.identity),attempt?codes[attempt.status]:'n');
+   }
+   // Reporter order can differ from the verified manifest order. Emit only fixed status codes.
+   const ordered: string[]=[];
+   for(const identity of lane.identities){
+    const status=byIdentity.get(contract.identityKey(identity));
+    if(!status)throw new Error('Protected execution identity missing');
+    ordered.push(status);
+   }
+   if(ordered.length!==(laneName==='apps'?8:4))throw new Error('Protected execution identity count invalid');
    return Object.freeze({
-    attempts:attempts.length,
-    failed:attempts.filter(attempt=>attempt.status==='failed').length,
-    timedOut:attempts.filter(attempt=>attempt.status==='timedOut').length,
-    interrupted:attempts.filter(attempt=>attempt.status==='interrupted').length,
+    attempts:ordered.filter(status=>status!=='n').length,
+    failed:ordered.filter(status=>status==='f').length,
+    timedOut:ordered.filter(status=>status==='t').length,
+    interrupted:ordered.filter(status=>status==='i').length,
+    statuses:ordered.join(''),
    });
   },
   decodeExecution(report:unknown,code:number|null,signal:string|null){

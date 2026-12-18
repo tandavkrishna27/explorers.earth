@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join,basename,dirname,resolve,relative} from 'node:path';
 import {buildWave2BrowserRegistration} from './wave2-browser-registration.mjs';
-import {validateLockedInstall,childNodeEnvironment,parseArguments,assertEnvironment,validateManifest,validateLaneReceipt,qualifyLanes,capturedChild,decodeProtectedReport,snapshotSource,protectedBrowserConfiguration,validateFailureRecord,validateLifecycleFailureRecord,decodeProtectedFailureDiagnostics} from './replatform-e2e.mjs';
+import {validateLockedInstall,childNodeEnvironment,parseArguments,assertEnvironment,validateManifest,validateLaneReceipt,qualifyLanes,capturedChild,decodeProtectedReport,snapshotSource,protectedBrowserConfiguration,validateFailureRecord,validateLifecycleFailureRecord,decodeProtectedFailureDiagnostics,identityKey} from './replatform-e2e.mjs';
 const ack='TASK4_FIXTURE_OWNED_DISPOSABLE_PG15';
 // Synthetic canonical encoder is deliberately independent of the production decoder.
 const moviesEnums={iteration:['none','first','second'],stage:['setup','edit-navigation','edit-form','save-start','save-returned','list-route-reached','saved-note-confirmed','keep-draft-start','keep-draft-returned','archive'],owner:['unavailable','disabled','no-account','pending','accepted','rejected'],phase:['unavailable','initial-category','detail-fanout','final-category','mapping','complete'],cause:['none','aborted','unauthenticated','scope-changed','revision-conflict','missing-detail','conflict','read-limit','snapshot-expired','invalid-owner-content','unavailable','other'],view:['unavailable','active','inactive'],list:['unavailable','loading','error','missing','ready-empty','ready-nonempty'],visibility:['unavailable','public','draft'],signal:['unavailable','present','absent'],guard:['unavailable','fresh','consumed'],prompt:['unavailable','open','closed'],button:['unavailable','absent','multiple','hidden','disabled','visible-enabled'],budgetAtStage:['unavailable','remaining','exhausted'],budgetAtFailure:['unavailable','remaining','exhausted'],sample:['unavailable','captured']};
@@ -943,8 +943,14 @@ test('Apps artifact counters use the owned report inventory and retain no raw br
  for(const [index,status] of ['failed','timedOut','interrupted'].entries()){
   Object.assign(report.suites[0].specs[index].tests[0].results[0],{status,error:{message:'DO_NOT_EXPORT'},attachments:[{path:'PRIVATE-OUTPUT'}]});
  }
- const count=new Function('laneName','artifactPolicy','contract','lane','root','playwright',code)(lane.name,artifactPolicy,{decodeProtectedReport},lane,process.cwd(),report.config.version);
- assert.deepEqual(count(report),{attempts:8,failed:1,timedOut:1,interrupted:1});
+ const count=new Function('laneName','artifactPolicy','contract','lane','root','playwright',code)(lane.name,artifactPolicy,{decodeProtectedReport,identityKey},lane,process.cwd(),report.config.version);
+ assert.deepEqual(count(report),{attempts:8,failed:1,timedOut:1,interrupted:1,statuses:'ftippppp'});
+ const reordered=structuredClone(report);
+ reordered.suites[0].specs.reverse();
+ assert.deepEqual(count(reordered),count(report));
+ const partial=structuredClone(report);
+ partial.suites[0].specs[7].tests[0].results=[];
+ assert.deepEqual(count(partial),{attempts:7,failed:1,timedOut:1,interrupted:1,statuses:'ftippppn'});
  assert.doesNotMatch(JSON.stringify(count(report)),/DO_NOT_EXPORT|PRIVATE-OUTPUT/);
  for(const mutate of [
   report=>report.config.configFile='foreign',
@@ -974,10 +980,10 @@ test('Apps diagnostic suffix: actual formatter forwards native origins and canon
    assert.equal(decode(line.replace(origin,'artifact-private-output-name')),undefined);
   }
  }
- const counterLine=format({stage:'execution',category:'refusal',nativeUnknownOrigin:{origin:'artifact-unexpected-nested',stage:'execution'},artifactBrowserCounts:{attempts:8,failed:2,timedOut:3,interrupted:1}});
- assert.match(counterLine,/; artifactBrowserCounts=8\/2\/3\/1$/);
+ const counterLine=format({stage:'execution',category:'refusal',nativeUnknownOrigin:{origin:'artifact-unexpected-nested',stage:'execution'},artifactBrowserCounts:{attempts:8,failed:2,timedOut:3,interrupted:1,statuses:'pfftttip'}});
+ assert.match(counterLine,/; artifactBrowserCounts=8\/2\/3\/1; artifactBrowserStatuses=1\/pfftttip$/);
  assert.equal(decode(counterLine),counterLine);
- for(const invalid of [counterLine.replace('8/2/3/1','8/2/3/private'),counterLine.replace('8/2/3/1','4/2/3/1'),counterLine.replace('8/2/3/1','9/2/3/1'),counterLine.replace('artifact-unexpected-nested','artifact-inventory-unknown'),counterLine+'; artifactBrowserCounts=8/0/0/0'])assert.equal(decode(invalid),undefined);
+ for(const invalid of [counterLine.replace('8/2/3/1','8/2/3/private'),counterLine.replace('8/2/3/1','4/2/3/1'),counterLine.replace('8/2/3/1','9/2/3/1'),counterLine.replace('artifact-unexpected-nested','artifact-inventory-unknown'),counterLine+'; artifactBrowserCounts=8/0/0/0',counterLine.replace('pfftttip','pfftttpn'),counterLine.replace('pfftttip','PRIVATE'),counterLine.replace('Statuses=1/','Statuses=2/'),counterLine.replace('; artifactBrowserCounts=8/2/3/1',''),counterLine.replace('pfftttip','pfftttipp')])assert.equal(decode(invalid),undefined);
  for(const budgetMs of [undefined,1,15000,21600000]){const line=format({...base,nativeUnknownOrigin:{...native,budgetMs}});assert.equal(decode(line),line);}
  for(const requestDrainBoundary of drainBoundaries){const line=format({...base,requestDrainBoundary,requestDrain:undefined});assert.equal(decode(line),line);}
  for(const phase of ['handler-wait','canonical-wait'])for(const handlers of [0,1,128])for(const evidence of [undefined,request]){const line=format({...base,requestDrainBoundary:undefined,requestDrain:undefined,requestDrainPending:{phase,handlers,evidence}});assert.equal(decode(line),line);}
@@ -1232,6 +1238,34 @@ test('Apps Vite finite: strict marker and failed owned record persistence',async
  assert.equal(retain(new Proxy({},{getPrototypeOf(){throw Error('PRIVATE');}}),{status:1,stderr:line+'\n'}),undefined);
  assert.equal(retain(record,{status:1,stderr:line.replace('viteChildCode=0','viteChildCode=1')+'\n'}),undefined);assert.equal(record.appsFixtureFailure.vite.childCode,0);
  for(const bad of [line+' testcase=PRIVATE',line.replace('; viteChildCode=0',''),line.replace('; viteChildCode=0','; foreign=0; viteChildCode=0'),line.replace('viteStdioClosed=true','viteStdioClosed=false'),line.replace('viteHttpReady=false','viteHttpReady=true')])assert.equal(decode(bad),undefined);
+});
+test('Apps artifact status vector retains only fixed case and project coordinates',async()=>{
+ const {retainAppsFixtureFailure:retain}=await import('./replatform-e2e.mjs');
+ const base='Apps owned fixture failed: stage=execution; category=refusal; nativeUnknownOrigin=artifact-unexpected-nested; nativeUnknownStage=execution';
+ const apps=base+'; artifactBrowserCounts=7/2/2/1; artifactBrowserStatuses=1/ftpsftin';
+ const record={lane:'apps',status:1};
+ assert.equal(retain(record,{status:1,stderr:'PRIVATE\n'+apps+'\n'}),apps);
+ assert.deepEqual(record.appsFixtureFailure.artifactBrowserAttempts,[
+  {caseIndex:0,project:'apps-desktop',status:'failed'},
+  {caseIndex:1,project:'apps-desktop',status:'timedOut'},
+  {caseIndex:2,project:'apps-desktop',status:'passed'},
+  {caseIndex:3,project:'apps-desktop',status:'skipped'},
+  {caseIndex:0,project:'apps-mobile',status:'failed'},
+  {caseIndex:1,project:'apps-mobile',status:'timedOut'},
+  {caseIndex:2,project:'apps-mobile',status:'interrupted'},
+  {caseIndex:3,project:'apps-mobile',status:'notRun'},
+ ]);
+ assert.ok(Object.isFrozen(record.appsFixtureFailure.artifactBrowserAttempts));
+ assert.doesNotMatch(JSON.stringify(record),/PRIVATE|titlePath|spec\.ts/);
+ assert.equal(retain({lane:'apps-enrichment',status:1},{status:1,stderr:apps+'\n'}),undefined);
+ const enrichment=base+'; artifactBrowserCounts=3/1/1/0; artifactBrowserStatuses=1/ftpn';
+ assert.equal(retain({lane:'apps',status:1},{status:1,stderr:enrichment+'\n'}),undefined);
+ const enrichmentRecord={lane:'apps-enrichment',status:1};
+ assert.equal(retain(enrichmentRecord,{status:1,stderr:enrichment+'\n'}),enrichment);
+ assert.deepEqual(enrichmentRecord.appsFixtureFailure.artifactBrowserAttempts.slice(-2),[
+  {caseIndex:0,project:'apps-mobile',status:'passed'},
+  {caseIndex:1,project:'apps-mobile',status:'notRun'},
+ ]);
 });
 test('Apps Vite finite: actual formatter golden enums and canonical integer limits',async()=>{
  const {decodeAppsFixtureFailureLine:decode}=await import('./replatform-e2e.mjs'),{createRequire}=await import('node:module'),ts=createRequire(import.meta.url)('../tunes/node_modules/typescript');
