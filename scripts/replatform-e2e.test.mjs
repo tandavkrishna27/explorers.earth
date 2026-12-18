@@ -925,6 +925,36 @@ test('Apps diagnostic suffix: refuses malformed partial duplicate reordered and 
  const object=Object.create(null);Object.defineProperty(object,'toString',{get(){throw Error('foreign getter');}});assert.equal(decode(object),undefined);
  assert.equal(decode('Apps owned fixture failed: stage=cleanup; category=deadline; cleanupStep=unknown'),undefined);assert.equal(decode('Apps owned fixture failed: stage=cleanup; category=deadline; controlBudgetMs=5000'),undefined);
 });
+test('Apps artifact counters use the owned report inventory and retain no raw browser details',async()=>{
+ const {createRequire}=await import('node:module'),ts=createRequire(import.meta.url)('../tunes/node_modules/typescript');
+ const source=readFileSync(new URL('../tunes/scripts/protected-browser-receipt.ts',import.meta.url),'utf8');
+ const ast=ts.createSourceFile('receipt.ts',source,ts.ScriptTarget.Latest,true);
+ let method;
+ const find=(node)=>{if(ts.isMethodDeclaration(node)&&node.name.getText(ast)==='countFailedExecution')method=node;else ts.forEachChild(node,find);};
+ find(ast);
+ assert.ok(method);
+ const code=ts.transpileModule('return ({'+method.getText(ast)+'}).countFailedExecution',{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
+ const lane=manifest().lanes.find(item=>item.name==='apps');
+ const artifactPolicy={configFile:join(tmpdir(),'owned-config.mjs'),outputDir:join(tmpdir(),'owned-output')};
+ const report=rawReport(lane,true);
+ report.config.configFile=artifactPolicy.configFile;
+ report.config.metadata={protectedArtifacts:{sourceConfig:lane.config,outputDir:artifactPolicy.outputDir,trace:'off',video:'off',screenshot:'off'}};
+ for(const project of report.config.projects)project.outputDir=artifactPolicy.outputDir;
+ for(const [index,status] of ['failed','timedOut','interrupted'].entries()){
+  Object.assign(report.suites[0].specs[index].tests[0].results[0],{status,error:{message:'DO_NOT_EXPORT'},attachments:[{path:'PRIVATE-OUTPUT'}]});
+ }
+ const count=new Function('laneName','artifactPolicy','contract','lane','root','playwright',code)(lane.name,artifactPolicy,{decodeProtectedReport},lane,process.cwd(),report.config.version);
+ assert.deepEqual(count(report),{attempts:8,failed:1,timedOut:1,interrupted:1});
+ assert.doesNotMatch(JSON.stringify(count(report)),/DO_NOT_EXPORT|PRIVATE-OUTPUT/);
+ for(const mutate of [
+  report=>report.config.configFile='foreign',
+  report=>report.suites[0].specs.pop(),
+  report=>report.suites[0].specs[0].tests[0].results[0].status='PRIVATE-STATUS',
+  report=>report.suites[0].specs[0].tests[0].results.push({status:'passed',retry:1}),
+ ]){
+  const invalid=structuredClone(report);mutate(invalid);assert.throws(()=>count(invalid));
+ }
+});
 test('Apps diagnostic suffix: actual formatter forwards native origins and canonical drain witnesses',async()=>{
  const {decodeAppsFixtureFailureLine:decode}=await import('./replatform-e2e.mjs'),{createRequire}=await import('node:module'),ts=createRequire(import.meta.url)('../tunes/node_modules/typescript');
  const source=readFileSync(new URL('../tunes/scripts/profile-browser-fixture.ts',import.meta.url),'utf8'),ast=ts.createSourceFile('profile.ts',source,ts.ScriptTarget.Latest,true),branch=ast.statements.find(n=>ts.isIfStatement(n)&&n.expression.getText(ast)==="suite === 'apps' || suite === 'apps-enrichment'"),body=branch.thenStatement.statements.find(ts.isTryStatement).catchClause.block;
@@ -944,6 +974,10 @@ test('Apps diagnostic suffix: actual formatter forwards native origins and canon
    assert.equal(decode(line.replace(origin,'artifact-private-output-name')),undefined);
   }
  }
+ const counterLine=format({stage:'execution',category:'refusal',nativeUnknownOrigin:{origin:'artifact-unexpected-nested',stage:'execution'},artifactBrowserCounts:{attempts:8,failed:2,timedOut:3,interrupted:1}});
+ assert.match(counterLine,/; artifactBrowserCounts=8\/2\/3\/1$/);
+ assert.equal(decode(counterLine),counterLine);
+ for(const invalid of [counterLine.replace('8/2/3/1','8/2/3/private'),counterLine.replace('8/2/3/1','4/2/3/1'),counterLine.replace('8/2/3/1','9/2/3/1'),counterLine.replace('artifact-unexpected-nested','artifact-inventory-unknown'),counterLine+'; artifactBrowserCounts=8/0/0/0'])assert.equal(decode(invalid),undefined);
  for(const budgetMs of [undefined,1,15000,21600000]){const line=format({...base,nativeUnknownOrigin:{...native,budgetMs}});assert.equal(decode(line),line);}
  for(const requestDrainBoundary of drainBoundaries){const line=format({...base,requestDrainBoundary,requestDrain:undefined});assert.equal(decode(line),line);}
  for(const phase of ['handler-wait','canonical-wait'])for(const handlers of [0,1,128])for(const evidence of [undefined,request]){const line=format({...base,requestDrainBoundary:undefined,requestDrain:undefined,requestDrainPending:{phase,handlers,evidence}});assert.equal(decode(line),line);}

@@ -84,6 +84,21 @@ export async function createProtectedReceipt(root:string,laneName:string,options
    }finally{closeSync(handle);}
    artifactPolicy=policy;
   },
+  countFailedExecution(report:unknown){
+   if(!['apps','apps-enrichment'].includes(laneName)||!artifactPolicy)throw new Error('Protected artifact allocation missing');
+   const decoded=contract.decodeProtectedReport(report,lane,root,true,artifactPolicy);
+   if(!playwright||decoded.playwright!==playwright)throw new Error('Protected browser tool version changed');
+   const attempts=decoded.results.flatMap((result:{attempts:{status:string;retry:number}[]})=>{
+    if(result.attempts.length>1||result.attempts.some(attempt=>attempt.retry!==0||!['passed','failed','timedOut','skipped','interrupted'].includes(attempt.status)))throw new Error('Protected execution attempts invalid');
+    return result.attempts;
+   }) as {status:string}[];
+   return Object.freeze({
+    attempts:attempts.length,
+    failed:attempts.filter(attempt=>attempt.status==='failed').length,
+    timedOut:attempts.filter(attempt=>attempt.status==='timedOut').length,
+    interrupted:attempts.filter(attempt=>attempt.status==='interrupted').length,
+   });
+  },
   decodeExecution(report:unknown,code:number|null,signal:string|null){
    if(!artifactPolicy)throw new Error('Protected artifact allocation missing');
    const decoded=contract.decodeProtectedReport(report,lane,root,true,artifactPolicy);

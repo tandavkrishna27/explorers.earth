@@ -122,6 +122,7 @@ type Receipt = {
     arguments(args: string[], directory: string): string[] | Promise<string[]>;
     executionEnvironment(environment: Record<string, string>, directory: string): Record<string, string>;
     decodeDiscovery(report: unknown): void;
+    countFailedExecution?(report: unknown): AppsBrowserFailureCounts;
     decodeExecution(report: unknown, code: number | null, signal: string | null): void;
     failure(phase: 'startup' | 'discovery' | 'execution' | 'cleanup', failures: string[], interrupted: boolean): void;
     finish(authority: Authority, failures: string[], interrupted: boolean): void;
@@ -219,7 +220,7 @@ type Dependencies = {
     launchBrowser(context: {
         arguments: string[];
         environment: Record<string, string>;
-    }, options: Options): Promise<Child>;
+    }, options: Options, observeNestedFailure?: () => Promise<void>): Promise<Child>;
     sealRequests(options: Options): void;
     drainRequests(options: Options, ms: number): Promise<any>;
     drainStorage(options: Options, ms: number): Promise<any>;
@@ -248,7 +249,9 @@ export type AppsViteDiagnostic=Readonly<{
     advertised:boolean;httpReady:boolean;probeOutcome:'none'|'http200'|'non200'|'transport-refused'|'transport-timeout'|'redirect-refused'|'body-refused'|'unknown';
     stderr:'port-in-use'|'config-load'|'module-not-found'|'unknown';stderrBytes:number;stderrOverflow:boolean;
 }>;
+type AppsBrowserFailureCounts = Readonly<{attempts: number; failed: number; timedOut: number; interrupted: number}>;
 type Diagnostic = Readonly<{
+    artifactBrowserCounts?: AppsBrowserFailureCounts;
     stage: DiagnosticStage;
     category: DiagnosticCategory;
     cleanupStep?: CleanupStep;
@@ -282,6 +285,7 @@ export function createAppsBrowserFixture(dependencies?: Dependencies, family: 'a
 } {
     let stage: DiagnosticStage = 'validation', category: DiagnosticCategory = 'refusal', captured: Diagnostic | undefined;let databaseAcquisition:OwnedUatDatabaseAcquisitionDiagnostic|undefined;
     let cleanupStep: CleanupStep | undefined;
+    let artifactBrowserCounts: AppsBrowserFailureCounts | undefined;
     let nativeUnknownOrigin:NativeUnknownDetail|undefined,requestDrainBoundary:RequestDrainBoundary|undefined;
     let readDrainPending:(()=>RequestDrainPending|undefined)|undefined,deadlinePending:RequestDrainPending|undefined;
     const registerDrainPending=(reader:()=>RequestDrainPending|undefined)=>{readDrainPending=reader;};
@@ -292,7 +296,7 @@ export function createAppsBrowserFixture(dependencies?: Dependencies, family: 'a
     let readViteDiagnostic:(()=>AppsViteDiagnostic|undefined)|undefined;
     const registerViteDiagnostic=(reader:()=>AppsViteDiagnostic|undefined)=>{readViteDiagnostic=reader;};
     const safeViteDiagnostic=()=>{if(stage!=='vite')return undefined;try{return readViteDiagnostic?.();}catch{return undefined;}};
-    const snapshot = (control?:unknown,options?:unknown): Diagnostic => {const enrichmentReset=family==='apps-enrichment'&&stage==='execution'&&category==='refusal'&&typeof extractAppsEnrichmentResetDiagnostic==='function'?extractAppsEnrichmentResetDiagnostic(control):undefined;const enrichmentRefresh=family==='apps-enrichment'&&stage==='execution'&&category==='refusal'&&typeof extractAppsEnrichmentRefreshDiagnostic==='function'?extractAppsEnrichmentRefreshDiagnostic(control):undefined;const vite=safeViteDiagnostic(),detail=extractAppsControlDiagnostic(control),requestDrain=extractAppsRequestDrainDiagnostic(options),requestDrainPending=deadlinePending??(stage==='cleanup'&&cleanupStep==='request-drain'?safeDrainPending():undefined);return Object.freeze({stage,category,...(enrichmentReset?{enrichmentReset}:{}),...(enrichmentRefresh?{enrichmentRefresh}:{}),...(stage==='preflight'&&category==='refusal'&&observedPreflightStep?{preflightStep:observedPreflightStep}:{}),...(stage==='create-database'&&category==='refusal'&&databaseAcquisition?{databaseAcquisition}:{}),...(vite?{vite}:{}),...(stage==='cleanup'&&cleanupStep?{cleanupStep}:{}),...(detail?{control:detail}:{}),...(nativeUnknownOrigin?{nativeUnknownOrigin}:{}),...(requestDrainBoundary?{requestDrainBoundary}:{}),...(requestDrain?{requestDrain}:{}),...(requestDrainPending?{requestDrainPending}:{})});};
+    const snapshot = (control?:unknown,options?:unknown): Diagnostic => {const enrichmentReset=family==='apps-enrichment'&&stage==='execution'&&category==='refusal'&&typeof extractAppsEnrichmentResetDiagnostic==='function'?extractAppsEnrichmentResetDiagnostic(control):undefined;const enrichmentRefresh=family==='apps-enrichment'&&stage==='execution'&&category==='refusal'&&typeof extractAppsEnrichmentRefreshDiagnostic==='function'?extractAppsEnrichmentRefreshDiagnostic(control):undefined;const vite=safeViteDiagnostic(),detail=extractAppsControlDiagnostic(control),requestDrain=extractAppsRequestDrainDiagnostic(options),requestDrainPending=deadlinePending??(stage==='cleanup'&&cleanupStep==='request-drain'?safeDrainPending():undefined);return Object.freeze({stage,category,...(enrichmentReset?{enrichmentReset}:{}),...(enrichmentRefresh?{enrichmentRefresh}:{}),...(stage==='preflight'&&category==='refusal'&&observedPreflightStep?{preflightStep:observedPreflightStep}:{}),...(stage==='create-database'&&category==='refusal'&&databaseAcquisition?{databaseAcquisition}:{}),...(vite?{vite}:{}),...(stage==='cleanup'&&cleanupStep?{cleanupStep}:{}),...(detail?{control:detail}:{}),...(nativeUnknownOrigin?{nativeUnknownOrigin}:{}),...(nativeUnknownOrigin?.origin==='artifact-unexpected-nested'&&artifactBrowserCounts?{artifactBrowserCounts}:{}),...(requestDrainBoundary?{requestDrainBoundary}:{}),...(requestDrain?{requestDrain}:{}),...(requestDrainPending?{requestDrainPending}:{})});};
     const recordCategory = (value: DiagnosticCategory) => { if (category === 'refusal')
         category = value; };
     let nativeFailure:(()=>void)|undefined;
@@ -512,7 +516,12 @@ export function createAppsBrowserFixture(dependencies?: Dependencies, family: 'a
             receipt.decodeDiscovery(await report(false));
             phase = 'execution';
             stage = 'execution';
-            await bounded(() => d.launchBrowser(context, options!).then(value => { browser = value; return value; }));
+            await bounded(() => d.launchBrowser(context, options!, async () => {
+                if (receipt?.countFailedExecution) {
+                    const ownedReport = await bounded(() => report(true), 5000);
+                    artifactBrowserCounts = receipt.countFailedExecution(ownedReport);
+                }
+            }).then(value => { browser = value; return value; }));
             const result = await bounded(() => browser!.closed, 21000000);
             if (result.stdioClosed !== true)
                 throw new Refusal();
@@ -950,7 +959,7 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
     async function nativeChild(context: {
         arguments: string[];
         environment: Record<string, string>;
-    }, options: Options, discovery = false) {
+    }, options: Options, discovery = false, observeNestedFailure?: () => Promise<void>) {
         const child = await fixedChild(process.execPath, [cli, 'test', ...context.arguments, ...(discovery ? ['--list'] : []), '--reporter=json'], { ...env(), ...context.environment, ...(discovery ? { PLAYWRIGHT_JSON_OUTPUT_NAME: path.join(options.disposableDirectory, 'protected-discovery.json') } : {}) }, frontend);
         const original = child.closed;
         // `capture-rejection` was latched from a parameterless `.catch()` on this promise,
@@ -970,12 +979,17 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
                 latchUnknown('child-stdio-open');
                 throw new Refusal();
             }
-            let failureOrigin: ArtifactCaptureOrigin | 'artifact-capture' = 'artifact-capture';
+            const failure: { origin: ArtifactCaptureOrigin | 'artifact-capture' } = { origin: 'artifact-capture' };
             try {
-                await captureBrowserArtifacts(options, !discovery, origin => { failureOrigin = origin; });
+                await captureBrowserArtifacts(options, !discovery, origin => { failure.origin = origin; });
             }
             catch (error) {
-                latchUnknown(failureOrigin);
+                if (!discovery && result.code === 1 && result.signal === null && failure.origin === 'artifact-unexpected-nested') {
+                    // The designated JSON report is already retained. Counts are diagnostic
+                    // only and never qualify execution or allow cleanup of nested outputs.
+                    try { await observeNestedFailure?.(); } catch {}
+                }
+                latchUnknown(failure.origin);
                 throw error;
             }
             return result;
@@ -1202,7 +1216,7 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
         }, launchDiscovery: (context, options) => nativeChild(context, options, true),
         async openReport(directory, execution) { const file = path.join(directory.path, execution ? 'protected-execution.json' : 'protected-discovery.json'); const fs = await same(file, false); await inspect(file); const { constants } = await import('node:fs'); const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW); const identity = (stat: import('node:fs').BigIntStats) => [stat.dev, stat.ino, stat.mode, stat.uid, stat.size, stat.mtimeNs, stat.ctimeNs, stat.nlink].map(String).join(':'); const original = retained.get(file)!; const expected = [original.dev, original.ino, original.mode, original.uid, original.size, original.mtimeNs, original.ctimeNs, original.nlink].map(String).join(':'); return { async stat() { const stat = await handle.stat({ bigint: true }); if (identity(stat) !== expected || !stat.isFile())
                 throw new Refusal(); return { identity: identity(stat), size: Number(stat.size), regular: stat.isFile() }; }, async read(buffer, offset, length, position) { return (await handle.read(buffer, offset, length, position)).bytesRead; }, async verify() { await same(file, false); await inspect(file); }, async close() { await handle.close(); } }; },
-        launchBrowser: (context, options) => nativeChild(context, options),
+        launchBrowser: (context, options, observeNestedFailure) => nativeChild(context, options, false, observeNestedFailure),
         sealRequests(options) { if (!actualSupport)
             throw new Refusal(); actualSupport.sealAppsFixtureRequests(options as any); },
         async drainRequests(options, ms) {drainOptions=options;drainPhase='handler-wait';drainCounter=handlerCounts.get(options.composed);readRequestDrainPending();const began=performance.now(),drain=handlerDrains.get(options.composed);
