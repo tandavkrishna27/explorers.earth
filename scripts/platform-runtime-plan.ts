@@ -2,7 +2,7 @@
 import {EXPECTED_MUSIC_MIGRATION_ID} from '../tunes/shared/music-migration-contract.ts';
 export {validateApiEnvironment} from './platform-runtime-environment.ts';
 type LocalInput = {authority:'synthetic-local-only';origin:string;project:string;apiImage:string;webImage:string;commit:string;database:string;runtimeRole:string;migratorRole:string;attestationKey:string;files:Record<'runtimePassword'|'migratorPassword'|'apiEnvironment'|'publicConfig'|'runtimeSource'|'webTemplate'|'tls'|'routing',string>};
-const NODE_IMAGE='ghcr.io/tandavkrishna27/mirror/node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53';
+const NODE_IMAGE='ghcr.io/tandavkrishna27/mirror/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f';
 function fail():never{throw new Error('LOCAL_REHEARSAL_INPUT_INVALID');}
 export function buildLocalRuntimePlan(value: unknown): any {
  const v=value as LocalInput;

@@ -1,4 +1,4 @@
-FROM ghcr.io/tandavkrishna27/mirror/node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS base
+FROM ghcr.io/tandavkrishna27/mirror/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 
 # Set working directory here
 WORKDIR /app
@@ -6,17 +6,8 @@ WORKDIR /app
 # Refresh Alpine packages for each image commit, even with a remote build cache.
 ARG BUILD_COMMIT
 RUN : "$BUILD_COMMIT" && apk upgrade --no-cache
-# chromium was here only for the Puppeteer scrapers, which are absent from this
-# branch (tunes/server/utils/priceParsing.ts is the kept half). Removing it also
-# drops its ffmpeg-* codec dependencies. nss/freetype/harfbuzz/ttf-freefont stay
-# for now: no tunes dependency needs them and none is red today, so they go in a
-# separate commit to keep this one attributable to a single variable.
-RUN apk add --no-cache \
-      nss \
-      freetype \
-      harfbuzz \
-      ca-certificates \
-      ttf-freefont
+# The former scraper browser libraries are unused by the API runtime.
+RUN apk add --no-cache ca-certificates
 
 # Separate layer for dependencies
 FROM base AS deps

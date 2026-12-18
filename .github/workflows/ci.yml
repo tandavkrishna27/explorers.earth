@@ -42,7 +42,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
       - name: Classify the change set
         id: classify
         env:
@@ -64,7 +64,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
 
@@ -89,7 +89,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
 
@@ -118,7 +118,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
 
@@ -158,7 +158,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
 
@@ -195,7 +195,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
 
@@ -228,7 +228,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies
@@ -305,7 +305,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies
@@ -384,7 +384,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies
@@ -457,7 +457,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           cache: 'npm'
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies

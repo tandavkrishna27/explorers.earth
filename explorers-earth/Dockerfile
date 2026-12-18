@@ -1,5 +1,5 @@
 # ── Stage 1: Build ──────────────────────────────────────────────────────────
-FROM ghcr.io/tandavkrishna27/mirror/node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS builder
+FROM ghcr.io/tandavkrishna27/mirror/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS builder
 
 WORKDIR /app
 
@@ -43,7 +43,7 @@ CMD ["nginx", "-g", "daemon off;"]
 
 # Canonical images use an explicit target; legacy builder/runner remains available
 # until its retirement ticket. No ambient VITE environment files enter this build.
-FROM ghcr.io/tandavkrishna27/mirror/node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS platform-builder
+FROM ghcr.io/tandavkrishna27/mirror/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS platform-builder
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --engine-strict
