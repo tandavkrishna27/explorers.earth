@@ -596,7 +596,8 @@ test('route revalidation, empty, error, retry and partial states retain the real
     releaseWarm?.();
     await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
     await expect(warm.page.locator('[aria-busy="true"]')).toHaveCount(0);
-    await expect.poll(() => completedAppReads).toBe(1);
+    await expect.poll(() => completedAppReads).toBeGreaterThanOrEqual(1);
+    expect(completedAppReads).toBeLessThanOrEqual(2);
     expect(warmReads()).toBeLessThanOrEqual(4);
     evidence.warmRevalidation = await finishFrameRecorder(warm.page);
   } finally { releaseWarm?.(); await closeFixture(warm); }

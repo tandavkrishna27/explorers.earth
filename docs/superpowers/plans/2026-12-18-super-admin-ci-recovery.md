@@ -38,3 +38,10 @@
 - The Strapi dependency scan now includes the production Super Admin service and metrics worker. It passed across 230 modules. The outer shared API entry remains a follow-up after legacy dispatch is removed. Five display-only installation labels were updated. The account lifecycle job name remains part of the archived candidate evidence contract.
 - [Draft PR #236](https://github.com/tandavkrishna27/explorers.earth/pull/236) covers isolated npm configuration, canonical Vite routing, cross-browser loader assertions and canonical rate limits. The existing route floor remains enforced. Games, analytics and Apps custody still need separate evidence before stale pull requests are superseded.
 - The last successful standalone Tunes environment event was a read-only preflight. The later image-publish workflow skipped a Tunes deployment. Public DNS checks returned no record for the legacy hostname. Private host usage and data retention require confirmation before removing the deployment.
+
+### Hosted follow-up
+
+- The first repaired draft reached the exact API image scan. Its disposable PostgreSQL rehearsal passed 18 UAT cases, and the scanner found current dependencies that required patches on both drafts.
+- The runtime now uses Node 24.24.0 and the patched dependency graph. The pinned base-image mirror finished successfully. Keep the image scan and release attestation required.
+- Restored the original transport cancellation behavior after full unit CI detected Guide and People regressions. The complete frontend unit suite then passed 5,821 tests locally. The warm-return tests passed repeated desktop and mobile trials with bounded development request replay and fresh eligibility checks.
+- The main CI draft includes the profile-tabs fixture, Games admission budget, public analytics identity assertions and timer teardown repairs. Games owner UI qualification and authenticated-owner views after a full public reload still need separate work.

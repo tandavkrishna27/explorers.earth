@@ -55,7 +55,8 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 900
       releaseWarm?.();
       await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
       await expect(warm.page.locator('[aria-busy="true"]')).toHaveCount(0);
-      await expect.poll(() => completedAppReads).toBe(1);
+      await expect.poll(() => completedAppReads).toBeGreaterThanOrEqual(1);
+      expect(completedAppReads).toBeLessThanOrEqual(2);
       expect(warmReads()).toBeLessThanOrEqual(4);
       const warmFrames = await finishTask6FrameAudit(warm.page);
       expect(warmFrames.length).toBeGreaterThan(0);
