@@ -2,26 +2,38 @@ import { resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "../..");
 
-export function sanitizeMusicCliText(value: string, exactSensitiveValues: readonly string[] = []): string {
-  const exactRedacted = Array.from(new Set(exactSensitiveValues.filter((candidate) => candidate.length >= 8)))
+function redactExactValues(value: string, exactSensitiveValues: readonly string[]): string {
+  return Array.from(new Set(exactSensitiveValues.filter((candidate) => candidate.length >= 8)))
     .sort((left, right) => right.length - left.length)
     .reduce((output, candidate) => output.split(candidate).join("[REDACTED]"), value);
+}
+
+function redactCredentials(value: string): string {
   const redactAssignment = (match: string, key: string): string => isSensitiveMusicAuthorityKey(key)
     ? `${key}=[REDACTED]`
     : match;
   const redactArgument = (match: string, flag: string): string => isSensitiveMusicAuthorityKey(flag.replace(/^-+/, ""))
     ? `${flag} [REDACTED]`
     : match;
-  return exactRedacted
-    .split(root).join("<repository-root>")
-    .split(root.replaceAll("\\", "/")).join("<repository-root>")
-    .replace(/[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/\s"',}]+/gi, "<developer-home>")
-    .replace(/\/(?:home|Users)\/[^/\s"',}]+/g, "<developer-home>")
+  return value
     .replace(/(postgres(?:ql)?:\/\/)[^:@/\s]+:[^@/\s]+@/gi, "$1[REDACTED]@")
     .replace(/\b([A-Za-z][A-Za-z0-9_-]*)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,\]}]+)/g, redactAssignment)
     .replace(/\b([A-Za-z][A-Za-z0-9_-]*)\s*:\s*(?:"[^"]*"|'[^']*'|[^\s,\]}]+)/g, redactAssignment)
     .replace(/(--?[A-Za-z][A-Za-z0-9_-]*)\s+(?:"[^"]*"|'[^']*'|[^\s,\]}]+)/g, redactArgument)
     .replace(/Bearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]");
+}
+
+export function containsMusicCliCredentials(value: string, exactSensitiveValues: readonly string[]): boolean {
+  return redactCredentials(redactExactValues(value, exactSensitiveValues)) !== value;
+}
+
+export function sanitizeMusicCliText(value: string, exactSensitiveValues: readonly string[] = []): string {
+  const pathRedacted = redactExactValues(value, exactSensitiveValues)
+    .split(root).join("<repository-root>")
+    .split(root.replaceAll("\\", "/")).join("<repository-root>")
+    .replace(/[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/][^\\/\s"',}]+/gi, "<developer-home>")
+    .replace(/\/(?:home|Users)\/[^/\s"',}]+/g, "<developer-home>");
+  return redactCredentials(pathRedacted);
 }
 
 export function isSensitiveMusicAuthorityKey(key: string): boolean {

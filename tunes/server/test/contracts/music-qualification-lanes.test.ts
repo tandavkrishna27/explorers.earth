@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as musicCli from "../../../scripts/music-cli";
 import * as musicQualification from "../../../scripts/music-qualification";
+import { containsMusicCliCredentials } from "../../../scripts/music-output-redaction";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 import {
   attestC10StandalonePostgresAuthority,
@@ -1306,6 +1307,21 @@ describe("portable Music qualification lanes", () => {
     const token68 = "Bearer a+b/c==";
     expect(sanitizeQualificationText(token68)).toBe("Bearer [REDACTED]");
     expect(sanitizeMusicCliText(token68)).toBe("Bearer [REDACTED]");
+  });
+
+  it("accepts owned Vitest file paths while detecting credentials anywhere in the raw report", () => {
+    const repository = resolve(import.meta.dirname, "../../../..");
+    const name = resolve(repository, "tunes/server/test/music-principal.test.ts").replaceAll("\\", "/");
+    const report = (message: string) => JSON.stringify({ testResults: [{ name, message }] });
+    const clean = report("");
+    expect(sanitizeMusicCliText(clean)).toContain("<repository-root>");
+    expect(containsMusicCliCredentials(clean, [])).toBe(false);
+
+    const token = "runtime-value-for-regression";
+    expect(containsMusicCliCredentials(report(token), [token])).toBe(true);
+    expect(containsMusicCliCredentials(report("Bearer test.token"), [])).toBe(true);
+    expect(containsMusicCliCredentials(report("postgresql://owner:fixture-password@localhost/test"), [])).toBe(true);
+    expect(containsMusicCliCredentials(JSON.stringify({ name: name.replace("/server/", `/${token}/`) }), [token])).toBe(true);
   });
 
   it("redacts exact bare generated authorities from child evidence", () => {
