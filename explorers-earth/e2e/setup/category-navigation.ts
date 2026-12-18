@@ -5,6 +5,8 @@ import { Kind, parse, print, visit, type SelectionSetNode } from 'graphql';
 import { canonicalAccountFixture } from '../../src/test/canonicalAccountFixture';
 import { bookFixtureId, createBooksOwnerFixture } from './books-owner-content';
 import { createNativeNavigationContentFixture } from './native-navigation-content-fixture';
+import { gamesPublicPageSchema } from '../../../tunes/shared/explorersGameOwnerContract';
+import { publicPeopleSectorPageSchema } from '../../../tunes/shared/explorersPublicPeopleSectorContract';
 import { commandKeySchema, updateCollectionSchema, contentRevisionSchema, collectionCoreDtoSchema, updateAccountRequestSchema, accountDtoSchema } from '../../../tunes/shared/explorersContract';
 
 export const fixtureUser = { id: 'browser-user', documentId: 'browser-user', username: 'fixture-owner', email: 'owner@example.test', blocked: false };
@@ -28,6 +30,8 @@ const recommendationRelationByRoute: Record<string, string> = {
   places: 'recommended_places', movies: 'recommended_movies', books: 'recommended_books', games: 'recommended_games',
   apps: 'recommended_apps', products: 'recommended_products', people: 'recommended_people', guides: 'guide_sections',
 };
+const fixtureMovieGenres = new Map([['action', 'Action'], ['drama', 'Drama']]);
+const fixturePeopleSectors = new Map([['builders', 'Builders'], ['creators', 'Creators'], ['technology', 'Technology']]);
 type RequestRecord = { name: string; variables: Record<string, any>; owner: boolean };
 export type FixtureFault = {
   kind?: 'error' | 'partial' | 'lost' | 'expired' | 'offline';
@@ -355,6 +359,24 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
           if (fault?.kind === 'error') { const status = fault.status ?? 503; expectedHttpErrors.set(request.url(), status); return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code: 'UPSTREAM_UNAVAILABLE' } }) }); }
           return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fault?.kind === 'partial' ? { ...selectedAccount, Bio: null } : selectedAccount) });
         }
+        const facet = url.pathname.match(new RegExp(`^${prefix}/recommendations/(movies/genres|people/sectors)/([a-z0-9-]+)$`));
+        if (facet) {
+          const [facetRoute, slug] = facet.slice(1);
+          const isMovie = facetRoute === 'movies/genres';
+          const label = (isMovie ? fixtureMovieGenres : fixturePeopleSectors).get(slug);
+          const visibility = isMovie ? selectedAccount.public_movie : selectedAccount.public_people;
+          if (!label || selectedAccount.public_profile !== 'Yes' || visibility !== 'Yes') {
+            expectedHttpErrors.set(request.url(), 404);
+            return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ version: 'explorers-public-error/v1', error: { code: 'NOT_FOUND' } }) });
+          }
+          const documentId = bookFixtureId(facetRoute, slug);
+          const body = isMovie ? { genre: { documentId, slug, genre_name: label }, recommended_movies: [], nextCursor: null }
+            : publicPeopleSectorPageSchema.parse({
+              version: 'explorers-public-people-sector/v1', sector: { documentId, slug, Category_name: label },
+              canonicalSlug: slug, redirectSlug: null, recommended_people: [], nextCursor: null,
+            });
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+        }
         const match = url.pathname.match(new RegExp(`^${prefix}/recommendations/([a-z]+)(?:/([A-Za-z0-9_-]+))?$`));
         const category = match && categories.find((candidate) => candidate.route === match[1]);
         if (!category) return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ version: 'explorers-public-error/v1', error: { code: 'NOT_FOUND' } }) });
@@ -387,13 +409,20 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
             recommended_places_next_cursor: served < total ? `o${served}.fixture` : null,
           };
         };
+        const childCursor = (list: Record<string, unknown>) => {
+          const count = Array.isArray(list[relation]) ? (list[relation] as unknown[]).length : 0;
+          const end = match[2] ? offset + limit : 12;
+          return end < count ? `o${end}.fixture` : null;
+        };
         const pageList = (list: Record<string, unknown>) => ({
           ...(category.route === 'places' ? project(placesSelection, list) : list),
           // Spread AFTER the projection: project() keeps only selected fields, so the envelope
           // has to be added on top or it is stripped.
           ...(category.route === 'places'
             ? placesEnvelope(list, match[2] ? offset + limit : Math.min(24, Array.isArray(list[relation]) ? (list[relation] as unknown[]).length : 0))
-            : {}),
+            : category.route === 'movies' || category.route === 'games' || category.route === 'people'
+              ? { [`${relation}_next_cursor`]: childCursor(list) }
+              : {}),
           ...(match[2] && relation && Array.isArray(list[relation])
             ? { [relation]: (category.route === 'places' ? project(placesSelection, list)[relation] : list[relation]).slice(offset, offset + limit) }
             : Array.isArray(list[relation])
@@ -406,7 +435,39 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
         const partialBody = fault?.kind === 'partial' && !match?.[2]
           ? { ...body, [category.root]: fault.nullRootPage ? (body[category.root] as unknown[]).map(() => null) : [...(body[category.root] as unknown[]), null] }
           : body;
-        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(partialBody) });
+        const nextCursor = !match[2] && offset + limit < publicLists.length ? `o${offset + limit}.fixture` : null;
+        const movieBody = match[2] ? partialBody : { ...partialBody, topPicks: [], nextCursor };
+        let servedBody = category.route === 'movies' ? movieBody : partialBody;
+        if (category.route === 'games') {
+          const gameLists = (partialBody[category.root] as Array<Record<string, any> | null>).map((list, index) => {
+            if (!list) return null;
+            const collection = { id: bookFixtureId('game-list', list.documentId), title: list.List_Name, slug: list.slug };
+            const recommendations = list.recommended_games.map((row: Record<string, any>, position: number) => ({
+              id: bookFixtureId('game', row.documentId), entityId: bookFixtureId('game-entity', row.documentId), kind: 'game',
+              collection, title: row.title ?? null, userRating: row.user_rating ?? null,
+              note: row.user_recommendation_note ? { version: 1, format: 'quill-html', html: String(row.user_recommendation_note) } : null,
+              gamePresentation: {
+                version: 'explorers-manual-game/v1', origin: 'manual', providerExternalId: null, providerFacts: null,
+                images: [], coverMediaId: null, details: {
+                  releaseYear: /^\d{4}$/.test(String(row.release_year ?? '')) ? Number(row.release_year) : null,
+                  platforms: (row.platforms ?? []).filter((value: unknown) => typeof value === 'string').slice(0, 12),
+                  genres: (row.genres ?? []).filter((value: unknown) => typeof value === 'string').slice(0, 12),
+                  developer: row.developer?.trim() || null,
+                },
+              },
+              displayOrder: row.display_order ?? position, pinPosition: row.is_pinned ? row.pin_order ?? null : null,
+            }));
+            return { ...collection, description: list.list_description ?? list.Description ?? null,
+              heading: list.top_picks_heading ?? null, displayOrder: list.display_order ?? index,
+              coverMediaId: null, coverUrl: null, recommendations, nextCursor: list.recommended_games_next_cursor };
+          });
+          const topPicks = match[2] ? [] : gameLists.flatMap(list => list?.recommendations ?? [])
+            .filter(row => row.pinPosition !== null).sort((a, b) => a.pinPosition - b.pinPosition).slice(0, 15);
+          const manualPage = { version: 'explorers-manual-games-page/v1', gameLists, topPicks, nextCursor };
+          // Fault fixtures deliberately send malformed root rows for coverage.
+          servedBody = fault?.kind === 'partial' ? manualPage : gamesPublicPageSchema.parse(manualPage);
+        }
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(servedBody) });
       }
       // Media transport is inert: permission/control rendering only, no playback proof.
       if (url.origin === 'https://www.youtube.com' && url.pathname === '/iframe_api') return route.fulfill({ status: 200, contentType: 'application/javascript', body: '' });
