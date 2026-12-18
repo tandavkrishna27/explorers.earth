@@ -1324,6 +1324,22 @@ describe("portable Music qualification lanes", () => {
     expect(containsMusicCliCredentials(JSON.stringify({ name: name.replace("/server/", `/${token}/`) }), [token])).toBe(true);
   });
 
+  it("detects sensitive CLI arguments without treating hyphenated test descriptions as flags", () => {
+    const text = JSON.stringify({ title: "compares a previous-key response to the exact expiry" });
+    expect(containsMusicCliCredentials(text, [])).toBe(false);
+    expect(sanitizeMusicCliText(text)).toBe(text);
+
+    const value = "synthetic-cli-credential";
+    for (const argument of [`--key ${value}`, `-token ${value}`, `(--db-password ${value})`]) {
+      const evidence = JSON.stringify({ message: argument });
+      expect(containsMusicCliCredentials(argument, [])).toBe(true);
+      expect(containsMusicCliCredentials(`command ${argument}`, [])).toBe(true);
+      expect(containsMusicCliCredentials(evidence, [])).toBe(true);
+      expect(sanitizeMusicCliText(evidence)).not.toContain(value);
+    }
+    expect(containsMusicCliCredentials(`previous-key response ${value}`, [value])).toBe(true);
+  });
+
   it("redacts exact bare generated authorities from child evidence", () => {
     const generatedSecret = "qLw5fZG2aN7pR8sT9uV0xY1z";
     const evidence = sanitizeMusicCliText(`child printed ${generatedSecret} without a key`, [generatedSecret]);
