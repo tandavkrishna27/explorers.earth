@@ -236,7 +236,8 @@ const keys = ['platform', 'argv', 'environment', 'temporaryRoot', 'clock', 'rand
 type DiagnosticStage = 'validation' | 'preflight' | 'receipt' | 'create-directory' | 'check-directory' | 'prepare-secret' | 'prepare-database' | 'create-database' | 'create-pool' | 'migrate' | 'current-database' | 'seed-auth' | 'initial-account' | 'config' | 'composition' | 'create-sessions' | 'start-api' | 'baseline' | 'create-control' | 'descriptor' | 'browser-context' | 'vite' | 'startup' | 'discovery' | 'execution' | 'cleanup';
 type DiagnosticCategory = 'refusal' | 'spawn-error' | 'nonzero' | 'signal' | 'output-overflow' | 'deadline' | 'ack-mismatch';
 type CleanupStep = 'request-seal' | 'browser-stop' | 'browser-close' | 'discovery-stop' | 'discovery-close' | 'vite-stop' | 'vite-close' | 'producer-settlement' | 'request-drain' | 'control-close' | 'storage-drain' | 'api-close' | 'artifact-remove' | 'runtime-pool-close' | 'database-budget' | 'admin-pool-open' | 'database-drop' | 'admin-pool-close' | 'database-dispose' | 'root-check' | 'root-remove' | 'secret-clean' | 'failure-receipt' | 'finish-receipt';
-export type NativeUnknownOrigin='clock-callback'|'clock-late-clear'|'guard-expiry'|'child-error'|'child-output-overflow'|'child-stdin'|'powershell-deadline'|'privacy-refusal'|'capture-rejection'|'child-stdio-open'|'artifact-capture'|'directory-create'|'secret-create'|'api-failure'|'descriptor-create'|'vite-output-overflow';
+type ArtifactCaptureOrigin = 'artifact-report-unavailable' | 'artifact-inventory-unknown' | 'artifact-unexpected-nested';
+export type NativeUnknownOrigin='clock-callback'|'clock-late-clear'|'guard-expiry'|'child-error'|'child-output-overflow'|'child-stdin'|'powershell-deadline'|'privacy-refusal'|'capture-rejection'|'child-stdio-open'|'artifact-capture'|ArtifactCaptureOrigin|'directory-create'|'secret-create'|'api-failure'|'descriptor-create'|'vite-output-overflow';
 export type RequestDrainBoundary='native-unknown-before'|'ledger-missing'|'handler-drain'|'remaining-budget'|'support-drain'|'native-unknown-after'|'canonical-evidence';
 type NativeContext=Readonly<{stage:DiagnosticStage;cleanupStep?:CleanupStep}>;
 export type RequestDrainPending=Readonly<{phase:'handler-wait'|'canonical-wait';handlers:number;evidence?:AppsRequestDrainDiagnostic}>;
@@ -907,11 +908,17 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
     async function support() { return actualSupport ??= await import('./apps-browser-support'); }
     async function outputNames() { const { APPS_CASES: manualCases } = await support();const APPS_CASES=family==='apps-enrichment'?(await import('./apps-enrichment-browser-support')).APPS_ENRICHMENT_CASES:manualCases; const sanitize = (value: string) => value.replace(/[\x00-\x2c\x2e-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g, '-'); const trim = (value: string) => { if (value.length <= 60)
         return value; const middle = '-' + createHash('sha1').update(value).digest('hex').slice(0, 5) + '-', start = Math.floor((60 - middle.length) / 2); return value.slice(0, start) + middle + value.slice(-(60 - middle.length - start)); }; return APPS_CASES.flatMap(title => ['apps-desktop', 'apps-mobile'].map(project => trim((family==='apps-enrichment'?'apps-enrichment-':'apps-') + sanitize(title)) + '-' + sanitize(project))); }
-    async function captureBrowserArtifacts(options: Options, execution: boolean) {
+    async function captureBrowserArtifacts(options: Options, execution: boolean, reportFailure: (origin: ArtifactCaptureOrigin) => void) {
         const fs = await import('node:fs/promises');
         const file = path.join(options.disposableDirectory, execution ? 'protected-execution.json' : 'protected-discovery.json');
-        await inspect(file);
-        await remember(file, false);
+        try {
+            await inspect(file);
+            await remember(file, false);
+        }
+        catch (error) {
+            reportFailure('artifact-report-unavailable');
+            throw error;
+        }
         const output = path.join(options.disposableDirectory, 'browser-output');
         let names: string[];
         try {
@@ -920,19 +927,24 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
         catch (error) {
             if ((error as any).code === 'ENOENT')
                 return;
+            reportFailure('artifact-inventory-unknown');
             throw error;
         }
         const allowed = new Set(['.last-run.json', ...await outputNames()]);
-        if (names.length > (family==='apps-enrichment'?5:9) || names.some(name => !allowed.has(name)))
+        if (names.length > (family==='apps-enrichment'?5:9) || names.some(name => !allowed.has(name))) {
+            reportFailure('artifact-inventory-unknown');
             throw new Refusal();
+        }
         await inspect(output);
         await remember(output, true);
         for (const name of names) {
             const target = path.join(output, name);
             await inspect(target);
             await remember(target, name !== '.last-run.json');
-            if (name !== '.last-run.json' && (await fs.readdir(target)).length)
+            if (name !== '.last-run.json' && (await fs.readdir(target)).length) {
+                reportFailure('artifact-unexpected-nested');
                 throw new Refusal();
+            }
         }
     }
     async function nativeChild(context: {
@@ -958,11 +970,12 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
                 latchUnknown('child-stdio-open');
                 throw new Refusal();
             }
+            let failureOrigin: ArtifactCaptureOrigin | 'artifact-capture' = 'artifact-capture';
             try {
-                await captureBrowserArtifacts(options, !discovery);
+                await captureBrowserArtifacts(options, !discovery, origin => { failureOrigin = origin; });
             }
             catch (error) {
-                latchUnknown('artifact-capture');
+                latchUnknown(failureOrigin);
                 throw error;
             }
             return result;

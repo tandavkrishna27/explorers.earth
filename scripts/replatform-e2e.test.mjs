@@ -935,6 +935,15 @@ test('Apps diagnostic suffix: actual formatter forwards native origins and canon
  const drainBoundaries=['native-unknown-before','ledger-missing','handler-drain','remaining-budget','support-drain','native-unknown-after','canonical-evidence'];
  const native={origin:'clock-late-clear',stage:'cleanup',cleanupStep:'browser-stop',budgetMs:15000},request={status:'failed-but-settled',sealed:true,requests:0,frames:0,unknown:false,uncertain:true,reason:'response-close'},base={stage:'cleanup',category:'refusal',cleanupStep:'request-drain',nativeUnknownOrigin:native,requestDrainBoundary:'canonical-evidence',requestDrain:request};
  for(const origin of origins){const line=format({...base,nativeUnknownOrigin:{...native,origin}});assert.equal(decode(line),line);}
+ for(const origin of ['artifact-report-unavailable','artifact-inventory-unknown','artifact-unexpected-nested']){
+  const diagnostic={stage:'execution',category:'refusal',nativeUnknownOrigin:{origin,stage:'execution'}};
+  const enrichment={stage:'worker-admission',caseIndex:0,project:'apps-desktop',repeat:0,epoch:1};
+  for(const variant of [diagnostic,{...diagnostic,enrichmentRefresh:enrichment},{...diagnostic,enrichmentReset:{...enrichment,state:'failed',stage:'owner-seed'}}]){
+   const line=format(variant);
+   assert.equal(decode(line),line);
+   assert.equal(decode(line.replace(origin,'artifact-private-output-name')),undefined);
+  }
+ }
  for(const budgetMs of [undefined,1,15000,21600000]){const line=format({...base,nativeUnknownOrigin:{...native,budgetMs}});assert.equal(decode(line),line);}
  for(const requestDrainBoundary of drainBoundaries){const line=format({...base,requestDrainBoundary,requestDrain:undefined});assert.equal(decode(line),line);}
  for(const phase of ['handler-wait','canonical-wait'])for(const handlers of [0,1,128])for(const evidence of [undefined,request]){const line=format({...base,requestDrainBoundary:undefined,requestDrain:undefined,requestDrainPending:{phase,handlers,evidence}});assert.equal(decode(line),line);}
