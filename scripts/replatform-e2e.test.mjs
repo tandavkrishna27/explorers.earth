@@ -200,6 +200,41 @@ test('Games declared source titles remain exact before actual protected discover
 
 test('Games fixture-local control remains inside its fixed native API preview proxy',()=>{const source=readFileSync(new URL('../tunes/scripts/games-browser-fixture.ts',import.meta.url),'utf8');const path=source.match(/composed\.app\.post\('([^']+)'/)?.[1];assert.ok(path&&path.startsWith('/api/'),'Fixture control must reach native API through the fixed /api proxy');assert.match(source,/proxy:\{'\/api':\{target:/);});
 
+test('Games fixture admits the configured sustained public read budget and rejects invalid observations', async () => {
+  const { stripTypeScriptTypes } = await import('node:module');
+  const source = readFileSync(new URL('../tunes/scripts/games-browser-fixture.ts', import.meta.url), 'utf8');
+  const schedulerSource = source.match(/^\/\/ BEGIN PUBLIC CASE SCHEDULER[^\n]*\n([\s\S]+?)^\/\/ END PUBLIC CASE SCHEDULER/m)?.[1];
+  assert.ok(schedulerSource);
+  const createScheduler = new Function(stripTypeScriptTypes(schedulerSource) + '\nreturn createPublicCaseScheduler;')();
+  const policy = { limit: 600, windowMs: 60_000 };
+  function fixture(status, header) {
+    const scheduler = createScheduler({
+      now: () => 0,
+      wait: async () => assert.fail('A fresh profile budget should not need to reset'),
+      probe: async () => scheduler.enter()(status, header, false),
+    }, policy);
+    return scheduler;
+  }
+
+  const scheduler = fixture(200, 'limit=600, remaining=599, reset=60');
+  const admission = await scheduler.begin('desktop-0');
+  assert.equal(admission.probes, 1);
+  assert.equal(admission.waitMs, 0);
+  scheduler.enter()(200, 'limit=600, remaining=598, reset=60', false);
+  assert.equal(scheduler.end('desktop-0').finished, 2);
+
+  for (const [status, header] of [
+    [200, 'limit=120, remaining=119, reset=60'],
+    [200, 'limit=600, remaining=600, reset=60'],
+    [200, 'limit=600, remaining=599, reset=61'],
+    [429, 'limit=150, remaining=0, reset=5'],
+  ]) {
+    const rejected = fixture(status, header);
+    await assert.rejects(rejected.begin('desktop-0'), /Public case scheduling failed/);
+    await assert.rejects(rejected.begin('desktop-0'), /Public case scheduling failed/);
+  }
+});
+
 test('lifecycle requires exactly eighteen ordered identities including C9 and six held completions',()=>{
  const m=manifest(),lane=m.lanes.find(l=>l.name==='lifecycle');
  assert.equal(lane.identities.length,18);assert.equal(validateManifest(m),true);
