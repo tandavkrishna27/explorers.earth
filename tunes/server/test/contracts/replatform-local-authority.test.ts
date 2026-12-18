@@ -117,7 +117,7 @@ describe("replatform local authority", () => {
     const compose = readFileSync(resolve(root, "docker-compose.replatform.yml"), "utf8");
     const frontend = readFileSync(resolve(root, "explorers-earth/Dockerfile.music-fixture"), "utf8");
     expect(compose).toContain("image: ghcr.io/tandavkrishna27/mirror/postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81");
-    const node = "ghcr.io/tandavkrishna27/mirror/node:24.22.1-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53";
+    const node = "ghcr.io/tandavkrishna27/mirror/node:24.24.0-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f";
     expect(compose).toContain(`image: ${node}`);
     expect(frontend).toContain(`FROM ${node} AS builder`);
     expect(frontend).toContain("COPY tunes/shared/explorersContract.ts /workspace/tunes/shared/explorersContract.ts");

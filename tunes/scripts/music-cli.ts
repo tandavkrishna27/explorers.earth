@@ -359,15 +359,27 @@ export function defaultMusicTestChildEnvironment(ambient: NodeJS.ProcessEnv): No
   return child;
 }
 
+let emptyGlobalNpmConfiguration: string | undefined;
+
+function emptyGlobalNpmConfigurationPath(): string {
+  if (emptyGlobalNpmConfiguration) return emptyGlobalNpmConfiguration;
+  const directory = mkdtempSync(join(tmpdir(), "music-npm-global-"));
+  process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+  const configuration = join(directory, "npmrc");
+  writeFileSync(configuration, "", { mode: 0o600 });
+  emptyGlobalNpmConfiguration = configuration;
+  return configuration;
+}
+
 export function buildQualificationChildEnvironment(input: {
   authority: "default" | "real-tool" | "c10-postgres" | "uat-postgres";
   ambient: NodeJS.ProcessEnv;
   ownedDatabase?: Record<string, string>;
 }): NodeJS.ProcessEnv {
   const child = defaultMusicTestChildEnvironment(input.ambient);
-  const emptyConfiguration = process.platform === "win32" ? "NUL" : "/dev/null";
-  child.NPM_CONFIG_USERCONFIG = emptyConfiguration;
-  child.NPM_CONFIG_GLOBALCONFIG = emptyConfiguration;
+  // npm rejects loading the same file as both the user and global configuration.
+  child.NPM_CONFIG_USERCONFIG = process.platform === "win32" ? "NUL" : "/dev/null";
+  child.NPM_CONFIG_GLOBALCONFIG = emptyGlobalNpmConfigurationPath();
   if (input.authority === "c10-postgres") {
     if (!input.ownedDatabase) throw new Error("owned C10 database environment required");
     Object.assign(child, input.ownedDatabase);
@@ -1409,7 +1421,7 @@ async function doctor(id: string): Promise<RunResult> {
   const failures: string[] = [];
   const artifacts: string[] = [];
   const [major, minor] = process.versions.node.split(".").map(Number);
-  if (major !== 24 || minor < 22) failures.push("Node ^24.22.1 is required; fix: nvm use");
+  if (major !== 24 || minor < 24) failures.push("Node ^24.24.0 is required; fix: nvm use");
   for (const file of requiredFiles) if (!existsSync(join(root, file))) failures.push(`missing ${file}; fix: restore the repository file`);
   let fixtureStrapiHostPort = DEFAULT_MUSIC_FIXTURE_STRAPI_HOST_PORT;
   try {

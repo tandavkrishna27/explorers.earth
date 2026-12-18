@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import pg from 'pg';
 import { createCanonicalApp } from '../server/auth/canonicalApp';
+import { PUBLIC_PROFILE_RATE_LIMIT } from '../server/routes/explorersPublicProfileRoutes';
 import { registerBeforeCanonicalTerminator } from './canonical-fixture-routes';
 import { resolveExplorersAuthConfig } from '../server/auth/betterAuth';
 import {provisionMusicRuntimeLogin} from '../server/db/music-runtime-role';
@@ -24,7 +25,12 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 const root = resolve(import.meta.dirname, '../..');
 // BEGIN PUBLIC CASE SCHEDULER: finite fixture-only, independently exercised without resource setup.
-function createPublicCaseScheduler(io:{now:()=>number;wait:(milliseconds:number)=>Promise<void>;probe:(milliseconds:number)=>Promise<void>}) {
+function createPublicCaseScheduler(
+ io:{now:()=>number;wait:(milliseconds:number)=>Promise<void>;probe:(milliseconds:number)=>Promise<void>},
+ policy:{limit:number;windowMs:number},
+) {
+ // On successful reads the sustained limiter runs last and supplies this header.
+ const windowSeconds = Math.ceil(policy.windowMs / 1000);
  const reservation=94, admissionMs=75000, rows:{tag:string;ingress:number;finished:number;aborted:number;probes:number;waitMs:number}[]=[];
  let current:typeof rows[number]|undefined,mode:'admission'|'case'|'ended'='ended',outstanding=0,remaining:number|undefined,resetAt:number|undefined,failure=false,probing=false,renew=false;
  const deny:()=>never=()=>{failure=true;throw Error('Public case scheduling failed');};
@@ -34,7 +40,8 @@ function createPublicCaseScheduler(io:{now:()=>number;wait:(milliseconds:number)
   const match=typeof header==='string'?/^limit=(\d+),\s*remaining=(\d+),\s*reset=(\d+)$/.exec(header):null;
   if(!match)deny();
   const limit=Number(match[1]),available=Number(match[2]),seconds=Number(match[3]);
-  if(limit!==120||!Number.isInteger(available)||available<0||available>119||!Number.isInteger(seconds)||seconds<0||seconds>60)deny();
+  if(limit!==policy.limit||!Number.isInteger(available)||available<0||available>=limit
+   ||!Number.isInteger(seconds)||seconds<0||seconds>windowSeconds)deny();
   if(remaining===undefined||renew){remaining=available;resetAt=io.now()+seconds*1000;renew=false;}
   else remaining=Math.min(remaining,available);
  };
@@ -178,7 +185,7 @@ async function main(): Promise<number> {
    if(!probeHandle)throw Error('Public admission probe unavailable');
    const response=await fetch(`http://127.0.0.1:${apiPort}/api/explorers/v1/profiles/${probeHandle}`,{signal:AbortSignal.timeout(milliseconds),redirect:'error'});
    await response.arrayBuffer();if(response.status!==200)throw Error('Public admission probe failed');
-  }});
+  }}, PUBLIC_PROFILE_RATE_LIMIT);
   composed.app.use((req,res,next)=>{
    if(req.method==='GET'&&req.path.startsWith('/api/explorers/v1/profiles/')){
     let settle:ReturnType<typeof publicCases.enter>;try{settle=publicCases.enter();}catch{return void res.sendStatus(503);}

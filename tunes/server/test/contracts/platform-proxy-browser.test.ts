@@ -1,10 +1,22 @@
 import {test,expect} from 'vitest';
 import {assertFixtureOrigin,isOptionalFontRequest,isOptionalLoaderImage,publicReadBudgetDelayMs} from '../../../../explorers-earth/e2e/replatform/proxy-fixture-authority.mjs';
-test('proxy analytics respects the observed production read-budget reset',()=>{
- expect(publicReadBudgetDelayMs('limit=120, remaining=110, reset=40')).toBe(0);
- expect(publicReadBudgetDelayMs('limit=120, remaining=20, reset=42')).toBe(42250);
- expect(publicReadBudgetDelayMs('limit=120, remaining=0, reset=0')).toBe(250);
- for(const header of [undefined,'limit=120, remaining=-1, reset=10','limit=120, remaining=121, reset=10','limit=120, remaining=2, reset=61','limit=999, remaining=20, reset=5'])expect(()=>publicReadBudgetDelayMs(header)).toThrow();
+test('proxy fixtures respect the sustained and burst public read-budget reset', () => {
+  expect(publicReadBudgetDelayMs('limit=600, remaining=110, reset=40')).toBe(0);
+  expect(publicReadBudgetDelayMs('limit=600, remaining=20, reset=42')).toBe(42_250);
+  expect(publicReadBudgetDelayMs('limit=150, remaining=0, reset=5')).toBe(5_250);
+  expect(publicReadBudgetDelayMs('limit=150, remaining=0, reset=0')).toBe(250);
+
+  for (const header of [
+    undefined,
+    'limit=600, remaining=-1, reset=10',
+    'limit=600, remaining=601, reset=10',
+    'limit=600, remaining=2, reset=61',
+    'limit=150, remaining=151, reset=5',
+    'limit=150, remaining=0, reset=6',
+    'limit=999, remaining=20, reset=5',
+  ]) {
+    expect(() => publicReadBudgetDelayMs(header)).toThrow('PUBLIC_READ_BUDGET_INVALID');
+  }
 });
 test('only current loader GIF image requests qualify as denied decorations',()=>{
  expect(isOptionalLoaderImage('https://zupimages.net/up/19/34/4820.gif','image')).toBe(true);
