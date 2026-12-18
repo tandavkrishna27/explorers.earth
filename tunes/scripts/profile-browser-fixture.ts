@@ -16,6 +16,8 @@ import { MUSIC_UAT_DATABASE_ACK, startOwnedUatDatabase, stopOwnedUatDatabase,
 import { prepareFixtureMusicTokenSecret, cleanupFixtureMusicTokenSecret } from './music-fixture-secret';
 import { readSecureMusicSecretFile } from '../server/config/secure-music-secret-file';
 import { provisionMusicRuntimeLogin } from '../server/db/music-runtime-role';
+import { emptyPlaceDetails, emptyPlaceContext } from '../shared/explorersPlaceContract';
+import { insertPlaceDetails, writePlaceCollectionDetails, writePlaceContext } from '../server/repositories/placeCatalogRepository';
 import { LocalObjectStorage } from '../server/services/objectStorage';
 import { startPlacesControl, assertPlacesStorageDirectory } from './places-browser-support';
 import { startLifecycleControl } from './lifecycle-browser-support';
@@ -161,6 +163,7 @@ async function main(): Promise<number> {
     personas[name] = { userId, cookie, handle: `profile${name.toLowerCase()}${runId.slice(0, 4)}` };
   }
   let ownerAccountId: string | undefined;
+  let noStrapiPlaces: { listId: string; recommendationId: string; slug: string } | undefined;
   if (suite === 'no-strapi') {
     // Onboard ownerA, so owner and public routes have a complete account with a handle; ownerB
     // stays un-onboarded for the /onboarding case. creator_accounts_complete_valid requires
@@ -187,6 +190,25 @@ async function main(): Promise<number> {
       body: JSON.stringify({ expectedRevision: me.account.revision, categories: me.account.categories.map((c) => ({ ...c, isPublic: true })) }),
     });
     if (visible.status !== 200) throw new Error(`No-Strapi category visibility failed: HTTP ${visible.status}`);
+
+    // This guard uses controlled Places data. Onboarding sample memberships can still appear in
+    // the active snapshot after the sample recommendations have been filtered out.
+    await db.query("DELETE FROM collections WHERE account_id=$1 AND category='places' AND is_sample", [selected.accountId]);
+    await db.query("DELETE FROM recommendations WHERE account_id=$1 AND category='places' AND is_sample", [selected.accountId]);
+
+    // Exercise successful owner edit and public detail reads against the owned database.
+    const listId = randomUUID();
+    const recommendationId = randomUUID();
+    const entityId = randomUUID();
+    const slug = 'no-strapi-fixture-places';
+    await db.query("INSERT INTO collections(id, account_id, category, title, slug, display_order, visibility, publication_state) VALUES ($1, $2, 'places', 'No-Strapi Fixture Places', $3, 0, 'public', 'published')", [listId, selected.accountId, slug]);
+    await writePlaceCollectionDetails(db, listId, selected.accountId, { locationEntityId: null, locationSnapshot: null, instagramMediaUrl: null });
+    await db.query("INSERT INTO entities(id, kind, title, origin) VALUES ($1, 'place', 'No-Strapi Fixture Place', 'manual')", [entityId]);
+    await insertPlaceDetails(db, entityId, { ...emptyPlaceDetails(), latitude: 0, longitude: 0 });
+    await db.query("INSERT INTO recommendations(id, account_id, category, entity_id, publication_state) VALUES ($1, $2, 'places', $3, 'published')", [recommendationId, selected.accountId, entityId]);
+    await writePlaceContext(db, recommendationId, selected.accountId, emptyPlaceContext());
+    await db.query("INSERT INTO collection_items(collection_id, recommendation_id, account_id, category, display_order) VALUES ($1, $2, $3, 'places', 0)", [listId, recommendationId, selected.accountId]);
+    noStrapiPlaces = { listId, recommendationId, slug };
   }
   if (placesSuite) placesControl = await startPlacesControl({pool:db,composed,config,runId,commit,personas,storage:storage!,storageDirectory,port:await freePort(51000,51999),apiOrigin:`http://127.0.0.1:${apiPort}`,lane:suite as 'places'|'place-links'});
   let recoveryProof: string | undefined;
@@ -210,7 +232,7 @@ async function main(): Promise<number> {
       subject: `google-${recovery.userId}`, sessionId: temporary.id })).token;
   }
   const fixturePath = join(disposable, 'sessions.json');
-  writeFileSync(fixturePath, JSON.stringify({ origin, personas, recoveryProof, lifecycleControl, ...(placesSuite ? {version:1,runId,commit,apiOrigin:`http://127.0.0.1:${apiPort}`,placesControl} : {}) }), { mode: 0o600 });
+  writeFileSync(fixturePath, JSON.stringify({ origin, personas, recoveryProof, lifecycleControl, noStrapiPlaces, ...(placesSuite ? {version:1,runId,commit,apiOrigin:`http://127.0.0.1:${apiPort}`,placesControl} : {}) }), { mode: 0o600 });
   vite = spawn(process.execPath, [resolve(frontend, 'node_modules/vite/bin/vite.js'),
     '--config', suite === 'no-strapi' ? 'e2e/replatform/no-strapi.vite.config.ts' : 'e2e/replatform/profile.vite.config.ts'], {
     cwd: frontend, windowsHide: true, stdio: 'inherit', env: { ...process.env,

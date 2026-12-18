@@ -5,10 +5,10 @@ import { crc32, deflateSync } from 'node:zlib';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { assertFixtureOrigin, publicReadBudgetDelayMs } from './proxy-fixture-authority.mjs';
 import { Monitor, POISON_ORIGIN, guardedContext } from './no-strapi-monitor';
-import { ROUTES, EXCLUDED, type RouteCase } from './no-strapi-routes';
+import { ROUTES, EXCLUDED, type RouteCase, type SeededPlaces } from './no-strapi-routes';
 
 type Persona = { userId: string; cookie: string; handle: string };
-type Fixture = { origin: string; personas: Record<'ownerA' | 'ownerB' | 'ownerC', Persona> };
+type Fixture = { origin: string; noStrapiPlaces: SeededPlaces; personas: Record<'ownerA' | 'ownerB' | 'ownerC', Persona> };
 let cached: Fixture | undefined;
 /** Read on first use, not at import, so `playwright test --list` can enumerate cases without the runner. */
 function fixture(): Fixture {
@@ -17,6 +17,7 @@ function fixture(): Fixture {
   if (!path) throw new Error('No-Strapi E2E requires the owned loopback fixture runner');
   const loaded = JSON.parse(readFileSync(path, 'utf8')) as Fixture;
   assertFixtureOrigin(loaded);
+  if (!loaded.noStrapiPlaces) throw new Error('No-Strapi places fixture is missing');
   return (cached = loaded);
 }
 
@@ -26,8 +27,8 @@ const API_FLOOR = 40;     // 90% of the 45 distinct successful canonical API pat
 const VIEWPORT = { desktop: { width: 1365, height: 900 }, mobile: { width: 390, height: 844 } } as const;
 const CASES = ROUTES.flatMap((route) => (route.viewport ? [route.viewport] : (['desktop', 'mobile'] as const))
   .map((viewport) => ({ route, viewport })));
-/** A fixed number, not CASES.length: moving a case into EXCLUDED must trip this, not silently lower it. Measured: 176. */
-const ROUTE_FLOOR = 176;
+/** Both viewports cover the canonical Places list, add, and edit routes. Keep this minimum independent of CASES.length. */
+const ROUTE_FLOOR = 178;
 
 const RUN = new Monitor();
 const executed = new Set<string>();
@@ -144,19 +145,19 @@ test('monitor self-test: every channel to Strapi is seen and refused, and canoni
 for (const { route, viewport } of CASES) {
   const title = `${viewport} ${route.source.join(' + ')} makes no Strapi request`;
   test(title, async ({ browser }) => {
-    const { origin, personas } = fixture();
+    const { origin, personas, noStrapiPlaces } = fixture();
     const context = await guardedContext(browser, RUN, origin, VIEWPORT[viewport]);
     try {
       if (route.as === 'owner') await signIn(context, personas.ownerA);
       if (route.as === 'fresh') await signIn(context, personas.ownerB);
       const handle = personas.ownerA.handle;
-      if (route.as === 'anon' && route.url(handle).startsWith(`/${handle}`)) await awaitPublicReadBudget(context, handle);
+      if (route.as === 'anon' && route.url(handle, noStrapiPlaces).startsWith(`/${handle}`)) await awaitPublicReadBudget(context, handle);
       const page = await context.newPage();
       const me = route.as === 'anon' ? undefined
         : page.waitForResponse((r) => new URL(r.url()).pathname === '/api/explorers/v1/me' && r.status() === 200, { timeout: 20_000 });
       const before = RUN.violations().length;
       const throttledBefore = RUN.throttled.length;
-      const visited = route.url(personas.ownerA.handle);
+      const visited = route.url(handle, noStrapiPlaces);
       await page.goto(visited);
       if (me) await me; // the owner was really admitted, not bounced before any read
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
@@ -218,10 +219,33 @@ test('desktop owner profile-picture upload uses only canonical media', async ({ 
   }
 });
 
+test('published Places list loads its canonical detail without Strapi', async ({ browser }) => {
+  const { origin, personas, noStrapiPlaces } = fixture();
+  const { handle } = personas.ownerA;
+  const context = await guardedContext(browser, RUN, origin, VIEWPORT.desktop);
+  try {
+    await awaitPublicReadBudget(context, handle);
+    const page = await context.newPage();
+    const path = `/api/explorers/v1/profiles/${handle}/recommendations/places/${noStrapiPlaces.slug}`;
+    const detail = page.waitForResponse(response => new URL(response.url()).pathname === path && response.ok());
+    await page.goto(`/${handle}/places/${noStrapiPlaces.slug}`);
+    await detail;
+    await expect(page.getByText('No-Strapi Fixture Place', { exact: true }).first()).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test.afterAll(() => {
   // A failure restarts the Playwright worker, so after one this can also report partial floors. Fix the first failure first.
   expect(RUN.violations(), 'Strapi or unclassified requests').toEqual([]);
   expect(executed.size, 'route-coverage floor').toBeGreaterThanOrEqual(ROUTE_FLOOR);
   expect(RUN.modules.size, 'closure-size floor (boot)').toBeGreaterThanOrEqual(MODULE_FLOOR);
+  const { personas, noStrapiPlaces } = fixture();
+  for (const path of [
+    '/api/explorers/v1/collections/:id/editable',
+    '/api/explorers/v1/recommendations/:id/editable',
+    `/api/explorers/v1/profiles/${personas.ownerA.handle}/recommendations/places/${noStrapiPlaces.slug}`,
+  ]) expect(RUN.apiPaths.has(path), `missing successful Places read: ${path}`).toBe(true);
   expect(RUN.apiPaths.size, 'API-surface floor').toBeGreaterThanOrEqual(API_FLOOR);
 });
