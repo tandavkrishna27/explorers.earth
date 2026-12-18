@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type Request } from '@playwright/test';
 import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Kind, parse, print, visit, type SelectionSetNode } from 'graphql';
@@ -14,6 +14,10 @@ export const token = 'synthetic-browser-authority-not-a-live-token';
 const sessionCookie = 'better-auth.session_token';
 const sessionValue = 'contained-browser-session';
 const sessionId = 'contained-browser-session-id';
+export async function hasFixtureOwnerSession(request: Request) {
+  return ((await request.headerValue('cookie')) ?? '')
+    .split(';').some(cookie => cookie.trim() === `${sessionCookie}=${sessionValue}`);
+}
 export const categories = [
   { field: 'public_recommendations', route: 'places', label: 'Places Tab', root: 'recommendationLists' },
   { field: 'public_movie', route: 'movies', label: 'Movies & Shows Tab', root: 'movieLists' },
@@ -184,8 +188,7 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
     const isContainedMusicAuthority = url.origin === 'https://localtunes.test';
     // Canonical authentication follows the cookie actually sent by this request.
     // Playwright's abbreviated headers() collection can omit Cookie.
-    const hasOwnerSession = async () => ((await request.headerValue('cookie')) ?? '')
-      .split(';').some(cookie => cookie.trim() === `${sessionCookie}=${sessionValue}`);
+    const hasOwnerSession = () => hasFixtureOwnerSession(request);
     if(url.origin===origin&&url.pathname==='/api/explorers/v1/account'&&url.search===''&&request.method()==='PATCH') {
       const reply=(body:unknown,status=200)=>{if(status>=400)expectedHttpErrors.set(request.url(),status);return route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});};
       const fail=(code:string,status:number)=>reply({error:{code,message:'Contained Books account command rejected',requestId:'books-fixture'}},status);
