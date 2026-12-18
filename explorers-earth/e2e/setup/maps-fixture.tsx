@@ -23,7 +23,7 @@ export const useMapsLibrary = (name?: string) => {
   // One library per page, as the real loader returns, so hooks keyed on it stay stable.
   return (placesLibrary ??= createPlacesLibrary(fixture));
 };
-type PlacesFixture = { suggestions: { placeId: string; main: string; secondary?: string }[]; place: { id: string; displayName: string; formattedAddress: string; lat: number; lng: number } };
+type PlacesFixture = { suggestions: { placeId: string; main: string; secondary?: string }[]; place: { id: string; displayName: string; formattedAddress: string; lat: number; lng: number }; legacyPlace?: google.maps.places.PlaceResult };
 let placesLibrary: ReturnType<typeof createPlacesLibrary> | undefined;
 function createPlacesLibrary(fixture: PlacesFixture) {
   class AutocompleteSessionToken {}
@@ -41,5 +41,17 @@ function createPlacesLibrary(fixture: PlacesFixture) {
       placePrediction: { placeId: s.placeId, text: { text: s.main }, mainText: { text: s.main }, secondaryText: s.secondary ? { text: s.secondary } : undefined },
     })) }),
   };
-  return { AutocompleteSessionToken, AutocompleteSuggestion, Place };
+  // The city field in the shared New list dialog uses the classic widget.
+  class Autocomplete {
+    private selectPlace: (() => void) | undefined;
+    constructor(input: HTMLInputElement) {
+      input.addEventListener('keydown', event => {
+        if (event.key === 'ArrowDown') event.preventDefault();
+        if (event.key === 'Enter') { event.preventDefault(); this.selectPlace?.(); }
+      });
+    }
+    addListener(_event: string, listener: () => void) { this.selectPlace = listener; return { remove: () => { this.selectPlace = undefined; } }; }
+    getPlace() { return fixture.legacyPlace; }
+  }
+  return { AutocompleteSessionToken, AutocompleteSuggestion, Place, ...(fixture.legacyPlace ? { Autocomplete } : {}) };
 }

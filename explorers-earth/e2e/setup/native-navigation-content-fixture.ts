@@ -30,7 +30,7 @@ export function createNativeNavigationContentFixture(category: 'movies' | 'games
         archived: owned.list.archived === true, displayOrder: owned.displayOrder,
         categoryRevision: String(revision), pinOrder: null, linkedLists: [],
         ...(category === 'places'
-          ? { placeLocation: { locationEntityId: null, locationSnapshot: null, instagramMediaUrl: null } }
+          ? { placeLocation: owned.list.canonicalPlaceLocation ?? { locationEntityId: null, locationSnapshot: null, instagramMediaUrl: null } }
           : {}),
       }) } };
     }
@@ -86,7 +86,7 @@ export function createNativeNavigationContentFixture(category: 'movies' | 'games
     const recommendations: contract.OwnerRecommendationDto[] = [];
     const memberships: contract.OwnerMembershipDto[] = [];
     const details = new Map<string, contract.EditableOwnerRecommendation>();
-    if (category === 'games' || category === 'movies') {
+    if (category === 'games' || category === 'movies' || category === 'places') {
       source.forEach((list, index) => {
         (list.ownerRecommendations ?? []).forEach((record: { summary: unknown; detail: Record<string, unknown> }, displayOrder: number) => {
           const summary = contract.ownerRecommendationDtoSchema.parse(record.summary);
@@ -96,6 +96,7 @@ export function createNativeNavigationContentFixture(category: 'movies' | 'games
           memberships.push(contract.ownerMembershipDtoSchema.parse({
             recommendationId: summary.id, collectionId: collections[index].id, collectionRevision: collections[index].revision,
             displayOrder, collectionArchived: false, recommendationArchived: false,
+            ...(category === 'places' ? { placePinPosition: null } : {}),
           }));
         });
       });
