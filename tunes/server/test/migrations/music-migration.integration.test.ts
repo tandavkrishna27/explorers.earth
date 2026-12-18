@@ -164,7 +164,23 @@ describePostgres("C3 PostgreSQL 15 migration chain", () => {
     } finally {await db.query('ROLLBACK');db.release();}
     expect((await pool.query("SELECT revision::text FROM account_category_content_state WHERE account_id=$1 AND category='books'",[account])).rows[0].revision).toBe('2');
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
-    const triggers=await pool.query("SELECT count(*)::int AS count FROM pg_trigger WHERE NOT tgisinternal AND tgname LIKE '%_content_revision_%'");expect(triggers.rows[0].count).toBe(69); // 69 = 66 + collection_list_links insert/update/delete (0070)
+    const triggers = await pool.query(`
+      SELECT count(*)::int AS count FROM pg_trigger
+      WHERE NOT tgisinternal AND tgfoid IN (
+        'public.explorers_content_revision_insert()'::regprocedure,
+        'public.explorers_content_revision_update()'::regprocedure,
+        'public.explorers_content_revision_delete()'::regprocedure,
+        'public.explorers_content_revision_lifecycle()'::regprocedure
+      )`);
+    expect(triggers.rows[0].count).toBe(69); // Includes the three list-link triggers from 0070.
+    const historyTriggers = await pool.query(`
+      SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND (
+        (tgrelid = 'ops.content_revision_media'::regclass AND tgname = 'guard_content_revision_media')
+        OR (tgrelid = 'public.creator_accounts'::regclass AND tgname = 'erase_deleted_content_revisions')
+      ) ORDER BY tgname`);
+    expect(historyTriggers.rows.map(row => row.tgname)).toEqual([
+      'erase_deleted_content_revisions', 'guard_content_revision_media',
+    ]);
     expect((await pool.query("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal AND tgrelid='recommendation_movie_media'::regclass AND tgname LIKE '%_content_revision_%' ORDER BY tgname")).rows.map(row=>row.tgname)).toEqual(['recommendation_movie_media_content_revision_delete','recommendation_movie_media_content_revision_insert','recommendation_movie_media_content_revision_update']);
     await resources.closePool(pool);
   });
