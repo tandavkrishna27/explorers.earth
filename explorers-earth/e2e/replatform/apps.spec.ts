@@ -196,21 +196,13 @@ async function ownerTopPicksManagerButton(page:Page){
  return button;
 }
 function renderedNoteText(html:string){const template=document.createElement('template');template.innerHTML=html;return (template.content.textContent??'').replace(/\s+/g,' ').trim();}
-function appRow(page:Page,title:string){return page.locator('div.group').filter({has:page.getByText(title,{exact:true})});}
+function recommendationsPanel(page:Page){return page.getByRole('tabpanel',{name:'Recommendations',exact:true});}
+function addApp(page:Page){return recommendationsPanel(page).getByRole('button',{name:/^＋ Add app$/});}
+function appRow(page:Page,title:string){return recommendationsPanel(page).getByRole('list',{name:'Items',exact:true}).getByRole('listitem').filter({has:page.getByText(title,{exact:true})});}
+function appActions(row:ReturnType<typeof appRow>,title:string){return row.getByRole('button',{name:`More actions for ${title}`,exact:true});}
 async function edit(page:Page,listId:string,id:string,title:string){
  await navigateApps(page,`/recommendations/apps/${listId}`);const row=appRow(page,title);await expect(row).toHaveCount(1);
- await row.getByRole('button').last().click();await row.getByRole('button',{name:'Edit',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Edit App',exact:true})).toBeVisible();
- await expect(page).toHaveURL(new RegExp(`/edit/${id}$`));
-}
-function appsRecommendationsPanel(page:Page){return page.getByRole('tabpanel',{name:'Recommendations',exact:true});}
-function appsSharedAddButton(page:Page){return appsRecommendationsPanel(page).getByRole('button',{name:/^＋ Add app$/});}
-async function editAppScreenshotCase(page:Page,listId:string,id:string,title:string){
- await navigateApps(page,`/recommendations/apps/${listId}`);
- const row=appsRecommendationsPanel(page).getByRole('list',{name:'Items',exact:true}).getByRole('listitem').filter({has:page.getByText(title,{exact:true})});
- await expect(row).toHaveCount(1);
- await row.getByRole('button',{name:`More actions for ${title}`,exact:true}).click();
- await row.getByRole('menuitem',{name:'Edit',exact:true}).click();
+ await appActions(row,title).click();await row.getByRole('menuitem',{name:'Edit',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Edit App',exact:true})).toBeVisible();
  await expect(page).toHaveURL(new RegExp(`/edit/${id}$`));
 }
@@ -233,13 +225,13 @@ async function fillApp(page:Page,title:string,suffix:string){
 }
 function acknowledgement(page:Page,path:string,method:string,body:(value:Record<string,unknown>)=>boolean){return page.waitForResponse(r=>new URL(r.url()).origin===origin&&new URL(r.url()).pathname===`${base}${path}`&&r.request().method()===method&&body(r.request().postDataJSON()));}
 async function browserBody(response:Response,expected:number){expect(response.status()).toBe(expected);const body=await response.json();expect(await response.finished()).toBeNull();return body;}
-async function save(page:Page,addButton=page.getByRole('button',{name:'Add App',exact:true})){
+async function save(page:Page){
  const route=new URL(page.url()).pathname,match=/^\/recommendations\/apps\/([a-f0-9-]+)\/(add|edit\/([a-f0-9-]+))$/.exec(route);if(!match)throw Error('Apps save route invalid');
  const listId=uuid.parse(match[1]),id=match[3]?uuid.parse(match[3]):undefined;
  const title=await page.getByLabel('App title',{exact:true}).inputValue(),developer=await page.getByLabel('Developer',{exact:true}).inputValue();
  const response=acknowledgement(page,id?`/recommendations/${id}`:'/recommendations',id?'PATCH':'POST',body=>id?typeof body.expectedRevision==='number'&&!!body.displayOverrides&&(body.displayOverrides as Record<string,unknown>).title===title&&(body.displayOverrides as Record<string,unknown>).developer===developer:body.collectionId===listId&&body.category==='apps'&&body.publicationState==='draft'&&typeof body.expectedCollectionRevision==='number'&&typeof body.entityId==='string');
  await saveButton(page).click();const result=recommendationCoreDtoSchema.parse((await browserBody(await response,id?200:201)).recommendation);expect(result.category==='apps'&&(!id||result.id===id)).toBe(true);
- await expect(page).toHaveURL(`${origin}/recommendations/apps/${listId}`);await expect(addButton).toBeVisible();return result.id;
+ await expect(page).toHaveURL(`${origin}/recommendations/apps/${listId}`);await expect(addApp(page)).toBeVisible();return result.id;
 }
 async function invalidThenValid(page:Page,title:string,suffix:string){
  await manualEntry(page);await expect(saveButton(page)).toBeDisabled();await fillApp(page,title,suffix);await page.getByLabel('App URL',{exact:true}).fill('javascript:invalid');
@@ -248,9 +240,18 @@ async function invalidThenValid(page:Page,title:string,suffix:string){
  await page.getByLabel('App URL',{exact:true}).fill(`https://apps.example.invalid/app-${suffix}`);
 }
 async function createList(page:Page,title:string,slug:string){
- await visibleButton(page,'New List').click();await expect(page.getByRole('heading',{name:'Create New App List',exact:true})).toBeVisible();
- await page.getByPlaceholder('e.g. Developer Productivity Stack').fill(title);await page.getByPlaceholder('Describe what this app collection is about').fill('Native Apps list description');await page.getByPlaceholder('enter-url-name').fill(slug);
- const response=acknowledgement(page,'/collections','POST',body=>body.category==='apps'&&body.title===title&&body.slug===slug);await page.getByRole('button',{name:'Create List',exact:true}).click();const result=collectionCoreDtoSchema.parse((await browserBody(await response,201)).collection);expect(result.category).toBe('apps');await expect(page.getByRole('heading',{name:'Create New App List',exact:true})).toHaveCount(0);return result.id;
+ await visibleButton(page,/Create your first list$/).click();
+ const dialog=page.getByRole('dialog',{name:'New list',exact:true});
+ await expect(dialog).toBeVisible();
+ await dialog.getByRole('textbox',{name:'Name',exact:true}).fill(title);
+ await dialog.getByRole('textbox',{name:'Short description (optional)',exact:true}).fill('Native Apps list description');
+ await dialog.getByRole('textbox',{name:'Web address',exact:true}).fill(slug);
+ const response=acknowledgement(page,'/collections','POST',body=>body.category==='apps'&&body.title===title&&body.slug===slug);
+ await dialog.getByRole('button',{name:'Create list',exact:true}).click();
+ const result=collectionCoreDtoSchema.parse((await browserBody(await response,201)).collection);
+ expect(result.category).toBe('apps');
+ await expect(dialog).toHaveCount(0);
+ return result.id;
 }
 const publicSchema=z.object({appLists:z.array(z.object({documentId:uuid,List_Name:z.string(),slug:z.string(),recommended_apps:z.array(z.object({documentId:uuid,title:z.string(),is_pinned:z.boolean(),pin_order:z.number().nullable(),screenshots:z.array(z.string()).nullable()}).passthrough()),recommended_apps_next_cursor:z.string().nullable().optional()}).passthrough())}).passthrough();
 async function publicApps(request:APIRequestContext,handle:string){return publicSchema.parse(await json(request,`/profiles/${encodeURIComponent(handle)}/recommendations/apps`));}
@@ -296,24 +297,31 @@ async function liveMedia(request:APIRequestContext,info:TestInfo,id:string,accou
 // row can also mean loading, so require the actual loaded empty-list controls.
 async function expectEmptyCrudList(page:Page){
  await expect(page.getByRole('heading',{name:'Native Apps CRUD',level:1,exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Add App',exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'manage',exact:true})).toBeVisible();
- await expect(page.getByText('No apps added yet.',{exact:true})).toBeVisible();
- await expect(page.getByText('Add your first recommendation to this list.',{exact:true})).toBeVisible();
+ await expect(addApp(page)).toBeVisible();
+ await expect(page.getByRole('tab',{name:'Manage',exact:true})).toBeVisible();
+ await expect(page.getByText('No apps yet',{exact:true})).toBeVisible();
+ await expect(page.getByText('Add your first app to start this list.',{exact:true})).toBeVisible();
 }
 test(titles[0],async({page},info)=>{
  const m=await start(page,info),owner=m.personas.ownerA.accountId;expect((await complete(page.request,owner)).collections).toHaveLength(0);
- const listId=await createList(page,'Native Apps CRUD','native-apps-crud');await navigateApps(page,`/recommendations/apps/${listId}`);await page.getByRole('button',{name:'Add App',exact:true}).click();await invalidThenValid(page,'Native Complete App','crud');const id=await save(page);await page.getByRole('button',{name:'Keep Draft',exact:true}).click();await expect(page.getByRole('button',{name:'Keep Draft',exact:true})).toHaveCount(0);
- const created=await recommendation(page.request,id);expect(created.effectiveAppDetails).toMatchObject({appUrl:'https://apps.example.invalid/app-crud',developer:'Native Apps Developer',logoUrl:null,downloadUrl:null,description:'Native typed description',priceTier:'Paid',platforms:['Web','Linux']});expect(created.userRating).toBe(8);const persistedNote=richNoteSchema.parse(created.note);expect(await page.evaluate(renderedNoteText,persistedNote.html)).toBe('Native Apps thoughts');
+ const listId=await createList(page,'Native Apps CRUD','native-apps-crud');await navigateApps(page,`/recommendations/apps/${listId}`);await addApp(page).click();await invalidThenValid(page,'Native Complete App','crud');const id=await save(page);
+ expect((await collection(page.request,listId)).visibility).toBe('private');
+ const created=await recommendation(page.request,id);expect(created.publicationState).toBe('draft');expect(created.effectiveAppDetails).toMatchObject({appUrl:'https://apps.example.invalid/app-crud',developer:'Native Apps Developer',logoUrl:null,downloadUrl:null,description:'Native typed description',priceTier:'Paid',platforms:['Web','Linux']});expect(created.userRating).toBe(8);const persistedNote=richNoteSchema.parse(created.note);expect(await page.evaluate(renderedNoteText,persistedNote.html)).toBe('Native Apps thoughts');
  await edit(page,listId,id,'Native Complete App');await expect(page.getByLabel('App URL',{exact:true})).toBeDisabled();await page.getByLabel('App title',{exact:true}).fill('Native Edited App');await page.getByLabel('Developer',{exact:true}).fill('Edited Developer');expect(await save(page)).toBe(id);await reloadApps(page);
  const edited=await recommendation(page.request,id);expect(edited.entityId).toBe(created.entityId);expect(edited.displayTitle).toBe('Native Edited App');expect(edited.effectiveAppDetails?.developer).toBe('Edited Developer');
- const row=appRow(page,'Native Edited App');await row.getByRole('button').last().click();page.once('dialog',async dialog=>{expect(dialog.message()).toBe('Delete "Native Edited App"?');await dialog.accept();});const detached=acknowledgement(page,`/collections/${listId}/memberships/${id}`,'DELETE',body=>typeof body.expectedCollectionRevision==='number'&&typeof body.expectedRecommendationRevision==='number');await row.getByRole('button',{name:'Delete',exact:true}).click();const detachBody=await browserBody(await detached,200);expect(detachBody.membership.attached===false&&detachBody.membership.collection.id===listId&&detachBody.membership.recommendation.id===id).toBe(true);await expect(row).toHaveCount(0);await reloadApps(page);
+ const row=appRow(page,'Native Edited App');await appActions(row,'Native Edited App').click();const detached=acknowledgement(page,`/collections/${listId}/memberships/${id}`,'DELETE',body=>typeof body.expectedCollectionRevision==='number'&&typeof body.expectedRecommendationRevision==='number');await row.getByRole('menuitem',{name:'Remove from list',exact:true}).click();const detachBody=await browserBody(await detached,200);expect(detachBody.membership.attached===false&&detachBody.membership.collection.id===listId&&detachBody.membership.recommendation.id===id).toBe(true);await expect(row).toHaveCount(0);await reloadApps(page);
  await expectEmptyCrudList(page);
  const after=await complete(page.request,owner);expect(after.memberships.some(x=>x.recommendationId===id&&x.collectionId===listId)).toBe(false);expect(after.recommendations.find(x=>x.id===id)?.archived).toBe(false);
- // Canonical recommendation archive is explicit API behavior; native Delete above detached only.
+ // Removing from the list detaches membership; recommendation archival remains an explicit API action.
  const detachedDetail=await recommendation(page.request,id);await status(await command(page.request,'delete',`/recommendations/${id}`,{expectedRevision:detachedDetail.revision}),200);expect((await recommendation(page.request,id)).archived).toBe(true);
  await reloadApps(page);await expectEmptyCrudList(page);
- await page.getByRole('button',{name:'manage',exact:true}).click();await page.getByRole('button',{name:'Delete',exact:true}).click();const modal=page.getByRole('heading',{name:'Delete List?',exact:true}).locator('..');const deleted=acknowledgement(page,`/collections/${listId}`,'DELETE',body=>typeof body.expectedRevision==='number');await modal.getByRole('button',{name:'Delete',exact:true}).click();const deleteBody=await browserBody(await deleted,200);expect(deleteBody.collection.id).toBe(listId);await expect(page).toHaveURL(`${origin}/recommendations/apps`);await expect(modal).toHaveCount(0);await reloadApps(page);expect((await complete(page.request,owner)).collections.find(x=>x.id===listId)?.archived).toBe(true);
+ await page.getByRole('tab',{name:'Manage',exact:true}).click();const manage=page.getByRole('tabpanel',{name:'Manage',exact:true});
+ await manage.getByRole('button',{name:'Archive list',exact:true}).click();
+ const deleted=acknowledgement(page,`/collections/${listId}`,'DELETE',body=>typeof body.expectedRevision==='number');
+ const confirmArchive=manage.getByRole('button',{name:'Archive',exact:true});await confirmArchive.click();
+ const deleteBody=await browserBody(await deleted,200);expect(deleteBody.collection.id).toBe(listId);
+ await expect(page).toHaveURL(`${origin}/recommendations/apps`);await expect(confirmArchive).toHaveCount(0);await reloadApps(page);
+ expect((await complete(page.request,owner)).collections.find(x=>x.id===listId)?.archived).toBe(true);
  await observe(page.request,info);
 });
 
@@ -332,10 +340,10 @@ test(titles[1],async({page},info)=>{
   phase('b');const guest=await anonymous(page);contexts.push(guest.context);const other=await anonymous(page);contexts.push(other.context);
   await signIn(other.page,m.personas.ownerB);const etag=await bytes(guest.request,shared.id,shared);await bytes(other.request,shared.id,shared);
   await liveMedia(page.request,info,shared.id,m.personas.ownerA.accountId,shared);
-  phase('c');await editAppScreenshotCase(page,target.collectionId,target.id,target.title);phase('d');await page.getByLabel('Screenshots',{exact:true}).setInputFiles(m.uploadFiles.map(uploaded));await expect(page.getByRole('status').filter({hasText:'Uploading screenshots'})).toHaveCount(0);await save(page,appsSharedAddButton(page));await reloadApps(page);
+  phase('c');await edit(page,target.collectionId,target.id,target.title);phase('d');await page.getByLabel('Screenshots',{exact:true}).setInputFiles(m.uploadFiles.map(uploaded));await expect(page.getByRole('status').filter({hasText:'Uploading screenshots'})).toHaveCount(0);await save(page);await reloadApps(page);
   let detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toHaveLength(3);const added=detail.appScreenshots!.screenshotMediaIds.slice(1);for(let i=0;i<2;i++)await bytes(page.request,added[i],m.uploadFiles[i]);
   phase('e');const publicTarget=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.find(x=>x.documentId===target.collectionId)!.recommended_apps.find(x=>x.documentId===target.id)!;expect(publicTarget.screenshots).toEqual(detail.appScreenshots!.screenshotMediaIds.map(id=>`${base}/media/${id}/content`));for(let i=0;i<2;i++){await bytes(guest.request,added[i],m.uploadFiles[i]);await liveMedia(page.request,info,added[i],m.personas.ownerA.accountId,m.uploadFiles[i]);}await gallery(guest.page,m.personas.ownerA.handle,m.collections.find(x=>x.id===target.collectionId)!,target.title,target.developer,detail.appScreenshots!.screenshotMediaIds);
-  phase('f');await editAppScreenshotCase(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();
+  phase('f');await edit(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();
   // Delay one original screenshot PATCH, advance its real revision, then forward it
   // unchanged. No fulfilled response, replay, or synthetic conflict is admitted.
   let captured!:()=>void,release!:()=>void;const ready=new Promise<void>(resolve=>{captured=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});const handlers:Promise<void>[]=[];
@@ -360,7 +368,7 @@ test(titles[1],async({page},info)=>{
   // Withdrawal of one attachment must leave the second legitimate public attachment readable.
   await patchList(page.request,target.collectionId,{visibility:'private'});await bytes(guest.request,shared.id,shared);
   await patchList(page.request,survivor.collectionId,{visibility:'private'});await denied(guest.request,shared.id,etag);await denied(other.request,shared.id,etag);await bytes(page.request,shared.id,shared,true);
-  await editAppScreenshotCase(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await save(page,appsSharedAddButton(page));await reloadApps(page);detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toEqual([added[1]]);await bytes(page.request,added[1],m.uploadFiles[1]);
+  await edit(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await save(page);await reloadApps(page);detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toEqual([added[1]]);await bytes(page.request,added[1],m.uploadFiles[1]);
   const foreign=m.media.find(x=>x.owner==='ownerB')!;expect(foreign).toBeDefined();await status(await page.request.get(`${base}/media/${foreign.id}/content`),404);await status(await command(page.request,'delete',`/media/${foreign.id}`,{}),404);await bytes(other.request,foreign.id,foreign,true);await liveMedia(other.request,info,foreign.id,m.personas.ownerB.accountId,foreign);expect((await recommendation(page.request,target.id)).appScreenshots?.screenshotMediaIds).toEqual([added[1]]);
   await observe(page.request,info);
  // eslint-disable-next-line no-unsafe-finally -- unguarded: a cleanup failure here can replace an in-flight failure. Tracked as a follow-up; changing this control flow needs the Apps protected lane, which no CI job runs.
