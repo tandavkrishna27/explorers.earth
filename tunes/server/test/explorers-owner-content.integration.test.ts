@@ -31,6 +31,31 @@ async function fixture(lists=27,children=53) {
   return {userId,accountId,cookie,ids,recommendations,sessionId:session.id};
 }
 const get=(f:{cookie:string},path:string,query:object={})=>request(composed.app).get(`/api/explorers/v1${path}`).set('cookie',f.cookie).query(query);
+it('keeps sample recommendations out of the account-wide membership snapshot', async () => {
+  const f = await fixture(1, 1);
+  const sample = await pool.query("INSERT INTO collections(account_id, category, title, slug, display_order, is_sample) VALUES($1, 'books', 'Example', 'sample', 1, true) RETURNING id", [f.accountId]);
+  const sampleListId = sample.rows[0].id;
+  const entity = await pool.query("INSERT INTO entities(kind, title, origin) VALUES('book', 'Example book', 'manual') RETURNING id");
+  const recommendation = await pool.query("INSERT INTO recommendations(account_id, category, entity_id, is_sample) VALUES($1, 'books', $2, true) RETURNING id", [f.accountId, entity.rows[0].id]);
+  const sampleRecommendationId = recommendation.rows[0].id;
+  await pool.query("INSERT INTO collection_items(collection_id, recommendation_id, account_id, category, display_order) VALUES($1, $2, $3, 'books', 0)", [sampleListId, sampleRecommendationId, f.accountId]);
+
+  const snapshot = await get(f, '/categories/books/content-snapshot');
+  expect(snapshot.status).toBe(200);
+  const { snapshotToken } = snapshot.body;
+  const [recommendations, memberships, sampleItems, sampleMembership] = await Promise.all([
+    get(f, '/recommendations', { category: 'books', snapshotToken }),
+    get(f, '/categories/books/memberships', { snapshotToken }),
+    get(f, '/recommendations', { category: 'books', collectionId: sampleListId }),
+    get(f, '/categories/books/memberships', { recommendationId: sampleRecommendationId }),
+  ]);
+  for (const response of [recommendations, memberships, sampleItems, sampleMembership]) expect(response.status).toBe(200);
+  expect(recommendations.body.items.map((item: { id: string }) => item.id)).toEqual(f.recommendations);
+  expect(memberships.body.items.map((item: { recommendationId: string }) => item.recommendationId)).toEqual(f.recommendations);
+  expect(sampleItems.body.items.map((item: { id: string }) => item.id)).toEqual([sampleRecommendationId]);
+  expect(sampleMembership.body.items).toEqual([expect.objectContaining({ collectionId: sampleListId, recommendationId: sampleRecommendationId })]);
+});
+
 it('pages the top-pick union beyond fifteen, preserves ties and rejects stale continuation',async()=>{
  const f=await fixture(1,17);
  await pool.query("INSERT INTO account_category_pin_state(account_id,category,revision) VALUES($1,'books',1)",[f.accountId]);
