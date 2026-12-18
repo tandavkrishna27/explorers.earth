@@ -77,9 +77,11 @@ describe("explorers public profile routes", () => {
     setupExplorersPublicProfileRoutes(app, { category: async () => ({ appLists: [] }) });
     const { request } = await loopback.open({ app });
     for (let i = 0; i < PUBLIC_PROFILE_RATE_LIMIT.burstLimit; i += 1) {
-      await request.get("/api/explorers/v1/profiles/tk2727/recommendations/apps").expect(200);
+      const response = await request.get("/api/explorers/v1/profiles/tk2727/recommendations/apps").expect(200);
+      expect(response.headers.ratelimit).toMatch(/^limit=600, remaining=\d+, reset=\d+$/);
     }
-    await request.get("/api/explorers/v1/profiles/tk2727/recommendations/apps").expect(429);
+    const response = await request.get("/api/explorers/v1/profiles/tk2727/recommendations/apps").expect(429);
+    expect(response.headers.ratelimit).toMatch(/^limit=150, remaining=0, reset=\d+$/);
   });
 
   it("rejects malformed public identifiers before calling the gateway", async () => {

@@ -48,7 +48,7 @@ async function signIn(context: BrowserContext, persona: Persona) {
 }
 
 /**
- * Canonical rate-limits public profile reads (explorersPublicProfileRoutes.ts: 120 a minute, draft-7
+ * Canonical rate-limits public profile reads (explorersPublicProfileRoutes.ts: sustained and burst draft-7
  * RateLimit header). Visited back to back, the public cases exhaust it, and a throttled page renders
  * "404 Page Not Found" on an unchanged URL. Wait for the window when fewer reads remain than one public
  * page can spend (measured: well under PUBLIC_PAGE_READS), and let the 429 check below catch the rest.
