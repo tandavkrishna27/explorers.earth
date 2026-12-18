@@ -359,15 +359,27 @@ export function defaultMusicTestChildEnvironment(ambient: NodeJS.ProcessEnv): No
   return child;
 }
 
+let emptyGlobalNpmConfiguration: string | undefined;
+
+function emptyGlobalNpmConfigurationPath(): string {
+  if (emptyGlobalNpmConfiguration) return emptyGlobalNpmConfiguration;
+  const directory = mkdtempSync(join(tmpdir(), "music-npm-global-"));
+  process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+  const configuration = join(directory, "npmrc");
+  writeFileSync(configuration, "", { mode: 0o600 });
+  emptyGlobalNpmConfiguration = configuration;
+  return configuration;
+}
+
 export function buildQualificationChildEnvironment(input: {
   authority: "default" | "real-tool" | "c10-postgres" | "uat-postgres";
   ambient: NodeJS.ProcessEnv;
   ownedDatabase?: Record<string, string>;
 }): NodeJS.ProcessEnv {
   const child = defaultMusicTestChildEnvironment(input.ambient);
-  const emptyConfiguration = process.platform === "win32" ? "NUL" : "/dev/null";
-  child.NPM_CONFIG_USERCONFIG = emptyConfiguration;
-  child.NPM_CONFIG_GLOBALCONFIG = emptyConfiguration;
+  // npm rejects loading the same file as both the user and global configuration.
+  child.NPM_CONFIG_USERCONFIG = process.platform === "win32" ? "NUL" : "/dev/null";
+  child.NPM_CONFIG_GLOBALCONFIG = emptyGlobalNpmConfigurationPath();
   if (input.authority === "c10-postgres") {
     if (!input.ownedDatabase) throw new Error("owned C10 database environment required");
     Object.assign(child, input.ownedDatabase);
