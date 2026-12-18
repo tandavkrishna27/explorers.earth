@@ -76,7 +76,7 @@
   "protectedHashes": {
     "explorers-earth/e2e/replatform/place-links.playwright.config.ts": "57a18d7e1ad0fb4b6a517cb947b023e8fb4785996925dbbb635db64b9e2033e2",
     "explorers-earth/e2e/replatform/suite-manifest.json": "46e41035431c20fcf2ff4e6d0a333d9e91993253cd96d3b0df50d3ac64df3445",
-    "tunes/scripts/profile-browser-fixture.ts": "cc7180b269f66197129bea99fc3a5e41df47f52d5a33610c6e3d7be90d75f2f0",
+    "tunes/scripts/profile-browser-fixture.ts": "3aa29fc82e7c55ecfe2cef5b22045e46bdec91c574f93dea80f16994685c5826",
     "tunes/scripts/protected-browser-receipt.ts": "7a668e053bd988f17233057634ff40c5fd03ca660def16d7f47092a4d81b6192",
     "scripts/browser-playwright-receipt.mjs": "b6094a409a06969bb0290452203fa68c680ccaf3b7e0b0f500f306a748e60898"
   },
