@@ -167,6 +167,15 @@ test('checked-in visual matrix preserves public chrome geometry contrast focus a
     });
     try {
       await visitor.page.goto(row.path);
+      if (row.routeType === 'profile' && row.dataState === 'error') {
+        // A failed identity check has no profile chrome or guest content to measure.
+        const unavailable = visitor.page.getByTestId('public-profile-load-error');
+        await expect(unavailable).toBeVisible();
+        await expect(visitor.page.getByRole('banner')).toHaveCount(0);
+        await expect(visitor.page.getByRole('navigation', { name: 'Public navigation' })).toHaveCount(0);
+        await expect(visitor.page.getByText('Contained browser publication fixture')).toHaveCount(0);
+        await unavailable.getByRole('button', { name: 'Try again', exact: true }).press('Enter');
+      }
       await expectSettledShell(visitor.page, { map: row.routeType === 'map', footer: row.routeType === 'map' ? false : undefined });
       await expect(visitor.page.locator('[data-public-profile-chrome]')).toHaveAttribute('data-theme-preset', row.theme);
       const share = visitor.page.getByRole('button', { name: 'Share', exact: true });
@@ -552,7 +561,7 @@ test('ordered five-tab cycle and map chrome exception retain unique shell owners
   }
 });
 
-test('cache empty error retry and partial states retain the real shell and safe content', async ({ browser, baseURL }) => {
+test('route revalidation, empty, error, retry and partial states retain the real shell and safe content', async ({ browser, baseURL }) => {
   test.skip(test.info().project.name !== 'chromium', 'Expanded content-state matrix runs in contained Chromium.');
   const evidence: Record<string, unknown> = {};
 
@@ -560,36 +569,25 @@ test('cache empty error retry and partial states retain the real shell and safe 
   seedRenderableApp(warmState);
   const warm = await openFixture(browser, baseURL!, warmState, { width: 390, height: 900 });
   try {
-    await warm.page.goto(publicPath());
-    await expect(warm.page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
-    await warm.page.evaluate(async data => {
-      const { PUBLIC_APP_DATA } = await import('/src/features/AppsAndTools/api/query.ts');
-      (window as any).__APOLLO_CLIENT__.cache.writeQuery({
-        query: PUBLIC_APP_DATA,
-        variables: { accountDocumentId: 'browser-account' },
-        data,
-      });
-    }, {
-      appLists: [{
-        __typename: 'AppList', documentId: 'apps-list', List_Name: 'Public apps', list_description: null,
-        slug: 'public-apps', cover_image: null, top_apps_heading: null,
-        recommended_apps: warmState.lists.appLists[0].recommended_apps,
-      }],
-      recommendedApps: [],
-    });
+    await warm.page.goto(publicPath('apps'));
+    await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
+    await warm.page.getByRole('navigation', { name: 'Public navigation' })
+      .getByRole('link', { name: 'Profile', exact: true }).click();
+    await expect(warm.page).toHaveURL(`${baseURL}${publicPath()}`);
     let releaseWarm!: () => void;
     warmState.faults.set('PublicAppData', [{ gate: new Promise<void>(resolve => { releaseWarm = resolve; }) }]);
     const readsBeforeWarm = warmState.reads.filter(read => read.name === 'PublicAppData').length;
     await beginFrameRecorder(warm.page);
     await warm.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Apps', exact: true }).click();
     await expect.poll(() => warmState.reads.filter(read => read.name === 'PublicAppData').length).toBe(readsBeforeWarm + 1);
-    await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
+    await expect(warm.page.getByText('Public apps', { exact: true })).toHaveCount(0);
     await expect(warm.page.locator('[aria-busy="true"]').first()).toBeVisible();
     const held = await readFrameRecorder(warm.page);
     expect(warmFrameFailures(held.postActivation, publicPath('apps'))).toEqual([]);
     releaseWarm();
+    await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
     await expect(warm.page.locator('[aria-busy="true"]')).toHaveCount(0);
-    evidence.warmCache = await finishFrameRecorder(warm.page);
+    evidence.warmRevalidation = await finishFrameRecorder(warm.page);
   } finally { await closeFixture(warm); }
 
   const emptyState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });

@@ -24,13 +24,13 @@ const PublicNav = memo(() => {
   const { username } = useParams();
 
   const identity = usePublicAccountIdentity();
-  const accountData = identity.account;
+  const accountData = identity.account ?? identity.pendingNavigation;
   const loading = identity.status === "loading" && !accountData;
 
   // The shell revalidates all counts together. Only older or incomplete
   // responses need category reads to fill in the missing public counts.
   const needsCount = (tabId: string) =>
-    accountData?.[tabId] === "Yes" && navigationCount(accountData, tabId, -1) < 0;
+    identity.status === "ready" && accountData?.[tabId] === "Yes" && navigationCount(accountData, tabId, -1) < 0;
   const places = usePublicRecommendationCategory(username, "places", needsCount("public_recommendations"), { revalidate: false });
   const movies = usePublicRecommendationCategory(username, "movies", needsCount("public_movie"), { revalidate: false });
   const books = usePublicRecommendationCategory(username, "books", needsCount("public_books"), { revalidate: false });

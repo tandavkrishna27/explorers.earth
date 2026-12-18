@@ -1,7 +1,9 @@
+export type PublicUsernameValidation = "valid" | "terminal-invalid" | "retryable-error";
+
 export type PublicShellReadiness = {
   usernameKey: string;
   contentRouteKey: string;
-  validation: "pending" | "valid" | "terminal-invalid";
+  validation: "pending" | PublicUsernameValidation;
   identity: "pending" | "settled";
   routeReady: boolean;
   shellRevealed: boolean;
@@ -49,11 +51,12 @@ export const syncPublicShell = (
 export const settleUsernameValidation = (
   state: PublicShellReadiness,
   usernameKey: string,
-  validation: "valid" | "terminal-invalid",
+  validation: PublicUsernameValidation,
 ): PublicShellReadiness => {
   if (
     state.usernameKey !== normalizeUsernameKey(usernameKey)
-    || state.validation !== "pending"
+    || state.validation === validation
+    || (state.validation !== "pending" && state.validation !== "retryable-error")
   ) {
     return state;
   }
@@ -89,7 +92,7 @@ export const settlePublicRoute = (
 };
 
 export const shouldShowColdEntryOverlay = (state: PublicShellReadiness): boolean =>
-  state.validation !== "terminal-invalid" && !state.shellRevealed;
+  (state.validation === "pending" || state.validation === "valid") && !state.shellRevealed;
 
 export type PublicRouteReadiness = {
   routeKey: string;

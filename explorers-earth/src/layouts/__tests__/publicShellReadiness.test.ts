@@ -117,6 +117,18 @@ describe("public shell readiness", () => {
     expect(shouldShowColdEntryOverlay(routeAfterInvalid)).toBe(false);
   });
 
+  it("reveals the shell after recovering from a retryable identity failure", () => {
+    const cold = createPublicShellReadiness("alice", "alice:/route-a");
+    const error = settleUsernameValidation(cold, "alice", "retryable-error");
+    expect(shouldShowColdEntryOverlay(error)).toBe(false);
+    expect(error.shellRevealed).toBe(false);
+
+    const verified = settleUsernameValidation(error, "alice", "valid");
+    const settled = settlePublicIdentity(verified, "alice", "settled");
+    expect(shouldShowColdEntryOverlay(settled)).toBe(true);
+    expect(settlePublicRoute(settled, "alice:/route-a", true).shellRevealed).toBe(true);
+  });
+
   it("resets only current-route readiness on a same-username pathname change before reveal", () => {
     const cold = createPublicShellReadiness("alice", "alice:/route-a");
     const validated = settleUsernameValidation(cold, "alice", "valid");

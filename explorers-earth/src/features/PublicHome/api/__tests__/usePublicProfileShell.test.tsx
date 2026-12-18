@@ -72,6 +72,30 @@ describe("usePublicProfileShell", () => {
     expect(screen.getByRole("status")).toHaveTextContent("terminal-error");
   });
 
+  it("retains only navigation metadata during the route check and clears it on owner unpublish", async () => {
+    shell.mockResolvedValueOnce({ username: "alice", Bio: "Previous bio", public_apps: "Yes" })
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockRejectedValueOnce(new Error("PUBLIC_PROFILE_404"));
+    const { result, rerender } = renderHook(({ path }) => usePublicProfileShell("alice", path), {
+      initialProps: { path: "/alice" },
+    });
+    await waitFor(() => expect(result.current.data?.Bio).toBe("Previous bio"));
+    rerender({ path: "/alice/apps" });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.pendingNavigation?.public_apps).toBe("Yes");
+    expect(result.current.pendingNavigation).not.toHaveProperty("Bio");
+    await act(async () => {
+      publishPublicProfileInvalidation({
+        eventId: "warm-shell-revoke", accountDocumentId: "account-alice", username: "alice",
+        category: "public_apps", action: "unpublish",
+      });
+    });
+    expect(result.current.pendingNavigation).toBeUndefined();
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.error).toEqual(new Error("PUBLIC_PROFILE_404"));
+  });
+
   it("loads the shell only from the public-profile gateway", async () => {
     shell.mockResolvedValueOnce({ Account_Name: "Alice" });
     const { result } = renderHook(() => usePublicProfileShell("tk2727"));

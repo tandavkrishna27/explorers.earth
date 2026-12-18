@@ -55,6 +55,7 @@ const UsernameValidator = ({ children }: UsernameValidatorProps) => {
   const loading = identity.status === "loading";
   // No error at all means the shell resolved without this account: absent, so not-found.
   const error = identity.status === "terminal-error" ? identity.error : undefined;
+  const retryable = error !== undefined && !isPublicProfileNotFound(error);
   const account = identity.account as { username?: unknown } | undefined;
   const canonicalUsername = typeof account?.username === "string"
     ? account.username.trim().toLowerCase()
@@ -82,18 +83,18 @@ const UsernameValidator = ({ children }: UsernameValidatorProps) => {
     if (loading) { cold.reportValidation("pending"); return; }
     // Both a real 404 and a retryable failure end cold entry (the overlay must not hide the
     // error view); only the 404 renders not-found below.
-    cold.reportValidation("terminal-invalid");
+    cold.reportValidation(retryable ? "retryable-error" : "terminal-invalid");
   }, [accountMatches, canonicalPathname, canonicalUsername, cold.reportValidation, error, loading,
-    location.hash, location.search, navigate, needsCanonicalRedirect, validPath]);
+    location.hash, location.search, navigate, needsCanonicalRedirect, retryable, validPath]);
 
   if (accountMatches) {
     if (needsCanonicalRedirect || !validPath) return null;
     return <>{children}</>;
   }
-  if (loading) return null;
+  if (loading) return validPath && cold.inShellNavigation && identity.pendingNavigation ? <>{children}</> : null;
   // Only a real 404 (or a shell that resolved to a different account) is "not found". 429, 5xx and
   // network failures say nothing about whether the profile exists (UAT PUB-X01).
-  if (error !== undefined && !isPublicProfileNotFound(error)) {
+  if (retryable) {
     return <PublicProfileLoadError error={error} onRetry={() => identity.refetch?.() ?? Promise.resolve()} />;
   }
   return <NotFound />;

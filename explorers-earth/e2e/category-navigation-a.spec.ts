@@ -29,11 +29,11 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 900
     seedTask6App(warmState);
     const warm = await openFixture(browser, baseURL!, warmState, options);
     try {
-      // Populate the actual gateway cache, then leave the category. The old
-      // Apollo cache no longer participates in public category rendering.
+      // Visit the category once, then leave without reloading the document.
       await warm.page.goto(`/${fixtureUser.username}/apps`);
       await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
-      await warm.page.goto(`/${fixtureUser.username}`);
+      await warm.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Profile', exact: true }).click();
+      await expect(warm.page).toHaveURL(`${baseURL}/${fixtureUser.username}`);
       await expect(warm.page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
       let releaseWarm!: () => void;
       warmState.faults.set('PublicAppData', [{ gate: new Promise<void>(resolve => { releaseWarm = resolve; }) }]);
@@ -41,15 +41,16 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 900
       await beginTask6FrameAudit(warm.page);
       await warm.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Apps', exact: true }).click();
       await expect.poll(() => warmState.reads.filter(read => read.name === 'PublicAppData').length).toBe(readsBeforeWarm + 1);
-      await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
+      await expect(warm.page.getByText('Public apps', { exact: true })).toHaveCount(0);
       await expect(warm.page.locator('[aria-busy="true"]').first()).toBeVisible();
       await expectTask6Shell(warm.page);
       releaseWarm();
+      await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
       await expect(warm.page.locator('[aria-busy="true"]')).toHaveCount(0);
       const warmFrames = await finishTask6FrameAudit(warm.page);
       expect(warmFrames.length).toBeGreaterThan(0);
       expect(warmFrames.every(frame => frame.banner === 1 && frame.nav === 1 && frame.earth === 0 && frame.nonblank)).toBe(true);
-      evidence.warmCache = { frames: warmFrames.length, content: 'Public apps' };
+      evidence.warmRevalidation = { frames: warmFrames.length, content: 'Public apps' };
     } finally { await closeFixture(warm); }
 
     const emptyState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });

@@ -171,12 +171,18 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
   const shared = new Map<string, Shared>();
   const transport = (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?: string, shell = false): Promise<Answer> => {
     const key = `${origin}${path}`;
-    if (bypassCache) { shared.delete(key); return requestOnce(path, signal, bypassCache, gamesUsername, shell); }
+    // Preserve the ordering of regular reads and explicit revalidation in the same turn.
+    const dispatch = (activeSignal?: AbortSignal) => Promise.resolve().then(() => {
+      if (activeSignal?.aborted) throw new Error("PUBLIC_PROFILE_ABORTED");
+      return requestOnce(path, activeSignal, bypassCache, gamesUsername, shell);
+    });
+    if (bypassCache) { shared.delete(key); return dispatch(signal); }
     let entry = shared.get(key);
     if (entry?.controller.signal.aborted) { shared.delete(key); entry = undefined; }
     if (!entry) {
       const controller = new AbortController();
-      const created: Shared = { controller, subscribers: 0, promise: requestOnce(path, controller.signal, false, gamesUsername, shell) };
+      // An effect replay can retire its only subscriber before transport starts.
+      const created: Shared = { controller, subscribers: 0, promise: dispatch(controller.signal) };
       created.promise.catch(() => undefined);
       shared.set(key, created);
       queueMicrotask(() => { if (shared.get(key) === created) shared.delete(key); });

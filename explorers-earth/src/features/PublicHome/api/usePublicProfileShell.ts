@@ -1,4 +1,5 @@
 import { PublicAccountShellContext } from "./publicAccountShellContext";
+import { NAV_TAB_ORDER } from "../../../utils/navPinning";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { publicProfileGatewayClient } from "./publicProfileGatewayClient";
 import { subscribePublicProfileInvalidation } from "./publicProfileInvalidation";
@@ -6,10 +7,20 @@ import { usePublicRevalidation } from "./usePublicRevalidation";
 
 export type PublicProfileShellState = {
   data: Record<string, unknown> | undefined;
+  /** Navigation metadata from the last verified route. Never grants content access. */
+  pendingNavigation?: Record<string, unknown>;
   loading: boolean;
   error: unknown | null;
   refetch: () => Promise<void>;
 };
+
+function navigationSnapshot(account: Record<string, unknown> | undefined, username: string | undefined) {
+  if (typeof account?.username !== "string" || account.username.trim().toLowerCase() !== username?.trim().toLowerCase()) {
+    return undefined;
+  }
+  const fields = [...NAV_TAB_ORDER, "pinned_nav_tabs", "auto_pinning", "public_navigation_counts"];
+  return Object.fromEntries(fields.map(field => [field, account[field]]));
+}
 
 export function usePublicProfileShell(requestedUsername: string | undefined, pathname?: string): PublicProfileShellState {
   // Nested routes share the eligibility decision made by the public shell.
@@ -45,7 +56,12 @@ export function usePublicProfileShell(requestedUsername: string | undefined, pat
     }
     setState((previous) => previous.username === username && previous.pathname === pathname
       ? { ...previous, loading: previous.data === undefined, error: null }
-      : { username, pathname, data: undefined, loading: true, error: null });
+      : {
+        username, pathname, data: undefined, loading: true, error: null,
+        pendingNavigation: previous.username === username
+          ? navigationSnapshot(previous.data, username) ?? previous.pendingNavigation
+          : undefined,
+      });
     const bypassCache = bypassCacheRef.current;
     bypassCacheRef.current = false;
     publicProfileGatewayClient.shell(username, controller.signal, bypassCache)
@@ -62,15 +78,21 @@ export function usePublicProfileShell(requestedUsername: string | undefined, pat
     const normalizedUsername = username?.trim().toLowerCase();
     if (!normalizedUsername) return;
     return subscribePublicProfileInvalidation((event) => {
-      if (event.username.trim().toLowerCase() === normalizedUsername) void refetch();
+      if (event.username.trim().toLowerCase() !== normalizedUsername) return;
+      setState((previous) => ({ ...previous, data: undefined, pendingNavigation: undefined, loading: true, error: null }));
+      void refetch();
     });
   }, [refetch, username]);
   if (inherited) return inherited;
   // Effects clear stale data after a username change, but descendants also render
   // once before that effect runs. Never expose the previous user's shell during
   // that frame or validators can incorrectly commit a terminal 404.
-  if (state.username !== username || state.pathname !== pathname) {
-    return { data: undefined, loading: Boolean(username), error: null, refetch };
+  if (state.username !== username) return { data: undefined, loading: Boolean(username), error: null, refetch };
+  if (state.pathname !== pathname) {
+    return {
+      data: undefined, loading: Boolean(username), error: null, refetch,
+      pendingNavigation: navigationSnapshot(state.data, username) ?? state.pendingNavigation,
+    };
   }
-  return { data: state.data, loading: state.loading, error: state.error, refetch };
+  return { data: state.data, loading: state.loading, error: state.error, refetch, pendingNavigation: state.pendingNavigation };
 }

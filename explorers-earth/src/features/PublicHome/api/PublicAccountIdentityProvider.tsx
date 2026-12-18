@@ -14,7 +14,7 @@ export function PublicAccountIdentityProvider({ children }: { children: ReactNod
   const usernameKey = (username ?? "").trim().toLowerCase();
   const { pathname } = useLocation();
   const shell = usePublicProfileShell(usernameKey, pathname);
-  const { data, loading, error, refetch } = shell;
+  const { data, loading, error, refetch, pendingNavigation } = shell;
   const account = data as Record<string, any> | undefined;
   const accountMatches = typeof account?.username === "string"
     && account.username.trim().toLowerCase() === usernameKey;
@@ -22,9 +22,10 @@ export function PublicAccountIdentityProvider({ children }: { children: ReactNod
     usernameKey,
     status: accountMatches ? "ready" : loading ? "loading" : "terminal-error",
     ...(accountMatches ? { account } : {}),
+    ...(loading && pendingNavigation ? { pendingNavigation } : {}),
     ...(!accountMatches && !loading && error ? { error } : {}),
     refetch,
-  }), [account, accountMatches, error, loading, refetch, usernameKey]);
+  }), [account, accountMatches, error, loading, pendingNavigation, refetch, usernameKey]);
   const value = useMemo(() => ({ identity, shell: { data, loading, error, refetch } }),
     [identity, data, loading, error, refetch]);
   return <PublicAccountShellContext.Provider value={value}>{children}</PublicAccountShellContext.Provider>;

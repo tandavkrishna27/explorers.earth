@@ -5,6 +5,7 @@ export type PublicAccountIdentity = {
   usernameKey: string;
   status: "loading" | "ready" | "terminal-error";
   account?: Record<string, any>;
+  pendingNavigation?: Record<string, unknown>;
   error?: unknown;
   refetch?: () => Promise<void>;
 };
