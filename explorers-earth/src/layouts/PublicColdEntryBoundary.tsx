@@ -115,13 +115,20 @@ export function PublicColdEntryBoundary({ children }: { children: ReactNode }) {
     reportRouteReady,
   };
   useLayoutEffect(() => {
-    if (!readiness.shellRevealed || paintedUsernameKey === usernameKey) return;
+    if (!readiness.shellRevealed) return;
+    if (paintedUsernameKey === usernameKey) {
+      // Once the user leaves the entry route, returning to it is a warm transition.
+      if (coldEntryRouteKey !== null && coldEntryRouteKey !== contentRouteKey) {
+        setColdEntryRouteKey(null);
+      }
+      return;
+    }
     const frame = window.requestAnimationFrame(() => {
       setPaintedUsernameKey(usernameKey);
       setColdEntryRouteKey(contentRouteKey);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [contentRouteKey, paintedUsernameKey, readiness.shellRevealed, usernameKey]);
+  }, [coldEntryRouteKey, contentRouteKey, paintedUsernameKey, readiness.shellRevealed, usernameKey]);
 
   const interactionGuard = showOverlay ? { inert: "" } : {};
 

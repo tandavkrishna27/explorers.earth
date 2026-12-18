@@ -196,7 +196,7 @@ export function configureVisualState(state: FixtureState, row: PublicShellVisual
       state.account.Feed_Data = [];
       for (const key of Object.keys(state.lists)) state.lists[key] = [];
     }
-    if (row.dataState === 'error') state.faults.set('PublicProfileData', [{ kind: 'error' }]);
+    if (row.dataState === 'error') state.faults.set('PublicProfileData', Array.from({ length: 4 }, () => ({ kind: 'error' })));
     if (row.dataState === 'partial') state.faults.set('PublicProfileData', [{ kind: 'partial' }]);
   } else if (row.routeType === 'list') {
     if (row.dataState === 'empty') state.lists.appLists = [];

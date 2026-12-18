@@ -174,6 +174,7 @@ test('checked-in visual matrix preserves public chrome geometry contrast focus a
         await expect(visitor.page.getByRole('banner')).toHaveCount(0);
         await expect(visitor.page.getByRole('navigation', { name: 'Public navigation' })).toHaveCount(0);
         await expect(visitor.page.getByText('Contained browser publication fixture')).toHaveCount(0);
+        state.faults.delete('PublicProfileData');
         await unavailable.getByRole('button', { name: 'Try again', exact: true }).press('Enter');
       }
       await expectSettledShell(visitor.page, { map: row.routeType === 'map', footer: row.routeType === 'map' ? false : undefined });
@@ -568,27 +569,37 @@ test('route revalidation, empty, error, retry and partial states retain the real
   const warmState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] }, 'public');
   seedRenderableApp(warmState);
   const warm = await openFixture(browser, baseURL!, warmState, { width: 390, height: 900 });
+  let releaseWarm: (() => void) | undefined;
   try {
     await warm.page.goto(publicPath('apps'));
     await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
     await warm.page.getByRole('navigation', { name: 'Public navigation' })
       .getByRole('link', { name: 'Profile', exact: true }).click();
     await expect(warm.page).toHaveURL(`${baseURL}${publicPath()}`);
-    let releaseWarm!: () => void;
-    warmState.faults.set('PublicAppData', [{ gate: new Promise<void>(resolve => { releaseWarm = resolve; }) }]);
+    const gate = new Promise<void>(resolve => { releaseWarm = resolve; });
+    // A StrictMode replay can start a second request before the first abort reaches the fixture.
+    warmState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ gate })));
     const readsBeforeWarm = warmState.reads.filter(read => read.name === 'PublicAppData').length;
+    let completedAppReads = 0;
+    warm.page.on('requestfinished', request => {
+      if (new URL(request.url()).pathname.endsWith('/recommendations/apps')) completedAppReads += 1;
+    });
     await beginFrameRecorder(warm.page);
     await warm.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Apps', exact: true }).click();
-    await expect.poll(() => warmState.reads.filter(read => read.name === 'PublicAppData').length).toBe(readsBeforeWarm + 1);
+    const warmReads = () => warmState.reads.filter(read => read.name === 'PublicAppData').length - readsBeforeWarm;
+    await expect.poll(warmReads).toBeGreaterThanOrEqual(1);
     await expect(warm.page.getByText('Public apps', { exact: true })).toHaveCount(0);
     await expect(warm.page.locator('[aria-busy="true"]').first()).toBeVisible();
     const held = await readFrameRecorder(warm.page);
     expect(warmFrameFailures(held.postActivation, publicPath('apps'))).toEqual([]);
-    releaseWarm();
+    warmState.faults.delete('PublicAppData');
+    releaseWarm?.();
     await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
     await expect(warm.page.locator('[aria-busy="true"]')).toHaveCount(0);
+    await expect.poll(() => completedAppReads).toBe(1);
+    expect(warmReads()).toBeLessThanOrEqual(4);
     evidence.warmRevalidation = await finishFrameRecorder(warm.page);
-  } finally { await closeFixture(warm); }
+  } finally { releaseWarm?.(); await closeFixture(warm); }
 
   const emptyState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
   emptyState.lists.appLists = [];
@@ -602,13 +613,14 @@ test('route revalidation, empty, error, retry and partial states retain the real
 
   const errorState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
   seedRenderableApp(errorState);
-  errorState.faults.set('PublicAppData', [{ kind: 'error' }]);
+  errorState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ kind: 'error' })));
   const error = await openFixture(browser, baseURL!, errorState, { width: 390, height: 900 });
   try {
     await error.page.goto(publicPath('apps'));
     await expect(error.page.getByRole('heading', { name: 'Apps unavailable' })).toBeVisible();
     await expect(error.page.getByText('Contained fixture failure', { exact: true })).toHaveCount(0);
     await expectSettledShell(error.page);
+    errorState.faults.delete('PublicAppData');
     await error.page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(error.page.getByText('Public apps', { exact: true })).toBeVisible();
     await expectSettledShell(error.page);
@@ -617,7 +629,7 @@ test('route revalidation, empty, error, retry and partial states retain the real
 
   const partialState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
   seedRenderableApp(partialState);
-  partialState.faults.set('PublicAppData', [{ kind: 'partial' }]);
+  partialState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ kind: 'partial' })));
   const partial = await openFixture(browser, baseURL!, partialState, { width: 390, height: 900 });
   try {
     await partial.page.goto(publicPath('apps'));

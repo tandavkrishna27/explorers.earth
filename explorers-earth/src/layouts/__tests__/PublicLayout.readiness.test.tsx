@@ -156,6 +156,32 @@ describe("PublicLayout route readiness", () => {
     expect(screen.getByRole("navigation")).toBeInTheDocument();
   });
 
+  it("keeps a busy shell when returning to the original route while visibility is pending", async () => {
+    function ReturnToA() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>Return to A</button>;
+    }
+    renderLayout("/alice/a", (
+      <>
+        <Route path="a" element={<TabVisibilityGuard tabField="public_profile"><RouteA /></TabVisibilityGuard>} />
+        <Route path="b" element={<ReturnToA />} />
+      </>
+    ));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Earth loading");
+    fireEvent.click(screen.getByText("Settle A", { selector: "button" }));
+    await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Open B" }));
+
+    accountIdentity.status = "loading";
+    fireEvent.click(screen.getByRole("button", { name: "Return to A" }));
+    const skeleton = screen.getByText("Destination skeleton");
+    expect(skeleton.closest('[aria-busy="true"]')).toBeInTheDocument();
+    expect(screen.getByRole("navigation")).toBeInTheDocument();
+    expect(screen.queryByText("Earth loading")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Settle A" })).not.toBeInTheDocument();
+  });
+
   it("dismisses the route overlay when a terminal map-unavailable state is usable", async () => {
     gateway.client = createPublicProfileGatewayClient("https://gateway.test", async input => {
       const path = new URL(String(input)).pathname;

@@ -28,6 +28,21 @@ describe("usePublicRevalidation", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores a redundant focus event on an already focused page", () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const run = vi.fn();
+    try {
+      renderHook(() => usePublicRevalidation(run, true));
+      window.dispatchEvent(new Event("focus"));
+      expect(run).not.toHaveBeenCalled();
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+      expect(run).toHaveBeenCalledExactlyOnceWith("resume");
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
   it("coalesces the same resume event even for a short visit away", () => {
     const run = vi.fn();
     renderHook(() => usePublicRevalidation(run, true));

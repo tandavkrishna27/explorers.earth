@@ -15,8 +15,8 @@ export function usePublicRevalidation(run: (trigger: Trigger) => void, active: b
   useEffect(() => {
     if (!active || typeof document === "undefined") return;
     let last = Date.now();
-    let resumed = false;
     const visible = () => document.visibilityState !== "hidden";
+    let resumed = visible() && document.hasFocus();
     const onLeave = () => { resumed = false; };
     const onResume = () => {
       if (!visible() || resumed) return;

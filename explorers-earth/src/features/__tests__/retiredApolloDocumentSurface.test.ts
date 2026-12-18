@@ -33,8 +33,6 @@ const read = (relative: string): string => readFileSync(resolve(appRoot, relativ
 
 /** Documents kept alive solely by a Playwright spec, which no feature-branch lane runs. */
 const E2E_REFERENCED = [
-  // Dynamically imported by path, so neither `tsc` nor an import-graph sweep sees it.
-  { module: "src/features/AppsAndTools/api/query.ts", document: "PUBLIC_APP_DATA", consumer: "e2e/public-shell-continuity.spec.ts" },
   { module: "src/features/Games/api/query.ts", document: "GAME_LISTS_BY_ACCOUNT", consumer: "e2e/games.spec.ts" },
   { module: "src/features/Movies/api/query.ts", document: "MOVIE_LISTS_BY_ACCOUNT", consumer: "e2e/movies.spec.ts" },
 ] as const;
