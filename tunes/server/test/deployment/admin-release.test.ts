@@ -23,7 +23,67 @@ function check(body:string) {
   `],{encoding:"utf8"});
 }
 
+
+const adminConfigInput = {
+  NODE_ENV: "production",
+  SUPER_ADMIN_GOOGLE_CLIENT_ID: "synthetic-admin-client",
+  SUPER_ADMIN_GOOGLE_CLIENT_SECRET: "synthetic-admin-secret",
+  GOOGLE_CLIENT_ID: "synthetic-public-client",
+  SUPER_ADMIN_RUNTIME_CONFIG: JSON.stringify({
+    reader: "postgresql://ops_reader_login:synthetic-read@postgres:5432/fixture",
+    command: "postgresql://ops_command_login:synthetic-command@postgres:5432/fixture",
+    keys: {
+      environment: "production", pinVersion: 1, encryptionVersion: 1,
+      pins: { "1": "ab".repeat(32) }, encryption: { "1": "cd".repeat(32) },
+    },
+    capabilities: ["records", "audit"],
+  }),
+};
+
+function renderAdminConfig(values: Record<string, string> = {}) {
+  return spawnSync(process.execPath, ["--import", "tsx", "scripts/render-super-admin-config.ts"], {
+    cwd: join(root, "tunes"),
+    env: { ...process.env, ...adminConfigInput, ...values },
+    encoding: "utf8",
+  });
+}
+
 describe("F6 independent private rollout",() => {
+
+  it("renders the dedicated Google client with the operator runtime configuration", () => {
+    const rendered = renderAdminConfig();
+    expect(rendered.status).toBe(0);
+    expect(rendered.stderr).toBe("");
+    expect(JSON.parse(rendered.stdout)).toMatchObject({
+      origin: "https://explorers.earth",
+      clientId: "synthetic-admin-client",
+      creatorClientId: "synthetic-public-client",
+      capabilities: ["records", "audit"],
+    });
+    expect(adminConfigInput.SUPER_ADMIN_RUNTIME_CONFIG).not.toContain("synthetic-admin-secret");
+  });
+
+  it("rejects missing configuration, shared clients and OAuth fields in the private bundle without printing secrets", () => {
+    for (const values of [
+      { SUPER_ADMIN_RUNTIME_CONFIG: "" },
+      { SUPER_ADMIN_GOOGLE_CLIENT_SECRET: "" },
+      { SUPER_ADMIN_GOOGLE_CLIENT_ID: "synthetic-public-client" },
+      { SUPER_ADMIN_RUNTIME_CONFIG: JSON.stringify({ clientSecret: "untrusted-synthetic-value" }) },
+    ]) {
+      const rendered = renderAdminConfig(values);
+      expect(rendered.status).toBe(1);
+      expect(rendered.stdout).toBe("");
+      expect(rendered.stderr.trim()).toBe("Super Admin configuration is missing or invalid. Check its protected environment entries.");
+    }
+  });
+
+  it("rejects private config installation outside an approved inactive reservation", () => {
+    expect(check("admin_prepare_config").stderr).toContain("requires approved reservation");
+    expect(check("ADMIN_ROUTE=reserved; ADMIN_APPROVAL=bbbb; admin_prepare_config").stderr).toContain("requires approved reservation");
+    expect(check('ADMIN_ROUTE=reserved; touch "$OPT/admin-enabled"; admin_prepare_config').stderr).toContain("requires approved reservation");
+    expect(existsSync(join(base, "secrets"))).toBe(false);
+  });
+
   it("includes the approved Poppins license with the fonts and rejects substitutions or other text",()=>{
     const assets=join(base,"assets");
     mkdirSync(assets);

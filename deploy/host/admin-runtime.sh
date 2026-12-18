@@ -10,6 +10,51 @@ check_admin_config() {
      "$(stat -c '%u %a %h' "$config")" =~ ^1000\ (400|600)\ 1$ ]] || return 1
 }
 
+admin_prepare_config() (
+  [[ "$ADMIN_ROUTE" == reserved && "$ADMIN_APPROVAL" == "$COMMIT" &&
+     ! -e "$OPT/admin-enabled" && ! -L "$OPT/admin-enabled" &&
+     ! -e "$OPT/admin-revoke-required" && ! -L "$OPT/admin-revoke-required" ]] ||
+    fail "private config preparation requires approved reservation with admin inactive"
+
+  umask 077
+  local directory="$OPT/secrets" config="$OPT/secrets/admin.json" env_file="$OPT/admin.env" pending
+  [[ ! -L "$OPT" && ! -L "$directory" ]] || fail "unsafe private config directory"
+  if [[ ! -e "$OPT" ]]; then install -d -o root -g root -m 0700 "$OPT"; fi
+  if [[ ! -e "$directory" ]]; then install -d -o root -g root -m 0700 "$directory"; fi
+  [[ -d "$OPT" && -d "$directory" && "$(stat -c '%u %a' "$OPT")" == '0 700' &&
+     "$(stat -c '%u %a' "$directory")" == '0 700' ]] || fail "unsafe private config directory"
+  pending="$(mktemp -d "$directory/admin-install.XXXXXXXX")"
+  trap 'rm -f -- "$pending/admin.json" "$pending/admin.env"; rmdir -- "$pending"' EXIT
+
+  head -c 65537 > "$pending/admin.json"
+  [[ -s "$pending/admin.json" && "$(wc -c < "$pending/admin.json")" -le 65536 ]] ||
+    fail "invalid private config size"
+  node -e 'try { const c=JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")); if(c?.keys?.environment!=="production" || c.origin!=="https://explorers.earth" || !c.clientId || !c.creatorClientId || c.clientId===c.creatorClientId || !c.clientSecret || !c.reader || !c.command) process.exitCode=1; } catch { process.exitCode=1; }' \
+    "$pending/admin.json" || fail "invalid private config"
+  printf 'ADMIN_CONFIG_FILE=%s\n' "$config" > "$pending/admin.env"
+
+  if [[ -e "$config" || -L "$config" ]]; then
+    [[ -f "$config" && ! -L "$config" && "$(stat -c '%u %a %h' "$config")" =~ ^1000\ (400|600)\ 1$ ]] &&
+      cmp -s "$pending/admin.json" "$config" || fail "private config already exists and differs or is unsafe"
+  fi
+  if [[ -e "$env_file" || -L "$env_file" ]]; then
+    [[ -f "$env_file" && ! -L "$env_file" && "$(stat -c '%u %a %h' "$env_file")" == '0 600 1' ]] &&
+      cmp -s "$pending/admin.env" "$env_file" || fail "private environment file already exists and differs or is unsafe"
+  fi
+  if [[ ! -e "$config" ]]; then
+    chown 1000:0 "$pending/admin.json"
+    chmod 0400 "$pending/admin.json"
+    mv -nT -- "$pending/admin.json" "$config"
+    [[ ! -e "$pending/admin.json" ]] || fail "private config changed during installation"
+  fi
+  if [[ ! -e "$env_file" ]]; then
+    mv -nT -- "$pending/admin.env" "$env_file"
+    [[ ! -e "$pending/admin.env" ]] || fail "private environment changed during installation"
+  fi
+  check_admin_config || fail "invalid installed private config"
+  echo "Super Admin configuration prepared with the route reserved"
+)
+
 admin_compose() {
   EXPLORERS_API_IMAGE_NAME="$IMAGE_NAME" EXPLORERS_API_DIGEST="$IMAGE_DIGEST" EXPLORERS_API_COMMIT="$COMMIT" \
     ADMIN_CONFIG_FILE="$OPT/secrets/admin.json" docker compose -f "$COMPOSE_FILE" -f "$OPT/admin.compose.yml" \

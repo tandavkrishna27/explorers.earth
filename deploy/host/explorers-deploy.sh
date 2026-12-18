@@ -2,6 +2,7 @@
 # Host side of .github/workflows/explorers.yml (P2 Task 7). Runs as root via sudo.
 #
 #   explorers-deploy.sh backup   <staging-dir>
+#   explorers-deploy.sh prepare-admin <staging-dir>  # private config on stdin
 #   explorers-deploy.sh stage    <staging-dir>
 #   explorers-deploy.sh activate <staging-dir>
 #
@@ -42,7 +43,7 @@ readonly KEEP_RELEASES=5
 
 fail() { echo "::error::$*" >&2; exit 1; }
 
-[[ "$#" -eq 2 ]] || fail "usage: explorers-deploy.sh backup|stage|activate <staging-dir>"
+[[ "$#" -eq 2 ]] || fail "usage: explorers-deploy.sh backup|prepare-admin|stage|activate <staging-dir>"
 phase="$1"
 staging="$2"
 [[ "$(id -u)" -eq 0 ]] || fail "run as root (sudo)"
@@ -387,6 +388,7 @@ activate() {
 
 case "$phase" in
   backup) backup ;;
+  prepare-admin) admin_prepare_config ;;
   stage) stage ;;
   activate) activate ;;
   *) fail "unknown phase $phase" ;;

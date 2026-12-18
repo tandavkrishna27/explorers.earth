@@ -25,6 +25,14 @@ The platform build runs first. Only an enabled deployment runs `npm run build:ad
 
 ## Prepare the private service
 
+### Prepare the configuration through GitHub Actions
+
+In the protected `explorers-production` environment, set `SUPER_ADMIN_GOOGLE_CLIENT_ID` as a variable or secret and `SUPER_ADMIN_GOOGLE_CLIENT_SECRET` as a secret. Keep `GOOGLE_CLIENT_ID` as the ordinary user's client ID. An operator prepares `SUPER_ADMIN_RUNTIME_CONFIG` as an environment secret containing the JSON fields `reader`, `command`, `keys` and any approved `capabilities`, plus optional `supportKeys` or `mediaS3` as needed. Use the same private database login and key requirements below. The workflow supplies the Google fields and production origin.
+
+Dispatch the approved release with `admin_route=reserved` and `prepare_admin_config=true`. The renderer validates the complete production config before sending it over the pinned SSH connection. The host creates the private files with the ownership and modes below. An identical retry succeeds. A different file or unsafe path requires the existing operator procedure. The reservation step leaves the private route unavailable. Complete the separate founder enrollment before dispatching `enabled`.
+
+### Host configuration
+
 Use a controlled host secret delivery process. The root-owned `/opt/explorers` and its secrets directory must protect the files from other users. Use regular, single-link files and no symlinks. Do not place founder settings in `production.env`, a browser build, image, workflow log or source control.
 
 * `/opt/explorers/admin.env` is root-owned, mode 0600. Its sole line must be `ADMIN_CONFIG_FILE=/opt/explorers/secrets/admin.json` followed by one LF. Extra assignments, whitespace and substitutions fail validation.

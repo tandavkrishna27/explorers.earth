@@ -56,6 +56,10 @@ on:
         type: choice
         default: unreserved
         options: [unreserved, reserved, enabled]
+      prepare_admin_config:
+        description: "Install the private Super Admin config during an approved reserved deploy."
+        type: boolean
+        default: false
       image_digest:
         description: "sha256 digest tunes.yml's publish-image job pushed for this same commit on main"
         required: true
@@ -77,6 +81,8 @@ jobs:
         env:
           CONFIRM: ${{ inputs.confirm_cutover }}
           DIGEST: ${{ inputs.image_digest }}
+          ADMIN_ROUTE: ${{ inputs.admin_route }}
+          PREPARE_ADMIN_CONFIG: ${{ inputs.prepare_admin_config }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
@@ -87,6 +93,9 @@ jobs:
           fi
           if [[ "$CONFIRM" != "replace-explorers-host" ]]; then
             echo "::error::confirm_cutover was not 'replace-explorers-host'. Nothing was deployed."; exit 1
+          fi
+          if [[ "$PREPARE_ADMIN_CONFIG" == true && "$ADMIN_ROUTE" != reserved ]]; then
+            echo "::error::Private config preparation requires admin_route=reserved."; exit 1
           fi
           if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
             echo "::error::image_digest must be a sha256 digest from tunes.yml's publish-image job."; exit 1
@@ -333,6 +342,26 @@ jobs:
             --candidate-digest "$IMAGE_DIGEST" \
             --candidate-commit "$GITHUB_SHA" \
             --candidate-marker "$marker"
+
+      - name: Install the private Super Admin config
+        if: inputs.admin_route == 'reserved' && inputs.prepare_admin_config
+        shell: bash
+        env:
+          SUPER_ADMIN_GOOGLE_CLIENT_ID: ${{ vars.SUPER_ADMIN_GOOGLE_CLIENT_ID || secrets.SUPER_ADMIN_GOOGLE_CLIENT_ID }}
+          SUPER_ADMIN_GOOGLE_CLIENT_SECRET: ${{ secrets.SUPER_ADMIN_GOOGLE_CLIENT_SECRET }}
+          SUPER_ADMIN_RUNTIME_CONFIG: ${{ secrets.SUPER_ADMIN_RUNTIME_CONFIG }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          if [[ ! -x tunes/node_modules/.bin/tsx ]]; then
+            env -u NODE_ENV -u SUPER_ADMIN_GOOGLE_CLIENT_ID -u SUPER_ADMIN_GOOGLE_CLIENT_SECRET -u SUPER_ADMIN_RUNTIME_CONFIG \
+              npm ci --prefix tunes --no-audit --no-fund --legacy-peer-deps
+          fi
+          remote='${{ steps.stage.outputs.remote }}'
+          private_config="$(cd tunes && node --import tsx scripts/render-super-admin-config.ts)"
+          printf '%s\n' "$private_config" |
+            ssh -T explorers "sudo -n bash '$remote/explorers-deploy.sh' prepare-admin '$remote'"
 
       - name: Stage the API
         shell: bash
