@@ -1,27 +1,8 @@
 /**
- * Why this file exists.
- *
- * Retiring Strapi means deleting `gql` documents, and 51 of 60 in the surviving Apollo
- * modules were deleted once measured unreachable. The nine that remain are **not**
- * unreachable, and the reasons are invisible to every tool you would reach for first:
- *
- * - Four are named only by Playwright specs under `e2e/` — one of them through a dynamic
- *   `await import('/src/features/.../query.ts')`, which no import graph resolves.
- * - Four are required by *source scanners* that read the module as text and match on the
- *   GraphQL **operation name**, insisting on exactly one document per operation.
- *
- * Neither kind is visible to `tsc`, and the e2e lanes that would catch the first kind run
- * only on pull requests targeting `main` (`ci.yml` is
- * `pull_request: branches: [main, develop]`, and the qualification workflow is
- * schedule-only). So on a feature branch, deleting one of these is silent.
- *
- * I did exactly that during the retirement and caught it by accident: three documents were
- * reported as "named only in a ticket" because the analysis stopped at the first match and
- * markdown sorted ahead of `e2e/`. This test turns that accident into a gate, on the unit
- * lane, which `test.yml` runs for every pull request against any base.
- *
- * **If a pair below is genuinely retired, delete the consumer and the entry together.**
- * The point is to make it a decision instead of a surprise.
+ * Dynamic Playwright imports and text-based fixture scanners can need GraphQL documents
+ * that an import graph would mark unused. Keep those dependencies listed explicitly.
+ * When a browser journey moves to a native fixture, remove the old document with its
+ * consumer and check that the retired dependency stays removed.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -35,33 +16,13 @@ const read = (relative: string): string => readFileSync(resolve(appRoot, relativ
 const E2E_REFERENCED = [
   // Dynamically imported by path, so neither `tsc` nor an import-graph sweep sees it.
   { module: "src/features/AppsAndTools/api/query.ts", document: "PUBLIC_APP_DATA", consumer: "e2e/public-shell-continuity.spec.ts" },
-  { module: "src/features/Games/api/query.ts", document: "GAME_LISTS_BY_ACCOUNT", consumer: "e2e/games.spec.ts" },
-  { module: "src/features/Movies/api/query.ts", document: "MOVIE_LISTS_BY_ACCOUNT", consumer: "e2e/movies.spec.ts" },
 ] as const;
 
-/**
- * There was a third table here, `ORPHANED`, holding one entry: `APP_LISTS_BY_ACCOUNT` in
- * `src/features/AppsAndTools/api/query.ts`. It had been listed in `E2E_REFERENCED` as kept
- * alive by `e2e/apps.spec.ts`; that spec moved to `e2e/replatform/apps.spec.ts` and, because
- * Apps moved off Apollo in the same change, the replatformed spec dropped the GraphQL
- * interception that named the document at all. The table recorded that orphan state in both
- * directions so either resolution would fail loudly.
- *
- * The owner resolved it by **deleting the document** (2026-10-13), and the entry went with
- * it in the same change - exactly the "delete the consumer and the entry together" rule
- * above. Verified first: the identifier and its operation name `AppListsByAccount` appear in
- * no live consumer. The one surviving mention of the operation name, in
- * `src/features/navigation/__tests__/categoryNavigationSurfaces.test.tsx`, asserts the native
- * Apps refresh issues *no* such request, so it is a negative assertion that the deletion
- * only reinforces.
- *
- * Nothing is left to assert about that document, so there is no empty table to guard. The
- * `PRODUCT_LISTS_BY_ACCOUNT` followed the same rule in WP8 (2026-10-23): `e2e/products.spec.ts`
- * moved to the native contained fixture and stopped naming it, so the document and its entry
- * were deleted together. The remaining `E2E_REFERENCED` pairs and the four `SCANNER_REQUIRED` operations below are unchanged,
- * and the path-existence vacuity guard that caught the silent `apps.spec.ts` move still
- * covers every remaining consumer.
- */
+const RETIRED_DOCUMENTS = [
+  { module: "src/features/AppsAndTools/api/query.ts", document: "APP_LISTS_BY_ACCOUNT" },
+  { module: "src/features/Games/api/query.ts", document: "GAME_LISTS_BY_ACCOUNT" },
+  { module: "src/features/Movies/api/query.ts", document: "MOVIE_LISTS_BY_ACCOUNT" },
+] as const;
 
 /**
  * Operations a source scanner requires, each **exactly once**. The scanners are
@@ -97,19 +58,19 @@ describe("retired Apollo document surface", () => {
     }
   });
 
-  it("the deleted APP_LISTS_BY_ACCOUNT stays deleted rather than quietly returning", () => {
-    // The owner deleted this document; a revival would resurrect the retired Apollo path
-    // that the replatform removed, so it is asserted gone in both directions here.
-    const module = "src/features/AppsAndTools/api/query.ts";
-    expect(read(module)).not.toContain("export const APP_LISTS_BY_ACCOUNT");
+  it("retired list documents and their browser references stay removed", () => {
     const e2eRoot = resolve(appRoot, "e2e");
     expect(existsSync(e2eRoot), "e2e/ missing").toBe(true);
     const specs = readdirSync(e2eRoot, { recursive: true, encoding: "utf8" })
       .filter(entry => entry.endsWith(".ts") || entry.endsWith(".tsx") || entry.endsWith(".mjs"));
-    // VACUITY GUARD (non-empty): an empty sweep would make the claim below meaningless.
     expect(specs.length, "no specs found under e2e/").toBeGreaterThan(0);
-    const naming = specs.filter(entry => read(`e2e/${entry}`).includes("APP_LISTS_BY_ACCOUNT"));
-    expect(naming, "APP_LISTS_BY_ACCOUNT has a consumer again - re-declare it deliberately").toEqual([]);
+    const specSources = specs.map(path => ({ path, source: read(`e2e/${path}`) }));
+    expect(RETIRED_DOCUMENTS.length, "RETIRED_DOCUMENTS emptied").toBeGreaterThan(0);
+    for (const { module, document } of RETIRED_DOCUMENTS) {
+      expect(read(module), module).not.toContain(`export const ${document}`);
+      const consumers = specSources.filter(spec => spec.source.includes(document)).map(spec => spec.path);
+      expect(consumers, `${document} has a browser consumer again`).toEqual([]);
+    }
   });
 
   describe("documents named by a Playwright spec stay in place", () => {
