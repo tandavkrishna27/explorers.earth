@@ -36,9 +36,8 @@ const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const tunesRoot = join(repositoryRoot, "tunes");
 
 /**
- * Every entry point a production container runs: the API (canonicalStartup, via
- * server/api.ts in canonical mode), the `migrate` service (deploy/production.compose.yml)
- * and the reviewed-taxonomy apply command the cutover runbook runs in that service.
+ * Canonical production entry points: the API startup, the migrator, the
+ * reviewed-taxonomy apply command, the Super Admin server and its metrics worker.
  *
  * Left out until P3-7 has dealt with them, and added back by P6-12 if they survive:
  * server/api.ts (reaches the whole legacy composition until P3-7 collapses apiMode),
@@ -49,6 +48,8 @@ const PRODUCTION_ENTRIES = [
   "server/auth/canonicalStartup.ts",
   "server/deployment/run-migration-gate.ts",
   "scripts/apply-reviewed-taxonomy.ts",
+  "server/admin/main.ts",
+  "server/admin/metrics/worker.ts",
 ];
 
 /** 90% of the measured union (P6-3, 2026-10-19), rounded down. A mis-resolved entry point fails this instead of passing clean. */

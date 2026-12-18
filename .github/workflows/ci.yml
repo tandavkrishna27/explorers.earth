@@ -233,7 +233,7 @@ jobs:
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies
         run: npm ci
-      - name: Install Music fixture dependencies
+      - name: Install API fixture dependencies
         run: npm ci --prefix ../tunes --legacy-peer-deps
       - name: Install Playwright browsers
         # A no-op when the image tag matches the lockfile (the browsers are already in
@@ -310,7 +310,7 @@ jobs:
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies
         run: npm ci
-      - name: Install Music fixture dependencies
+      - name: Install API fixture dependencies
         run: npm ci --prefix ../tunes --legacy-peer-deps
       - name: Install Playwright browsers
         # A no-op when the image tag matches the lockfile (the browsers are already in
@@ -389,7 +389,7 @@ jobs:
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies
         run: npm ci
-      - name: Install Music fixture dependencies
+      - name: Install API fixture dependencies
         run: npm ci --prefix ../tunes --legacy-peer-deps
       - name: Install Playwright browsers
         # A no-op when the image tag matches the lockfile (the browsers are already in
@@ -462,7 +462,7 @@ jobs:
           cache-dependency-path: explorers-earth/package-lock.json
       - name: Install dependencies
         run: npm ci
-      - name: Install Music fixture dependencies
+      - name: Install API fixture dependencies
         run: npm ci --prefix ../tunes --legacy-peer-deps
       - name: Install Playwright browsers
         # A no-op when the image tag matches the lockfile (the browsers are already in
