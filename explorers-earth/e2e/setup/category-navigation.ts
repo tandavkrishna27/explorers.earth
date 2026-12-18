@@ -253,10 +253,9 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
     const nativeCategory = url.pathname.match(/^\/api\/explorers\/v1\/categories\/(movies|games|apps|products|people|places|guides)\/(?:content-snapshot(?:\/validate)?|memberships|top-picks)$/)?.[1]
       ?? (['/api/explorers/v1/collections','/api/explorers/v1/recommendations'].includes(url.pathname) ? url.searchParams.get('category') : undefined);
     const nativeReader = nativeCategory==='movies' ? nativeContentFixtures[0] : nativeCategory==='games' ? nativeContentFixtures[1] : nativeCategory==='apps' ? nativeContentFixtures[2] : nativeCategory==='products' ? nativeContentFixtures[3] : nativeCategory==='people' ? nativeContentFixtures[4] : nativeCategory==='places' ? nativeContentFixtures[5] : nativeCategory==='guides' ? nativeContentFixtures[6] : undefined;
-    // Two reads are addressed by collection id with no category in the path - the editable
-    // list read, and the Guides aggregate - so the fixture that owns that collection answers
-    // and the rest return undefined. Guides joined this set in ticket 5.3.
-    const editableReader = /^\/api\/explorers\/v1\/collections\/[0-9a-fA-F-]{36}\/(?:editable|guide)$/.test(url.pathname)
+    // The fixture that owns this editable item or guide answers the read without a category in its path.
+    const editableReader = (/^\/api\/explorers\/v1\/collections\/[0-9a-fA-F-]{36}\/(?:editable|guide)$/.test(url.pathname)
+      || /^\/api\/explorers\/v1\/recommendations\/[0-9a-fA-F-]{36}\/editable$/.test(url.pathname))
       ? nativeContentFixtures.find(fixture => fixture(url) !== undefined) : undefined;
     if(url.origin===origin && request.method()==='GET' && (nativeReader ?? editableReader)) {
       const authenticated=await hasOwnerSession();state.apiCalls.push({path:url.pathname,method:'GET',authenticated});

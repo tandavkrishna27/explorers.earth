@@ -3,7 +3,7 @@ import { bookFixtureId } from './books-owner-content';
 import * as contract from '../../../tunes/shared/explorersOwnerContentContract';
 import { guideAggregateDtoSchema } from '../../../tunes/shared/explorersGuideContract';
 
-/** Contained collection fixtures only; nonempty recommendations require their own qualified adapter. */
+/** Contained collection fixtures with opt-in, canonical owner recommendations for creation journeys. */
 export function createNativeNavigationContentFixture(category: 'movies' | 'games' | 'apps' | 'products' | 'people' | 'places' | 'guides', lists: () => Record<string, any>[], legacyAccountId: string) {
   let signature = '', revision = 0;
   const snapshots = new Map<string, { revision: string; expiresAt: number }>();
@@ -52,13 +52,14 @@ export function createNativeNavigationContentFixture(category: 'movies' | 'games
         coverMediaId: null, sections: [], sectionCount: 0, nextCursor: null,
       }) } };
     }
+    const editableRecommendation = /^\/recommendations\/([0-9a-fA-F-]{36})\/editable$/.exec(path);
     const snapshot = path === `/categories/${category}/content-snapshot`;
     const validate = path === `/categories/${category}/content-snapshot/validate`;
     const stream = path === '/collections' && url.searchParams.get('category') === category ? 'collections'
       : path === '/recommendations' && url.searchParams.get('category') === category ? 'recommendations'
       : path === `/categories/${category}/memberships` ? 'memberships'
       : path === `/categories/${category}/top-picks` ? 'pins' : undefined;
-    if (!snapshot && !validate && !stream) return;
+    if (!snapshot && !validate && !stream && !editableRecommendation) return;
     const fail = (code: string, status: number) => ({ status, body: { error: { code, message: 'Contained native content read rejected', requestId: 'navigation-native' } } });
     if ([...url.searchParams.keys()].some(key => url.searchParams.getAll(key).length !== 1)) return fail('INVALID_INPUT', 422);
     const params = Object.fromEntries(url.searchParams);
@@ -66,7 +67,7 @@ export function createNativeNavigationContentFixture(category: 'movies' | 'games
       : stream === 'collections' ? contract.ownerCollectionsRequestSchema : stream === 'recommendations' ? contract.ownerRecommendationsRequestSchema
       : stream === 'memberships' ? contract.ownerMembershipsRequestSchema : contract.ownerTopPicksRequestSchema;
     const parsed = schema.safeParse(stream === 'collections' || stream === 'recommendations' ? params : { category, ...params });
-    if (!parsed.success || parsed.data.category !== category) return fail('INVALID_INPUT', 422);
+    if (!editableRecommendation && (!parsed.success || parsed.data.category !== category)) return fail('INVALID_INPUT', 422);
     const source = lists();
     if (source.some(list => list.account?.documentId !== legacyAccountId)) return fail('FORBIDDEN', 403);
     // Guides' children are sections, not recommendations of an entity, so its relation key
@@ -82,6 +83,27 @@ export function createNativeNavigationContentFixture(category: 'movies' | 'games
       revision: list.canonicalRevision ?? 1, description: null, heading: null, coverMediaId: null, isSample: false,
       archived: list.archived === true, displayOrder,
     }));
+    const recommendations: contract.OwnerRecommendationDto[] = [];
+    const memberships: contract.OwnerMembershipDto[] = [];
+    const details = new Map<string, contract.EditableOwnerRecommendation>();
+    if (category === 'games' || category === 'movies') {
+      source.forEach((list, index) => {
+        (list.ownerRecommendations ?? []).forEach((record: { summary: unknown; detail: Record<string, unknown> }, displayOrder: number) => {
+          const summary = contract.ownerRecommendationDtoSchema.parse(record.summary);
+          const detail = contract.editableOwnerRecommendationSchema.parse({ ...summary, ...record.detail, categoryRevision: String(revision) });
+          recommendations.push(summary);
+          details.set(summary.id, detail);
+          memberships.push(contract.ownerMembershipDtoSchema.parse({
+            recommendationId: summary.id, collectionId: collections[index].id, collectionRevision: collections[index].revision,
+            displayOrder, collectionArchived: false, recommendationArchived: false,
+          }));
+        });
+      });
+    }
+    if (editableRecommendation) {
+      const recommendation = details.get(editableRecommendation[1]);
+      return recommendation ? { status: 200, body: { recommendation } } : undefined;
+    }
     let snapshotToken = params.snapshotToken;
     if (!snapshotToken && (snapshot || stream && !params.cursor)) {
       snapshotToken = `${category}-fixture-${revision}-${snapshots.size}`;
@@ -96,7 +118,10 @@ export function createNativeNavigationContentFixture(category: 'movies' | 'games
     const offset = params.cursor ? Number(params.cursor.slice(prefix.length)) : 0;
     if (!Number.isSafeInteger(offset)) return fail('INVALID_INPUT', 422);
     const limit = Number(params.limit ?? 24);
-    const items = stream === 'collections' ? collections.filter(item => params.status === 'all' || item.archived === (params.status === 'archived')) : [];
+    const related = memberships.filter(item => !params.collectionId || item.collectionId === params.collectionId);
+    const items = stream === 'collections' ? collections.filter(item => params.status === 'all' || item.archived === (params.status === 'archived'))
+      : stream === 'recommendations' && params.status !== 'archived' ? recommendations.filter(item => !params.collectionId || related.some(row => row.recommendationId === item.id))
+      : stream === 'memberships' && params.collectionStatus !== 'archived' && params.recommendationStatus !== 'archived' ? related : [];
     const pageSchema = stream === 'collections' ? contract.ownerCollectionPageSchema : stream === 'recommendations' ? contract.ownerRecommendationPageSchema
       : stream === 'memberships' ? contract.ownerMembershipPageSchema : contract.ownerTopPickPageSchema;
     return { status: 200, body: pageSchema.parse({ ...common, snapshot: String(revision), items: items.slice(offset, offset + limit),
