@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import { validateComposeModel, validateOwnedResources } from "../../../scripts/music-compose-safety.ts";
 
 const repositoryRoot = resolve(import.meta.dirname, "../../../..");
@@ -87,8 +87,8 @@ describe("Music Compose ownership safety", () => {
     for (const source of manifest.filter((file) => file.startsWith("tunes/shared/"))) {
       expect(dockerfile).toContain(`COPY ${source} /workspace/${source}`);
       const contract = readFileSync(resolve(repositoryRoot, source), "utf8");
-      for (const dependency of contract.matchAll(/from\s+['"]\.\/(\w+)['"]/g)) {
-        expect(manifest).toContain(`tunes/shared/${dependency[1]}.ts`);
+      for (const dependency of contract.matchAll(/from\s+['"](\.{1,2}\/[\w./-]+)['"]/g)) {
+        expect(manifest).toContain(posix.join(posix.dirname(source), dependency[1].replace(/\.(?:ts|js)$/, "") + ".ts"));
       }
     }
   });

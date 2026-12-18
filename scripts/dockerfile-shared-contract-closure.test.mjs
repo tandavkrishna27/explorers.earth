@@ -13,7 +13,7 @@ const root = path.resolve(import.meta.dirname, '..');
 // Both quote styles: the frontend imports tunes/shared with double quotes in 14 files,
 // and at least one contract is imported ONLY that way, so a single-quote-only pattern
 // would miss a real regression.
-const IMPORT = /from\s+["'][^"']*tunes\/shared\/([A-Za-z0-9_.-]+)["']/g;
+const IMPORT = /from\s+["'][^"']*tunes\/shared\/([A-Za-z0-9_./-]+)["']/g;
 
 function frontendSharedImports() {
   const walk = (dir) => readdirSync(dir, {withFileTypes: true}).flatMap((entry) => {

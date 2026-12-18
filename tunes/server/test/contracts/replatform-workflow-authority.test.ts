@@ -40,6 +40,17 @@ const dispatch = (inputs: Record<string, boolean>, needs: Record<string, string>
 });
 
 describe("replatform workflow authority", () => {
+
+  it("builds the requester Support entry before running Super Admin browser UAT", () => {
+    const steps = Object.values(workflow("tunes").jobs).flatMap((job: any) => job.steps ?? []);
+    const uat = steps.find((step: any) => step.name === "Rehearse private access against disposable PostgreSQL");
+    const commands = uat.run.trim().split(/\r?\n/).map((command: string) => command.trim());
+    const requesterBuild = commands.indexOf("npm --prefix explorers-earth run build:support-uat");
+    const adminTest = commands.indexOf("npm --prefix tunes run test:admin-uat");
+    expect(requesterBuild).toBeGreaterThanOrEqual(0);
+    expect(adminTest).toBeGreaterThan(requesterBuild);
+  });
+
   it("validates every main PR and exact-source integration pushes only in required validation workflows", () => {
     const ci = workflow("ci");
     expect(ci.on.pull_request.branches).toContain("main");

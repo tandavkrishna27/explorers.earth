@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repositoryRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -18,6 +18,13 @@ const deniedSegments = new Set([
 // new `from "./otherContract"` inside a manifested contract can no longer break
 // the Music fixture build (or the transitive-closure gate that caught it).
 const sharedContractEntryPoints = [
+  "tunes/shared/admin/contracts.ts",
+  "tunes/shared/admin/inbox.ts",
+  "tunes/shared/admin/lifecyclePolicy.ts",
+  "tunes/shared/admin/metrics.ts",
+  "tunes/shared/admin/records.ts",
+  "tunes/shared/admin/seedWorkspace.ts",
+  "tunes/shared/admin/support.ts",
   "tunes/shared/musicPublicationContract.ts",
   "tunes/shared/explorersContract.ts",
   "tunes/shared/explorersOwnerContentContract.ts",
@@ -61,8 +68,9 @@ function sharedContractClosure(entryPoints) {
     if (closure.has(file)) continue;
     closure.add(file);
     const source = readFileSync(resolve(repositoryRoot, file), "utf8");
-    for (const [, specifier] of source.matchAll(/from\s+['"]\.\/([\w.-]+)['"]/g)) {
-      const dependency = `tunes/shared/${specifier.replace(/\.(?:ts|js)$/, "")}.ts`;
+    for (const [, specifier] of source.matchAll(/from\s+['"](\.{1,2}\/[\w./-]+)['"]/g)) {
+      const dependency = posix.join(posix.dirname(file), specifier.replace(/\.(?:ts|js)$/, "") + ".ts");
+      if (!dependency.startsWith("tunes/shared/")) throw new Error("Shared contract import is outside tunes/shared");
       if (!closure.has(dependency)) queue.push(dependency);
     }
   }

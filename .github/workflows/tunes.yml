@@ -138,6 +138,7 @@ jobs:
         shell: bash
         run: |
           (cd explorers-earth && npx --no-install playwright install chromium)
+          npm --prefix explorers-earth run build:support-uat
           npm --prefix tunes run test:admin-uat
       # After `Test Tunes`, because the scan strips comments with tunes' own TypeScript
       # parser (P6-3), and that step is the one that installs tunes' dependencies.

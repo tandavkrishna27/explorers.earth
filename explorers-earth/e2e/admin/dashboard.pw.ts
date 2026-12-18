@@ -93,6 +93,10 @@ async function fixture(context: BrowserContext, support = false, reviews: HoldRo
         const key = path.slice(api.length);
         if (!active) return route.fulfill({ status: 401 });
         if (key === '/logout') { active = false; return route.fulfill({ status: 204 }); }
+        if ((key === '/inbox/' + ticket.id + '/conversation-preview' && route.request().method() === 'POST') ||
+            (key === '/inbox/' + ticket.id + '/chat' && route.request().method() === 'GET')) {
+          return route.fulfill({ status: 404 });
+        }
         if (key === '/inspections/close') return route.fulfill({ status: 204 });
         if (key === '/analytics') replies[key] = { ...(replies[key] as object), filter: route.request().postDataJSON() };
         if (key === '/analytics/traffic' || key === '/analytics/accounts/' + river.id) {
@@ -408,10 +412,14 @@ for (const width of [390, 1430]) {
     await row.click();
     await expect(page.getByText('Please check the book list.')).toBeVisible();
     await layout(page, 'thread');
+    if (width < 768) {
+      await page.getByRole('navigation', { name: 'Details shortcuts' }).getByRole('button', { name: 'Ticket actions' }).click();
+    }
     const note = page.getByRole('textbox', { name: 'Private note' });
     await note.fill('Working on this');
     expect(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
     await note.clear();
+    await page.locator('summary').filter({ hasText: /^Requester$/ }).click();
     await page.getByRole('link', { name: 'View account' }).click();
     await page.getByRole('link', { name: 'Messages', exact: true }).click();
     await expect(row).toBeVisible();

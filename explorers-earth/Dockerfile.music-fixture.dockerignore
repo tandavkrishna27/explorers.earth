@@ -52,6 +52,8 @@ explorers-earth/src/store/*
 explorers-earth/src/types/*
 !explorers-earth/src/utils/
 explorers-earth/src/utils/*
+!tunes/shared/admin/
+tunes/shared/admin/*
 !explorers-earth/src/admin/accounts/
 explorers-earth/src/admin/accounts/*
 !explorers-earth/src/admin/fonts/
@@ -1300,6 +1302,17 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/tsconfig.json
 !explorers-earth/tsconfig.node.json
 !explorers-earth/vite.config.ts
+!tunes/shared/admin/contracts.ts
+!tunes/shared/admin/inbox.ts
+!tunes/shared/admin/lifecyclePolicy.ts
+!tunes/shared/admin/metrics.ts
+!tunes/shared/admin/records.ts
+!tunes/shared/admin/seedContent.ts
+!tunes/shared/admin/seedEvidence.ts
+!tunes/shared/admin/seedRecommendation.ts
+!tunes/shared/admin/seedWorkspace.ts
+!tunes/shared/admin/seeding.ts
+!tunes/shared/admin/support.ts
 !tunes/shared/currency.ts
 !tunes/shared/explorersAppContract.ts
 !tunes/shared/explorersAppEnrichmentContract.ts

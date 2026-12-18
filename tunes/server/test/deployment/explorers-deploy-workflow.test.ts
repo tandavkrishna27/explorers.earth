@@ -30,6 +30,7 @@ function runAuthorize(env: Record<string, string>) {
 
 const CONFIRMED = {
   GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main",
+  ADMIN_ROUTE: "unreserved", PREPARE_ADMIN_CONFIG: "false",
   CONFIRM: "replace-explorers-host", DIGEST: `sha256:${"a".repeat(64)}`,
 };
 
@@ -53,6 +54,14 @@ describe("explorers deploy workflow", () => {
     ]) {
       const result = runAuthorize(env);
       expect(result.status, JSON.stringify(env)).not.toBe(0);
+    }
+  });
+
+  it("allows private config preparation only on an approved reserved dispatch", () => {
+    const requested = { ...CONFIRMED, PREPARE_ADMIN_CONFIG: "true" };
+    expect(runAuthorize({ ...requested, ADMIN_ROUTE: "reserved" }).status).toBe(0);
+    for (const ADMIN_ROUTE of ["unreserved", "enabled"]) {
+      expect(runAuthorize({ ...requested, ADMIN_ROUTE }).status).not.toBe(0);
     }
   });
 
