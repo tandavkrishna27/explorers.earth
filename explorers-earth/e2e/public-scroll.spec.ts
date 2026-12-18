@@ -4,6 +4,7 @@ import { seedLongPublicCollection, seedScopedPlaces, seedPublicRoots } from './s
 
 const rootCategories = ['places', 'apps', 'books', 'movies', 'games', 'products', 'people', 'guides'] as const;
 const rootName = (category: string, n: number) => category === 'places' ? `Destination ${n}` : `${category} collection ${n}`;
+const continuationCursor = (category: string, size: number) => `o${size}${category === 'movies' || category === 'games' ? '.fixture' : ''}`;
 const rootRead = (category: string) => category === 'apps' ? 'PublicAppData' : `Public${category[0].toUpperCase()}${category.slice(1)}Data`;
 const rootLabel = (category: string) => ({ places: 'city lists', apps: 'app lists', books: 'book lists', movies: 'movie lists', games: 'game lists', products: 'product lists', people: 'people lists', guides: 'guides' })[category]!;
 
@@ -20,14 +21,14 @@ for (const category of rootCategories) {
       await expect(visitor.page.getByText(rootName(category, 13), { exact: true })).toHaveCount(0);
       state.faults.set(rootRead(category), [{ gate }]);
       await visitor.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await expect.poll(() => state.reads.filter(read => read.name === rootRead(category) && read.variables.cursor === 'o12').length).toBe(1);
+      await expect.poll(() => state.reads.filter(read => read.name === rootRead(category) && read.variables.cursor === continuationCursor(category, 12)).length).toBe(1);
       await expect(visitor.page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
       await expect(visitor.page.locator('.earth-loader-wrapper')).toHaveCount(0);
       await expect(visitor.page.getByText(rootName(category, 1), { exact: true }).last()).toBeAttached();
       release();
       const last = visitor.page.getByText(rootName(category, 13), { exact: true }).last();
       await expect(last).toBeAttached(); await last.scrollIntoViewIfNeeded(); await expect(last).toBeVisible();
-      expect(state.reads.filter(read => read.name === rootRead(category) && read.variables.cursor !== null).map(read => read.variables.cursor)).toEqual(['o12']);
+      expect(state.reads.filter(read => read.name === rootRead(category) && read.variables.cursor !== null).map(read => read.variables.cursor)).toEqual([continuationCursor(category, 12)]);
       expect(state.reads.filter(read => read.name === rootRead(category)).every(read => read.variables.limit === 12)).toBe(true);
       if (category === 'places') {
         await last.click(); await expect(visitor.page).toHaveURL(/\/places\/city-13$/);
@@ -50,7 +51,7 @@ for (const category of rootCategories) {
       await shelf.locator('.overflow-x-auto').evaluate(element => element.scrollTo({ left: element.scrollWidth }));
       const last = shelf.getByRole('heading', { name: rootName(category, 13), exact: true });
       await expect(last).toBeAttached(); await last.scrollIntoViewIfNeeded(); await expect(last).toBeVisible();
-      expect(state.reads.filter(read => read.name === rootRead(category) && read.variables.cursor !== null).map(read => read.variables.cursor)).toEqual(['o12']);
+      expect(state.reads.filter(read => read.name === rootRead(category) && read.variables.cursor !== null).map(read => read.variables.cursor)).toEqual([continuationCursor(category, 12)]);
     } finally { await closeFixture(visitor); }
   });
 }
@@ -272,7 +273,7 @@ for (const width of [390, 1440]) {
       await expect(visitor.page.getByText('City 13 place 1', { exact: true })).toHaveCount(1);
       await visitor.page.getByRole('button', { name: 'Retry places', exact: true }).click();
       await expect(visitor.page.getByText('City 13 place 25', { exact: true })).toBeVisible();
-      expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toEqual([null, 'o24', 'o24']);
+      expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toEqual([null, 'o24.fixture', 'o24.fixture']);
       expect(state.reads.filter(read => read.name === 'AppListBySlug').every(read => read.variables.limit === 24)).toBe(true);
       await expect(visitor.page.getByRole('button', { name: 'Load more places', exact: true })).toHaveCount(0);
     } finally { await closeFixture(visitor); }
@@ -319,7 +320,7 @@ test('Places removes an open modal when its city becomes unpublished during appe
     await expect(visitor.page.locator('[data-public-place-detail]')).toBeVisible();
     state.lists.recommendationLists[12].Visibility = false;
     release();
-    await expect(visitor.page.getByRole('heading', { name: 'Places unavailable' })).toBeVisible();
+    await expect(visitor.page.getByRole('heading', { name: 'Not found', exact: true })).toBeVisible();
     await expect(visitor.page.locator('[data-public-place-detail]')).toHaveCount(0);
     await expect(visitor.page.getByText('City 13 place 1', { exact: true })).toHaveCount(0);
     expect(state.reads.filter(read => read.name === 'RecommendedPlace')).toEqual([]);
@@ -349,7 +350,7 @@ test('Places preserves an open modal on append and requests o24 only once', asyn
     await expect(visitor.page.getByText('City 13 place 25', { exact: true })).toHaveCount(1);
     await expect(modal).toBeVisible();
     await expect(modal.getByRole('heading', { name: 'City 13 place 1', exact: true })).toBeVisible();
-    expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toEqual([null, 'o24']);
+    expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toEqual([null, 'o24.fixture']);
     await expect(continuation).toHaveCount(0);
   } finally { release(); await closeFixture(visitor); }
 });
@@ -362,7 +363,7 @@ for (const unavailable of ['hidden', 'missing'] as const) {
     const visitor = await openFixture(browser, baseURL!, state, { owner: false, width: 390, height: 500 });
     try {
       await visitor.page.goto(`/fixture-owner/places/${unavailable === 'hidden' ? 'city-13' : 'missing-city'}`);
-      await expect(visitor.page.getByRole('heading', { name: 'Places unavailable' })).toBeVisible();
+      await expect(visitor.page.getByRole('heading', { name: 'Not found', exact: true })).toBeVisible();
       await expect(visitor.page.getByText('City 1 place 1', { exact: true })).toHaveCount(0);
       await expect(visitor.page.locator('[data-public-place-detail]')).toHaveCount(0);
       expect(state.reads.filter(read => read.name === 'RecommendedPlace')).toEqual([]);
@@ -374,11 +375,14 @@ for (const width of [390, 1440]) {
   for (const [category, title] of [['apps', 'App'], ['books', 'Book'], ['movies', 'Movie'], ['games', 'Game'], ['products', 'Product'], ['people', 'Person']] as const) {
     test(`${category} scroll appends beyond 12 and keeps shell at ${width}`, async ({ browser, baseURL }) => {
       const state = fixtureState();
+      // Books lists page by 24 (PublicBookList pageSize), every other list by 12.
+      const size = category === 'books' ? 24 : 12;
+      const cursor = continuationCursor(category, size);
       seedLongPublicCollection(state, category, { lists: 1, items: 25 });
       const visitor = await openFixture(browser, baseURL!, state, { owner: false, width, height: 500 });
       let release!: () => void;
       const gate = new Promise<void>(resolve => { release = resolve; });
-      await visitor.context.route(url => url.origin === 'https://music-fixture.test' && url.searchParams.get('cursor') === 'o12', async route => { await gate; await route.fallback(); });
+      await visitor.context.route(url => url.origin === 'https://music-fixture.test' && url.searchParams.get('cursor') === cursor, async route => { await gate; await route.fallback(); });
       const cardTitle = (n: number) => category === 'games'
         ? visitor.page.getByRole('heading', { name: `${title} ${n}`, exact: true })
         : visitor.page.getByText(`${title} ${n}`, { exact: true });
@@ -388,16 +392,16 @@ for (const width of [390, 1440]) {
         await visitor.page.getByRole('button', { name: `Load more ${category}`, exact: true }).scrollIntoViewIfNeeded();
         await expect(visitor.page.getByRole('button', { name: `Load more ${category}`, exact: true })).toBeDisabled();
         await expect(cardTitle(1)).toHaveCount(1);
-        await expect(cardTitle(13)).toHaveCount(0);
+        await expect(cardTitle(size + 1)).toHaveCount(0);
         await expect(visitor.page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
         await expect(visitor.page.locator('.earth-loader-wrapper')).toHaveCount(0);
-        await expect(visitor.page.locator('meta[name="description"]')).toHaveAttribute('content', /12\+/);
+        await expect(visitor.page.locator('meta[name="description"]')).toHaveAttribute('content', new RegExp(`${size}\\+`));
         release();
-        await expect(cardTitle(13)).toBeVisible();
+        await expect(cardTitle(size + 1)).toBeVisible();
         for (let n = 1; n <= 24; n++) await expect(cardTitle(n)).toHaveCount(1);
         await expect(visitor.page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
         await expect(visitor.page.getByRole('status', { name: 'Earth loading' })).toHaveCount(0);
-        expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toContain('o12');
+        expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toContain(cursor);
       } finally { release(); await closeFixture(visitor); }
     });
   }
