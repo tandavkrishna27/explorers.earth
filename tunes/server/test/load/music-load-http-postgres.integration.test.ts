@@ -99,13 +99,17 @@ describePg("C10 real HTTP, identity service, repository, and PostgreSQL load", (
     });
     strapi.get("/api/accounts", (request, response) => {
       strapiCalls += 1;
-      const userDocumentId = String(request.query["filters[users_permissions_user][documentId][$eq]"] ?? "");
-      response.json({ data: [{
-        documentId: userDocumentId.replace("load-user-", "load-account-"),
-        Account_Name: "Qualification Load",
-        Account_Type: "Personal",
-        mobile_number: "+15555550199",
-      }] });
+      const query = new URL(request.originalUrl, "http://127.0.0.1").searchParams;
+      const userDocumentId = query.get("filters[users_permissions_users][documentId][$eq]") ?? "";
+      response.json({
+        data: [{
+          documentId: userDocumentId.replace("load-user-", "load-account-"),
+          Account_Name: "Qualification Load",
+          Account_Type: "Personal",
+          mobile_number: "+15555550199",
+        }],
+        meta: { pagination: { page: 1, pageSize: 50, pageCount: 1, total: 1 } },
+      });
     });
     const strapiListener = await listen(strapi);
     strapiServer = strapiListener.server;

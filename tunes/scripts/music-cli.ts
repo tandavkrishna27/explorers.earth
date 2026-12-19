@@ -61,6 +61,7 @@ import {
   isSensitiveMusicAuthorityKey,
   musicSensitiveEnvironmentValues,
   redactStructuredData,
+  containsMusicCliCredentials,
   sanitizeMusicCliText,
 } from "./music-output-redaction.ts";
 export {
@@ -1177,7 +1178,9 @@ async function runQualificationTask(
       if (task.testEvidenceSource.kind === "vitest-json") {
         if (capturedVitestRaw === undefined) throw new Error("final Vitest JSON evidence is missing");
         const raw = capturedVitestRaw;
-        if (sanitizeMusicCliText(raw, sensitiveValues) !== raw) throw new Error("raw Vitest evidence contains sensitive data");
+        // Vitest names each file by absolute path. The parser below checks those paths
+        // under the owned source root and exports relative names. Raw JSON stays private.
+        if (containsMusicCliCredentials(raw, sensitiveValues)) throw new Error("raw Vitest evidence contains sensitive data");
         const evidence = parseFinalizedVitestEvidence(raw, result.exitCode, join(root, "tunes"));
         if (task.testEvidenceSource.expectedFiles) requireExactFileManifest(evidence, task.testEvidenceSource.expectedFiles);
         const rawSha256 = createHash("sha256").update(raw, "utf8").digest("hex");
