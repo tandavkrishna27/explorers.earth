@@ -81,9 +81,8 @@ export async function assertCompositedContrast(target: Locator, minimum = 4.5, o
 
 export const mediaFamilies = ['movies', 'books', 'games', 'apps', 'products', 'people'] as const;
 // Existing bundled artwork stays inside the contained origin, including URL builders.
-const artwork = 'http://127.0.0.1:55184/images/category-theme-fixture.svg';
-
-export function seedCategoryThemeState(preset: ThemePresetId) {
+export function seedCategoryThemeState(preset: ThemePresetId, origin = 'http://127.0.0.1:55184') {
+  const artwork = new URL('/images/category-theme-fixture.svg', origin).href;
   const state = fixtureState({ social_media: { theme_settings: {
     preset, wallpaperMode: 'solid-color', accentColor: '', customTextColor: '',
     landingTab: 'profile', visibleTabs: { recommendations: true, gallery: false, business: false },

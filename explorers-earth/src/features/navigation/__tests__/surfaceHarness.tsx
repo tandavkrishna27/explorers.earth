@@ -102,7 +102,7 @@ export function surfaceHarness(child: React.ReactNode, options: { initial?: Reco
     if (input.autoPinning !== undefined) saved = { ...saved, auto_pinning: input.autoPinning };
     revision++; return accountDto();
   });
-  const client = new ApolloClient({ cache: new InMemoryCache({ typePolicies: { Account: { keyFields: ['documentId'] }, UsersPermissionsUser: { keyFields: false } } }),
+  const client = new ApolloClient({ devtools: { enabled: false }, cache: new InMemoryCache({ typePolicies: { Account: { keyFields: ['documentId'] }, UsersPermissionsUser: { keyFields: false } } }),
     link: new ApolloLink(op => new Observable(observer => {
       requests.push({ name: op.operationName, variables: op.variables });
       const selection = (op.query.definitions.find((d: any) => d.kind === 'OperationDefinition') as any).selectionSet;

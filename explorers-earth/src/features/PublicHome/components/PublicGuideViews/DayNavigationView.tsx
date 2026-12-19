@@ -2,7 +2,7 @@ import { selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel
 import { memo, useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { parseTimeline } from "../../../Guides/utils/guideDataParser";
-import { getTransportSegments } from "../../../Guides/utils/guideHelpers";
+import { applyGuideImageFallback, getTransportSegments, GUIDE_PLACE_IMAGE_FALLBACK } from "../../../Guides/utils/guideHelpers";
 import { formatTravelTime, getTravelModeConfig } from "../../../Guides/utils/travelModeConfig";
 import { travelLegBetween } from "../../../Guides/utils/travelLegs";
 import DayDetailModal from "./DayDetailModal";
@@ -342,9 +342,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
                                 src={placeImage}
                                 alt={place.name || "Place"}
                                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                                onError={(e) => {
-                                  e.currentTarget.src = "https://placehold.co/800x600/1a1a1a/666666?text=Place";
-                                }}
+                                onError={(e) => applyGuideImageFallback(e.currentTarget, GUIDE_PLACE_IMAGE_FALLBACK)}
                               />
                               {/* Gradient Overlay */}
                               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent"></div>
@@ -591,9 +589,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
                                     src={placeImage}
                                     alt={place.name || "Place"}
                                     className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                                    onError={(e) => {
-                                      e.currentTarget.src = "https://placehold.co/800x600/1a1a1a/666666?text=Place";
-                                    }}
+                                    onError={(e) => applyGuideImageFallback(e.currentTarget, GUIDE_PLACE_IMAGE_FALLBACK)}
                                   />
                                   {/* Gradient Overlay */}
                                   <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent"></div>

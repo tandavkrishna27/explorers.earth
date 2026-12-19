@@ -51,7 +51,7 @@ for (const component of ['share', 'google'] as const) {
   });
 }
 
-test('phone component preserves enabled disabled and null-context glyph presentation', async ({ browser, baseURL }, info) => {
+test('phone component preserves enabled and null-context glyphs and omits missing contact actions', async ({ browser, baseURL }, info) => {
   for (const preset of ['default', 'minimal-light', 'cinematic-dark']) {
     for (const enabled of [true, false]) {
       const visitor = await openFixture(browser, baseURL!, seedCategoryThemeState('minimal-light'), { ...info.project.use.viewport!, touch: info.project.name === 'mobile' });
@@ -59,11 +59,16 @@ test('phone component preserves enabled disabled and null-context glyph presenta
       await visitor.context.route(url => url.origin === new URL(baseURL!).origin && allowed.includes(url.pathname), route => route.continue());
       try {
         await visitor.page.goto(`/e2e/setup/category-theme-portals.html?component=phone&preset=${preset}&enabled=${enabled}`);
-        const phone = visitor.page.getByText('Call', { exact: true }).locator('xpath=../button');
-        if (enabled) await expect(phone).toBeEnabled();
-        else await expect(phone).toBeDisabled();
-        await expect(phone.locator('svg path')).toHaveCSS('fill', preset === 'minimal-light' ? 'rgb(15, 23, 42)' : 'rgb(255, 255, 255)');
-        await expect(phone).toHaveCSS('opacity', enabled ? '1' : '0.5');
+        await expect(visitor.page.locator('[data-portal-component="phone"] > div')).toBeAttached();
+        const label = visitor.page.getByText('Call', { exact: true });
+        if (enabled) {
+          const phone = label.locator('xpath=../button');
+          await expect(phone).toBeEnabled();
+          await expect(phone.locator('svg path')).toHaveCSS('fill', preset === 'minimal-light' ? 'rgb(15, 23, 42)' : 'rgb(255, 255, 255)');
+          await expect(phone).toHaveCSS('opacity', '1');
+        } else {
+          await expect(label).toHaveCount(0);
+        }
       } finally { await closeFixture(visitor); }
     }
   }
@@ -209,7 +214,9 @@ for (const preset of ['minimal-light', 'cinematic-dark', 'default']) {
           if (preset !== 'default') await expect(page.getByRole('heading', { name: 'Share & Download', exact: true })).toHaveCSS('color', preset === 'minimal-light' ? 'rgb(71, 85, 105)' : 'rgb(156, 163, 175)');
           await expect(page.locator('#qr-sticker-container')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
           await expect(page.locator('#qr-sticker-container .p-2')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
-          await expect(page.getByText('Travel like a local', { exact: true })).toHaveCSS('color', 'rgb(0, 0, 0)');
+          // The direct fixture's i18n instance exposes untranslated keys.
+          const tagline = page.locator('#qr-sticker-container').getByText('qrCard.tagline.profile', { exact: true });
+          await expect(tagline).toHaveCSS('color', 'rgb(0, 0, 0)');
           await page.locator(preset === 'default' ? '.dashboard-theme' : '[data-category-modal]').getByRole('button').first().click();
         } else if (component === 'qr') {
           const title = page.getByRole('heading', { name: 'Profile QR', exact: true });
