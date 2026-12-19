@@ -76,8 +76,8 @@
   "protectedHashes": {
     "explorers-earth/e2e/replatform/place-links.playwright.config.ts": "57a18d7e1ad0fb4b6a517cb947b023e8fb4785996925dbbb635db64b9e2033e2",
     "explorers-earth/e2e/replatform/suite-manifest.json": "46e41035431c20fcf2ff4e6d0a333d9e91993253cd96d3b0df50d3ac64df3445",
-    "tunes/scripts/profile-browser-fixture.ts": "dd018a96f747df28964ecbfc70d886bde4803343561c7f05cba60f2fda52b97f",
-    "tunes/scripts/protected-browser-receipt.ts": "5fc1d96d4160e160599d2fb16c281d7fe643da5b90c4e9aba9a3799099f98a2f",
+    "tunes/scripts/profile-browser-fixture.ts": "cacb8881b915dea4be3897615e0bce90c3f7096771442cc6e03cafb60a479801",
+    "tunes/scripts/protected-browser-receipt.ts": "7a912c32e80666e9c217a45daa4223eda3ee4be94a60b89363082ccd68e4414c",
     "scripts/browser-playwright-receipt.mjs": "b6094a409a06969bb0290452203fa68c680ccaf3b7e0b0f500f306a748e60898"
   },
   "stagePlan": [
