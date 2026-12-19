@@ -114,7 +114,7 @@ export function protectedBrowserConfiguration(base,root,sourceConfig,outputDir){
  const use={...base.use,trace:'off',video:'off',screenshot:'off'};
  return {...base,testDir:resolve(root,dirname(sourceConfig),base.testDir??'.'),outputDir,use,metadata:{...base.metadata,protectedArtifacts:{sourceConfig,outputDir,trace:use.trace,video:use.video,screenshot:use.screenshot}},projects:base.projects.map(project=>({...project,outputDir,use:{...project.use,trace:use.trace,video:use.video,screenshot:use.screenshot}}))};
 }
-export function decodeProtectedReport(report,lane,root,execution,artifactPolicy){
+export function decodeProtectedReport(report,lane,root,execution,artifactPolicy,collectAppsPhases=false){
  if(!Array.isArray(report?.errors)||report.errors.length||!Array.isArray(report.suites)||!report.suites.length||report.config?.workers!==1||report.config.shard!==null||report.config.forbidOnly!==true||!Array.isArray(report.config.projects))fail('Protected browser reporter errors or selector mismatch');
  const selected=report.config.projects.filter(project=>lane.projects.includes(project.name));
  if(!equal(selected.map(p=>p.name).sort(),[...lane.projects].sort())||selected.some(project=>project.repeatEach!==1||project.retries!==0))fail('Protected browser selected project/repeat/retry mismatch');
@@ -122,19 +122,29 @@ export function decodeProtectedReport(report,lane,root,execution,artifactPolicy)
  if(artifactPolicy){if(report.config.configFile!==artifactPolicy.configFile||!equal(report.config.metadata?.protectedArtifacts,{sourceConfig:lane.config,outputDir:artifactPolicy.outputDir,trace:'off',video:'off',screenshot:'off'})||selected.some(project=>typeof project.outputDir!=='string'||resolve(project.outputDir)!==resolve(artifactPolicy.outputDir)))fail('Protected browser artifact policy mismatch');}
  else if(relative(root,report.config.configFile).replaceAll('\\','/')!==lane.config)fail('Protected browser config mismatch');
  const results=[];
+ const appsCasePhases=new Map();
  const walk=(suite,titles,fileRoot)=>{
   if(!suite||typeof suite.title!=='string'||(suite.specs!==undefined&&!Array.isArray(suite.specs))||(suite.suites!==undefined&&!Array.isArray(suite.suites)))fail('Malformed protected suite');
   const next=fileRoot?titles:[...titles,suite.title];
   for(const spec of suite.specs??[]){if(typeof spec.file!=='string'||typeof spec.title!=='string'||!Array.isArray(spec.tests)||!spec.tests.length)fail('Malformed protected spec');for(const test of spec.tests){
    if(!Array.isArray(test.annotations)||test.annotations.some(a=>['skip','fixme','fail'].includes(a.type))||test.expectedStatus!=='passed'||!Array.isArray(test.results)||(!execution&&test.results.length))fail('Protected expected status/annotation/result mismatch');
    const identity={file:relative(root,resolve(report.config.rootDir,spec.file)).replaceAll('\\','/'),titlePath:[...next,spec.title],project:test.projectName,repeat:0};identityKey(identity);
+   if(collectAppsPhases&&execution&&artifactPolicy&&lane.name==='apps'&&test.results.length===1){
+    const result=test.results[0],key=identityKey(identity);
+    const index=lane.identities.findIndex(item=>identityKey(item)===key)%4;
+    const phases=index===1?/^[a-g]$/:index===3?/^[h-m]$/:null;
+    if(phases&&result.retry===0&&['failed','timedOut','interrupted'].includes(result.status)&&Array.isArray(result.annotations)){
+     const markers=result.annotations.filter(item=>item?.type==='apps-owned-case-phase-v1');
+     if(markers.length===1&&typeof markers[0].description==='string'&&markers[0].description.length===1&&phases.test(markers[0].description))appsCasePhases.set(key,markers[0].description);
+    }
+   }
    results.push(execution?{identity,expectedStatus:test.expectedStatus,status:test.status,attempts:test.results.map(r=>({status:r.status,retry:r.retry}))}:identity);
   }}
   for(const nested of suite.suites??[])walk(nested,next,false);
  };
  for(const suite of report.suites)walk(suite,[],true);
  if(!equal(inventory(execution?results.map(r=>r.identity):results),inventory(lane.identities)))fail('Protected exact identity mismatch');
- return {results,playwright:report.config.version};
+ return {results,playwright:report.config.version,...(collectAppsPhases?{appsCasePhases}:{})};
 }
 export function validateLaneReceipt(lane,child,provenance){
  if(child?.status!==0||child.signal||child.error)fail('Protected runner child failed/interrupted');const r=child.receipt;
@@ -529,10 +539,12 @@ export function retainAppsFixtureFailure(record,child,lane){
   const codes={p:'passed',f:'failed',t:'timedOut',s:'skipped',i:'interrupted',n:'notRun'};
   const statuses=fields.artifactBrowserStatuses.slice(2);
   if(statuses.length!==2*casesPerProject)return undefined;
+  const phases=fields.artifactBrowserPhases?.slice(2);
   artifactBrowserAttempts=Object.freeze([...statuses].map((code,index)=>Object.freeze({
    caseIndex:index%casesPerProject,
    project:index<casesPerProject?'apps-desktop':'apps-mobile',
    status:codes[code],
+   ...(phases&&phases[index]!=='-'?{phase:phases[index]}:{}),
   })));
  }
  const vite=fields.viteOrigin?Object.freeze({origin:fields.viteOrigin,childCode:fields.viteChildCode==='null'?null:Number(fields.viteChildCode),childSignal:fields.viteChildSignal,stdioClosed:fields.viteStdioClosed==='true',advertised:fields.viteAdvertised==='true',httpReady:fields.viteHttpReady==='true',probeOutcome:fields.viteProbeOutcome,stderr:fields.viteStderr,stderrBytes:Number(fields.viteStderrBytes),stderrOverflow:fields.viteStderrOverflow==='true'}):undefined;
@@ -556,16 +568,18 @@ export function retainAppsFixtureFailure(record,child,lane){
 }
 export function decodeAppsFixtureFailureLine(line){
  if(typeof line!=='string'||Buffer.byteLength(line,'utf8')>1024||/[\r\n]/.test(line))return undefined;
- if(line.includes('; artifactBrowserCounts')||line.includes('; artifactBrowserStatuses')){
-  const suffix=/; artifactBrowserCounts=([0-8])\/([0-8])\/([0-8])\/([0-8])(?:; artifactBrowserStatuses=1\/([pftsin]{4}|[pftsin]{8}))?$/.exec(line);
+ if(line.includes('; artifactBrowserCounts')||line.includes('; artifactBrowserStatuses')||line.includes('; artifactBrowserPhases')){
+  const suffix=/; artifactBrowserCounts=([0-8])\/([0-8])\/([0-8])\/([0-8])(?:; artifactBrowserStatuses=1\/([pftsin]{4}|[pftsin]{8})(?:; artifactBrowserPhases=1\/(-[a-g-]-[h-m-]-[a-g-]-[h-m-]))?)?$/.exec(line);
   if(!suffix||Number(suffix[2])+Number(suffix[3])+Number(suffix[4])>Number(suffix[1]))return undefined;
   if(suffix[5]){
    const statuses=[...suffix[5]];
    const totals=[statuses.filter(code=>code!=='n').length,...['f','t','i'].map(code=>statuses.filter(value=>value===code).length)];
    if(totals.some((count,index)=>count!==Number(suffix[index+1])))return undefined;
+   const phases=suffix[6];
+   if(phases&&(statuses.length!==8||!/[a-m]/.test(phases)||[...phases].some((phase,index)=>phase!=='-'&&!['f','t','i'].includes(statuses[index]))))return undefined;
   }
   const base=line.slice(0,suffix.index);
-  if(base.includes('; artifactBrowserCounts')||base.includes('; artifactBrowserStatuses')||!/^Apps owned fixture failed: stage=execution; category=refusal(?:;|$)/.test(base)||!/; nativeUnknownOrigin=artifact-unexpected-nested; nativeUnknownStage=execution(?:;|$)/.test(base))return undefined;
+  if(base.includes('; artifactBrowserCounts')||base.includes('; artifactBrowserStatuses')||base.includes('; artifactBrowserPhases')||!/^Apps owned fixture failed: stage=execution; category=refusal(?:;|$)/.test(base)||!/; nativeUnknownOrigin=artifact-unexpected-nested; nativeUnknownStage=execution(?:;|$)/.test(base))return undefined;
   return decodeAppsFixtureFailureLine(base)?line:undefined;
  }
  if(line.includes('; enrichmentReset')){const reset=/^Apps owned fixture failed: stage=execution; category=refusal; enrichmentResetState=(pending|failed); enrichmentResetStage=([a-z-]+); enrichmentResetCaseIndex=(0|1); enrichmentResetProject=(apps-desktop|apps-mobile); enrichmentResetRepeat=0; enrichmentResetEpoch=([1-4])(?:; enrichmentResetNativePhase=(native-custody|native-http|native-json))?(?:; enrichmentResetSourceProofMs=(0|[1-9][0-9]{0,4}))?(?:; enrichmentResetNativeStatus=([1-5][0-9]{2}))?(?:; enrichmentResetNativeDeadlineExpired=(true))?((?:; nativeUnknownOrigin=(?:capture-rejection|child-stdio-open|artifact-capture|artifact-report-unavailable|artifact-inventory-unknown|artifact-unexpected-nested); nativeUnknownStage=execution)?)$/.exec(line);if(!reset||!['pending-drain','prior-binding-read','prior-binding-disable','owner-seed','row-seed','collection-readback','recommendation-readback','reset-validate','response-write'].includes(reset[2])||Number(reset[5])!==(reset[4]==='apps-desktop'?1:3)+Number(reset[3])||(reset[6]&&!['prior-binding-read','prior-binding-disable','collection-readback','recommendation-readback'].includes(reset[2]))||(reset[7]!==undefined&&(!['native-http','native-json'].includes(reset[6])||Number(reset[7])>15000))||((reset[8]!==undefined||reset[9]!==undefined)&&!['native-http','native-json'].includes(reset[6])))return undefined;return decodeAppsFixtureFailureLine('Apps owned fixture failed: stage=execution; category=refusal'+reset[10])?line:undefined;}
