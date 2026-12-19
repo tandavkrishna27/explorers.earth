@@ -81,6 +81,40 @@ async function rejectsCode(promise: Promise<unknown>, code: string) {
 }
 
 describe("MusicIdentityRepository defensive coverage", () => {
+  it("fails closed when the canonical session query unexpectedly returns no row", async () => {
+    const { repository } = scriptedRepository([{ sql: "FROM auth_session", reply: empty }]);
+    await expect(repository.isCanonicalSessionLive("missing-session", "expected-owner")).resolves.toBe(false);
+  });
+
+  it("rejects malformed canonical subjects without querying and incomplete mapped rows", async () => {
+    const accountId = "12345678-1234-4234-8234-123456789abc";
+    const mappedRow = { id: 7, identity_status: "active", session_version: 2, tombstoned: true };
+    const rows = [
+      { ...mappedRow, id: null },
+      { ...mappedRow, identity_status: null },
+      { ...mappedRow, session_version: null },
+    ];
+    const { repository, query } = scriptedRepository([{ sql: "FROM account_music_identity", reply: rows.map(row => ({ rows: [row] })) }]);
+    const unmapped = { venue: undefined, tombstoned: false };
+    await expect(repository.resolveCanonicalCredentialSubject("not-a-canonical-account")).resolves.toEqual(unmapped);
+    expect(query).not.toHaveBeenCalled();
+    for (const _row of rows) {
+      await expect(repository.resolveCanonicalCredentialSubject(accountId)).resolves.toEqual(unmapped);
+    }
+  });
+
+  it("preserves a tombstoned repository result for the canonical credential caller", async () => {
+    // Current PostgreSQL constraints forbid storing a live row and its tombstone together.
+    const accountId = "12345678-1234-4234-8234-123456789abc";
+    const { repository } = scriptedRepository([{ sql: "FROM account_music_identity", reply: { rows: [{
+      id: 7, identity_status: "active", session_version: 2, tombstoned: true,
+    }] } }]);
+    await expect(repository.resolveCanonicalCredentialSubject(accountId)).resolves.toEqual({
+      venue: { musicUserId: 7, sessionVersion: 2, identityStatus: "active" },
+      tombstoned: true,
+    });
+  });
+
   it("fails closed for malformed reactivation claims and covers bounded token revocation", async () => {
     expect(new StaleLifecycleOperationError("operation-a").message).toContain("operation-a");
     const tokenHash = "a".repeat(64);

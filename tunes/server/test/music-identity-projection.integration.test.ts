@@ -50,6 +50,47 @@ describePg("C4 atomic Music identity projection on PostgreSQL 15", () => {
     await admin?.end();
   });
 
+  it("checks canonical session ownership and expiry using the database clock", async () => {
+    const repository = new MusicIdentityRepository(pool);
+    const owner = "music-socket-session-owner";
+    const outsider = "music-socket-session-outsider";
+    await pool.query(`INSERT INTO auth_user(id, name, email)
+      VALUES ($1, 'Socket session owner', 'music-socket-session-owner@example.invalid'),
+             ($2, 'Socket session outsider', 'music-socket-session-outsider@example.invalid')`, [owner, outsider]);
+    await pool.query(`INSERT INTO auth_session(id, user_id, token, updated_at, expires_at)
+      VALUES ('music-socket-live', $1, 'synthetic-live-session', now(), (clock_timestamp() AT TIME ZONE 'UTC') + interval '1 hour'),
+             ('music-socket-expired', $1, 'synthetic-expired-session', now(), (clock_timestamp() AT TIME ZONE 'UTC') - interval '1 hour')`, [owner]);
+
+    await expect(repository.isCanonicalSessionLive("music-socket-live", owner)).resolves.toBe(true);
+    await expect(repository.isCanonicalSessionLive("music-socket-live", outsider)).resolves.toBe(false);
+    await expect(repository.isCanonicalSessionLive("music-socket-expired", owner)).resolves.toBe(false);
+    await expect(repository.isCanonicalSessionLive("music-socket-missing", owner)).resolves.toBe(false);
+  });
+
+  it("resolves canonical venues only through their mapping", async () => {
+    const repository = new MusicIdentityRepository(pool);
+    const legacyUser = "music-socket-mapping-user";
+    const legacyAccount = "music-socket-mapping-account";
+    const identity = await repository.ensureIdentity(input({
+      userDocumentId: legacyUser,
+      accountDocumentId: legacyAccount,
+      username: "music-socket-mapping",
+      email: "music-socket-mapping@example.invalid",
+      internalUsername: "music-socket-mapping-internal",
+      guestUrl: "music-socket-mapping-guest",
+      guestCapabilityHash: "f0".repeat(32),
+      operationId: "music-socket-mapping-operation",
+    }));
+    const { rows: [account] } = await pool.query<{id: string}>("INSERT INTO creator_accounts DEFAULT VALUES RETURNING id");
+
+    await expect(repository.resolveCanonicalCredentialSubject(account.id))
+      .resolves.toEqual({ venue: undefined, tombstoned: false });
+    await pool.query("INSERT INTO account_music_identity(account_id, music_user_id) VALUES ($1, $2)", [account.id, identity.id]);
+    const venue = { musicUserId: identity.id, sessionVersion: identity.sessionVersion, identityStatus: identity.identityStatus };
+    await expect(repository.resolveCanonicalCredentialSubject(account.id))
+      .resolves.toEqual({ venue, tombstoned: false });
+  });
+
   it("creates once, converges mutable snapshots, and preserves immutable state/content/settings", async () => {
     const repository = new MusicIdentityRepository(pool);
     const first = await repository.ensureIdentity(input());
