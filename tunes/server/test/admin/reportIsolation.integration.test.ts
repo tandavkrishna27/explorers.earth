@@ -48,6 +48,19 @@ async function preparePublicWorkload({ db, fixture, guest }: ReturnType<ReturnTy
       (ARRAY['IN','GB','US','CA',NULL])[1+(n.event % 5)],'explorers-anonymous-v1'
     FROM generate_series(1,90) d(day) CROSS JOIN generate_series(1,120) n(event)`,[fixture.linked,sample.id]);
 
+  // Owner writes advance River Club's public revision. Use a stable profile for
+  // the guest read so the benchmark measures pool isolation without page restarts.
+  const publicReader = randomUUID();
+  await db.query(`INSERT INTO creator_accounts
+    (id,handle,display_name,account_type,onboarding_status,public_profile)
+    VALUES ($1,'report-reader','Report Reader','Business','complete',true)`, [publicReader]);
+  await db.query("INSERT INTO account_presentation(account_id) VALUES ($1)", [publicReader]);
+  await db.query(`INSERT INTO account_category_settings(account_id,category,is_public,display_order)
+    VALUES ($1,'books',true,0)`, [publicReader]);
+  await db.query(`INSERT INTO collections
+    (account_id,category,title,slug,display_order,visibility,publication_state)
+    VALUES ($1,'books','Stable public reading','stable-public-reading',0,'public','published')`, [publicReader]);
+
   return async function newWorkload() {
     const { app, auth } = createCanonicalApp(guest, creatorConfig);
     const creator = request(app);
@@ -57,12 +70,13 @@ async function preparePublicWorkload({ db, fixture, guest }: ReturnType<ReturnTy
       const signature = createHmac("sha256", creatorConfig.secret).update(session.token).digest("base64");
       const cookie = authContext.authCookies.sessionToken.name + "=" + session.token + "." + signature;
       const ownerHeaders = { Cookie: cookie, Origin: creatorConfig.baseURL };
-      const guestPath = publicApi + "/public/profiles/river-club/collections/books";
-      const [,,search] = await Promise.all([
+      const guestPath = publicApi + "/public/profiles/report-reader/collections/books";
+      const [,guestPage,search] = await Promise.all([
         creator.get(publicApi + "/me").set("Cookie", cookie).expect(200),
         creator.get(guestPath).expect(200),
         creator.get(publicApi + "/public/recommendations/search").query({ category: "books", query: "report fixture book", limit: 12 }).expect(200),
       ]);
+      expect(guestPage.body.items).toEqual([expect.objectContaining({ slug: "stable-public-reading" })]);
       expect(search.body.items).toHaveLength(12);
       const saved = await creator.post(publicApi + "/collections")
         .set(ownerHeaders).set("Idempotency-Key", randomUUID())
