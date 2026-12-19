@@ -249,7 +249,7 @@ export type AppsViteDiagnostic=Readonly<{
     advertised:boolean;httpReady:boolean;probeOutcome:'none'|'http200'|'non200'|'transport-refused'|'transport-timeout'|'redirect-refused'|'body-refused'|'unknown';
     stderr:'port-in-use'|'config-load'|'module-not-found'|'unknown';stderrBytes:number;stderrOverflow:boolean;
 }>;
-type AppsBrowserFailureCounts = Readonly<{attempts: number; failed: number; timedOut: number; interrupted: number; statuses: string}>;
+type AppsBrowserFailureCounts = Readonly<{attempts: number; failed: number; timedOut: number; interrupted: number; statuses: string; phases?: string}>;
 type Diagnostic = Readonly<{
     artifactBrowserCounts?: AppsBrowserFailureCounts;
     stage: DiagnosticStage;
