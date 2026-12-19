@@ -87,11 +87,18 @@ test("transparent chrome overlays the root hero and leaves one collision-free of
   const analyticsEndpoints = new Set([
     "https://localtunes.test/api/explorers/analytics/events",
     new URL("/__localtunes/api/explorers/analytics/events", baseURL!).href,
+    // Since 11ed3f35 public-page events POST same-origin (postExplorersAnalyticsEvent baseUrl '').
+    new URL("/api/explorers/analytics/events", baseURL!).href,
   ]);
   await page.route(url => analyticsEndpoints.has(url.href), async route => {
     expect(route.request().method()).toBe("POST");
-    analyticsWrites.push(route.request().postDataJSON());
-    await route.fulfill({ status: 201, contentType: "application/json", body: '{"accepted":true}' });
+    const headers = await route.request().allHeaders();
+    expect(headers.authorization).toBeUndefined();
+    expect(headers.cookie).toBeUndefined();
+    const event = route.request().postDataJSON();
+    expect(event.basis).toBe("anonymous-v1");
+    analyticsWrites.push(event);
+    await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ status: "committed", duplicate: false }) });
   });
   fixture.setAppearance("minimal-light", "banner-top");
   await page.goto("/fixture-owner");

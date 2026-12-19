@@ -20,7 +20,7 @@ import StayIcon from "../../../../assets/icons/StayIcon";
 import Location from "../../../../assets/icons/Location";
 import BudgetIcon from "../../../../assets/icons/BudgetIcon";
 import TipsIcon from "../../../../assets/icons/TipsIcon";
-import { getAvailableTabs } from "../../utils/guideHelpers";
+import { applyGuideImageFallback, getAvailableTabs, GUIDE_PLACE_IMAGE_FALLBACK } from "../../utils/guideHelpers";
 import { parseTimeline } from "../../utils/guideDataParser";
 import { guideDescriptionText } from "../../../../utils/guideDescriptionText";
 import MultiCityJourneyDisplay from "./MultiCityJourneyDisplay";
@@ -642,9 +642,7 @@ const ItineraryView: React.FC<ItineraryViewProps> = ({
                                 src={placeImage}
                                 alt={place.name || "Place"}
                                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                                onError={(e) => {
-                                  e.currentTarget.src = "https://placehold.co/800x600/1a1a1a/666666?text=Place";
-                                }}
+                                onError={(e) => applyGuideImageFallback(e.currentTarget, GUIDE_PLACE_IMAGE_FALLBACK)}
                               />
                               {/* Gradient Overlay */}
                               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent"></div>

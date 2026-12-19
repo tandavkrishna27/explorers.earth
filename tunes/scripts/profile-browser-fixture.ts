@@ -16,6 +16,8 @@ import { MUSIC_UAT_DATABASE_ACK, startOwnedUatDatabase, stopOwnedUatDatabase,
 import { prepareFixtureMusicTokenSecret, cleanupFixtureMusicTokenSecret } from './music-fixture-secret';
 import { readSecureMusicSecretFile } from '../server/config/secure-music-secret-file';
 import { provisionMusicRuntimeLogin } from '../server/db/music-runtime-role';
+import { emptyPlaceDetails, emptyPlaceContext } from '../shared/explorersPlaceContract';
+import { insertPlaceDetails, writePlaceCollectionDetails, writePlaceContext } from '../server/repositories/placeCatalogRepository';
 import { LocalObjectStorage } from '../server/services/objectStorage';
 import { startPlacesControl, assertPlacesStorageDirectory } from './places-browser-support';
 import { startLifecycleControl } from './lifecycle-browser-support';
@@ -34,8 +36,8 @@ if (suite === 'apps' || suite === 'apps-enrichment') {
   catch (error) {
     process.exitCode = 1;
     const diagnostic = extractAppsFixtureDiagnostic(error);
-    const vite=diagnostic?.vite,native=diagnostic?.nativeUnknownOrigin,pending=diagnostic?.requestDrainPending,request=pending?.evidence??diagnostic?.requestDrain;
-    process.stderr.write(diagnostic ? `Apps owned fixture failed: stage=${diagnostic.stage}; category=${diagnostic.category}${diagnostic.enrichmentReset?`; enrichmentResetState=${diagnostic.enrichmentReset.state}; enrichmentResetStage=${diagnostic.enrichmentReset.stage}; enrichmentResetCaseIndex=${diagnostic.enrichmentReset.caseIndex}; enrichmentResetProject=${diagnostic.enrichmentReset.project}; enrichmentResetRepeat=${diagnostic.enrichmentReset.repeat}; enrichmentResetEpoch=${diagnostic.enrichmentReset.epoch}${diagnostic.enrichmentReset.nativePhase?`; enrichmentResetNativePhase=${diagnostic.enrichmentReset.nativePhase}`:''}${diagnostic.enrichmentReset.sourceProofMs===undefined?'':`; enrichmentResetSourceProofMs=${diagnostic.enrichmentReset.sourceProofMs}`}${diagnostic.enrichmentReset.nativeStatus===undefined?'':`; enrichmentResetNativeStatus=${diagnostic.enrichmentReset.nativeStatus}`}${diagnostic.enrichmentReset.nativeDeadlineExpired===true?'; enrichmentResetNativeDeadlineExpired=true':''}`:''}${diagnostic.enrichmentRefresh?`; enrichmentRefreshStage=${diagnostic.enrichmentRefresh.stage}; enrichmentRefreshCaseIndex=${diagnostic.enrichmentRefresh.caseIndex}; enrichmentRefreshProject=${diagnostic.enrichmentRefresh.project}; enrichmentRefreshRepeat=${diagnostic.enrichmentRefresh.repeat}; enrichmentRefreshEpoch=${diagnostic.enrichmentRefresh.epoch}`:''}${diagnostic.preflightStep?`; preflightStep=${diagnostic.preflightStep}`:''}${diagnostic.databaseAcquisition?`; databaseAcquisitionStage=${diagnostic.databaseAcquisition.stage}`:''}${vite?`; viteOrigin=${vite.origin}; viteChildCode=${vite.childCode}; viteChildSignal=${vite.childSignal}; viteStdioClosed=${vite.stdioClosed}; viteAdvertised=${vite.advertised}; viteHttpReady=${vite.httpReady}; viteProbeOutcome=${vite.probeOutcome}; viteStderr=${vite.stderr}; viteStderrBytes=${vite.stderrBytes}; viteStderrOverflow=${vite.stderrOverflow}`:''}${diagnostic.cleanupStep ? `; cleanupStep=${diagnostic.cleanupStep}` : ''}${diagnostic.control ? `; controlOperation=${diagnostic.control.operation}; controlPhase=${diagnostic.control.phase}; controlBoundary=${diagnostic.control.boundary}; controlCategory=${diagnostic.control.category}${diagnostic.control.budgetMs===undefined?'':`; controlBudgetMs=${diagnostic.control.budgetMs}`}` : ''}${native?`; nativeUnknownOrigin=${native.origin}; nativeUnknownStage=${native.stage}${native.cleanupStep?`; nativeUnknownStep=${native.cleanupStep}`:''}${native.budgetMs===undefined?'':`; nativeUnknownBudgetMs=${native.budgetMs}`}`:''}${diagnostic.requestDrainBoundary?`; requestDrainBoundary=${diagnostic.requestDrainBoundary}`:''}${pending?`; requestDrainPhase=${pending.phase}; requestDrainHandlers=${pending.handlers}`:''}${request?`; requestDrainStatus=${request.status}; requestDrainSealed=${request.sealed}; requestDrainRequests=${request.requests}; requestDrainFrames=${request.frames}; requestDrainUnknown=${request.unknown}; requestDrainUncertain=${request.uncertain}${request.reason?`; requestDrainReason=${request.reason}`:''}${request.provedReadTransportCancellations===undefined?'':`; requestDrainReadCancellations=${request.provedReadTransportCancellations}`}${request.censusCode===undefined?'':`; requestDrainCensus=${request.censusCode}`}`:''}\n` : 'Apps owned fixture failed\n');
+    const vite=diagnostic?.vite,native=diagnostic?.nativeUnknownOrigin,pending=diagnostic?.requestDrainPending,request=pending?.evidence??diagnostic?.requestDrain,artifactCounts=diagnostic?.artifactBrowserCounts;
+    process.stderr.write(diagnostic ? `Apps owned fixture failed: stage=${diagnostic.stage}; category=${diagnostic.category}${diagnostic.enrichmentReset?`; enrichmentResetState=${diagnostic.enrichmentReset.state}; enrichmentResetStage=${diagnostic.enrichmentReset.stage}; enrichmentResetCaseIndex=${diagnostic.enrichmentReset.caseIndex}; enrichmentResetProject=${diagnostic.enrichmentReset.project}; enrichmentResetRepeat=${diagnostic.enrichmentReset.repeat}; enrichmentResetEpoch=${diagnostic.enrichmentReset.epoch}${diagnostic.enrichmentReset.nativePhase?`; enrichmentResetNativePhase=${diagnostic.enrichmentReset.nativePhase}`:''}${diagnostic.enrichmentReset.sourceProofMs===undefined?'':`; enrichmentResetSourceProofMs=${diagnostic.enrichmentReset.sourceProofMs}`}${diagnostic.enrichmentReset.nativeStatus===undefined?'':`; enrichmentResetNativeStatus=${diagnostic.enrichmentReset.nativeStatus}`}${diagnostic.enrichmentReset.nativeDeadlineExpired===true?'; enrichmentResetNativeDeadlineExpired=true':''}`:''}${diagnostic.enrichmentRefresh?`; enrichmentRefreshStage=${diagnostic.enrichmentRefresh.stage}; enrichmentRefreshCaseIndex=${diagnostic.enrichmentRefresh.caseIndex}; enrichmentRefreshProject=${diagnostic.enrichmentRefresh.project}; enrichmentRefreshRepeat=${diagnostic.enrichmentRefresh.repeat}; enrichmentRefreshEpoch=${diagnostic.enrichmentRefresh.epoch}`:''}${diagnostic.preflightStep?`; preflightStep=${diagnostic.preflightStep}`:''}${diagnostic.databaseAcquisition?`; databaseAcquisitionStage=${diagnostic.databaseAcquisition.stage}`:''}${vite?`; viteOrigin=${vite.origin}; viteChildCode=${vite.childCode}; viteChildSignal=${vite.childSignal}; viteStdioClosed=${vite.stdioClosed}; viteAdvertised=${vite.advertised}; viteHttpReady=${vite.httpReady}; viteProbeOutcome=${vite.probeOutcome}; viteStderr=${vite.stderr}; viteStderrBytes=${vite.stderrBytes}; viteStderrOverflow=${vite.stderrOverflow}`:''}${diagnostic.cleanupStep ? `; cleanupStep=${diagnostic.cleanupStep}` : ''}${diagnostic.control ? `; controlOperation=${diagnostic.control.operation}; controlPhase=${diagnostic.control.phase}; controlBoundary=${diagnostic.control.boundary}; controlCategory=${diagnostic.control.category}${diagnostic.control.budgetMs===undefined?'':`; controlBudgetMs=${diagnostic.control.budgetMs}`}` : ''}${native?`; nativeUnknownOrigin=${native.origin}; nativeUnknownStage=${native.stage}${native.cleanupStep?`; nativeUnknownStep=${native.cleanupStep}`:''}${native.budgetMs===undefined?'':`; nativeUnknownBudgetMs=${native.budgetMs}`}`:''}${diagnostic.requestDrainBoundary?`; requestDrainBoundary=${diagnostic.requestDrainBoundary}`:''}${pending?`; requestDrainPhase=${pending.phase}; requestDrainHandlers=${pending.handlers}`:''}${request?`; requestDrainStatus=${request.status}; requestDrainSealed=${request.sealed}; requestDrainRequests=${request.requests}; requestDrainFrames=${request.frames}; requestDrainUnknown=${request.unknown}; requestDrainUncertain=${request.uncertain}${request.reason?`; requestDrainReason=${request.reason}`:''}${request.provedReadTransportCancellations===undefined?'':`; requestDrainReadCancellations=${request.provedReadTransportCancellations}`}${request.censusCode===undefined?'':`; requestDrainCensus=${request.censusCode}`}`:''}${artifactCounts?`; artifactBrowserCounts=${artifactCounts.attempts}/${artifactCounts.failed}/${artifactCounts.timedOut}/${artifactCounts.interrupted}; artifactBrowserStatuses=1/${artifactCounts.statuses}`:''}\n` : 'Apps owned fixture failed\n');
   }
 } else if (suite === 'guides') {
   try { await createGuidesBrowserFixture().run(); }
@@ -161,6 +163,7 @@ async function main(): Promise<number> {
     personas[name] = { userId, cookie, handle: `profile${name.toLowerCase()}${runId.slice(0, 4)}` };
   }
   let ownerAccountId: string | undefined;
+  let noStrapiPlaces: { listId: string; recommendationId: string; slug: string } | undefined;
   if (suite === 'no-strapi') {
     // Onboard ownerA, so owner and public routes have a complete account with a handle; ownerB
     // stays un-onboarded for the /onboarding case. creator_accounts_complete_valid requires
@@ -187,6 +190,25 @@ async function main(): Promise<number> {
       body: JSON.stringify({ expectedRevision: me.account.revision, categories: me.account.categories.map((c) => ({ ...c, isPublic: true })) }),
     });
     if (visible.status !== 200) throw new Error(`No-Strapi category visibility failed: HTTP ${visible.status}`);
+
+    // This guard uses controlled Places data. Onboarding sample memberships can still appear in
+    // the active snapshot after the sample recommendations have been filtered out.
+    await db.query("DELETE FROM collections WHERE account_id=$1 AND category='places' AND is_sample", [selected.accountId]);
+    await db.query("DELETE FROM recommendations WHERE account_id=$1 AND category='places' AND is_sample", [selected.accountId]);
+
+    // Exercise successful owner edit and public detail reads against the owned database.
+    const listId = randomUUID();
+    const recommendationId = randomUUID();
+    const entityId = randomUUID();
+    const slug = 'no-strapi-fixture-places';
+    await db.query("INSERT INTO collections(id, account_id, category, title, slug, display_order, visibility, publication_state) VALUES ($1, $2, 'places', 'No-Strapi Fixture Places', $3, 0, 'public', 'published')", [listId, selected.accountId, slug]);
+    await writePlaceCollectionDetails(db, listId, selected.accountId, { locationEntityId: null, locationSnapshot: null, instagramMediaUrl: null });
+    await db.query("INSERT INTO entities(id, kind, title, origin) VALUES ($1, 'place', 'No-Strapi Fixture Place', 'manual')", [entityId]);
+    await insertPlaceDetails(db, entityId, { ...emptyPlaceDetails(), latitude: 0, longitude: 0 });
+    await db.query("INSERT INTO recommendations(id, account_id, category, entity_id, publication_state) VALUES ($1, $2, 'places', $3, 'published')", [recommendationId, selected.accountId, entityId]);
+    await writePlaceContext(db, recommendationId, selected.accountId, emptyPlaceContext());
+    await db.query("INSERT INTO collection_items(collection_id, recommendation_id, account_id, category, display_order) VALUES ($1, $2, $3, 'places', 0)", [listId, recommendationId, selected.accountId]);
+    noStrapiPlaces = { listId, recommendationId, slug };
   }
   if (placesSuite) placesControl = await startPlacesControl({pool:db,composed,config,runId,commit,personas,storage:storage!,storageDirectory,port:await freePort(51000,51999),apiOrigin:`http://127.0.0.1:${apiPort}`,lane:suite as 'places'|'place-links'});
   let recoveryProof: string | undefined;
@@ -210,7 +232,7 @@ async function main(): Promise<number> {
       subject: `google-${recovery.userId}`, sessionId: temporary.id })).token;
   }
   const fixturePath = join(disposable, 'sessions.json');
-  writeFileSync(fixturePath, JSON.stringify({ origin, personas, recoveryProof, lifecycleControl, ...(placesSuite ? {version:1,runId,commit,apiOrigin:`http://127.0.0.1:${apiPort}`,placesControl} : {}) }), { mode: 0o600 });
+  writeFileSync(fixturePath, JSON.stringify({ origin, personas, recoveryProof, lifecycleControl, noStrapiPlaces, ...(placesSuite ? {version:1,runId,commit,apiOrigin:`http://127.0.0.1:${apiPort}`,placesControl} : {}) }), { mode: 0o600 });
   vite = spawn(process.execPath, [resolve(frontend, 'node_modules/vite/bin/vite.js'),
     '--config', suite === 'no-strapi' ? 'e2e/replatform/no-strapi.vite.config.ts' : 'e2e/replatform/profile.vite.config.ts'], {
     cwd: frontend, windowsHide: true, stdio: 'inherit', env: { ...process.env,

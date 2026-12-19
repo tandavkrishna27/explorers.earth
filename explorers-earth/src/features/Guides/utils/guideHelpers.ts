@@ -12,6 +12,14 @@ import {
 } from "./guideDataParser";
 import { TransportSegment } from "../types/guideSectionTypes";
 
+export const GUIDE_PLACE_IMAGE_FALLBACK = "https://placehold.co/800x600/1a1a1a/666666?text=Place";
+export const GUIDE_STAY_IMAGE_FALLBACK = "https://placehold.co/800x600/1a1a1a/666666?text=Accommodation";
+
+export function applyGuideImageFallback(image: HTMLImageElement, fallback: string) {
+  // Reassigning a failed placeholder can fire another error on the same image.
+  if (image.getAttribute("src") !== fallback) image.src = fallback;
+}
+
 /**
  * Get available tabs for a section based on its data
  */

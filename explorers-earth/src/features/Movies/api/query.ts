@@ -1,66 +1,6 @@
 import { gql } from "@apollo/client";
 
 // ─────────────────────────────────────────────────────────────
-// Query 1.1 — Movie Lists by Account (Dashboard + Public)
-// ─────────────────────────────────────────────────────────────
-export const MOVIE_LISTS_BY_ACCOUNT = gql`
-  query MovieListsByAccount($accountDocumentId: ID!) {
-    movieLists(
-      filters: { account: { documentId: { eq: $accountDocumentId } } }
-      sort: ["display_order:asc"]
-      pagination: { limit: 100 }
-    ) {
-      documentId
-      List_Name
-      list_description
-      slug
-      Visibility
-      cover_image {
-        url
-        alternativeText
-      }
-      display_order
-      top_picks_heading
-      recommended_movies(sort: ["display_order:asc"], pagination: { limit: 200 }) {
-        documentId
-        tmdb_id
-        media_type
-        title
-        poster_path
-        backdrop_path
-        year
-        runtime
-        genres
-        overview
-        tmdb_rating
-        watch_providers
-        cast_details
-        is_pinned
-        pin_order
-        user_rating
-        director
-        user_recommendation_note
-        season_count
-        media_details
-        movie_categories {
-          documentId
-          genre_name
-        }
-        Media {
-          documentId
-          url
-          caption
-        }
-      }
-      account {
-        documentId
-        username
-      }
-    }
-  }
-`;
-
-// ─────────────────────────────────────────────────────────────
 // Query 1.2 — Movies by List (paginated, for list view)
 // ─────────────────────────────────────────────────────────────
 export const MOVIES_BY_LIST = gql`

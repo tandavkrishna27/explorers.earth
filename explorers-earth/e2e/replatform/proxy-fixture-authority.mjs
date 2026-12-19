@@ -23,8 +23,17 @@ export function isOptionalFontRequest(value,type){
 export function isOptionalLoaderImage(value,type){
  return type==='image'&&['https://zupimages.net/up/19/34/4820.gif','https://zupimages.net/up/19/34/6vlb.gif'].includes(value);
 }
-export function publicReadBudgetDelayMs(header){
- const match=typeof header==='string'&&/^limit=120, remaining=(\d+), reset=(\d+)$/.exec(header);
- if(!match||Number(match[1])>120||Number(match[2])>60)throw new Error('PUBLIC_READ_BUDGET_INVALID');
- return Number(match[1])>=90?0:Number(match[2])*1000+250;
+// The canonical route reports the sustained window on successful reads and the
+// shorter burst window when the first limiter stops a request.
+export function publicReadBudgetDelayMs(header) {
+  const match = typeof header === 'string' && /^limit=(150|600), remaining=(\d+), reset=(\d+)$/.exec(header);
+  if (!match) throw new Error('PUBLIC_READ_BUDGET_INVALID');
+
+  const limit = Number(match[1]);
+  const remaining = Number(match[2]);
+  const reset = Number(match[3]);
+  const windowSeconds = limit === 150 ? 5 : 60;
+  if (remaining > limit || reset > windowSeconds) throw new Error('PUBLIC_READ_BUDGET_INVALID');
+
+  return remaining >= 90 ? 0 : reset * 1000 + 250;
 }

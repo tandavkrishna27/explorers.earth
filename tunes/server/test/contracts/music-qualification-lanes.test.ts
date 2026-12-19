@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import * as musicCli from "../../../scripts/music-cli";
 import * as musicQualification from "../../../scripts/music-qualification";
+import { containsMusicCliCredentials } from "../../../scripts/music-output-redaction";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 import {
   attestC10StandalonePostgresAuthority,
@@ -118,16 +119,19 @@ describe("canonical qualification evidence contract", () => {
       expect(builder({ authority, ambient })).toEqual({
         PATH: "bounded-path",
         NPM_CONFIG_USERCONFIG: process.platform === "win32" ? "NUL" : "/dev/null",
-        NPM_CONFIG_GLOBALCONFIG: process.platform === "win32" ? "NUL" : "/dev/null",
+        NPM_CONFIG_GLOBALCONFIG: expect.any(String),
       });
     }
     const ownedDatabase = { DATABASE_URL_TEST: "postgresql://owned-loopback", MUSIC_C10_POSTGRES_TEST: "1" };
     expect(builder({ authority: "c10-postgres", ambient, ownedDatabase })).toEqual({
       PATH: "bounded-path",
       NPM_CONFIG_USERCONFIG: process.platform === "win32" ? "NUL" : "/dev/null",
-      NPM_CONFIG_GLOBALCONFIG: process.platform === "win32" ? "NUL" : "/dev/null",
+      NPM_CONFIG_GLOBALCONFIG: expect.any(String),
       ...ownedDatabase,
     });
+    const npmConfiguration = builder({ authority: "default", ambient });
+    expect(npmConfiguration.NPM_CONFIG_GLOBALCONFIG).not.toBe(npmConfiguration.NPM_CONFIG_USERCONFIG);
+    expect(readFileSync(String(npmConfiguration.NPM_CONFIG_GLOBALCONFIG), "utf8")).toBe("");
     expect(() => builder({ authority: "c10-postgres", ambient })).toThrow(/owned C10 database/i);
     expect(() => builder({ authority: "default", ambient, ownedDatabase })).toThrow(/foreign database authority/i);
     expect(ambient).toEqual(before);
@@ -1313,6 +1317,37 @@ describe("portable Music qualification lanes", () => {
     const token68 = "Bearer a+b/c==";
     expect(sanitizeQualificationText(token68)).toBe("Bearer [REDACTED]");
     expect(sanitizeMusicCliText(token68)).toBe("Bearer [REDACTED]");
+  });
+
+  it("accepts owned Vitest file paths while detecting credentials anywhere in the raw report", () => {
+    const repository = resolve(import.meta.dirname, "../../../..");
+    const name = resolve(repository, "tunes/server/test/music-principal.test.ts").replaceAll("\\", "/");
+    const report = (message: string) => JSON.stringify({ testResults: [{ name, message }] });
+    const clean = report("");
+    expect(sanitizeMusicCliText(clean)).toContain("<repository-root>");
+    expect(containsMusicCliCredentials(clean, [])).toBe(false);
+
+    const token = "runtime-value-for-regression";
+    expect(containsMusicCliCredentials(report(token), [token])).toBe(true);
+    expect(containsMusicCliCredentials(report("Bearer test.token"), [])).toBe(true);
+    expect(containsMusicCliCredentials(report("postgresql://owner:fixture-password@localhost/test"), [])).toBe(true);
+    expect(containsMusicCliCredentials(JSON.stringify({ name: name.replace("/server/", `/${token}/`) }), [token])).toBe(true);
+  });
+
+  it("detects sensitive CLI arguments without treating hyphenated test descriptions as flags", () => {
+    const text = JSON.stringify({ title: "compares a previous-key response to the exact expiry" });
+    expect(containsMusicCliCredentials(text, [])).toBe(false);
+    expect(sanitizeMusicCliText(text)).toBe(text);
+
+    const value = "synthetic-cli-credential";
+    for (const argument of [`--key ${value}`, `-token ${value}`, `(--db-password ${value})`]) {
+      const evidence = JSON.stringify({ message: argument });
+      expect(containsMusicCliCredentials(argument, [])).toBe(true);
+      expect(containsMusicCliCredentials(`command ${argument}`, [])).toBe(true);
+      expect(containsMusicCliCredentials(evidence, [])).toBe(true);
+      expect(sanitizeMusicCliText(evidence)).not.toContain(value);
+    }
+    expect(containsMusicCliCredentials(`previous-key response ${value}`, [value])).toBe(true);
   });
 
   it("redacts exact bare generated authorities from child evidence", () => {

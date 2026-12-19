@@ -2,6 +2,7 @@ import { selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel
 import { memo, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { parseStay } from "../../../Guides/utils/guideDataParser";
+import { applyGuideImageFallback, GUIDE_STAY_IMAGE_FALLBACK } from "../../../Guides/utils/guideHelpers";
 import GooglePlaceModal from "./GooglePlaceModal";
 
 interface PublicGuideStayViewProps {
@@ -88,7 +89,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
     });
   }, [daysWithStay]);
 
-  const getPlaceImage = (place: unknown): string => selectGuidePlaceThumbnail(place, sections)?.url ?? "https://placehold.co/800x600/1a1a1a/666666?text=Accommodation";
+  const getPlaceImage = (place: unknown): string => selectGuidePlaceThumbnail(place, sections)?.url ?? GUIDE_STAY_IMAGE_FALLBACK;
 
 
   if (allAccommodations.length === 0) {
@@ -181,9 +182,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
                                 src={placeImage}
                                 alt={accom.name || "Accommodation"}
                                 className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                                onError={(e) => {
-                                  e.currentTarget.src = "https://placehold.co/800x600/1a1a1a/666666?text=Accommodation";
-                                }}
+                                onError={(e) => applyGuideImageFallback(e.currentTarget, GUIDE_STAY_IMAGE_FALLBACK)}
                               />
                               {/* Gradient Overlay */}
                               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent"></div>
@@ -310,9 +309,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
                             src={placeImage}
                             alt={accom.name || "Accommodation"}
                             className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
-                            onError={(e) => {
-                              e.currentTarget.src = "https://placehold.co/800x600/1a1a1a/666666?text=Accommodation";
-                            }}
+                            onError={(e) => applyGuideImageFallback(e.currentTarget, GUIDE_STAY_IMAGE_FALLBACK)}
                           />
                           {/* Gradient Overlay */}
                           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/50 to-transparent"></div>
