@@ -760,6 +760,30 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
     issued = issueAppsEnrichmentProvisionGrant(options, authority, state);
     return issued.token;
 }
+    async function probeFixturePort(min: number, max: number): Promise<number> {
+        const { createServer } = await import('node:net');
+        for (let attempt = 0; attempt < 150; attempt++) {
+            nativeGuard();
+            const port = min + randomBytes(2).readUInt16BE() % (max - min + 1);
+            const free = await new Promise<boolean>((resolve, reject) => {
+                const server = createServer(socket => socket.destroy());
+                server.once('error', (error: NodeJS.ErrnoException) => {
+                    if (error.code === 'EADDRINUSE' || error.code === 'EACCES') resolve(false);
+                    else reject(new Refusal());
+                });
+                server.listen({ port, host: '127.0.0.1', exclusive: true }, () => {
+                    server.close(error => {
+                        if (error) reject(new Refusal());
+                        else resolve(true);
+                    });
+                });
+            });
+            nativeGuard();
+            // The probe releases the port. Readiness still requires the owned service to bind.
+            if (free) return port;
+        }
+        throw new Refusal();
+    }
     const activeDeadlines = new Map<unknown, {deadline:number;context:NativeContext;budgetMs:number}>();
     function nativeGuard() {
         for(const entry of activeDeadlines.values())if(performance.now()>=entry.deadline)latchUnknown('guard-expiry',entry.context,entry.budgetMs);
@@ -1061,8 +1085,10 @@ function defaultDependencies(recordCategory: (value: DiagnosticCategory) => void
                 if (typeof binding[key] !== 'function')
                     throw new Refusal();
             observedPreflightStep = undefined;
-            const port = (min: number, max: number) => min + randomBytes(2).readUInt16BE() % (max - min + 1);
-            return { commit, pgPort: port(56000, 60999), apiPort: port(54000, 55999), webPort: port(52000, 53999) };
+            const pgPort = await probeFixturePort(56000, 60999);
+            const apiPort = await probeFixturePort(54000, 55999);
+            const webPort = await probeFixturePort(52000, 53999);
+            return { commit, pgPort, apiPort, webPort };
         },
         async createReceipt(argv) { const { extractProtectedReceiptArguments, createProtectedReceipt } = await import('./protected-browser-receipt'); const receipt = await createProtectedReceipt(root, family, extractProtectedReceiptArguments(argv)); if (!receipt)
             throw new Refusal();if(family==='apps-enrichment')protectedReceiptIssued=true; return { ...receipt, async arguments(args: string[], directory: string) { const result = receipt.arguments(args, directory); const target = path.join(directory, 'protected.playwright.config.mjs'); await inspect(target); await remember(target, false); return result; } } as Receipt; },
