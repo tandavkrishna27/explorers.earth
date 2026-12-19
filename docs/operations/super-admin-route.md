@@ -18,7 +18,7 @@ Keep only the JSON report and exit status. `checkedAt` gives the UTC command sta
 
 | Exit | Decision |
 | --- | --- |
-| 0 | All three counts are zero. Roll out the reservation to every account writer, drain older writers, then repeat this check immediately before routing. |
+| 0 | All three counts are zero. Roll out the reservation to every account writer and drain older writers. The first reserved release rechecks both the current handle and active holds immediately before changing nginx. |
 | 2 | A current username or active hold blocks cutover. Preserve guest links, redirects and QR destinations. Escalate the naming conflict. |
 | 1 | The inventory is unknown. Check the operator configuration, access and source availability, then repeat. |
 

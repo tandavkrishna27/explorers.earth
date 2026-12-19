@@ -117,6 +117,31 @@ describe("F6 independent private rollout",() => {
     expect(check("ADMIN_ROUTE=reserved; admin_check_route").status).not.toBe(0);
     expect(check("ADMIN_ROUTE=enabled; admin_check_route").status).not.toBe(0);
   });
+  it("reserves only when the live account and hold inventory is clear", () => {
+    const fixture = `
+      ADMIN_ROUTE=reserved
+      docker() {
+        case "$1" in
+          ps) printf '%s\\n' "$containers" ;;
+          exec) cat > "$OPT/reservation.sql"; printf '%s\\n' "$queryOutput"; return "$queryStatus" ;;
+          *) return 2 ;;
+        esac
+      }
+      containers=0123456789ab; queryOutput=t; queryStatus=0
+    `;
+    const result = check(fixture + "admin_check_first_reservation");
+    expect(result.status, result.stderr).toBe(0);
+    const sql = readFileSync(join(base, "reservation.sql"), "utf8");
+    expect(sql).toContain("REPEATABLE READ READ ONLY");
+    expect(sql).toContain("SET LOCAL row_security = off");
+    expect(sql).toContain("public.creator_accounts WHERE handle_key = 'super-admin'");
+    expect(sql).toContain("held_until > now()");
+    expect(sql).toContain("ROLLBACK;");
+    for (const setup of ["queryOutput=f", "queryOutput=", "queryStatus=1", "containers=", "containers=$'0123456789ab\\n0123456789ac'"]) {
+      expect(check(fixture + setup + "; admin_check_first_reservation").status).not.toBe(0);
+    }
+    expect(check(fixture + 'touch "$OPT/admin-reserved"; queryStatus=1; admin_check_first_reservation').status).toBe(0);
+  });
   it("stops the listener and blocks re-enablement until revocation is verified",() => {
     writeFileSync(join(base,"admin.compose.yml"),"");
     const helpers = `

@@ -307,6 +307,7 @@ activate() {
   [[ -d "$RELEASE/dist" ]] || fail "release $COMMIT was not staged"
 
   admin_verify_release "$RELEASE"
+  admin_check_first_reservation
   admin_transition
   local stamp backup="" previous=""
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"

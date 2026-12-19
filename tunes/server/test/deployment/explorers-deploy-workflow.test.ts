@@ -203,7 +203,8 @@ describe("explorers deploy workflow", () => {
 
   it("backs up the nginx site, swaps the symlink atomically, tests, then reloads", () => {
     const activate = hostScript.slice(hostScript.indexOf("activate() {"));
-    const order = ["cp -pL \"$NGINX_SITE_PATH\" \"$backup\"", "mv -Tf \"$SRV/current.next\" \"$SRV/current\"",
+    const order = ["admin_verify_release", "admin_check_first_reservation", "admin_transition",
+      "cp -pL \"$NGINX_SITE_PATH\" \"$backup\"", "mv -Tf \"$SRV/current.next\" \"$SRV/current\"",
       "test_output=\"$(nginx -t 2>&1)\"", "systemctl reload nginx"].map((needle) => activate.indexOf(needle));
     expect(order.every((index) => index >= 0), String(order)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
