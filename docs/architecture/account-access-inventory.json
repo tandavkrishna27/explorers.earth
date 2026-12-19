@@ -154,7 +154,7 @@
   "tunes/scripts/apps-browser-fixture.ts": {
     "memberships": [],
     "bindings": [
-      477
+      482
     ]
   },
   "tunes/scripts/apps-browser-support.ts": {
@@ -525,12 +525,12 @@
   },
   "tunes/server/test/explorers-owner-content.integration.test.ts": {
     "memberships": [
-      287,
-      293,
-      302
+      312,
+      318,
+      327
     ],
     "bindings": [
-      287
+      312
     ]
   },
   "tunes/server/test/explorers-recovery-callback.integration.test.ts": {
