@@ -701,20 +701,17 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
 }
 
 for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
-  test(`places ${preset} disabled phone glyph and action boundary`, async ({ browser, baseURL }, info) => {
-    for (const enabled of [false]) {
-      const state = seedCategoryThemeState(preset);
-      state.lists.recommendationLists[0].recommended_places[0].Contact_Number = enabled ? '123456' : '';
-      const visitor = await openFixture(browser, baseURL!, state, { ...info.project.use.viewport!, touch: info.project.name === 'mobile' });
-      try {
-        await visitor.page.goto('/fixture-owner/places/city-1');
-        await visitor.page.getByRole('button', { name: 'City 1 place 1', exact: true }).click();
-        const phone = visitor.page.locator('[data-public-place-detail]').getByText('Call', { exact: true }).locator('xpath=../button');
-        await expect(phone).toBeDisabled();
-        await colorExpect(phone.locator('svg path')).toHaveCSS('fill', themes[preset].text);
-        await colorExpect(phone).toHaveCSS('border-top-color', preset === 'minimal-light' ? 'rgb(100, 116, 139)' : 'rgb(156, 163, 175)');
-      } finally { await closeFixture(visitor); }
-    }
+  test(`places ${preset} omits the phone action without a contact number`, async ({ browser, baseURL }, info) => {
+    const state = seedCategoryThemeState(preset);
+    state.lists.recommendationLists[0].recommended_places[0].Contact_Number = '';
+    const visitor = await openFixture(browser, baseURL!, state, { ...info.project.use.viewport!, touch: info.project.name === 'mobile' });
+    try {
+      await visitor.page.goto('/fixture-owner/places/city-1');
+      await visitor.page.getByRole('button', { name: 'City 1 place 1', exact: true }).click();
+      const overview = visitor.page.locator('[data-public-place-detail]');
+      await expect(overview).toBeVisible();
+      await expect(overview.getByText('Call', { exact: true })).toHaveCount(0);
+    } finally { await closeFixture(visitor); }
   });
   for (const family of ['places', 'guides'] as const) {
     test(`${family} ${preset} minimal and disabled footer modes`, async ({ browser, baseURL }, info) => {
