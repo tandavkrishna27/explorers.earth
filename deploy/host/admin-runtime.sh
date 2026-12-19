@@ -93,6 +93,31 @@ admin_verify_release() {
     || fail "release does not match approved route"
 }
 
+admin_check_first_reservation() {
+  [[ "$ADMIN_ROUTE" == reserved && ! -e "$OPT/admin-reserved" ]] || return 0
+
+  local postgres available
+  postgres="$(docker ps -q --filter label=com.docker.compose.project=explorers-canonical \
+    --filter label=com.docker.compose.service=postgres)" || fail "could not locate the database for the Admin route check"
+  [[ "$postgres" =~ ^[a-f0-9]{12,64}$ ]] || fail "expected exactly one running database for the Admin route check"
+  # Recheck after the new API has taken over account writes and before changing nginx.
+  available="$(docker exec -i "$postgres" sh -c 'exec psql -XqAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL row_security = off;
+SET LOCAL statement_timeout = '10s';
+SELECT NOT EXISTS (SELECT FROM public.creator_accounts WHERE handle_key = 'super-admin')
+   AND NOT EXISTS (SELECT FROM public.account_handle_holds
+                   WHERE handle_key = 'super-admin' AND held_until > now());
+ROLLBACK;
+SQL
+  )" || fail "could not verify that the Admin route is clear"
+  case "$available" in
+    t) ;;
+    f) fail "an account or active handle hold blocks the Admin route" ;;
+    *) fail "unexpected result from the Admin route check" ;;
+  esac
+}
+
 admin_disable() {
   # Stop the listener even if the config went missing. Keep the interlock
   # until a one-shot, network-private revocation succeeds after shutdown.
