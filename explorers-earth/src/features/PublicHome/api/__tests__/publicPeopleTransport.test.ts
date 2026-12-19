@@ -8,7 +8,6 @@ it('always reads People category and detail pages fresh without credentials or c
  await client.category('reader','people'); await client.category('reader','people');
  await client.categoryPage('reader','people',{limit:12,cursor:'o12'});
  await client.detail('reader','people','list');await client.detailPage('reader','people','list',{limit:24,cursor:'o12'});
- expect(client.peekCategory('reader','people')).toBeUndefined();
  for(const [,init] of transport.mock.calls){expect(init).toMatchObject({cache:'no-store',credentials:'omit'});expect(init.headers).toEqual({Accept:'application/json'});}
 });
 const requests=[

@@ -471,11 +471,11 @@ export class ExplorersRecommendationRepository {
     });
   }
   async getPublicCollection(id:string):Promise<CollectionRecord|null> {
-    const result=await this.pool.query(`SELECT c.* FROM collections c JOIN creator_accounts a ON a.id=c.account_id
-      JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
-      WHERE c.id=$1 AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`,[id]);
-    return result.rows[0]?this.collectionRecord(this.pool,result.rows[0]):null;
+    // Fetch the public record and its cover in the same statement snapshot.
+    const result=await this.pool.query(`SELECT c.*,cm.media_id AS cover_media_id FROM public.guest_collections c
+      LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover'
+      WHERE c.id=$1`,[id]);
+    return result.rows[0]?collectionDto(result.rows[0]):null;
   }
   private async lockRecommendation(db:PoolClient,accountId:string,id:string,revision:number) {
     if(!Number.isSafeInteger(revision)||revision<1) throw new RecommendationFailure(422,'Invalid revision');
@@ -674,7 +674,7 @@ export class ExplorersRecommendationRepository {
             +(SELECT count(*) FROM recommendation_media WHERE media_id=$1)
             +(SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1)
             +(SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1))::text AS count`,[mediaId]);
-          if(Number(refs.rows[0]?.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready'",[mediaId,accountId]);
+          if(Number(refs.rows[0]?.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready' AND NOT public.explorers_media_has_revision_hold($2,$1)",[mediaId,accountId]);
         }
       }
       const result=(await db.query('UPDATE recommendations SET entity_id=$2,revision=revision+1,updated_at=now() WHERE id=$1 RETURNING *',[id,entityId])).rows[0];

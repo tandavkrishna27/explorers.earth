@@ -48,7 +48,7 @@ const TabVisibilityGuard = memo(({ tabField, defaultVisible = false, children }:
     if (loading) {
         if (!inShellNavigation) return null;
         return (
-            <div className="bg-black min-h-screen pt-20 px-4 md:px-6">
+            <div className="bg-black min-h-screen pt-20 px-4 md:px-6" aria-busy="true">
                 <div className="max-w-5xl mx-auto">
                     <HeroSkeleton accentColor="yellow" showThumbnails />
                 </div>

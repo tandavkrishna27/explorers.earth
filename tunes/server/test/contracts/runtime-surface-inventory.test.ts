@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assertNoUnclassifiedSensitiveSurfaces, inventoryRuntimeSurfaces } from "../../../scripts/inventory-runtime-surfaces.ts";
@@ -45,13 +46,30 @@ describe("runtime route/event/job inventory", () => {
     // 232 = 230 + WP11 Make it mine (POST /api/explorers/v1/collections/:id/make-it-mine and its ALL guard)
     // 234 = 232 + WP10 list links (POST/PATCH/DELETE links and their 2 ALL guards replace
     // the 2 Places location commands and their ALL guard).
-    expect(inventory.routes).toHaveLength(234);
+    // 254 = 234 + eleven independently gated Support operations and nine method guards.
+    expect(inventory.routes).toHaveLength(254);
+    const support = inventory.routes.filter(route => route.path.startsWith("/api/explorers/v1/support/"));
+    expect(support.filter(route => route.classification==="canonical-explorers-support")).toHaveLength(11);
+    expect(support.filter(route => route.method==="ALL" && route.classification==="tombstone")).toHaveLength(9);
+    expect(support.filter(route => route.path === "/api/explorers/v1/support/chat")).toEqual([
+      expect.objectContaining({method:"GET",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+scoped-intent"}),
+      expect.objectContaining({method:"POST",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+scoped-intent"}),
+      expect.objectContaining({method:"ALL",classification:"tombstone"}),
+    ]);
+    expect(support.filter(route => route.path === "/api/explorers/v1/support/chat/sync")).toEqual([
+      expect.objectContaining({method:"GET",classification:"canonical-explorers-support",policy:"test-environment+verified-requester+session-bound-cursor"}),
+      expect.objectContaining({method:"ALL",classification:"tombstone"}),
+    ]);
     expect(inventory.events).toHaveLength(15);
     // 38 = 37 + the Google profile photo fetch deadline (googleAvatarFetch.ts).
     // 39 = 38 + the place photo fetch deadline (tunes/server/services/placePhotoFetch.ts).
     // 40 = 39 + the Open Library request spacing in the Book catalog (bookCatalog.ts).
     // 41 = 40 + the link preview whole-operation deadline (linkPreviewFetch.ts, WP8).
-    expect(inventory.jobs).toHaveLength(41);
+    // The private process owns a bounded graceful-shutdown deadline.
+    // 43 includes the private media reader’s three-second S3 and stream deadline.
+    expect(inventory.jobs).toHaveLength(43);
+    expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:"setTimeout",source:"tunes/server/admin/records/media.ts"}));
+    expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:"setTimeout",source:"tunes/server/admin/main.ts"}));
     expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:'setTimeout',source:'tunes/server/application/appEnrichmentLocalScheduler.ts',lifecycle:'scheduled-callback'}));
     expect(inventory.jobs).toContainEqual(expect.objectContaining({kind:'setTimeout',source:'tunes/server/services/appEnrichmentFetch.ts',lifecycle:'scheduled-callback'}));
     expect(inventory.routes.filter(route => route.path === '/api/explorers/v1/profiles/:username/recommendations/people/sectors/:sectorSlug')).toEqual([
@@ -103,7 +121,7 @@ describe("runtime route/event/job inventory", () => {
     // tunes/server/routes/canonicalRetiredSurfaceRoutes.ts, which answers 410 on every
     // method for a retired path and calls next() for everything else.
     expect(inventory.routes.filter((route) => route.method === "ALL"
-      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(20); // 20 = 16 + WP6 places nearby + WP8 link preview, image import, app search
+      && route.source !== "tunes/server/routes/explorersRecommendationRoutes.ts")).toHaveLength(29); // Twenty existing guards plus nine Support fallbacks.
     // Decision D2. GET reports the address and must not write; POST performs it, which is
     // also what RFC 8058 one-click unsubscribe sends. Both are public: the authority is
     // the purpose-bound HMAC in the token, not the caller.
@@ -242,6 +260,38 @@ describe("runtime route/event/job inventory", () => {
       source: "server/example.ts",
       line: 1,
     }])).toThrow("unclassified sensitive surface");
+  });
+
+  it("records the private sign-in handlers and method guards separately from mounted routes", () => {
+    const inventory = inventoryRuntimeSurfaces(repositoryRoot);
+    expect(inventory.privateAdminRoutes.map(({ method, path, classification }) => [method, path, classification])).toEqual(expect.arrayContaining([
+      ["GET", "/internal/ready", "private-service-readiness"],
+      ["POST", "/lookup", "private-admin-records"],
+      ["POST", "/auth/start", "private-admin-auth-start"],
+      ["ALL", "/auth/start", "private-admin-method-guard"],
+      ["GET", "/auth/callback/google", "private-admin-auth-callback"],
+      ["ALL", "/auth/callback/google", "private-admin-method-guard"],
+    ]));
+    expect(inventory.routes.some(route => route.source === "tunes/server/admin/router.ts")).toBe(false);
+  });
+
+  it.each([
+    ["api.ts", 'import { adminAuthRouter as auth } from "./admin/router"; app.use(prefix, auth(options));'],
+    ["api.ts", 'import * as admin from "./admin";'],
+    ["routes/index.ts", 'export * from "../admin/router.js";'],
+    ["auth/canonicalApp.ts", 'const auth = await import("../admin/router");'],
+    ["api.ts", 'app.use(require("./admin/router").adminAuthRouter(options));'],
+    ["api.ts", 'app.use("/api/explorers/v1/admin", handler);'],
+    ["api.ts", 'app.post("/api/explorers/v1/admin/auth/start", handler);'],
+    ["admin/router.ts", 'router.get("/auth/start", handler);'],
+  ])("rejects an unreviewed admin dependency or registration in %s (%s)", (source, code) => {
+    const root = mkdtempSync(resolve(tmpdir(), "route-inventory-"));
+    try {
+      const file = resolve(root, "tunes/server", source);
+      mkdirSync(resolve(file, ".."), { recursive: true });
+      writeFileSync(file, code);
+      expect(() => inventoryRuntimeSurfaces(root)).toThrow(/unreviewed admin/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
   });
 
   it("matches the committed generated matrix", () => {

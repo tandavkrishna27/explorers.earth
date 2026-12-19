@@ -167,6 +167,16 @@ test('checked-in visual matrix preserves public chrome geometry contrast focus a
     });
     try {
       await visitor.page.goto(row.path);
+      if (row.routeType === 'profile' && row.dataState === 'error') {
+        // A failed identity check has no profile chrome or guest content to measure.
+        const unavailable = visitor.page.getByTestId('public-profile-load-error');
+        await expect(unavailable).toBeVisible();
+        await expect(visitor.page.getByRole('banner')).toHaveCount(0);
+        await expect(visitor.page.getByRole('navigation', { name: 'Public navigation' })).toHaveCount(0);
+        await expect(visitor.page.getByText('Contained browser publication fixture')).toHaveCount(0);
+        state.faults.delete('PublicProfileData');
+        await unavailable.getByRole('button', { name: 'Try again', exact: true }).press('Enter');
+      }
       await expectSettledShell(visitor.page, { map: row.routeType === 'map', footer: row.routeType === 'map' ? false : undefined });
       await expect(visitor.page.locator('[data-public-profile-chrome]')).toHaveAttribute('data-theme-preset', row.theme);
       const share = visitor.page.getByRole('button', { name: 'Share', exact: true });
@@ -552,45 +562,45 @@ test('ordered five-tab cycle and map chrome exception retain unique shell owners
   }
 });
 
-test('cache empty error retry and partial states retain the real shell and safe content', async ({ browser, baseURL }) => {
+test('route revalidation, empty, error, retry and partial states retain the real shell and safe content', async ({ browser, baseURL }) => {
   test.skip(test.info().project.name !== 'chromium', 'Expanded content-state matrix runs in contained Chromium.');
   const evidence: Record<string, unknown> = {};
 
   const warmState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] }, 'public');
   seedRenderableApp(warmState);
   const warm = await openFixture(browser, baseURL!, warmState, { width: 390, height: 900 });
+  let releaseWarm: (() => void) | undefined;
   try {
-    await warm.page.goto(publicPath());
-    await expect(warm.page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
-    await warm.page.evaluate(async data => {
-      const { PUBLIC_APP_DATA } = await import('/src/features/AppsAndTools/api/query.ts');
-      (window as any).__APOLLO_CLIENT__.cache.writeQuery({
-        query: PUBLIC_APP_DATA,
-        variables: { accountDocumentId: 'browser-account' },
-        data,
-      });
-    }, {
-      appLists: [{
-        __typename: 'AppList', documentId: 'apps-list', List_Name: 'Public apps', list_description: null,
-        slug: 'public-apps', cover_image: null, top_apps_heading: null,
-        recommended_apps: warmState.lists.appLists[0].recommended_apps,
-      }],
-      recommendedApps: [],
-    });
-    let releaseWarm!: () => void;
-    warmState.faults.set('PublicAppData', [{ gate: new Promise<void>(resolve => { releaseWarm = resolve; }) }]);
+    await warm.page.goto(publicPath('apps'));
+    await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
+    await warm.page.getByRole('navigation', { name: 'Public navigation' })
+      .getByRole('link', { name: 'Profile', exact: true }).click();
+    await expect(warm.page).toHaveURL(`${baseURL}${publicPath()}`);
+    const gate = new Promise<void>(resolve => { releaseWarm = resolve; });
+    // A StrictMode replay can start a second request before the first abort reaches the fixture.
+    warmState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ gate })));
     const readsBeforeWarm = warmState.reads.filter(read => read.name === 'PublicAppData').length;
+    let completedAppReads = 0;
+    warm.page.on('requestfinished', request => {
+      if (new URL(request.url()).pathname.endsWith('/recommendations/apps')) completedAppReads += 1;
+    });
     await beginFrameRecorder(warm.page);
     await warm.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Apps', exact: true }).click();
-    await expect.poll(() => warmState.reads.filter(read => read.name === 'PublicAppData').length).toBe(readsBeforeWarm + 1);
-    await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
+    const warmReads = () => warmState.reads.filter(read => read.name === 'PublicAppData').length - readsBeforeWarm;
+    await expect.poll(warmReads).toBeGreaterThanOrEqual(1);
+    await expect(warm.page.getByText('Public apps', { exact: true })).toHaveCount(0);
     await expect(warm.page.locator('[aria-busy="true"]').first()).toBeVisible();
     const held = await readFrameRecorder(warm.page);
     expect(warmFrameFailures(held.postActivation, publicPath('apps'))).toEqual([]);
-    releaseWarm();
+    warmState.faults.delete('PublicAppData');
+    releaseWarm?.();
+    await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
     await expect(warm.page.locator('[aria-busy="true"]')).toHaveCount(0);
-    evidence.warmCache = await finishFrameRecorder(warm.page);
-  } finally { await closeFixture(warm); }
+    await expect.poll(() => completedAppReads).toBeGreaterThanOrEqual(1);
+    expect(completedAppReads).toBeLessThanOrEqual(2);
+    expect(warmReads()).toBeLessThanOrEqual(4);
+    evidence.warmRevalidation = await finishFrameRecorder(warm.page);
+  } finally { releaseWarm?.(); await closeFixture(warm); }
 
   const emptyState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
   emptyState.lists.appLists = [];
@@ -604,13 +614,14 @@ test('cache empty error retry and partial states retain the real shell and safe 
 
   const errorState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
   seedRenderableApp(errorState);
-  errorState.faults.set('PublicAppData', [{ kind: 'error' }]);
+  errorState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ kind: 'error' })));
   const error = await openFixture(browser, baseURL!, errorState, { width: 390, height: 900 });
   try {
     await error.page.goto(publicPath('apps'));
     await expect(error.page.getByRole('heading', { name: 'Apps unavailable' })).toBeVisible();
     await expect(error.page.getByText('Contained fixture failure', { exact: true })).toHaveCount(0);
     await expectSettledShell(error.page);
+    errorState.faults.delete('PublicAppData');
     await error.page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect(error.page.getByText('Public apps', { exact: true })).toBeVisible();
     await expectSettledShell(error.page);
@@ -619,7 +630,7 @@ test('cache empty error retry and partial states retain the real shell and safe 
 
   const partialState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
   seedRenderableApp(partialState);
-  partialState.faults.set('PublicAppData', [{ kind: 'partial' }]);
+  partialState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ kind: 'partial' })));
   const partial = await openFixture(browser, baseURL!, partialState, { width: 390, height: 900 });
   try {
     await partial.page.goto(publicPath('apps'));

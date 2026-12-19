@@ -20,7 +20,7 @@ _CONTRACT_SCHEMA_VERSION=int(re.search(r'EXPECTED_MUSIC_MIGRATION_ID\s*=\s*"(\d{
 # Note that the committed cases.json/receipt.json are the generator's own compact output,
 # so a fresh run reproduces the committed bytes exactly; only the floor and each release's
 # manifestDigest change when the floor moves.
-SCHEMA_VERSION=71
+SCHEMA_VERSION=110
 assert SCHEMA_VERSION==_CONTRACT_SCHEMA_VERSION, (
     'fixture floor SCHEMA_VERSION=%d no longer matches the canonical migration head '
     '(%d, from EXPECTED_MUSIC_MIGRATION_ID in tunes/shared/music-migration-contract.ts). '
@@ -38,7 +38,10 @@ stream=io.BytesIO()
 with tarfile.open(fileobj=stream,mode='w',format=tarfile.USTAR_FORMAT) as archive:
     info=tarfile.TarInfo('fixture.txt'); payload=b'public independent OCI fixture\n';info.size=len(payload)
     info.uid=info.gid=0;info.uname=info.gname='';info.mtime=0;info.mode=0o644;archive.addfile(info,io.BytesIO(payload))
-TAR=stream.getvalue();GZIP=gzip.compress(TAR,mtime=0)
+TAR=stream.getvalue()
+# Preserve the original fixture's gzip OS byte (NTFS) and level across Python versions.
+compressed=gzip.compress(TAR,compresslevel=9,mtime=0)
+GZIP=compressed[:9]+bytes([10])+compressed[10:]
 (OUT/'layer.tar').write_bytes(TAR);(OUT/'layer.tar.gz').write_bytes(GZIP)
 def graph(role,mode='multi',target=None):
     arches=['amd64','arm64'] if mode=='multi' else ['amd64'];pretty=target in ['pretty','canonical-root']

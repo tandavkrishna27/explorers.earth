@@ -3,12 +3,12 @@ import {PublicPeopleCursorError} from '../publicProfile/publicPeopleProjection';
 import {PublicMovieCursorError} from '../publicProfile/publicMoviesProjection';
 import {PublicGameCursorError,PublicGameReadLimit,prepareGamePublicReply,discardGamePublicResult} from '../publicProfile/publicGamesProjection';
 import { createHash } from "node:crypto";
-import { movedHandle, movedHandleFor, redirectLocation } from "../publicProfile/handleRedirect";
+import { movedHandle, redirectLocation } from "../publicProfile/handleRedirect";
 import type { Express,Request,Response } from "express";
 import rateLimit from "express-rate-limit";
 import { parsePublicPeopleSectorRequest, parsePublicMovieGenreRequest, parsePublicProfileDetailRequest, parsePublicProfileRequest, parsePublicProfileUsername } from "../publicProfile/publicProfileContract";
 import type { PublicCategory } from "../publicProfile/publicProfilePolicy";
-import { withoutAccountIds } from "../publicProfile/publicAccountRef";
+import { guestPageRevision, withoutAccountIds } from "../publicProfile/publicAccountRef";
 
 export const PUBLIC_PROFILE_RATE_LIMIT = Object.freeze({ windowMs: 60_000, limit: 600, burstWindowMs: 5_000, burstLimit: 150 });
 const notFound = { version: "explorers-public-error/v1", error: { code: "NOT_FOUND" } };
@@ -25,6 +25,15 @@ function gamesRequestLifetime(request:Request,response:Response){
  // These HTTP references stay route-owned; only the signal enters admission.
  return {signal:controller.signal,dispose:()=>{request.removeListener('aborted',aborted);response.removeListener('close',closed);}};
 }
+// Offset clients must be able to detect a membership change even when the
+// current page has exactly the same bytes and the response is a 304.
+function exposeGuestRevision(response: Response, page: unknown): void {
+  const revision = guestPageRevision(page);
+  if (!revision) return;
+  response.setHeader("X-Explorers-Revision", revision);
+  response.append("Access-Control-Expose-Headers", "X-Explorers-Revision");
+}
+
 async function sendGames(request:Request,response:Response,value:unknown){
  const settle=()=>{response.removeListener('finish',settle);response.removeListener('close',settle);discardGamePublicResult(value);};
  response.once('finish',settle);response.once('close',settle);
@@ -33,6 +42,7 @@ async function sendGames(request:Request,response:Response,value:unknown){
   const json=await prepareGamePublicReply(value);
   if(response.destroyed||response.writableEnded){settle();return;}
   if(json===undefined)return response.status(404).json(notFound);
+  exposeGuestRevision(response, value);
   const etag=`"${createHash('sha256').update(json).digest('base64url')}"`;
   response.set('Cache-Control','no-store').set('ETag',etag);
   if(request.get('if-none-match')===etag)return response.status(304).end();
@@ -45,6 +55,34 @@ export function setupExplorersPublicProfileRoutes(
   dependencies: { peopleSector?(username:string,sectorSlug:string,limit:number,options?:{cursor?:string}):Promise<unknown|undefined>; movieGenre?(username:string,genreSlug:string,limit:number,options?:{bypassCache?:boolean;cursor?:string}):Promise<unknown|undefined>; shell?(username: string, options?: { bypassCache?: boolean }): Promise<unknown | undefined>; category(username: string, category: PublicCategory, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined>; detail?(username: string, category: PublicCategory, slug: string, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined> },
   options: { rateLimit?: { windowMs?: number; limit?: number; burstWindowMs?: number; burstLimit?: number } } = {},
 ): void {
+  // A valid old handle does not entitle a visitor to a redirect for a hidden
+  // destination. Check the specific resource, without consuming its old cursor.
+  const redirectIfVisible = async (
+    req: Request, res: Response, username: string,
+    probe: (handle: string) => Promise<unknown> | undefined,
+  ) => {
+    try {
+      const moved = movedHandle(await dependencies.shell?.(username, { bypassCache: true }));
+      if (moved) {
+        const destination = await probe(moved);
+        if (destination) {
+          if (req.params.category === "games") {
+            // Games retains the reservation through its final authority check.
+            try {
+              if (await prepareGamePublicReply(destination) === undefined) return res.status(404).json(notFound);
+            } finally {
+              discardGamePublicResult(destination);
+            }
+          }
+          return res.redirect(308, redirectLocation(req.originalUrl, moved));
+        }
+      }
+      return res.status(404).json(notFound);
+    } catch {
+      return res.status(503).json(unavailable);
+    }
+  };
+
   // Per-IP, two windows. A public page costs ~10-25 reads at once, and many real visitors share
   // one IP (mobile carrier CGNAT, offices, schools), so the old flat 120/min turned a handful of
   // simultaneous visitors into 429s on pages that exist (UAT PUB-X01). Sustained: 600/min (10
@@ -104,10 +142,11 @@ export function setupExplorersPublicProfileRoutes(
     }
     if(lifetime?.signal.aborted){discardGamePublicResult(value);return;}
     if (!value) {
-      const moved = await movedHandleFor(dependencies.shell, parsed.username);
-      return moved ? res.redirect(308, redirectLocation(req.originalUrl, moved)) : res.status(404).json(notFound);
+      return await redirectIfVisible(req, res, parsed.username, handle =>
+        dependencies.category(handle, parsed.category, 1, { bypassCache: true, signal: lifetime?.signal }));
     }
     if(parsed.category==='games')return await sendGames(req,res,value);
+    exposeGuestRevision(res, value);
     value = withoutAccountIds(value);
     const etag = `"${createHash("sha256").update(JSON.stringify(value)).digest("base64url")}"`;
     res.setHeader("Cache-Control", "no-store");
@@ -119,12 +158,16 @@ export function setupExplorersPublicProfileRoutes(
   app.get('/api/explorers/v1/profiles/:username/recommendations/movies/genres/:genreSlug',async(req,res)=>{
     let parsed;try{if(Object.keys(req.query).some(key=>key!=='limit'&&key!=='cursor'))throw Error();parsed=parsePublicMovieGenreRequest({username:req.params.username,genreSlug:req.params.genreSlug,...req.query});}catch{return res.status(400).json(badRequest);}
     let value;try{value=await dependencies.movieGenre?.(parsed.username,parsed.genreSlug,parsed.limit,{cursor:parsed.cursor});}catch(error){return res.status(error instanceof PublicPlaceRestartConflict?409:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?400:503).json(error instanceof PublicPlaceRestartConflict?restartRequired:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?badRequest:error instanceof PublicGameReadLimit||error instanceof PublicPlaceReadLimit&&('category' in req.params&&req.params.category==='places')?readLimited:unavailable);}
-    if(!value){const moved=await movedHandleFor(dependencies.shell,parsed.username);return moved?res.redirect(308,redirectLocation(req.originalUrl,moved)):res.status(404).json(notFound);}value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
+    if (!value) return redirectIfVisible(req, res, parsed.username, handle => dependencies.movieGenre?.(handle, parsed.genreSlug, 1));
+    exposeGuestRevision(res, value);
+    value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
   });
   app.get('/api/explorers/v1/profiles/:username/recommendations/people/sectors/:sectorSlug',async(req,res)=>{
     let parsed;try{if(Object.keys(req.query).some(k=>k!=='limit'&&k!=='cursor'))throw Error();parsed=parsePublicPeopleSectorRequest({username:req.params.username,sectorSlug:req.params.sectorSlug,...req.query});}catch{return res.status(400).json(badRequest);}
     let value;try{value=await dependencies.peopleSector?.(parsed.username,parsed.sectorSlug,parsed.limit,{cursor:parsed.cursor});}catch(error){return res.status(error instanceof PublicPeopleCursorError?400:503).json(error instanceof PublicPeopleCursorError?badRequest:unavailable);}
-    if(!value){const moved=await movedHandleFor(dependencies.shell,parsed.username);return moved?res.redirect(308,redirectLocation(req.originalUrl,moved)):res.status(404).json(notFound);}value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
+    if (!value) return redirectIfVisible(req, res, parsed.username, handle => dependencies.peopleSector?.(handle, parsed.sectorSlug, 1));
+    exposeGuestRevision(res, value);
+    value=withoutAccountIds(value);const etag=`"${createHash('sha256').update(JSON.stringify(value)).digest('base64url')}"`;res.set('ETag',etag);if(req.get('if-none-match')===etag)return res.status(304).end();return res.status(200).json(value);
   });
   app.get("/api/explorers/v1/profiles/:username/recommendations/:category/:slug", async (req, res) => {
     let parsed: { username: string; category: PublicCategory; slug: string; limit: number; cursor?: string };
@@ -137,10 +180,11 @@ export function setupExplorersPublicProfileRoutes(
     catch(error) { if(lifetime&&res.destroyed)return;return res.status(error instanceof PublicPlaceRestartConflict?409:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?400:503).json(error instanceof PublicPlaceRestartConflict?restartRequired:error instanceof PublicPlaceCursorError||error instanceof PublicMovieCursorError||error instanceof PublicGameCursorError?badRequest:error instanceof PublicGameReadLimit||error instanceof PublicPlaceReadLimit&&('category' in req.params&&req.params.category==='places')?readLimited:unavailable); }
     if(lifetime?.signal.aborted){discardGamePublicResult(value);return;}
     if (!value) {
-      const moved = await movedHandleFor(dependencies.shell, parsed.username);
-      return moved ? res.redirect(308, redirectLocation(req.originalUrl, moved)) : res.status(404).json(notFound);
+      return await redirectIfVisible(req, res, parsed.username, handle =>
+        dependencies.detail?.(handle, parsed.category, parsed.slug, 1, { bypassCache: true, signal: lifetime?.signal }));
     }
     if(parsed.category==='games')return await sendGames(req,res,value);
+    exposeGuestRevision(res, value);
     value = withoutAccountIds(value);
     const etag = `"${createHash("sha256").update(JSON.stringify(value)).digest("base64url")}"`;
     res.setHeader("Cache-Control", "no-store");

@@ -33,6 +33,14 @@ describe('reserved handles vs SPA routes', () => {
     expect(gaps).toEqual([]);
   });
 
+  it('reserves the proposed route without shadowing a current holder or reviving the retired admin route', () => {
+    const routes = topLevelSegments();
+    for (const name of ['super-admin', 'admin']) {
+      expect(isReservedHandle(name)).toBe(true);
+      expect(routes.has(name)).toBe(false);
+    }
+  });
+
   it('the SPA validator refuses every top-level route segment', () => {
     for (const [seg] of topLevelSegments()) expect(validateUsername(seg).isValid).toBe(false);
   });

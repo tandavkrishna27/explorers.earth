@@ -49,6 +49,17 @@ COPY tunes/shared/explorersGameOwnerContract.ts /workspace/tunes/shared/explorer
 COPY tunes/shared/explorersTaxonomyContract.ts /workspace/tunes/shared/explorersTaxonomyContract.ts
 COPY tunes/shared/explorersReservedHandles.ts /workspace/tunes/shared/explorersReservedHandles.ts
 COPY tunes/shared/explorersListLinkContract.ts /workspace/tunes/shared/explorersListLinkContract.ts
+COPY tunes/shared/admin/contracts.ts /workspace/tunes/shared/admin/contracts.ts
+COPY tunes/shared/admin/inbox.ts /workspace/tunes/shared/admin/inbox.ts
+COPY tunes/shared/admin/lifecyclePolicy.ts /workspace/tunes/shared/admin/lifecyclePolicy.ts
+COPY tunes/shared/admin/metrics.ts /workspace/tunes/shared/admin/metrics.ts
+COPY tunes/shared/admin/records.ts /workspace/tunes/shared/admin/records.ts
+COPY tunes/shared/admin/seedContent.ts /workspace/tunes/shared/admin/seedContent.ts
+COPY tunes/shared/admin/seedEvidence.ts /workspace/tunes/shared/admin/seedEvidence.ts
+COPY tunes/shared/admin/seedRecommendation.ts /workspace/tunes/shared/admin/seedRecommendation.ts
+COPY tunes/shared/admin/seedWorkspace.ts /workspace/tunes/shared/admin/seedWorkspace.ts
+COPY tunes/shared/admin/seeding.ts /workspace/tunes/shared/admin/seeding.ts
+COPY tunes/shared/admin/support.ts /workspace/tunes/shared/admin/support.ts
 RUN npm run build
 
 FROM ghcr.io/tandavkrishna27/mirror/nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS runner

@@ -29,12 +29,12 @@ const guideGate = `c.archived_at IS NULL AND c.visibility='public' AND c.publica
 const sectionGate = `gs.archived_at IS NULL`;
 
 async function scope(db: Pick<Pool, 'query'>, username: string) {
- return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision
-  FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='guides'
+ return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,a.guest_revision,coalesce(cs.revision::text,'0') AS content_revision
+  FROM public.guest_creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='guides'
   LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='guides'
   WHERE a.handle_key=lower($1) AND ${gate}`, [username])).rows[0];
 }
-const sameScope = (a: any, b: any) => !!a && !!b && a.id === b.id && a.account_revision === b.account_revision && a.content_revision === b.content_revision;
+const sameScope = (a: any, b: any) => !!a && !!b && a.id === b.id && a.account_revision === b.account_revision && a.content_revision === b.content_revision && a.guest_revision === b.guest_revision;
 
 const mediaUrl = (mediaId: string | null) => (mediaId ? `/api/explorers/v1/media/${mediaId}/content` : null);
 
@@ -72,6 +72,7 @@ function projectSection(row: any) {
 async function sections(db: PoolClient, accountId: string, collectionId: string, limit: number, offset: number) {
  const rows = (await db.query(`SELECT gs.id,gs.title,gs.description,gs.display_order,gs.block_version,gs.blocks
   FROM guide_sections gs
+  JOIN public.guest_collections c ON c.id=gs.collection_id AND c.account_id=gs.account_id AND c.category='guides'
   WHERE gs.account_id=$1 AND gs.collection_id=$2 AND ${sectionGate}
   ORDER BY gs.display_order,gs.id LIMIT $3 OFFSET $4`, [accountId, collectionId, limit + 1, offset])).rows;
  const hasMore = rows.length > limit;
@@ -118,8 +119,8 @@ const GUIDE_COLUMNS = `c.id,c.title,c.description,c.slug,c.display_order,c.pin_o
  cm.media_id AS cover_media_id,
  d.guide_type,d.multi_city,d.number_of_days,d.estimated_budget::text AS estimated_budget,d.budget_currency,d.budget_tier,
  d.best_time_to_visit,d.categories,d.tags,d.tips_notes,d.place_snapshot`;
-const GUIDE_JOIN = `FROM collections c
- JOIN creator_accounts a ON a.id=c.account_id
+const GUIDE_JOIN = `FROM public.guest_collections c
+ JOIN public.guest_creator_accounts a ON a.id=c.account_id
  JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
  LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready')
  LEFT JOIN guide_collection_details d ON d.collection_id=c.id AND d.account_id=c.account_id`;

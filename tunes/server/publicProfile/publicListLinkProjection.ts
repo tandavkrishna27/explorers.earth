@@ -18,9 +18,9 @@ export async function publicLinkedLists(db:PoolClient,accountId:string,collectio
  const rows=(await db.query(`SELECT c.id,c.category,c.title,c.description,c.slug,c.heading,c.display_order,l.role,l.display_order AS link_order,
    CASE WHEN l.host_collection_id=$2 THEN 'outgoing' ELSE 'incoming' END AS direction,cm.media_id AS cover_media_id
   FROM collection_list_links l
-  JOIN collections self ON self.id=$2 AND self.account_id=l.account_id
-  JOIN collections c ON c.account_id=l.account_id AND c.id=CASE WHEN l.host_collection_id=$2 THEN l.linked_collection_id ELSE l.host_collection_id END
-  JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
+  JOIN public.guest_collections self ON self.id=$2 AND self.account_id=l.account_id
+  JOIN public.guest_collections c ON c.account_id=l.account_id AND c.id=CASE WHEN l.host_collection_id=$2 THEN l.linked_collection_id ELSE l.host_collection_id END
+  JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
   JOIN account_category_settings selfs ON selfs.account_id=a.id AND selfs.category=self.category AND selfs.is_public
   LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready')
   WHERE l.account_id=$1 AND (l.host_collection_id=$2 OR l.linked_collection_id=$2) AND ($3::text IS NULL OR c.category=$3)

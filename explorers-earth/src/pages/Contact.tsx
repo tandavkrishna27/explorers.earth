@@ -1,3 +1,4 @@
+import { SupportGate } from "../features/Support/SupportGate";
 import { motion } from "framer-motion";
 import { useEffect } from "react";
 import { Mail, Globe, MessageCircle } from "lucide-react";
@@ -163,6 +164,8 @@ export default function Contact() {
                       {t("contact.email")}
                     </a>
                   </div>
+
+                  <SupportGate source="contact" email={t("contact.email")} />
 
                   <div className="flex items-center justify-center gap-2 text-sm text-gray-500">
                     <MessageCircle className="w-4 h-4" />

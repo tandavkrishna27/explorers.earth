@@ -29,20 +29,25 @@ suite('T3 actual PostgreSQL membership and current suppression qualification',()
   await applyTaxonomyCatalogImport(pool,{version:'explorers-taxonomy-import/v1',catalogVersion:1,category:'people',defaultLocale:'en',terms:[{id:sector,category:'people',slug:'fixture-sector',parentId:null,position:0,active:true,labels:{en:'Fixture sector'}},{id:otherSector,category:'people',slug:'fixture-other',parentId:null,position:1,active:true,labels:{en:'Fixture other'}}],sourceMappings:[],legacySlugMappings:[{legacySlug:'fixture-old',termId:sector}]},'synthetic T3 disposable fixture');
   owner=(await pool.query('INSERT INTO creator_accounts DEFAULT VALUES RETURNING id')).rows[0].id;handle='t3-fixture';
   await pool.query("UPDATE creator_accounts SET handle=$2,display_name='Fixture owner',account_type='Creator',public_profile=true,onboarding_status='complete',status='active' WHERE id=$1",[owner,handle]);
+  await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)", [owner]);
   await pool.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'people',true,0) ON CONFLICT(account_id,category) DO UPDATE SET is_public=true",[owner]);
  },300000);
  afterAll(async()=>{await pool?.end();if(admin){await admin.query(`DROP DATABASE ${databaseName}`);await admin.end();}},120000);
  it('only owned ready collection cover is projected',async()=>{
   const list=await collection('cover-fixture',99999);
   const media=(await pool.query("INSERT INTO media_assets(account_id,purpose,status,mime_type,byte_size) VALUES($1,'collection','uploading','image/jpeg',1) RETURNING id",[owner])).rows[0].id;
-  await pool.query("INSERT INTO collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)",[list,owner,media]);
+  await expect(pool.query("INSERT INTO collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)",[list,owner,media])).rejects.toMatchObject({code:"23514"});
   expect((await publicPeopleProjection(pool,handle,12,undefined,'cover-fixture'))!.personLists[0].cover_image).toBeNull();
   await pool.query("UPDATE media_assets SET status='ready',ready_at=now(),content_sha256=$2 WHERE id=$1",[media,Buffer.alloc(32,1)]);
+  await pool.query("INSERT INTO collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)",[list,owner,media]);
   expect((await publicPeopleProjection(pool,handle,12,undefined,'cover-fixture'))!.personLists[0].cover_image).toEqual({url:`/api/explorers/v1/media/${media}/content`,alternativeText:null});
   const foreignOwner=(await pool.query('INSERT INTO creator_accounts DEFAULT VALUES RETURNING id')).rows[0].id;
   const foreign=(await pool.query("INSERT INTO media_assets(account_id,purpose,status,mime_type,byte_size,content_sha256,ready_at) VALUES($1,'collection','ready','image/jpeg',1,$2,now()) RETURNING id",[foreignOwner,Buffer.alloc(32,2)])).rows[0].id;
   await expect(pool.query('UPDATE collection_media SET media_id=$2 WHERE collection_id=$1',[list,foreign])).rejects.toThrow();
-  await pool.query("UPDATE media_assets SET status='pending_delete' WHERE id=$1",[media]);
+  const markForDeletion = () => pool.query("UPDATE media_assets SET status='pending_delete' WHERE id=$1",[media]);
+  await expect(markForDeletion()).rejects.toMatchObject({code:"23514"});
+  await pool.query("DELETE FROM collection_media WHERE collection_id=$1 AND media_id=$2",[list,media]);
+  await markForDeletion();
   expect((await publicPeopleProjection(pool,handle,12,undefined,'cover-fixture'))!.personLists[0].cover_image).toBeNull();
  });
  it('private first membership cannot hide public second; duplicate public membership emits one recommendation; shared entity remains distinct',async()=>{

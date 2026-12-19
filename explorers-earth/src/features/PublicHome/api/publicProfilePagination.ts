@@ -1,6 +1,29 @@
 import type { PublicCategory } from "./publicProfileGatewayClient";
 import type { PublicPagePayload } from "./usePublicPagedResource";
 
+// Each traversal (including nested preview reads) must use one server
+// revision. Keep the digest off public DTOs, which have strict schemas, and
+// bind it to each subscriber's own signal even when they share one fetch.
+export type PublicPageRevision = { digest?: string | null };
+const revisions = new WeakMap<AbortSignal, PublicPageRevision>();
+export function bindPublicPageRevision(signal: AbortSignal, revision: PublicPageRevision) {
+  revisions.set(signal, revision);
+}
+export function checkPublicPageRevision(signal: AbortSignal | undefined, digest: string | null) {
+  if (digest !== null && !/^[a-f0-9]{64}$/.test(digest)) throw new Error("PUBLIC_PROFILE_INVALID_RESPONSE");
+  if (!signal) return;
+  if (signal.aborted) throw new Error("PUBLIC_PROFILE_ABORTED");
+  const revision = revisions.get(signal);
+  if (!revision) {
+    // Some readers use the same signal for the whole traversal.
+    revisions.set(signal, { digest });
+  } else if (revision.digest === undefined) {
+    revision.digest = digest;
+  } else if (revision.digest !== digest) {
+    throw new Error("PUBLIC_PROFILE_409");
+  }
+}
+
 export const PUBLIC_PROFILE_PAGE_SIZE = 12;
 export type PublicProfilePageSize = 12 | 24;
 export function validatePublicPageSize(pageSize: PublicProfilePageSize): PublicProfilePageSize {

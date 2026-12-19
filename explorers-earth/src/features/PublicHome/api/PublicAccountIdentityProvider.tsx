@@ -1,18 +1,8 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { useParams } from "react-router-dom";
+import { useContext, useMemo, type ReactNode } from "react";
+import { useLocation, useParams } from "react-router-dom";
 import { usePublicProfileShell, type PublicProfileShellState } from "./usePublicProfileShell";
-
-export type PublicAccountIdentity = {
-  usernameKey: string;
-  status: "loading" | "ready" | "terminal-error";
-  account?: Record<string, any>;
-  error?: unknown;
-  refetch?: () => Promise<void>;
-};
-
-type PublicAccountShell = { identity: PublicAccountIdentity; shell: PublicProfileShellState };
-
-const PublicAccountShellContext = createContext<PublicAccountShell | null>(null);
+import { PublicAccountShellContext, type PublicAccountIdentity } from "./publicAccountShellContext";
+export type { PublicAccountIdentity } from "./publicAccountShellContext";
 
 /**
  * The public profile shell's username and loading state for the whole `/:username`
@@ -22,8 +12,9 @@ const PublicAccountShellContext = createContext<PublicAccountShell | null>(null)
 export function PublicAccountIdentityProvider({ children }: { children: ReactNode }) {
   const { username } = useParams();
   const usernameKey = (username ?? "").trim().toLowerCase();
-  const shell = usePublicProfileShell(usernameKey);
-  const { data, loading, error, refetch } = shell;
+  const { pathname } = useLocation();
+  const shell = usePublicProfileShell(usernameKey, pathname);
+  const { data, loading, error, refetch, pendingNavigation } = shell;
   const account = data as Record<string, any> | undefined;
   const accountMatches = typeof account?.username === "string"
     && account.username.trim().toLowerCase() === usernameKey;
@@ -31,9 +22,10 @@ export function PublicAccountIdentityProvider({ children }: { children: ReactNod
     usernameKey,
     status: accountMatches ? "ready" : loading ? "loading" : "terminal-error",
     ...(accountMatches ? { account } : {}),
+    ...(loading && pendingNavigation ? { pendingNavigation } : {}),
     ...(!accountMatches && !loading && error ? { error } : {}),
     refetch,
-  }), [account, accountMatches, error, loading, refetch, usernameKey]);
+  }), [account, accountMatches, error, loading, pendingNavigation, refetch, usernameKey]);
   const value = useMemo(() => ({ identity, shell: { data, loading, error, refetch } }),
     [identity, data, loading, error, refetch]);
   return <PublicAccountShellContext.Provider value={value}>{children}</PublicAccountShellContext.Provider>;

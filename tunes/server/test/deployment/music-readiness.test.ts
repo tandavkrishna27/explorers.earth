@@ -35,10 +35,10 @@ describe("Music liveness and readiness", () => {
     expect(ready).toEqual({ ready: true, ...image });
   });
 
-  it("binds current-image readiness to the approved 0038 journal marker and approved SQL checksum", async () => {
+  it("binds current-image readiness to the approved journal marker and approved SQL checksum", async () => {
     // A current image must refuse a historical journal or a different checksum.
     // The attestation is synthetic; its checksum comes from committed SQL bytes.
-    expect(CURRENT_MIGRATION_MARKER).toBe("0071_explorers_samples");
+    expect(CURRENT_MIGRATION_MARKER).toBe("0110_super_admin_inbox_operations");
     const currentImage = {
       ...image,
       migrationMarker: CURRENT_MIGRATION_MARKER,
@@ -69,6 +69,10 @@ describe("Music liveness and readiness", () => {
       ...common,
       migrationState: async () => ({ ready: true, currentId: "0037_explorers_movies_provider_context", currentChecksum: checksum }),
     })).resolves.toMatchObject({ ready: false, reason: "migration-state-invalid" });
+    await expect(evaluateReadiness({
+      ...common,
+      migrationState: async () => ({ ready: true, currentId: "0074_super_admin_metrics", currentChecksum: checksum }),
+    })).resolves.toMatchObject({ ready: false, reason: "migration-state-invalid" });
     await expect(evaluateReadiness(common)).resolves.toMatchObject({ ready: false, reason: "migration-state-invalid" });
     await expect(evaluateReadiness({
       ...common,
@@ -95,8 +99,7 @@ describe("Music liveness and readiness", () => {
       databasePing: async () => true,
     });
 
-    expect(result.ready).toBe(false);
-    expect(result.reason).toBe("gate-attestation-mismatch");
+    expect(result).toMatchObject({ ready: false, reason: "gate-attestation-mismatch" });
   });
 
   it.each([

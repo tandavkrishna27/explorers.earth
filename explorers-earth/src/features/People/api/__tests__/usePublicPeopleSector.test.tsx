@@ -8,7 +8,7 @@ const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const term={documentId:id(100),id:id(100),slug:'sector',Category_name:'Localized default label'};
 const person=(n:number)=>({documentId:id(n),title:'Title '+n,full_name:'Person '+n,username_handle:'handle',headline:null,location_text:'Pune',avatar_url:null,platform:'x',primary_platform:'twitter',profile_url:'https://same.example',social_urls:{primary:'https://same.example'},skills_tags:['Code'],follower_count:null,user_recommendation_note:'note'+n,user_rating:null,is_pinned:false,pin_order:null,display_order:n,person_list:{documentId:id(n>24?201:200),List_Name:'List',slug:'list'},person_category:term,people_category:term});
 const page=(rows:unknown[],nextCursor:string|null=null,label=term.Category_name)=>({version:'explorers-public-people-sector/v1',sector:{documentId:term.documentId,slug:term.slug,Category_name:label},canonicalSlug:term.slug,redirectSlug:null,recommended_people:rows,nextCursor});
-beforeEach(()=>read.mockReset());afterEach(cleanup);
+beforeEach(()=>{read.mockReset();});afterEach(cleanup);
 it('traverses 25 rows including later list and equal social URLs without sorting or merging recommendation identities',async()=>{
  read.mockResolvedValueOnce(page(Array.from({length:24},(_,i)=>person(24-i)),'signed')).mockResolvedValueOnce(page([person(25)]));
  const {result}=renderHook(()=>usePublicPeopleSector(' Reader ','sector',true));await waitFor(()=>expect(result.current.loading).toBe(false));
@@ -19,6 +19,48 @@ it('traverses 25 rows including later list and equal social URLs without sorting
 it('uses null alone as completion, including a short non-final page',async()=>{
  read.mockResolvedValueOnce(page([person(1)],'signed')).mockResolvedValueOnce(page([]));
  const {result}=renderHook(()=>usePublicPeopleSector('reader','sector',true));await waitFor(()=>expect(result.current.loading).toBe(false));expect(result.current.data?.recommended_people).toHaveLength(1);expect(read).toHaveBeenCalledTimes(2);
+});
+it.each([400, 409, "changed-digest"])("resets the previous server revision before a %s restart", async reason => {
+  const { createPublicProfileGatewayClient } = await vi.importActual<typeof import('../../../PublicHome/api/publicProfileGatewayClient')>('../../../PublicHome/api/publicProfileGatewayClient');
+  const reply = (n: number, digest: string, cursor: string | null = null) =>
+    Response.json(page([person(n)], cursor), { headers: { "X-Explorers-Revision": digest.repeat(64) } });
+  const transport = vi.fn()
+    .mockResolvedValueOnce(reply(1, "a", "old"))
+    .mockResolvedValueOnce(reason === "changed-digest" ? reply(2, "b") : new Response(null, { status: Number(reason) }))
+    .mockResolvedValueOnce(reply(3, "b", "new"))
+    .mockResolvedValueOnce(reply(4, "b"));
+  read.mockImplementation(createPublicProfileGatewayClient('https://gateway.example', transport).peopleSectorPage);
+  const { result } = renderHook(() => usePublicPeopleSector('reader', 'sector', true));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.error).toBeNull();
+  expect(result.current.data?.recommended_people.map(row => row.documentId)).toEqual([id(3), id(4)]);
+  expect(read.mock.calls.map(call => call[2].cursor)).toEqual([undefined, "old", undefined, "new"]);
+});
+
+it("clears a repeated sector conflict instead of restarting indefinitely", async () => {
+  read.mockResolvedValueOnce(page([person(1)], "old")).mockRejectedValueOnce(Error("PUBLIC_PROFILE_409"))
+    .mockResolvedValueOnce(page([person(2)], "new")).mockRejectedValueOnce(Error("PUBLIC_PROFILE_409"));
+  const { result } = renderHook(() => usePublicPeopleSector("reader", "sector", true));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(result.current.error).toEqual(Error("PUBLIC_PROFILE_409"));
+  expect(result.current.data).toBeUndefined();
+});
+
+it("rechecks an expanded People sector while visible, even if the shell stays public", async () => {
+  vi.useFakeTimers();
+  try {
+    read.mockResolvedValueOnce(page([person(1)], "old")).mockResolvedValueOnce(page([person(2)]))
+      .mockResolvedValueOnce(page([person(3)])).mockRejectedValueOnce(Error("PUBLIC_PROFILE_503"));
+    const { result } = renderHook(() => usePublicPeopleSector("reader", "sector", true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.data?.recommended_people).toHaveLength(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(result.current.data?.recommended_people.map(row => row.documentId)).toEqual([id(3)]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.error).toEqual(Error("PUBLIC_PROFILE_503"));
+  } finally { vi.useRealTimers(); }
 });
 it('discards a mixed traversal on continuation400 and restarts first page once with the same limit',async()=>{
  read.mockResolvedValueOnce(page([person(1)],'old')).mockRejectedValueOnce(Error('PUBLIC_PROFILE_400')).mockResolvedValueOnce(page([person(2)],'new')).mockResolvedValueOnce(page([person(3)]));

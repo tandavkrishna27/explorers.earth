@@ -1,3 +1,4 @@
+import { requireAdminSchema } from "./adminSchema";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -198,6 +199,7 @@ async function inspectWithClient(client: Pick<PoolClient, "query">, migrations: 
   validateJournal(rows, migrations);
   const current = rows.at(-1);
   if (current) {
+    await requireAdminSchema(client, current.id);
     const actualSchema = await schemaFingerprint(client);
     if (actualSchema !== current.schema_checksum) throw new Error(`schema drift after ${current.id}`);
   }
@@ -260,6 +262,8 @@ export async function migrateMusicDatabase(pool: Pick<Pool, "connect">, options:
         if(migration.id==='0056_explorers_app_enrichment_jobs')await prepareAppWorkerCustody(client);
         await client.query(migration.sql);
         if(migration.id==='0056_explorers_app_enrichment_jobs')await sealAppWorkerCustody(client);
+        // Reject partial or unreviewed private DDL in the migration transaction.
+        await requireAdminSchema(client, migration.id);
         const fingerprint = await schemaFingerprint(client);
         await client.query(
           `INSERT INTO ${JOURNAL_TABLE}(id,checksum,schema_checksum) VALUES ($1,$2,$3)`,

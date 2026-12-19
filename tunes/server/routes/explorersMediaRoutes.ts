@@ -165,7 +165,8 @@ export function setupExplorersMediaRoutes(app: Express, pool: Pool, auth: Explor
       response.setHeader("Content-Type", object.mimeType);
       response.setHeader("Accept-Ranges", "bytes");
       const range = request.get("range");
-      if (!range && request.get("if-none-match") === etag) return response.status(304).end();
+      // Owner access after withdrawal must not validate a formerly public entry.
+      if (object.publicAttachment && !range && request.get("if-none-match") === etag) return response.status(304).end();
       if (range) {
         const match = /^bytes=(\d*)-(\d*)$/.exec(range);
         if (!match || (!match[1] && !match[2])) return response.status(416).end();

@@ -1,5 +1,5 @@
 import {publicLinkedLists} from './publicListLinkProjection';
-import {publicAccountRef} from './publicAccountRef';
+import {guestCursorKey,publicAccountRef} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
 import type {Pool,PoolClient} from 'pg';
 import {publicAssignedTaxonomy,publicCatalogFence,samePublicCatalog,resolvePublicSector} from './publicTaxonomyProjection';
@@ -31,15 +31,15 @@ const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publicatio
 const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
 // The suppression gate. Joined, so it bounds the page rather than trimming it.
 const suppressionGate=`NOT EXISTS(SELECT 1 FROM person_entity_details pd WHERE pd.entity_id=r.entity_id AND pd.suppressed_at IS NOT NULL)`;
-const membershipJoin=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
- JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
- JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
+const membershipJoin=`FROM collection_items ci JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
+ JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
+ JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
 
-export async function publicPeopleScope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision
- FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='people'
+export async function publicPeopleScope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,a.guest_revision,coalesce(cs.revision::text,'0') AS content_revision
+ FROM public.guest_creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='people'
  LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='people'
  WHERE a.handle_key=lower($1) AND ${gate}`,[username])).rows[0];}
-export const samePeopleScope=(a:any,b:any)=>!!a&&!!b&&a.id===b.id&&a.account_revision===b.account_revision&&a.content_revision===b.content_revision;
+export const samePeopleScope=(a:any,b:any)=>!!a&&!!b&&a.id===b.id&&a.account_revision===b.account_revision&&a.content_revision===b.content_revision&&a.guest_revision===b.guest_revision;
 
 const projectedPersonEntities=new WeakMap<object,string>();
 /** twitter is stored; the frontend has always presented x. */
@@ -120,8 +120,8 @@ export async function publicPeopleProjection(pool:Pool,username:string,limit:num
  try{
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout='2000ms'");
   catalog=await publicCatalogFence(db,'people');observed=await publicPeopleScope(db,username);if(!observed){await db.query('COMMIT');return undefined;}
-  const rows=(await db.query(`SELECT c.id,c.title,c.description,c.slug,c.heading,c.display_order,cm.media_id AS cover_media_id FROM collections c
-   JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
+  const rows=(await db.query(`SELECT c.id,c.title,c.description,c.slug,c.heading,c.display_order,cm.media_id AS cover_media_id FROM public.guest_collections c
+   JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
    LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready')
    WHERE a.id=$1 AND c.category='people' AND ${gate} AND ${listGate} AND ($2::text IS NULL OR ${listSlugPredicate('c','$2')})
    ORDER BY c.display_order,c.id LIMIT $3 OFFSET $4`,[observed.id,slug??null,slug?1:limit+1,slug?0:offset])).rows;
@@ -161,8 +161,9 @@ export async function publicPeopleSectorProjection(pool:Pool,username:string,sec
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout='2000ms'");
   observed=await publicPeopleScope(db,username);resolved=await resolvePublicSector(db,sectorSlug);
   if(!observed||!resolved){await db.query('COMMIT');return undefined;}
+  const cursorKey=guestCursorKey(secret,observed.guest_revision);
   const binding={v:1,account:publicAccountRef(observed.id),username:username.toLowerCase(),category:'people',operation:'sector',term:resolved.sector.id,slug:resolved.sector.slug,catalogVersion:resolved.catalog.version,defaultLocale:resolved.catalog.default_locale,accountRevision:observed.account_revision,contentRevision:observed.content_revision,limit};
-  const after=sectorAfter(secret,binding,cursor);
+  const after=sectorAfter(cursorKey,binding,cursor);
   const rows=(await db.query(`WITH eligible AS (
    SELECT r.id,r.account_id,r.entity_id,r.user_rating,CASE WHEN octet_length(r.note::text)<=8192 THEN r.note END AS note,octet_length(r.note::text) AS note_bytes,
    CASE WHEN octet_length(o.display_values::text)<=8192 THEN o.display_values END AS display_values,octet_length(o.display_values::text) AS override_bytes,
@@ -173,7 +174,7 @@ export async function publicPeopleSectorProjection(pool:Pool,username:string,sec
    WHERE a.id=$1 AND c.category='people' AND rt.term_id=$2 AND ${gate} AND ${listGate} AND ${recommendationGate} AND ${suppressionGate}
   ) SELECT * FROM eligible WHERE membership_rank=1 AND ($4::integer IS NULL OR (collection_order,collection_id,display_order,id)>($4::integer,$5::uuid,$6::integer,$7::uuid)) ORDER BY collection_order,collection_id,display_order,id LIMIT $3`,[observed.id,resolved.sector.id,limit+1,after?.[0]??null,after?.[1]??null,after?.[2]??null,after?.[3]??null])).rows;
   const {id,...sector}=resolved.sector;
-  result=publicPeopleSectorPageSchema.parse({version:'explorers-public-people-sector/v1',sector,canonicalSlug:sector.slug,redirectSlug:sectorSlug===sector.slug?null:sector.slug,recommended_people:await projectRows(db,rows.slice(0,limit)),nextCursor:rows.length>limit?sectorCursor(secret,binding,[rows[limit-1].collection_order,rows[limit-1].collection_id,rows[limit-1].display_order,rows[limit-1].id]):null});
+  result=publicPeopleSectorPageSchema.parse({version:'explorers-public-people-sector/v1',sector,canonicalSlug:sector.slug,redirectSlug:sectorSlug===sector.slug?null:sector.slug,recommended_people:await projectRows(db,rows.slice(0,limit)),nextCursor:rows.length>limit?sectorCursor(cursorKey,binding,[rows[limit-1].collection_order,rows[limit-1].collection_id,rows[limit-1].display_order,rows[limit-1].id]):null});
   result.recommended_people.forEach((person:object,index:number)=>projectedPersonEntities.set(person,rows[index].entity_id));
   if(Buffer.byteLength(JSON.stringify(result))>4*1024*1024)throw Error('Public People page exceeds read bound');
   await db.query('COMMIT');

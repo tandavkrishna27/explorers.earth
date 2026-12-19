@@ -1,0 +1,80 @@
+.metrics { min-width: 0; font-variant-numeric: tabular-nums; }
+.metrics .m-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 164px), 1fr)); gap: 12px; }
+.metrics .m-stat { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 17px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 15px; color: var(--text); font-size: 13px; font-weight: 500; }
+.metrics .m-stat > .between { font-size: 12px; gap: 6px; color: var(--muted); }
+.metrics .m-stat .row { gap: 7px; }
+.metrics .m-stat svg { color: var(--accent); }
+.metrics .m-stat > strong { font-size: 27px; letter-spacing: -.9px; line-height: 1.25; }
+.metrics .m-stat > strong.m-smaller { font-size: 18px; letter-spacing: -.4px; }
+.metrics .m-stat > small, .metrics .m-change { margin-top: auto; font-size: 12px; color: var(--muted); font-weight: 400; }
+.metrics .m-change { color: var(--accent); }
+.metrics a.m-stat:hover { border-color: var(--accent); background: var(--tint); text-decoration: none; }
+.metrics .m-more { display: inline-flex; min-height: 44px; align-items: center; gap: 4px; }
+.metrics .m-status { min-height: 76px; background: var(--panel); border: 1px solid var(--line); border-radius: 15px; padding: 14px 20px; }
+.metrics .m-health, .metrics .m-columns, .metrics .m-health-grid { display: grid; gap: 10px 24px; grid-template-columns: repeat(2, minmax(0,1fr)); }
+.metrics .m-health { grid-template-columns: repeat(auto-fit, minmax(min(100%,170px),1fr)); }
+.metrics .m-health > span { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: var(--bg);
+  padding: 11px 14px; border-radius: 10px; font-size: 13px; }
+.metrics .m-health b { font-size: 18px; }
+.metrics .m-line { padding: 13px 0; border-bottom: 1px solid var(--line); }
+.metrics .m-line > div { min-width: 0; }
+.metrics .m-line:last-child { border: none; }
+.metrics summary { cursor: pointer; padding-block: 11px; color: var(--accent); min-height: 44px; font-weight: 500; }
+.metrics .m-filters { align-items: flex-end; }
+.metrics .m-filters label { min-width: 150px; max-width: 100%; }
+.metrics .m-chart { display: flex; gap: 5px; min-width: 0; overflow-x: auto; padding: 5px; height: 225px;
+  background: repeating-linear-gradient(to bottom,var(--line) 0 1px,transparent 1px 45px); }
+.metrics .m-chart button { min-width: 46px; height: 100%; flex: 1; align-items: center; justify-content: flex-end; flex-direction: column;
+  background: transparent; border: 0; padding: 4px 0; border-radius: 5px; }
+.metrics .m-chart button > span { width: min(64%, 62px); background: #85a8ee; display: block; border-radius: 5px 5px 1px 1px; }
+.metrics .m-chart button[aria-pressed=true] > span { background: var(--accent); }
+.metrics .m-growth-chart button > span[data-zero] { min-height: 3px; }
+.metrics .m-growth-chart button > span.m-growth-partial {
+  background: repeating-linear-gradient(135deg, var(--accent) 0 2px, var(--tint) 2px 5px);
+}
+.metrics .m-growth-chart button > span.m-growth-partial[data-zero] {
+  border-top: 3px dashed var(--accent); border-radius: 0; background: transparent;
+}
+.metrics td.m-growth-capture small { display: block; }
+.metrics .m-activation-exclusions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px 12px; margin: 0; }
+.metrics .m-activation-exclusions > div { padding: 8px 12px; background: var(--bg); border-radius: 8px; }
+.metrics .m-activation-exclusions dt { color: var(--muted); font-size: 13px; }
+.metrics .m-activation-exclusions dd { margin: 0; font-weight: 600; }
+.metrics .m-table { overflow-x: auto; min-width: 0; }
+.metrics table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.metrics th, .metrics td { text-align: right; padding: 11px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.metrics th:first-child, .metrics th[scope=row] { text-align: left; }
+.metrics th { font-weight: 500; }
+.metrics thead { background: var(--bg); color: var(--muted); }
+.metrics table button { padding: 0 5px; color: var(--accent); }
+.metrics table button[aria-pressed=true] { background: var(--tint); }
+.metrics .m-atlas { min-width: 0; padding: 15px; border-radius: 14px; background: #f7faff; }
+.metrics .m-atlas > svg { display: block; width: 100%; height: auto; max-height: 470px; margin: 10px auto; touch-action: pan-y; }
+.metrics .m-atlas path[role=button]:focus-visible { stroke: var(--green); stroke-width: 3px; }
+.metrics .m-ramp { display: flex; gap: 2px; }
+.metrics .m-ramp span { height: 10px; width: 20px; border-radius: 2px; }
+.metrics .m-selected { padding: 14px; border-radius: 12px; background: var(--tint); }
+@media(max-width: 700px) {
+  .metrics .m-atlas { padding: 10px; }
+  .metrics .m-map-tools { gap: 8px; }
+  .metrics .m-status, .metrics .m-stat { padding: 13px; }
+  .metrics .m-stats { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .metrics .m-stat > strong { font-size: 23px; }
+  .metrics .m-stat > .between > svg { display: none; }
+  .metrics .m-columns, .metrics .m-health-grid { grid-template-columns: 1fr; }
+  .metrics .m-filters label { flex: 1 1 184px; min-width: 0; }
+  .metrics .m-chart { gap: 3px; }
+  .metrics .m-chart button { min-width: 32px; }
+  .metrics .m-chart button small { font-size: 11px; white-space: nowrap; }
+  .metrics th, .metrics td { padding: 8px 4px; }
+}
+@media(max-width: 360px) {
+  .metrics .panel .m-stats { grid-template-columns: 1fr; }
+}
+
+.metrics .m-check { min-width: 0; width: 100%; }
+.metrics .m-check button { width: 100%; padding: 6px 0; justify-content: space-between; text-align: left; flex-wrap: wrap; color: inherit; }
+.metrics .m-check .badge { gap: 4px; }
+.metrics .m-check [role="tooltip"] { display: block; padding: 8px; background: var(--tint); border-radius: 8px; }

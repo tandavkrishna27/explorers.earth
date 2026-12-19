@@ -394,7 +394,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 77
+      "line": 79
     },
     {
       "method": "USE",
@@ -404,7 +404,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 79
+      "line": 81
     },
     {
       "method": "ALL",
@@ -414,7 +414,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 86
+      "line": 88
     },
     {
       "method": "ALL",
@@ -424,7 +424,7 @@
       "policy": "better-auth-handler+trusted-origin-for-mutations",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 87
+      "line": 89
     },
     {
       "method": "GET",
@@ -434,7 +434,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 91
+      "line": 93
     },
     {
       "method": "GET",
@@ -444,7 +444,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 94
+      "line": 96
     },
     {
       "method": "POST",
@@ -454,7 +454,7 @@
       "policy": "trusted-origin+signed-short-lived-recovery-intent",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 126
+      "line": 128
     },
     {
       "method": "GET",
@@ -464,7 +464,7 @@
       "policy": "better-auth-session+google-provider+active-initial-account-binding",
       "lifecycle": "request",
       "source": "tunes/server/auth/canonicalApp.ts",
-      "line": 144
+      "line": 146
     },
     {
       "method": "GET",
@@ -964,7 +964,7 @@
       "policy": "ready-media+owner-or-live-public-profile-or-book-recommendation-attachment",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersMediaRoutes.ts",
-      "line": 191
+      "line": 192
     },
     {
       "method": "HEAD",
@@ -974,7 +974,7 @@
       "policy": "ready-media+owner-or-live-public-profile-or-book-recommendation-attachment",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersMediaRoutes.ts",
-      "line": 192
+      "line": 193
     },
     {
       "method": "POST",
@@ -1154,7 +1154,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 70
+      "line": 108
     },
     {
       "method": "USE",
@@ -1164,7 +1164,7 @@
       "policy": "fail-closed-tombstone",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 71
+      "line": 109
     },
     {
       "method": "GET",
@@ -1174,7 +1174,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 75
+      "line": 113
     },
     {
       "method": "GET",
@@ -1184,7 +1184,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 93
+      "line": 131
     },
     {
       "method": "GET",
@@ -1194,7 +1194,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 119
+      "line": 158
     },
     {
       "method": "GET",
@@ -1204,7 +1204,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 124
+      "line": 165
     },
     {
       "method": "GET",
@@ -1214,7 +1214,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersPublicProfileRoutes.ts",
-      "line": 129
+      "line": 172
     },
     {
       "method": "GET",
@@ -2134,7 +2134,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSeoRoutes.ts",
-      "line": 115
+      "line": 106
     },
     {
       "method": "GET",
@@ -2144,7 +2144,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSeoRoutes.ts",
-      "line": 140
+      "line": 126
     },
     {
       "method": "GET",
@@ -2154,7 +2154,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSeoRoutes.ts",
-      "line": 141
+      "line": 127
     },
     {
       "method": "GET",
@@ -2164,7 +2164,7 @@
       "policy": "explicit-public-contract",
       "lifecycle": "request",
       "source": "tunes/server/routes/explorersSharePageRoutes.ts",
-      "line": 241
+      "line": 247
     },
     {
       "method": "GET",
@@ -2647,6 +2647,206 @@
       "line": 165
     },
     {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/context",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "trusted-origin+scoped-intent+bounded-intake",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 112
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/context",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 113
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/support/notices",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 115
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/notices",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 116
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/support/chat",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "test-environment+verified-requester+scoped-intent",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 119
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/chat",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "test-environment+verified-requester+scoped-intent",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 120
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/chat",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 121
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/support/chat/sync",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "test-environment+verified-requester+session-bound-cursor",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 122
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/chat/sync",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 123
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/support/conversation",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 126
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/conversation",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 127
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/support/tickets",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 129
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/tickets",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "trusted-origin+scoped-intent+bounded-intake",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 130
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 131
+    },
+    {
+      "method": "GET",
+      "path": "/api/explorers/v1/support/tickets/:ref",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 132
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets/:ref",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 133
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 134
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets/:ref/messages",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 135
+    },
+    {
+      "method": "POST",
+      "path": "/api/explorers/v1/support/tickets/:ref/ack",
+      "classification": "canonical-explorers-support",
+      "ownerSource": "bound-guest-submission-or-original-verified-requester",
+      "policy": "verified-session+original-requester+visible-thread",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 136
+    },
+    {
+      "method": "ALL",
+      "path": "/api/explorers/v1/support/tickets/:ref/ack",
+      "classification": "tombstone",
+      "ownerSource": "none-fail-closed",
+      "policy": "fail-closed-tombstone",
+      "lifecycle": "request",
+      "source": "tunes/server/routes/support.ts",
+      "line": 137
+    },
+    {
       "method": "GET",
       "path": "/robots.txt",
       "classification": "public",
@@ -2675,6 +2875,876 @@
       "lifecycle": "request",
       "source": "tunes/server/seo-routes.ts",
       "line": 216
+    }
+  ],
+  "privateAdminRoutes": [
+    {
+      "method": "GET",
+      "path": "/session",
+      "classification": "private-admin-session",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/access",
+      "classification": "private-admin-session",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/activity",
+      "classification": "private-admin-session",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/logout",
+      "classification": "private-admin-session",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/sessions/revoke",
+      "classification": "private-admin-session",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/audit",
+      "classification": "private-admin-audit",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/today",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/operations",
+      "classification": "private-admin-operations",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/analytics",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/analytics",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/analytics/geo",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/analytics/geo",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/analytics/growth-series",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/analytics/traffic",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/analytics/accounts/:id",
+      "classification": "private-admin-analytics",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/inbox/:id",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/:id/update",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/:id/conversation-preview",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/avatar",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/accounts/:id/notes/read",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/accounts/:id/notes",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/:id/create-ticket",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/conversations/list",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/inbox/conversations/:id",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/conversations/:id/commands",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/inbox/:id/chat",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inbox/:id/chat/commands",
+      "classification": "private-admin-support",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/lookup",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/accounts/:id",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/users/:id",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/accounts/:id/activity",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/users/:id/activity",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inspections",
+      "classification": "private-admin-privateInspection",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inspections/close",
+      "classification": "private-admin-privateInspection",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inspections/profile",
+      "classification": "private-admin-privateInspection",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/inspections/media",
+      "classification": "private-admin-privateInspection",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/actions/preview",
+      "classification": "private-admin-decisions",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/actions/commit",
+      "classification": "private-admin-decisions",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/actions/:requestKey",
+      "classification": "private-admin-decisions",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/moderation/verify",
+      "classification": "private-admin-moderation",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/holds/:id/review",
+      "classification": "private-admin-moderation",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/seeding/query",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding/drafts/:id",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding/preview/:username",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding/runs/:clientId/:runId",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding/review-history",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding/review-history/:eventId",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/seeding",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/seeding/review",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/seeding/settings",
+      "classification": "private-admin-seeding",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/holds/query",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/locate",
+      "classification": "private-admin-contentUndo",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/status",
+      "classification": "private-admin-contentUndo",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/preview",
+      "classification": "private-admin-contentUndo",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/history/commit",
+      "classification": "private-admin-contentUndo",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/query",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/detail",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/content/visibility",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/public-view",
+      "classification": "private-admin-records",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/session",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/access",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/activity",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/logout",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/sessions/revoke",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/audit",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/today",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/operations",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/analytics",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/analytics/geo",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/analytics/growth-series",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/analytics/traffic",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/analytics/accounts/:id",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id/update",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id/conversation-preview",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/avatar",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/accounts/:id/notes/read",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/accounts/:id/notes",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id/create-ticket",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/conversations/list",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/conversations/:id",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/conversations/:id/commands",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id/chat",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inbox/:id/chat/commands",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/lookup",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/accounts/:id",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/users/:id",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/accounts/:id/activity",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/users/:id/activity",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inspections",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inspections/close",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inspections/profile",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/inspections/media",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/actions/preview",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/actions/commit",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/actions/:requestKey",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/moderation/verify",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/holds/:id/review",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/query",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/drafts/:id",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/preview/:username",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/runs/:clientId/:runId",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/review-history",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/review-history/:eventId",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/review",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/seeding/settings",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/holds/query",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/locate",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/status",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/preview",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/history/commit",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/query",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/detail",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/content/visibility",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/public-view",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/internal/ready",
+      "classification": "private-service-readiness",
+      "source": "tunes/server/admin/main.ts",
+      "line": 35
+    },
+    {
+      "method": "POST",
+      "path": "/auth/inspection",
+      "classification": "private-admin-inspection-start",
+      "source": "tunes/server/admin/main.ts",
+      "line": 41
+    },
+    {
+      "method": "POST",
+      "path": "/auth/start",
+      "classification": "private-admin-auth-start",
+      "source": "tunes/server/admin/router.ts",
+      "line": 89
+    },
+    {
+      "method": "ALL",
+      "path": "/auth/start",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/router.ts",
+      "line": 92
+    },
+    {
+      "method": "GET",
+      "path": "/auth/callback/google",
+      "classification": "private-admin-auth-callback",
+      "source": "tunes/server/admin/router.ts",
+      "line": 93
+    },
+    {
+      "method": "ALL",
+      "path": "/auth/callback/google",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/router.ts",
+      "line": 94
     }
   ],
   "events": [
@@ -2833,6 +3903,18 @@
     {
       "kind": "setTimeout",
       "lifecycle": "scheduled-callback",
+      "source": "tunes/server/admin/main.ts",
+      "line": 96
+    },
+    {
+      "kind": "setTimeout",
+      "lifecycle": "scheduled-callback",
+      "source": "tunes/server/admin/records/media.ts",
+      "line": 82
+    },
+    {
+      "kind": "setTimeout",
+      "lifecycle": "scheduled-callback",
       "source": "tunes/server/app.ts",
       "line": 77
     },
@@ -2870,7 +3952,7 @@
       "kind": "setInterval",
       "lifecycle": "scheduled-callback",
       "source": "tunes/server/auth/canonicalStartup.ts",
-      "line": 96
+      "line": 99
     },
     {
       "kind": "setTimeout",
@@ -2900,7 +3982,7 @@
       "kind": "setTimeout",
       "lifecycle": "scheduled-callback",
       "source": "tunes/server/publicProfile/publicGamesProjection.ts",
-      "line": 184
+      "line": 188
     },
     {
       "kind": "setTimeout",

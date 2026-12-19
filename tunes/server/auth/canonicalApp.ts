@@ -23,6 +23,8 @@ import { requireActor, sendActorError } from "../middleware/explorersPrincipal";
 import { AuthorizationError } from "../application/authorization";
 import { pendingDeletionScheduleFor } from "../application/accountDeletionGrace";
 import { ProfileService } from "../application/profiles";
+import { setupSupportRoutes } from "../routes/support";
+import type { SupportOptions } from "../application/support";
 import { setupExplorersAccountRoutes } from "../routes/explorersAccountRoutes";
 import { setupExplorersPublicProfileRoutes } from "../routes/explorersPublicProfileRoutes";
 import { PublicProfileService } from "../publicProfile/publicProfileService";
@@ -54,7 +56,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { requesterSupport?: Omit<SupportOptions,"origin">; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -176,6 +178,14 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
     }
   });
 
+  if (options.requesterSupport?.inbox === true) {
+    setupSupportRoutes(app, { ...options.requesterSupport, origin: config.baseURL }, async request => {
+      const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+      if (!session) return null;
+      if (!session.user?.id || !session.session?.token) throw new Error("Invalid requester session");
+      return { userId: session.user.id, sessionToken: session.session.token };
+    });
+  }
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();
   return {composed:{app:actualApp,auth},custody:instrument?.custody,admission};

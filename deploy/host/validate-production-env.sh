@@ -43,6 +43,10 @@ problem() { echo "FAIL: production.env: $*" >&2; problems=$((problems + 1)); }
 env_value() { sed -n "s/^$1=//p" "$env_file" | tail -n 1; }
 env_count() { grep -c "^$1=" "$env_file" || true; }
 
+if grep -Eq '^[[:space:]]*(export[[:space:]]+)?(EXPLORERS_)?ADMIN_[A-Za-z0-9_]+[[:space:]]*=' "$env_file"; then
+  problem "admin configuration must stay outside production.env"
+fi
+
 for name in "${REQUIRED[@]}"; do
   value="$(env_value "$name")"
   if [[ -z "$value" ]]; then problem "$name is empty or missing"; continue; fi

@@ -13,12 +13,20 @@ function scan(...args) {
 }
 const fixture = (name) => scan('--root', `${fixtures}${name}`, '--entry', 'server/entry.ts');
 
-test('every production entry point is Strapi-free, with no allowlist', () => {
+test('canonical production entry points are Strapi-free, with no allowlist', () => {
   const report = scan();
   assert.deepEqual(report.violations, []);
   assert.equal(report.allowlistedEnvReads + report.allowlistedModules + report.allowlistedClientConstructions, 0,
     'an allowlisted Strapi site remains');
-  assert.ok(report.entries.includes('tunes/server/deployment/run-migration-gate.ts'), 'the migrate service is not scanned');
+  for (const entry of [
+    'tunes/server/auth/canonicalStartup.ts',
+    'tunes/server/deployment/run-migration-gate.ts',
+    'tunes/scripts/apply-reviewed-taxonomy.ts',
+    'tunes/server/admin/main.ts',
+    'tunes/server/admin/metrics/worker.ts',
+  ]) {
+    assert.ok(report.entries.includes(entry), `${entry} is not scanned`);
+  }
 });
 
 test('the closure is big enough to mean something', () => {

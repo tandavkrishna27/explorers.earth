@@ -10,6 +10,7 @@ export class MediaAccountInactive extends Error {}
 const ABANDONED = `(
         (m.status='uploading' AND m.created_at < now()-interval '10 minutes') OR
         (m.status='ready' AND m.created_at < now()-interval '24 hours'
+          AND NOT public.explorers_media_has_revision_hold(m.account_id,m.id)
           AND NOT EXISTS (SELECT 1 FROM profile_media WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM profile_feed_items WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM collection_media WHERE media_id=m.id)
@@ -92,34 +93,27 @@ export class MediaRepository {
   }
 
   async isPublicAttachment(id: string): Promise<boolean> {
+    // Resolve each attachment independently. A different eligible attachment
+    // can still authorize the same bytes when one list or recommendation is held.
     const result = await this.db.query<{ visible: boolean }>(`SELECT EXISTS (
-      SELECT 1 FROM profile_media pm JOIN creator_accounts a ON a.id=pm.account_id
+      SELECT 1 FROM profile_media pm JOIN public.guest_creator_accounts a ON a.id=pm.account_id
       WHERE pm.media_id=$1 AND pm.slot IN ('profile','background','wallpaper')
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile=true
       UNION ALL
-      SELECT 1 FROM profile_feed_items pf JOIN creator_accounts a ON a.id=pf.account_id
-      WHERE pf.media_id=$1 AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile=true
+      SELECT 1 FROM profile_feed_items pf JOIN public.guest_creator_accounts a ON a.id=pf.account_id
+      WHERE pf.media_id=$1
       UNION ALL
       SELECT 1 FROM collection_media cm
       JOIN media_assets m ON m.id=cm.media_id AND m.account_id=cm.account_id
-      JOIN collections c ON c.id=cm.collection_id AND c.account_id=cm.account_id
-      JOIN creator_accounts a ON a.id=c.account_id
-      JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
+      JOIN public.guest_collections c ON c.id=cm.collection_id AND c.account_id=cm.account_id
       WHERE cm.media_id=$1 AND cm.slot='cover' AND m.purpose='collection'
         AND c.category IN (${list(COVER_CATEGORIES)})
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile
-        AND s.is_public AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
       UNION ALL
       SELECT 1 FROM guide_section_photos p
       JOIN media_assets m ON m.id=p.media_id AND m.account_id=p.account_id
       JOIN guide_sections gs ON gs.id=p.section_id AND gs.account_id=p.account_id
-      JOIN collections c ON c.id=gs.collection_id AND c.account_id=gs.account_id AND c.category=gs.category
-      JOIN creator_accounts a ON a.id=c.account_id
-      JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
+      JOIN public.guest_collections c ON c.id=gs.collection_id AND c.account_id=gs.account_id AND c.category=gs.category
       WHERE p.media_id=$1 AND c.category='guides' AND m.purpose='guide' AND m.status='ready'
         AND gs.archived_at IS NULL
-        AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile
-        AND s.is_public AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
       UNION ALL
       SELECT 1 FROM (
         SELECT recommendation_id,account_id,media_id,NULL::uuid AS source_entity_id,NULL::text AS required_category FROM recommendation_media
@@ -128,16 +122,10 @@ export class MediaRepository {
         UNION ALL SELECT recommendation_id,account_id,media_id,NULL::uuid,'apps'::text FROM recommendation_app_screenshots
         UNION ALL SELECT recommendation_id,account_id,media_id,NULL::uuid,'places'::text FROM recommendation_place_photos
       ) rm
-      JOIN recommendations r ON r.id=rm.recommendation_id AND r.account_id=rm.account_id
-      JOIN collection_items ci ON ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category
-      JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
-      JOIN creator_accounts a ON a.id=r.account_id
-      JOIN account_category_settings s ON s.account_id=r.account_id AND s.category=r.category
+      JOIN public.guest_recommendations r ON r.id=rm.recommendation_id AND r.account_id=rm.account_id
       WHERE rm.media_id=$1 AND r.category IN(${list([...GENERIC_MEDIA_CATEGORIES,'apps','places'])})
         AND ((rm.required_category IS NULL AND r.category IN(${list(GENERIC_MEDIA_CATEGORIES)})) OR rm.required_category=r.category)
-        AND (rm.source_entity_id IS NULL OR rm.source_entity_id=r.entity_id) AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile
-        AND s.is_public AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-        AND r.archived_at IS NULL AND r.publication_state='published'
+        AND (rm.source_entity_id IS NULL OR rm.source_entity_id=r.entity_id)
     ) AS visible`, [id]);
     return result.rows[0]?.visible === true;
   }
@@ -154,7 +142,8 @@ export class MediaRepository {
         + (SELECT count(*) FROM guide_section_photos WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_media WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_app_screenshots WHERE media_id=$1 AND account_id=$2)
-        + (SELECT count(*) FROM recommendation_place_photos WHERE media_id=$1 AND account_id=$2))::text AS count`, [id, accountId]);
+        + (SELECT count(*) FROM recommendation_place_photos WHERE media_id=$1 AND account_id=$2)
+        + public.explorers_media_has_revision_hold($2,$1)::int)::text AS count`, [id, accountId]);
       if (Number(refs.rows[0]?.count) > 0) { await client.query("ROLLBACK"); return undefined; }
       const changed = await client.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND status='ready' RETURNING id", [id, accountId]);
       if (!changed.rows[0]) { await client.query("ROLLBACK"); return undefined; }
@@ -177,6 +166,7 @@ export class MediaRepository {
     const result = await this.db.query<{ id: string; object_key: string; storage_version_id: string | null }>(`SELECT m.id,o.object_key,o.storage_version_id
       FROM media_assets m JOIN media_objects o ON o.media_id=m.id AND o.variant='original'
       WHERE m.account_id=$1 AND m.status='pending_delete' AND o.storage_environment=$2
+        AND NOT public.explorers_media_has_revision_hold(m.account_id,m.id)
       ORDER BY m.delete_requested_at,m.id LIMIT $3`, [accountId, environment, limit]);
     return result.rows;
   }
@@ -187,7 +177,8 @@ export class MediaRepository {
   async accountsNeedingCleanup(environment: StorageEnvironment, limit = 25): Promise<string[]> {
     const result = await this.db.query<{ account_id: string }>(`SELECT m.account_id FROM media_assets m
       JOIN media_objects o ON o.media_id=m.id AND o.variant='original'
-      WHERE o.storage_environment=$1 AND (m.status='pending_delete' OR ${ABANDONED})
+      WHERE o.storage_environment=$1 AND ((m.status='pending_delete'
+        AND NOT public.explorers_media_has_revision_hold(m.account_id,m.id)) OR ${ABANDONED})
       GROUP BY m.account_id ORDER BY min(coalesce(m.delete_requested_at,m.created_at)),m.account_id LIMIT $2`, [environment, limit]);
     return result.rows.map((row) => row.account_id);
   }

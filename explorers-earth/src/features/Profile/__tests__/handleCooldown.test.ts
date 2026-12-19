@@ -53,9 +53,16 @@ describe('a handle change the server refused for the cooldown',()=>{
  });
  it('is told as a date, not as "unexpected error" or a conflict to reload',()=>{
   const refusal=Object.assign(new Error('The handle can be changed again on 2026-11-18'),{status:409,code:'HANDLE_COOLDOWN',details:{nextAllowedAt:'2026-11-18T12:00:00.000Z'}});
-  reportProfileSaveError(refusal,t as never);
-  expect(toast.error).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(toast.error).mock.calls[0][0]).toBe('You can change your username again on November 18, 2026.');
+  // The expected wording is English. Do not inherit the test host's regional date format.
+  const previousLanguage=document.documentElement.lang;
+  document.documentElement.lang='en';
+  try {
+   reportProfileSaveError(refusal,t as never);
+   expect(toast.error).toHaveBeenCalledTimes(1);
+   expect(vi.mocked(toast.error).mock.calls[0][0]).toBe('You can change your username again on November 18, 2026.');
+  } finally {
+   document.documentElement.lang=previousLanguage;
+  }
  });
  it('is not mistaken for a stale-revision conflict',()=>{
   expect(nextAllowedAtFrom(Object.assign(new Error('x'),{code:'CONFLICT'}))).toBeUndefined();

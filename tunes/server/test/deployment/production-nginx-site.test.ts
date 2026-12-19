@@ -105,7 +105,15 @@ describe("production nginx site", () => {
       "location = /index.html", "location = /runtime-config.json", "location /assets/",
     ]));
     for (const block of withHeaders) {
-      expect(block.directives, block.header).toContain(HEADERS_INCLUDE.slice(0, -1));
+      if (block.header.includes("/super-admin") || block.header.includes("/api/explorers/v1/admin") || block.header==="location @workspace_unavailable") {
+        expect(block.directives).toEqual(expect.arrayContaining(['add_header X-Content-Type-Options "nosniff" always',
+          block.header.endsWith("super-admin")||block.header.endsWith("super-admin/")?'add_header Referrer-Policy "same-origin" always':'add_header Referrer-Policy "no-referrer" always','add_header Cache-Control "private, no-store" always',
+          'add_header X-Robots-Tag "noindex, nofollow" always',"access_log off"]));
+        const policy=block.directives.find(d=>d.startsWith("add_header Content-Security-Policy"));
+        expect(policy).toContain("frame-ancestors 'none'");
+        expect(policy).toContain("form-action 'self' https://accounts.google.com");
+        expect(policy).not.toContain("analytics");
+      }else expect(block.directives, block.header).toContain(HEADERS_INCLUDE.slice(0, -1));
     }
   });
 
@@ -169,7 +177,10 @@ describe("production nginx site", () => {
     // Break caught: `tunes-app:5000` stops nginx starting, SPA included.
     const targets = [...raw.matchAll(/^\s*proxy_pass\s+([^;]+);/gm)].map((match) => match[1]);
     expect(targets.length).toBeGreaterThan(0);
-    for (const target of targets) expect([API_UPSTREAM, ...PUBLIC_UPSTREAMS], target).toContain(target);
+    const privateTarget="http://127.0.0.1:5001";
+    expect(targets.filter(t=>t===privateTarget)).toHaveLength(1);
+    expect(location("^~ /api/explorers/v1/admin/")?.directives).toContain("proxy_pass "+privateTarget);
+    for (const target of targets.filter(t=>t!==privateTarget)) expect([API_UPSTREAM, ...PUBLIC_UPSTREAMS], target).toContain(target);
     expect(raw).not.toMatch(/api\.localqr\.earth/);
   });
 

@@ -1,4 +1,4 @@
-import {publicAccountRef,publicAccountRefSchema} from './publicAccountRef';
+import {rememberGuestRevision,guestCursorKey,publicAccountRef,publicAccountRefSchema} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
 import type {Pool,PoolClient} from 'pg';
 import {createHash,createHmac,timingSafeEqual} from 'node:crypto';
@@ -8,8 +8,8 @@ import {readManualGamePresentation} from '../repositories/gameManualRepository';
 import {displayOverridesReadSchema,catalogTitleSchema} from '../../shared/explorersContract';
 import {normalizeRichNote} from '../application/richNote';
 const accountGate="a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public";
-async function scope(db:Pick<Pool,'query'>,username:string){return(await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,coalesce(cs.revision::text,'0') AS content_revision FROM creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='games' LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='games' WHERE a.handle_key=lower($1) AND ${accountGate}`,[username])).rows[0];}
-const sameScope=(first:any,second:any)=>!!first&&!!second&&first.id===second.id&&first.account_revision===second.account_revision&&first.content_revision===second.content_revision;
+async function scope(db:Pick<Pool,'query'>,username:string){return(await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,a.guest_revision,coalesce(cs.revision::text,'0') AS content_revision FROM public.guest_creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='games' LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='games' WHERE a.handle_key=lower($1) AND ${accountGate}`,[username])).rows[0];}
+const sameScope=(first:any,second:any)=>!!first&&!!second&&first.id===second.id&&first.account_revision===second.account_revision&&first.content_revision===second.content_revision&&first.guest_revision===second.guest_revision;
 const RESULT_RESERVATION=24*1024*1024;
 let active=0,callers=0,memory=0;
 const PENDING_RESERVATION=8192;
@@ -118,7 +118,7 @@ function decode(cursor:string|undefined,secret:string,expected:Binding):Cursor|u
   const {after:_,expiresAt:__,...actual}=value;if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error();return value;
  }catch{throw new PublicGameCursorError();}
 }
-const membership=`FROM collection_items ci JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category JOIN recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category JOIN entities e ON e.id=r.entity_id JOIN creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id`;
+const membership=`FROM collection_items ci JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category JOIN entities e ON e.id=r.entity_id JOIN public.guest_creator_accounts a ON a.id=r.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id`;
 type PageBudget={output:number;representation:number};
 function pageBudget():PageBudget{return {output:4*1024*1024-16384,representation:8*1024*1024-32768};}
 /** Window totals are computed over the ordered, limited native page before
@@ -153,19 +153,23 @@ async function project(pool:Pool,username:string,limit:number,cursor:string|unde
  const budget=pageBudget(),native=await pool.connect();const db={query:(...args:any[])=>{assertGamePublicOperation(operation);return (native.query as any)(...args);}} as PoolClient;let observed,result:GamesPublicPage|undefined;
  try{await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await db.query("SET LOCAL statement_timeout='2000ms'");observed=await scope(db,username);
  if(observed){
- const bound=binding(observed,username,limit),state=slug?undefined:decode(cursor,secret,bound);
- const rows=await boundedRows(db,`SELECT c.id,CASE WHEN octet_length(to_json(c.title)::text)<=32768 THEN c.title END AS title,CASE WHEN coalesce(octet_length(to_json(c.description)::text),0)<=32768 THEN c.description END AS description,c.slug,CASE WHEN coalesce(octet_length(to_json(c.heading)::text),0)<=32768 THEN c.heading END AS heading,coalesce(octet_length(to_json(c.title)::text),0)+coalesce(octet_length(to_json(c.description)::text),0)+coalesce(octet_length(to_json(c.heading)::text),0) AS metadata_bytes,c.display_order,c.revision::text,cm.media_id AS cover_media_id FROM collections c JOIN creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready') WHERE a.id=$1 AND c.category='games' AND ${accountGate} AND ${listGate} AND ($3::text IS NULL OR ${listSlugPredicate('c','$3')}) AND ($4::integer IS NULL OR c.display_order>$4 OR (c.display_order=$4 AND c.id>$5::uuid)) ORDER BY c.display_order,c.id LIMIT $2`,[observed.id,slug?2:limit+1,slug??null,state?.after.displayOrder??null,state?.after.id??null],budget,4096,'metadata_bytes>32768');
+ const cursorKey=guestCursorKey(secret,observed.guest_revision);
+ const bound=binding(observed,username,limit),state=slug?undefined:decode(cursor,cursorKey,bound);
+ const rows=await boundedRows(db,`SELECT c.id,CASE WHEN octet_length(to_json(c.title)::text)<=32768 THEN c.title END AS title,CASE WHEN coalesce(octet_length(to_json(c.description)::text),0)<=32768 THEN c.description END AS description,c.slug,CASE WHEN coalesce(octet_length(to_json(c.heading)::text),0)<=32768 THEN c.heading END AS heading,coalesce(octet_length(to_json(c.title)::text),0)+coalesce(octet_length(to_json(c.description)::text),0)+coalesce(octet_length(to_json(c.heading)::text),0) AS metadata_bytes,c.display_order,c.revision::text,cm.media_id AS cover_media_id FROM public.guest_collections c JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready') WHERE a.id=$1 AND c.category='games' AND ${accountGate} AND ${listGate} AND ($3::text IS NULL OR ${listSlugPredicate('c','$3')}) AND ($4::integer IS NULL OR c.display_order>$4 OR (c.display_order=$4 AND c.id>$5::uuid)) ORDER BY c.display_order,c.id LIMIT $2`,[observed.id,slug?2:limit+1,slug??null,state?.after.displayOrder??null,state?.after.id??null],budget,4096,'metadata_bytes>32768');
  if(slug&&rows.length!==1){await db.query('COMMIT');return undefined;}
  const selected=rows.slice(0,slug?1:limit),lists=[];
- for(const row of selected){const page=await children(db,observed,username,row,slug?limit:12,slug?cursor:undefined,secret,budget);lists.push({id:row.id,title:row.title,description:row.description,slug:row.slug,heading:row.heading,displayOrder:row.display_order,coverMediaId:row.cover_media_id,coverUrl:row.cover_media_id?`/api/explorers/v1/media/${row.cover_media_id}/content`:null,...page});}
+ for(const row of selected){const page=await children(db,observed,username,row,slug?limit:12,slug?cursor:undefined,cursorKey,budget);lists.push({id:row.id,title:row.title,description:row.description,slug:row.slug,heading:row.heading,displayOrder:row.display_order,coverMediaId:row.cover_media_id,coverUrl:row.cover_media_id?`/api/explorers/v1/media/${row.cover_media_id}/content`:null,...page});}
  const last=selected.at(-1);
  const hero=slug?[]:await boundedRows(db,`SELECT tp.position AS pin_order,r.id,ci.collection_id,c.slug AS collection_slug,CASE WHEN octet_length(to_json(c.title)::text)<=32768 THEN c.title END AS collection_title,octet_length(to_json(c.title)::text) AS collection_title_bytes,r.account_id,r.entity_id,r.user_rating,CASE WHEN coalesce(octet_length(r.note::text),0)<=1048576 THEN r.note END AS note,coalesce(octet_length(r.note::text),0) AS note_bytes,CASE WHEN coalesce(octet_length(o.display_values::text),0)<=1048576 THEN o.display_values END AS display_values,coalesce(octet_length(o.display_values::text),0) AS override_bytes,CASE WHEN octet_length(to_json(e.title)::text)<=1048576 THEN e.title END AS canonical_title,octet_length(to_json(e.title)::text) AS title_bytes,ci.display_order ${membership} JOIN category_recommendation_pins tp ON tp.recommendation_id=r.id AND tp.account_id=r.account_id AND tp.category=r.category AND tp.collection_id=c.id WHERE a.id=$1 AND c.category='games' AND ${accountGate} AND ${listGate} AND ${recommendationGate} ORDER BY tp.position,r.id LIMIT 16`,[observed.id],budget,8192,'note_bytes>1048576 OR override_bytes>1048576 OR title_bytes>1048576 OR collection_title_bytes>32768');
  if(hero.length>15)throw new PublicGameReadLimit();
- result=gamesPublicPageSchema.parse({version:'explorers-manual-games-page/v1',gameLists:lists,topPicks:await projectRows(db,hero),nextCursor:!slug&&rows.length>limit?sign(secret,{...bound,expiresAt:state?.expiresAt??Date.now()+300000,after:{displayOrder:last.display_order,id:last.id}}):null});
+ result=gamesPublicPageSchema.parse({version:'explorers-manual-games-page/v1',gameLists:lists,topPicks:await projectRows(db,hero),nextCursor:!slug&&rows.length>limit?sign(cursorKey,{...bound,expiresAt:state?.expiresAt??Date.now()+300000,after:{displayOrder:last.display_order,id:last.id}}):null});
  }await db.query('COMMIT');}
  catch(error){await native.query('ROLLBACK');throw error;}finally{native.release();}
  assertGamePublicOperation(operation);if(!observed||!sameScope(observed,await scope(pool,username)))return undefined;assertGamePublicOperation(operation);
- if(result)resultProofs.set(result,{operation,verify:()=>scope(pool,username).then(current=>sameScope(observed,current))});
+ if(result){
+  rememberGuestRevision(result,JSON.stringify([observed.id,observed.account_revision,observed.guest_revision,observed.content_revision]));
+  resultProofs.set(result,{operation,verify:()=>scope(pool,username).then(current=>sameScope(observed,current))});
+ }
  return result;
 }
 /** The deadline ends caller waiting, never native/result custody. A late result

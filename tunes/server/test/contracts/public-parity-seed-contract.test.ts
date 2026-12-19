@@ -78,7 +78,7 @@ it('matches actual public Guides response windows when request limit is 24',asyn
   * account-scope SELECT list shared by nine projection files; keying on it is how
   * 343df2dd silently emptied a Places mock. The scope read is keyed on
   * creator_accounts + the guides category-settings join + `a.handle_key=lower($1)`, and
-  * the guide list on `FROM collections c` + `c.category='guides'`. The recorder's
+  * the guide list on `FROM public.guest_collections c` + `c.category='guides'`. The recorder's
   * `unmatched` makes any structural statement that reaches the `[]` fallback fatal, and
   * the positive counters make an empty answer on either read fatal too - without them
   * the pagination assertions below could pass over an empty projection.
@@ -86,8 +86,8 @@ it('matches actual public Guides response windows when request limit is 24',asyn
  const seen=new SqlStatementRecorder({
   sections:sql=>sql.includes('FROM guide_sections'),
   scope:sql=>isPublicAccountScope(sql,'guides'),
-  guideList:sql=>sql.includes('FROM collections c')&&sql.includes("c.category='guides'"),
- },sql=>!isTransactionControl(sql)&&/FROM (creator_accounts a|collections c|guide_sections gs)\b/.test(sql));
+  guideList:sql=>sql.includes('FROM public.guest_collections c')&&sql.includes("c.category='guides'"),
+ },sql=>!isTransactionControl(sql)&&/FROM (public\.guest_creator_accounts a|public\.guest_collections c|guide_sections gs)\b/.test(sql));
  const query=async(sql:string,parameters?:unknown[])=>{
   const kind=seen.kind(sql);
   if(kind==='sections'){

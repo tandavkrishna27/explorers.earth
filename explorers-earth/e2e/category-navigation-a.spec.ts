@@ -28,29 +28,41 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 900
     }, 'public');
     seedTask6App(warmState);
     const warm = await openFixture(browser, baseURL!, warmState, options);
+    let releaseWarm: (() => void) | undefined;
     try {
-      // Populate the actual gateway cache, then leave the category. The old
-      // Apollo cache no longer participates in public category rendering.
+      // Visit the category once, then leave without reloading the document.
       await warm.page.goto(`/${fixtureUser.username}/apps`);
       await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
-      await warm.page.goto(`/${fixtureUser.username}`);
+      await warm.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Profile', exact: true }).click();
+      await expect(warm.page).toHaveURL(`${baseURL}/${fixtureUser.username}`);
       await expect(warm.page.getByRole('navigation', { name: 'Public navigation' })).toBeVisible();
-      let releaseWarm!: () => void;
-      warmState.faults.set('PublicAppData', [{ gate: new Promise<void>(resolve => { releaseWarm = resolve; }) }]);
+      const gate = new Promise<void>(resolve => { releaseWarm = resolve; });
+      // A StrictMode replay can start a second request before the first abort reaches the fixture.
+      warmState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ gate })));
       const readsBeforeWarm = warmState.reads.filter(read => read.name === 'PublicAppData').length;
+      let completedAppReads = 0;
+      warm.page.on('requestfinished', request => {
+        if (new URL(request.url()).pathname.endsWith('/recommendations/apps')) completedAppReads += 1;
+      });
       await beginTask6FrameAudit(warm.page);
       await warm.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Apps', exact: true }).click();
-      await expect.poll(() => warmState.reads.filter(read => read.name === 'PublicAppData').length).toBe(readsBeforeWarm + 1);
-      await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
+      const warmReads = () => warmState.reads.filter(read => read.name === 'PublicAppData').length - readsBeforeWarm;
+      await expect.poll(warmReads).toBeGreaterThanOrEqual(1);
+      await expect(warm.page.getByText('Public apps', { exact: true })).toHaveCount(0);
       await expect(warm.page.locator('[aria-busy="true"]').first()).toBeVisible();
       await expectTask6Shell(warm.page);
-      releaseWarm();
+      warmState.faults.delete('PublicAppData');
+      releaseWarm?.();
+      await expect(warm.page.getByText('Public apps', { exact: true })).toBeVisible();
       await expect(warm.page.locator('[aria-busy="true"]')).toHaveCount(0);
+      await expect.poll(() => completedAppReads).toBeGreaterThanOrEqual(1);
+      expect(completedAppReads).toBeLessThanOrEqual(2);
+      expect(warmReads()).toBeLessThanOrEqual(4);
       const warmFrames = await finishTask6FrameAudit(warm.page);
       expect(warmFrames.length).toBeGreaterThan(0);
-      expect(warmFrames.every(frame => frame.banner === 1 && frame.nav === 1 && frame.earth === 0 && frame.nonblank)).toBe(true);
-      evidence.warmCache = { frames: warmFrames.length, content: 'Public apps' };
-    } finally { await closeFixture(warm); }
+      expect(warmFrames.filter(frame => frame.banner !== 1 || frame.nav !== 1 || frame.earth !== 0 || !frame.nonblank)).toEqual([]);
+      evidence.warmRevalidation = { frames: warmFrames.length, content: 'Public apps' };
+    } finally { releaseWarm?.(); await closeFixture(warm); }
 
     const emptyState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
     emptyState.lists.appLists = [];
@@ -95,7 +107,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 900
 
     const partialState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
     seedTask6App(partialState);
-    partialState.faults.set('PublicAppData', [{ kind: 'partial' }]);
+    partialState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ kind: 'partial' })));
     const partial = await openFixture(browser, baseURL!, partialState, options);
     try {
       await partial.page.goto(`/${fixtureUser.username}/apps`);
@@ -227,7 +239,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 320, height: 900
 
     const darkState = fixtureState({ pinned_nav_tabs: ['public_profile', 'public_apps'] });
     seedTask6App(darkState);
-    darkState.faults.set('PublicAppData', [{ kind: 'partial' }]);
+    darkState.faults.set('PublicAppData', Array.from({ length: 4 }, () => ({ kind: 'partial' })));
     const dark = await openFixture(browser, baseURL!, darkState, { ...viewport, touch: viewport.width === 320 });
     try {
       await dark.page.goto(`/${fixtureUser.username}/apps`);

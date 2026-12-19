@@ -2,6 +2,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-li
 import { startTransition, Suspense, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { usePublicPagedResource, type PublicPagedOptions } from "../usePublicPagedResource";
+import { createPublicProfileGatewayClient } from "../publicProfileGatewayClient";
 import { mergePublicPage, readPublicPageRows } from "../publicProfilePagination";
 
 const rows = (start: number, count: number) => Array.from({ length: count }, (_, i) => ({ documentId: `app-${start + i}` }));
@@ -21,6 +22,28 @@ const options = (overrides: Partial<PublicPagedOptions> = {}): PublicPagedOption
 });
 
 describe("usePublicPagedResource", () => {
+  it.each(["changed", "missing"])("restarts an offset traversal if the server revision is %s on page two", async mode => {
+    const transport = vi.fn()
+      .mockResolvedValueOnce(Response.json(page(0, 12), { headers: { "X-Explorers-Revision": "a".repeat(64) } }))
+      .mockResolvedValueOnce(Response.json(page(12, 1), { headers: mode === "changed" ? { "X-Explorers-Revision": "b".repeat(64) } : {} }))
+      .mockResolvedValueOnce(Response.json(page(100, 1), { headers: { "X-Explorers-Revision": "b".repeat(64) } }));
+    const gateway = createPublicProfileGatewayClient("https://gateway.example", transport);
+    const seen: unknown[] = [];
+    const { result } = renderHook(() => {
+      const state = usePublicPagedResource(options({
+        readFirst: (signal, bypass) => gateway.category("alice", "apps", signal, bypass),
+        readNext: (offset, signal, bypass) => gateway.categoryPage("alice", "apps", { cursor: "o" + offset }, signal, bypass),
+      }));
+      seen.push(state.data);
+      return state;
+    });
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    await act(async () => { await result.current.loadMore(); });
+    await waitFor(() => expect(result.current.data).toEqual(page(100, 1)));
+    expect(seen).not.toContainEqual(page(0, 13));
+    expect(transport.mock.calls[2][1].headers["Cache-Control"]).toBe("no-cache");
+  });
+
   it("reports loading on the render that enables it, so pages never signal ready before the read starts (OWN-08)", async () => {
     const seen: { enabled: boolean; loading: boolean; data: unknown }[] = [];
     const { result, rerender } = renderHook(({ enabled }) => {
@@ -133,10 +156,9 @@ describe("usePublicPagedResource", () => {
     expect(result.current.hasMore).toBe(false);
   });
 
-  it("marks a later partial continuation and retains its evidence after a failed continuation retry", async () => {
-    const failure = new Error("offline");
+  it("keeps evidence of a partial response only during the current traversal", async () => {
     const readNext = vi.fn().mockResolvedValueOnce({ appLists: [...rows(12, 11), null] })
-      .mockRejectedValueOnce(failure).mockResolvedValueOnce(page(24, 1));
+      .mockResolvedValueOnce(page(24, 1));
     const { result } = renderHook(() => usePublicPagedResource(options({ readNext })));
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     expect(result.current.error).toBeNull();
@@ -145,41 +167,29 @@ describe("usePublicPagedResource", () => {
     const partial = result.current.error;
     expect(result.current.hasMore).toBe(true);
     await act(async () => { await result.current.loadMore(); });
-    expect(result.current.error).toBe(partial);
-    expect(result.current.loadMoreError).toBe(failure);
-    await act(async () => { await result.current.loadMore(); });
-    expect(readNext).toHaveBeenLastCalledWith(24, expect.any(AbortSignal), true);
+    expect(readNext).toHaveBeenLastCalledWith(24, expect.any(AbortSignal), false);
     expect(result.current.data?.appLists).toHaveLength(24);
     expect(result.current.error).toBe(partial);
     expect(result.current.loadMoreError).toBeNull();
     expect(result.current.hasMore).toBe(false);
   });
 
-  it.each([false, true])("retains partial evidence through pending and failed revalidation, then clears on replacement (cached=%s)", async (cached) => {
-    const initial = { appLists: [...rows(0, 11), null] };
+  it("drops partial rows as soon as revalidation starts and keeps them hidden on failure", async () => {
     const revalidation = deferred();
-    const retry = deferred();
-    const failure = new Error("offline");
-    const readFirst = cached ? vi.fn().mockImplementationOnce(() => revalidation.promise)
-      : vi.fn().mockResolvedValueOnce(initial).mockImplementationOnce(() => revalidation.promise);
-    readFirst.mockImplementationOnce(() => retry.promise);
-    const { result } = renderHook(() => usePublicPagedResource(options({ readFirst, peek: cached ? () => initial : undefined })));
-    if (!cached) await waitFor(() => expect(result.current.loading).toBe(false));
-    expect(result.current.data).toEqual(page(0, 11));
+    const readFirst = vi.fn().mockResolvedValueOnce({ appLists: [...rows(0, 11), null] })
+      .mockImplementationOnce(() => revalidation.promise)
+      .mockResolvedValueOnce(page(100, 1));
+    const { result } = renderHook(() => usePublicPagedResource(options({ readFirst })));
+    await waitFor(() => expect(result.current.data).toEqual(page(0, 11)));
     expect(result.current.error).toEqual(new Error("PUBLIC_PROFILE_PARTIAL_RESPONSE"));
-    const partial = result.current.error;
-    let pending: Promise<void> | undefined;
-    if (!cached) act(() => { pending = result.current.refetch(); });
-    expect(result.current.loading).toBe(true);
-    expect(result.current.error).toBe(partial);
-    await act(async () => { revalidation.reject(failure); await pending; });
-    expect(result.current.data).toEqual(page(0, 11));
-    expect(result.current.error).toBe(failure);
-    expect(result.current.hasMore).toBe(false);
+    let pending!: Promise<void>;
     act(() => { pending = result.current.refetch(); });
-    expect(result.current.error).toBe(partial);
-    expect(result.current.data).toEqual(page(0, 11));
-    await act(async () => { retry.resolve(page(100, 1)); await pending; });
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data).toBeUndefined();
+    await act(async () => { revalidation.reject(new Error("offline")); await pending; });
+    expect(result.current.error).toEqual(new Error("offline"));
+    expect(result.current.data).toBeUndefined();
+    await act(async () => { await result.current.refetch(); });
     expect(result.current.data).toEqual(page(100, 1));
     expect(result.current.error).toBeNull();
   });
@@ -222,12 +232,12 @@ describe("usePublicPagedResource", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it.each(["PUBLIC_PROFILE_401", "PUBLIC_PROFILE_403", "PUBLIC_PROFILE_404"])("clears cached partial evidence after access revocation %s", async (message) => {
+  it.each(["PUBLIC_PROFILE_401", "PUBLIC_PROFILE_403", "PUBLIC_PROFILE_404"])("requires a successful retry after access revocation %s", async (message) => {
     const revoked = deferred();
     const retry = deferred();
     const readFirst = vi.fn().mockImplementationOnce(() => revoked.promise).mockImplementationOnce(() => retry.promise);
-    const { result } = renderHook(() => usePublicPagedResource(options({ readFirst, peek: () => ({ appLists: [...rows(0, 11), null] }) })));
-    expect(result.current.error).toEqual(new Error("PUBLIC_PROFILE_PARTIAL_RESPONSE"));
+    const { result } = renderHook(() => usePublicPagedResource(options({ readFirst })));
+    expect(result.current.data).toBeUndefined();
     await act(async () => { revoked.reject(new Error(message)); });
     expect(result.current.data).toBeUndefined();
     expect(result.current.error).toEqual(new Error(message));
@@ -239,21 +249,19 @@ describe("usePublicPagedResource", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("retries failed continuations with bypass while retaining cards and offset", async () => {
+  it("restarts at the first page after a failed continuation instead of reusing earlier cards", async () => {
     const failure = new Error("offline");
-    const readNext = vi.fn().mockRejectedValueOnce(failure).mockRejectedValueOnce(failure).mockResolvedValueOnce(page(12, 1));
-    const { result } = renderHook(() => usePublicPagedResource(options({ readNext })));
+    const readFirst = vi.fn().mockResolvedValueOnce(page(0, 12)).mockResolvedValueOnce(page(100, 1));
+    const readNext = vi.fn().mockRejectedValueOnce(failure);
+    const { result } = renderHook(() => usePublicPagedResource(options({ readFirst, readNext })));
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     await act(async () => { await result.current.loadMore(); });
-    expect(result.current.loadMoreError).toBe(failure);
+    expect(result.current.error).toBe(failure);
+    expect(result.current.data).toBeUndefined();
+    await act(async () => { await result.current.refetch(); });
+    expect(readFirst).toHaveBeenLastCalledWith(expect.any(AbortSignal), true);
+    expect(result.current.data).toEqual(page(100, 1));
     expect(result.current.error).toBeNull();
-    expect(result.current.data?.appLists).toHaveLength(12);
-    await act(async () => { await result.current.loadMore(); });
-    expect(readNext).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), true);
-    await act(async () => { await result.current.loadMore(); });
-    expect(readNext).toHaveBeenLastCalledWith(12, expect.any(AbortSignal), true);
-    expect(result.current.data?.appLists).toHaveLength(13);
-    expect(result.current.loadMoreError).toBeNull();
   });
 
   it.each([undefined, null, [], {}, { appLists: null }, { appLists: [{}] }, page(0, 13)])("rejects invalid first pages %j", async (payload) => {
@@ -284,6 +292,16 @@ describe("usePublicPagedResource", () => {
     expect(result.current.hasMore).toBe(false);
   });
 
+  it.each(["PUBLIC_PROFILE_503", "PUBLIC_PROFILE_429", "PUBLIC_PROFILE_UNAVAILABLE"])("rejects prior rows after a failed eligibility check on page two (%s)", async message => {
+    const readNext = vi.fn().mockRejectedValueOnce(new Error(message));
+    const { result } = renderHook(() => usePublicPagedResource(options({ readNext })));
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    await act(async () => { await result.current.loadMore(); });
+    expect(result.current.data).toBeUndefined();
+    expect(result.current.error).toEqual(new Error(message));
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it("aborts continuation and gates same-tick loadMore when refetch starts", async () => {
     const old = deferred();
     const fresh = deferred();
@@ -303,13 +321,13 @@ describe("usePublicPagedResource", () => {
     expect(result.current.hasMore).toBe(false);
   });
 
-  it("retains data after transient refresh failure but disables the stale cursor", async () => {
+  it("removes data and the stale cursor after transient refresh failure", async () => {
     const readFirst = vi.fn().mockResolvedValueOnce(page(0, 12)).mockRejectedValueOnce(new Error("offline"));
     const readNext = vi.fn();
     const { result } = renderHook(() => usePublicPagedResource(options({ readFirst, readNext })));
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     await act(async () => { await result.current.refetch(); });
-    expect(result.current.data?.appLists).toHaveLength(12);
+    expect(result.current.data).toBeUndefined();
     expect(result.current.error).toBeInstanceOf(Error);
     expect(result.current.hasMore).toBe(false);
     await act(async () => { await result.current.loadMore(); });
@@ -321,11 +339,11 @@ describe("usePublicPagedResource", () => {
     const bob = deferred();
     const snapshots: unknown[] = [];
     const { result, rerender } = renderHook(({ scope }) => {
-      const state = usePublicPagedResource(options({ scope, readFirst: () => scope === "alice" ? old.promise : bob.promise, peek: () => page(0, 1) }));
+      const state = usePublicPagedResource(options({ scope, readFirst: () => scope === "alice" ? old.promise : bob.promise }));
       snapshots.push({ scope, data: state.data });
       return state;
     }, { initialProps: { scope: "alice" } });
-    expect(result.current.data).toEqual(page(0, 1));
+    expect(result.current.data).toBeUndefined();
     rerender({ scope: "bob" });
     expect(snapshots.find((entry: any) => entry.scope === "bob")).toEqual({ scope: "bob", data: undefined });
     await act(async () => { bob.resolve(page(100, 1)); old.resolve(page(200, 1)); });
@@ -442,7 +460,7 @@ describe("usePublicPagedResource", () => {
   it("does not resurrect a blocked cached page while an explicit retry is pending", async () => {
     const retry = deferred();
     const readFirst = vi.fn().mockRejectedValueOnce(new Error("PUBLIC_PROFILE_403")).mockImplementationOnce(() => retry.promise);
-    const { result } = renderHook(() => usePublicPagedResource(options({ readFirst, peek: () => page(0, 12) })));
+    const { result } = renderHook(() => usePublicPagedResource(options({ readFirst })));
     await waitFor(() => expect(result.current.error).toEqual(new Error("PUBLIC_PROFILE_403")));
     expect(result.current.data).toBeUndefined();
     let pending!: Promise<void>;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { ChildProcess, execFile, spawn } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -29,61 +29,18 @@ function checkedInGraphqlOperation(relativePath: string, operation: string): str
 
 type ProcessIdentity = { pid: number; started: string };
 
-// Windows identity probes are asynchronous and individually bounded. A synchronous 60s
-// powershell.exe call used to block the event loop: on windows-latest a probe occasionally
-// hangs (healthy probes return in well under a second; the failing case measured 60753ms,
-// i.e. the whole execFileSync cap), which also starved Vitest's own timer so the "25000ms"
-// timeout only fired after the 60s probe died. A hung probe is now killed after
-// identityProbeTimeoutMs and a fresh process retried; a genuinely absent PID still exits 3.
-const identityProbeTimeoutMs = 10_000;
-const identityProbeAttempts = 3;
-
-function probeWindowsStartTime(command: string): Promise<string | undefined> {
-  return new Promise((resolvePromise, rejectPromise) => {
-    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", command],
-      { encoding: "utf8", timeout: identityProbeTimeoutMs, windowsHide: true },
-      (error, stdout) => {
-        if (!error) return resolvePromise(stdout.trim());
-        if ((error as { code?: unknown }).code === 3) return resolvePromise(undefined);
-        rejectPromise(error);
-      });
-  });
-}
-
-async function readProcessIdentity(pid: number): Promise<ProcessIdentity | undefined> {
+function readProcessIdentity(pid: number): ProcessIdentity | undefined {
   if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("invalid child PID");
-  if (process.platform === "linux") {
-    try {
-      const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
-      const fields = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
-      if (!/^\d+$/.test(fields[19] ?? "")) throw new Error("malformed process start time");
-      return { pid, started: fields[19]! };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw error;
-    }
+  if (process.platform !== "linux") throw new Error("fixture identity platform unsupported");
+  try {
+    const stat = readFileSync("/proc/" + pid + "/stat", "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
+    if (!/^\d+$/.test(fields[19] ?? "")) throw new Error("malformed process start time");
+    return { pid, started: fields[19]! };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
   }
-  if (process.platform !== "win32") throw new Error("fixture identity platform unsupported");
-  const command = "$ErrorActionPreference='Stop'; try { "
-    + "$p=[System.Diagnostics.Process]::GetProcessById(" + pid + "); "
-    + "$p.StartTime.ToUniversalTime().Ticks.ToString() } "
-    + "catch [System.ArgumentException] { exit 3 }";
-  let lastError: unknown;
-  for (let attempt = 0; attempt < identityProbeAttempts; attempt += 1) {
-    let started: string | undefined;
-    try {
-      started = await probeWindowsStartTime(command);
-    } catch (error) {
-      // Only a killed (timed-out) probe is retried; any other failure is a real fault.
-      if (!(error as { killed?: boolean }).killed) throw error;
-      lastError = error;
-      continue;
-    }
-    if (started === undefined) return undefined;
-    if (!/^\d+$/.test(started)) throw new Error("malformed process creation time");
-    return { pid, started };
-  }
-  throw new Error(`process identity probe timed out ${identityProbeAttempts} times`, { cause: lastError });
 }
 
 function within<T>(promise: Promise<T>, milliseconds: number, message: string): Promise<T> {
@@ -197,6 +154,18 @@ function observeFixture(child: ChildProcess, nonce: string) {
   };
 }
 
+async function stopOwnedWindowsFixture(
+  child: ChildProcess,
+  closed: Promise<void>,
+  waitWithin = within,
+): Promise<void> {
+  // Windows ChildProcess.kill uses the original OS process handle. Reopening the
+  // numeric PID through PowerShell can hang and supplies weaker process identity.
+  // SIGTERM already terminates that handle on Windows. Wait for close to prove it.
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+  await waitWithin(closed, 2_000, "owned Windows fixture close not observed");
+}
+
 type FixtureStopDependencies = {
   readIdentity?: (pid: number) => ProcessIdentity | undefined | Promise<ProcessIdentity | undefined>;
   waitWithin?: typeof within;
@@ -303,6 +272,14 @@ describe("fixture process helper boundaries", () => {
     child.emit("close", 1, null);
     await expect(observation.ready).rejects.toThrow("fixture exited before readiness");
     observation.dispose();
+  });
+
+  it("requires a close event from the original Windows child handle", async () => {
+    const child = injectedFixtureChild();
+    const signalChild = vi.spyOn(child, "kill");
+    await expect(stopOwnedWindowsFixture(child, new Promise<void>(() => {}), immediateTimeout))
+      .rejects.toThrow("owned Windows fixture close not observed");
+    expect(signalChild).toHaveBeenCalledExactlyOnceWith("SIGTERM");
   });
 
   it("refuses force escalation when the captured identity is absent", async () => {
@@ -655,13 +632,16 @@ describe("deterministic Music fixture services", () => {
       windowsHide: true,
     });
     const observation = observeFixture(child, nonce);
+    const ownsWindowsProcessHandle = process.platform === "win32";
     let processIdentity: ProcessIdentity | undefined;
     let processFailure: unknown;
     let processFailed = false;
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
     try {
-      processIdentity = await readProcessIdentity(child.pid!);
-      if (!processIdentity) throw new Error("fixture exited before identity capture");
+      if (!ownsWindowsProcessHandle) {
+        processIdentity = readProcessIdentity(child.pid!);
+        if (!processIdentity) throw new Error("fixture exited before identity capture");
+      }
       const port = await observation.ready;
       if (child.exitCode !== null || child.signalCode !== null) throw new Error("fixture exited after readiness");
       const origin = `http://127.0.0.1:${port}`;
@@ -699,16 +679,16 @@ describe("deterministic Music fixture services", () => {
       processFailure = error;
     } finally {
       try {
-        await stopFixture(child, observation.closed, processIdentity);
+        if (ownsWindowsProcessHandle) await stopOwnedWindowsFixture(child, observation.closed);
+        else await stopFixture(child, observation.closed, processIdentity);
       } finally {
         observation.dispose();
       }
       observation.assertHealthy();
       if (processFailed) throw observation.withDiagnostics(processFailure);
     }
-    // Healthy windows-latest runs take ~6s. The bound admits one hung identity probe being
-    // killed and retried (identityProbeTimeoutMs) at capture and again at the post-stop check.
-  }, 45_000);
+    // Leave time for the bounded readiness, HTTP exchanges, and cleanup to report their own failures.
+  }, 85_000);
   it("routes authenticated browser mutations to the isolated fixture origin rather than a synthetic or production host", () => {
     // A real browser must reach the fixture Tunes gateway through its own
     // origin.  A Playwright-only route interception can make a broken bundle

@@ -62,13 +62,13 @@ export class SqlStatementRecorder{
 /**
  * The public per-category account scope read, shared verbatim by NINE projection files
  * (`publicAppsProjection` ... `publicProductsProjection`). Keyed on its join structure
- * and its handle predicate: `FROM creator_accounts a`, the category settings join that
+ * and its handle predicate: `FROM public.guest_creator_accounts a`, the category settings join that
  * makes it the public scope rather than any other account read, and
  * `a.handle_key=lower($1)`. None of those move when a column is added to its SELECT list,
  * which is exactly what the old `SELECT a.id,a.handle` prefix key could not survive.
  */
 export function isPublicAccountScope(sql:string,category:string):boolean{
- return sql.includes('FROM creator_accounts a')
+ return sql.includes('FROM public.guest_creator_accounts a')
   &&sql.includes('JOIN account_category_settings s')
   &&sql.includes(`s.category='${category}'`)
   &&sql.includes('a.handle_key=lower($1)');

@@ -7,6 +7,7 @@ beforeAll(()=>{pool=new pg.Pool({connectionString:process.env.DATABASE_URL_TEST,
 async function fixture(){
  const handle='gateway'+randomUUID().replaceAll('-','').slice(0,16);
  const account=(await pool.query("INSERT INTO creator_accounts(handle,display_name,account_type,onboarding_status,public_profile) VALUES($1,'Public owner','Creator','complete',true) RETURNING id",[handle])).rows[0].id;
+ await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)", [account]);
  await pool.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'movies',true,0) ON CONFLICT(account_id,category) DO UPDATE SET is_public=true",[account]);
  await pool.query("INSERT INTO account_category_pin_state(account_id,category) VALUES($1,'movies')",[account]);
  const entity=(await pool.query("INSERT INTO entities(kind,title,origin) VALUES('movie','Manual source','manual') RETURNING id")).rows[0].id;

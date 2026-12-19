@@ -44,7 +44,9 @@ export function main(argv: string[]): number {
   };
   const outcome = evaluateGate({ manifest: read(command.manifest), receipt: read(command.receipt), candidate: command.candidate, now: Date.now() });
   if (outcome.exitCode !== 0) {
-    process.stderr.write(`recovery evidence refused: ${outcome.code}\n`);
+    const hint = outcome.code === "DRILL_PRIVATE_MISMATCH"
+      ? " (drill the production backup through the candidate marker with private access and quarantine checks)" : "";
+    process.stderr.write(`recovery evidence refused: ${outcome.code}${hint}\n`);
     return 1;
   }
   process.stdout.write(`${JSON.stringify({ recoveryEvidence: "admitted" })}\n`);

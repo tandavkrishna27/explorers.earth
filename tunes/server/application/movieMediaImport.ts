@@ -63,7 +63,7 @@ export class MovieMediaImportService {
     const asset=(await db.query("SELECT mime_type,byte_size,status FROM media_assets WHERE id=$1 AND account_id=$2 AND purpose='recommendation' FOR UPDATE",[id,actor.accountId])).rows[0];
     if(!asset||record&&(asset.mime_type!==record.mimeType||Number(asset.byte_size)!==record.size))throw new RecommendationFailure(409,'Movie import receipt media unavailable');
     const refs=(await db.query(`SELECT ((SELECT count(*) FROM profile_media WHERE media_id=$1)+(SELECT count(*) FROM profile_feed_items WHERE media_id=$1)+(SELECT count(*) FROM collection_media WHERE media_id=$1)+(SELECT count(*) FROM recommendation_media WHERE media_id=$1)+(SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1)+(SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1))::text count`,[id])).rows[0];
-    if(asset.status==='ready'&&Number(refs.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2",[id,actor.accountId]);
+    if(asset.status==='ready'&&Number(refs.count)===0)await db.query("UPDATE media_assets SET status='pending_delete',delete_requested_at=now(),updated_at=now() WHERE id=$1 AND account_id=$2 AND NOT public.explorers_media_has_revision_hold($2,$1)",[id,actor.accountId]);
    }
    await db.query("UPDATE application_command_receipts SET status='retired',response=NULL WHERE account_id=$1 AND operation='importMovieMedia' AND idempotency_key_hash=$2 AND status='pending'",[actor.accountId,keyHash]);
   });

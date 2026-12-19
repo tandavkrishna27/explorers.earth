@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 /**
  * The write path for person_entity_details.suppressed_at (0045). A recommended person has
@@ -51,11 +51,37 @@ export async function readPersonSuppression(pool: Pick<Pool, "query">, entityId:
   return { title: row.title, suppressedAt: iso(row.suppressed_at) };
 }
 
+// Analytics holds its creator row FOR SHARE until the event commits. Lock
+// every author in the same order as other multi-account writes, then the
+// entity in the same order as recommendation creation and replacement.
+async function lockAffectedAccounts(db: PoolClient, entityId: string) {
+  await db.query("SAVEPOINT person_authors");
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const accounts = await db.query<{ id: string }>(
+      `SELECT a.id FROM public.creator_accounts a
+       WHERE EXISTS (SELECT 1 FROM public.recommendations r WHERE r.entity_id=$1 AND r.account_id=a.id)
+       ORDER BY a.id FOR UPDATE OF a`, [entityId]);
+
+    // The recommendation FK takes KEY SHARE on this entity. Once the lock
+    // arrives, new references must wait. A separate READ COMMITTED statement
+    // sees any authors who committed while we waited. Never append their locks
+    // out of order. Release this attempt's locks and retry the full set.
+    await db.query("SELECT id FROM public.entities WHERE id=$1 FOR UPDATE", [entityId]);
+    const added = await db.query(
+      `SELECT 1 FROM public.recommendations
+       WHERE entity_id=$1 AND NOT (account_id=ANY($2::uuid[])) LIMIT 1`,
+      [entityId, accounts.rows.map(row => row.id)]);
+    if (!added.rows.length) return;
+    await db.query("ROLLBACK TO SAVEPOINT person_authors");
+  }
+  throw new PersonSuppressionError("recommendations changed during suppression, retry the command");
+}
+
 export async function applyPersonSuppression(pool: Pool, raw: PersonSuppressionCommand): Promise<PersonSuppressionReceipt> {
   const command = validatePersonSuppressionCommand(raw);
   const db = await pool.connect();
   try {
-    await db.query("BEGIN");
+    await db.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     const current = (await db.query<{ suppressed_at: Date | null }>(
       `SELECT p.suppressed_at FROM person_entity_details p JOIN entities e ON e.id=p.entity_id AND e.kind='person'
        WHERE p.entity_id=$1 FOR UPDATE OF p`, [command.entityId])).rows[0];
@@ -66,6 +92,7 @@ export async function applyPersonSuppression(pool: Pool, raw: PersonSuppressionC
       return { entityId: command.entityId, action: command.action, changed: false, auditId: null,
         previousSuppressedAt: iso(previous), suppressedAt: iso(previous) };
     }
+    await lockAffectedAccounts(db, command.entityId);
     const next = (await db.query<{ suppressed_at: Date | null }>(
       `UPDATE person_entity_details SET suppressed_at=CASE WHEN $2='suppress' THEN clock_timestamp() ELSE NULL END
        WHERE entity_id=$1 RETURNING suppressed_at`, [command.entityId, command.action])).rows[0].suppressed_at;

@@ -2,7 +2,6 @@ import type { Express } from "express";
 import type { Pool } from "pg";
 
 const EXPLORERS_BASE_URL = "https://explorers.earth";
-const SITEMAP_CACHE_TTL = 60 * 60 * 1000; // 1 hour
 const SITEMAP_PROFILE_LIMIT = 1000;
 
 export const EXPLORERS_STATIC_SITEMAP_URLS = [
@@ -70,7 +69,7 @@ export const PUBLIC_PROFILE_SITEMAP_SQL = `
          a.updated_at,
          COALESCE(ARRAY_AGG(s.category ORDER BY s.category)
                   FILTER (WHERE s.is_public), '{}') AS public_categories
-    FROM creator_accounts a
+    FROM public.guest_creator_accounts a
     JOIN account_presentation p ON p.account_id = a.id
     LEFT JOIN account_category_settings s ON s.account_id = a.id
    WHERE a.status = 'active'
@@ -102,29 +101,16 @@ export async function publicProfileSitemapUrls(pool: Pick<Pool, "query">): Promi
   return urls;
 }
 
-/**
- * Canonical robots.txt and sitemap, read from creator_accounts instead of Strapi.
- *
- * The rendered document is cached for an hour LAZILY, on first request. Warming it
- * at mount would fire a query during composition, which the composition contracts
- * assert never happens.
- */
+/** Rebuild on every request so a hold on another replica is effective immediately. */
 export function setupExplorersSeoRoutes(app: Express, pool: Pick<Pool, "query">): void {
-  let cache: { xml: string; timestamp: number } | undefined;
-
   app.get("/robots.txt", (_request, response) => {
     response.type("text/plain").set("Cache-Control", "public, max-age=3600").send(CANONICAL_ROBOTS_TXT);
   });
 
   const serveSitemap = async (_request: unknown, response: import("express").Response): Promise<void> => {
-    if (cache && Date.now() - cache.timestamp < SITEMAP_CACHE_TTL) {
-      response.type("application/xml").set("Cache-Control", "public, max-age=3600").send(cache.xml);
-      return;
-    }
     try {
       const xml = buildSitemapXml([...EXPLORERS_STATIC_SITEMAP_URLS, ...(await publicProfileSitemapUrls(pool))]);
-      cache = { xml, timestamp: Date.now() };
-      response.type("application/xml").set("Cache-Control", "public, max-age=3600").send(xml);
+      response.type("application/xml").set("Cache-Control", "no-store").send(xml);
     } catch (error) {
       // A 5xx would teach crawlers the document is broken; serving the static pages
       // keeps the site indexable. X-Sitemap-Degraded is what distinguishes this from

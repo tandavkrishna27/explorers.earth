@@ -129,7 +129,7 @@ describe("usePublicProfileDetail", () => {
     expect(result.current.hasMore).toBe(false);
   });
 
-  it("retains content without initial loading during same-scope invalidation and bypasses subsequent pages", async () => {
+  it("hides content during same-scope invalidation and bypasses subsequent pages", async () => {
     let resolve!: (value: unknown) => void;
     detail.mockResolvedValueOnce(page()).mockImplementationOnce(() => new Promise((yes) => { resolve = yes; }));
     detailPage.mockResolvedValue(page(12, 1));
@@ -138,8 +138,8 @@ describe("usePublicProfileDetail", () => {
     act(() => publishPublicProfileInvalidation({ accountDocumentId: "alice", username: "alice", category: "public_books", action: "pin", eventId: "detail-unrelated" }));
     expect(detail).toHaveBeenCalledTimes(1);
     act(() => publishPublicProfileInvalidation({ accountDocumentId: "alice", username: "alice", category: "public_apps", action: "publish", eventId: "detail-matching" }));
-    expect(result.current.loading).toBe(false);
-    expect(result.current.data).toEqual(page());
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data).toBeUndefined();
     await act(async () => { resolve(page()); });
     await act(async () => { await result.current.loadMore(); });
     expect(detail).toHaveBeenLastCalledWith("alice", "apps", "tools", expect.any(AbortSignal), true);

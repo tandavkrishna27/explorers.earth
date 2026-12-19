@@ -45,7 +45,7 @@ describe("canonical SEO routes", () => {
     expect(queries).toEqual([]);
   });
 
-  it("builds the sitemap from creator_accounts, never from Strapi", async () => {
+  it("builds the sitemap from the eligible guest accounts, never from Strapi", async () => {
     const { pool, queries } = sitemapPool([
       { handle: "ada", updated_at: new Date("2026-08-14T00:00:00Z"), public_categories: ["places", "books"] },
     ]);
@@ -58,7 +58,22 @@ describe("canonical SEO routes", () => {
     expect(response.text).not.toContain("localqr.earth");
     expect(response.text).not.toContain("/playlist/");
     expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain("FROM creator_accounts");
+    expect(queries[0]).toContain("FROM public.guest_creator_accounts");
+  });
+
+  it("rechecks visibility on both URLs even with a previous ETag", async () => {
+    const rows = [{ handle: "ada", updated_at: null, public_categories: ["books"] }];
+    const { pool, queries } = sitemapPool(rows);
+    const { app } = createCanonicalApp(pool, config);
+    const first = await request(app).get("/sitemap.xml").expect(200);
+    expect(first.text).toContain("/ada/books");
+    rows.length = 0;
+    for (const path of ["/sitemap.xml", "/api/explorers-sitemap.xml"]) {
+      const next = await request(app).get(path).set("If-None-Match", first.headers.etag).expect(200);
+      expect(next.text).not.toContain("/ada");
+      expect(next.headers["cache-control"]).toBe("no-store");
+    }
+    expect(queries).toHaveLength(3);
   });
 
   it("applies every predicate the public profile reader applies", () => {

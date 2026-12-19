@@ -71,6 +71,16 @@ async function up(): Promise<void> {
     const { provisionMusicRuntimeLogin } = await import("../tunes/server/db/music-runtime-role");
     const migrated = await migrateMusicDatabase(owner);
     await provisionMusicRuntimeLogin(owner, { loginRole: RUNTIME, password: runtimePassword });
+    const { provisionAdminRoles } = await import("../tunes/server/db/adminRoles");
+    const db = await owner.connect();
+    try {
+      await db.query("BEGIN");
+      await provisionAdminRoles(db);
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    } finally { db.release(); }
     const authSecret = randomBytes(32).toString("hex");
     const seeded = await seed(owner, join(root, "media"), authSecret);
 

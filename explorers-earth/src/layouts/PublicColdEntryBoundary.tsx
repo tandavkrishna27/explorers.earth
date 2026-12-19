@@ -20,6 +20,7 @@ import {
   shouldShowColdEntryOverlay,
   syncPublicShell,
   type PublicShellReadiness,
+  type PublicUsernameValidation,
 } from "./publicShellReadiness";
 
 export type PublicIdentityStatus = "loading" | "ready" | "terminal-error";
@@ -33,14 +34,14 @@ type PublicColdEntryValue = {
   overlayVisible: boolean;
   /** True on a route reached inside an already painted shell (not the cold-entry route). */
   inShellNavigation: boolean;
-  reportValidation(status: "pending" | "valid" | "terminal-invalid"): void;
+  reportValidation(status: "pending" | PublicUsernameValidation): void;
   reportIdentity(status: PublicIdentityStatus): void;
   reportRouteReady(ready: boolean): void;
 };
 
 type Action =
   | { type: "sync"; usernameKey: string; contentRouteKey: string }
-  | { type: "validation"; usernameKey: string; status: "valid" | "terminal-invalid" }
+  | { type: "validation"; usernameKey: string; status: PublicUsernameValidation }
   | { type: "identity"; usernameKey: string }
   | { type: "route"; contentRouteKey: string; ready: boolean };
 
@@ -84,7 +85,7 @@ export function PublicColdEntryBoundary({ children }: { children: ReactNode }) {
     dispatch({ type: "sync", usernameKey, contentRouteKey });
   }
 
-  const reportValidation = useCallback((status: "pending" | "valid" | "terminal-invalid") => {
+  const reportValidation = useCallback((status: "pending" | PublicUsernameValidation) => {
     if (status === "pending") return;
     dispatch({ type: "validation", usernameKey, status });
   }, [usernameKey]);
@@ -98,7 +99,7 @@ export function PublicColdEntryBoundary({ children }: { children: ReactNode }) {
   // Keep the completed shell hidden for one layout frame before replacing the
   // cold overlay. This lets newly mounted route content acquire its geometry
   // without producing a visible cumulative layout shift.
-  const stageReadyIdentity = readiness.validation !== "terminal-invalid"
+  const stageReadyIdentity = readiness.validation === "valid"
     && readiness.shellRevealed
     && paintedUsernameKey !== usernameKey;
   const showOverlay = shouldShowColdEntryOverlay(readiness) || stageReadyIdentity;
@@ -114,13 +115,20 @@ export function PublicColdEntryBoundary({ children }: { children: ReactNode }) {
     reportRouteReady,
   };
   useLayoutEffect(() => {
-    if (!readiness.shellRevealed || paintedUsernameKey === usernameKey) return;
+    if (!readiness.shellRevealed) return;
+    if (paintedUsernameKey === usernameKey) {
+      // Once the user leaves the entry route, returning to it is a warm transition.
+      if (coldEntryRouteKey !== null && coldEntryRouteKey !== contentRouteKey) {
+        setColdEntryRouteKey(null);
+      }
+      return;
+    }
     const frame = window.requestAnimationFrame(() => {
       setPaintedUsernameKey(usernameKey);
       setColdEntryRouteKey(contentRouteKey);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [contentRouteKey, paintedUsernameKey, readiness.shellRevealed, usernameKey]);
+  }, [coldEntryRouteKey, contentRouteKey, paintedUsernameKey, readiness.shellRevealed, usernameKey]);
 
   const interactionGuard = showOverlay ? { inert: "" } : {};
 

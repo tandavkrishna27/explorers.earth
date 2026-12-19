@@ -50,6 +50,16 @@ on:
         required: true
         default: ""
         type: string
+      admin_route:
+        description: "Private workspace route. Reserve in a separate release before enabling."
+        required: true
+        type: choice
+        default: unreserved
+        options: [unreserved, reserved, enabled]
+      prepare_admin_config:
+        description: "Install the private Super Admin config during an approved reserved deploy."
+        type: boolean
+        default: false
       image_digest:
         description: "sha256 digest tunes.yml's publish-image job pushed for this same commit on main"
         required: true
@@ -71,6 +81,8 @@ jobs:
         env:
           CONFIRM: ${{ inputs.confirm_cutover }}
           DIGEST: ${{ inputs.image_digest }}
+          ADMIN_ROUTE: ${{ inputs.admin_route }}
+          PREPARE_ADMIN_CONFIG: ${{ inputs.prepare_admin_config }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then
@@ -81,6 +93,9 @@ jobs:
           fi
           if [[ "$CONFIRM" != "replace-explorers-host" ]]; then
             echo "::error::confirm_cutover was not 'replace-explorers-host'. Nothing was deployed."; exit 1
+          fi
+          if [[ "$PREPARE_ADMIN_CONFIG" == true && "$ADMIN_ROUTE" != reserved ]]; then
+            echo "::error::Private config preparation requires admin_route=reserved."; exit 1
           fi
           if [[ ! "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
             echo "::error::image_digest must be a sha256 digest from tunes.yml's publish-image job."; exit 1
@@ -106,6 +121,8 @@ jobs:
       EXPLORERS_TLS_CERTIFICATE: ${{ vars.EXPLORERS_TLS_CERTIFICATE }}
       EXPLORERS_TLS_CERTIFICATE_KEY: ${{ vars.EXPLORERS_TLS_CERTIFICATE_KEY }}
       NGINX_SITE_PATH: ${{ vars.EXPLORERS_NGINX_SITE_PATH }}
+      EXPLORERS_ADMIN_ROUTE: ${{ inputs.admin_route }}
+      EXPLORERS_ADMIN_APPROVAL_SHA: ${{ vars.EXPLORERS_ADMIN_APPROVAL_SHA }}
     steps:
       - name: Require every deploy input before doing any work
         shell: bash
@@ -219,6 +236,7 @@ jobs:
           npx tsc -b
           npx vite build --config vite.platform.config.ts --mode platform
           node scripts/check-music-production-bundle.mjs
+          if [[ "$EXPLORERS_ADMIN_ROUTE" == enabled ]]; then npm run build:admin; fi
 
       - name: Assemble the release and render the nginx site
         shell: bash
@@ -230,12 +248,17 @@ jobs:
           tar -C "$RUNNER_TEMP/release" -czf "$stage/release.tar.gz" "$GITHUB_SHA"
           sh deploy/nginx/render-site.sh deploy/nginx/explorers.conf "$stage/explorers.conf"
           cp deploy/production.compose.yml "$stage/production.compose.yml"
+          cp deploy/host/admin-runtime.sh deploy/host/admin-release.mjs "$stage/"
+          if [[ "$EXPLORERS_ADMIN_ROUTE" == enabled ]]; then cp deploy/admin.compose.yml "$stage/"; fi
           cp deploy/host/explorers-deploy.sh "$stage/explorers-deploy.sh"
+          cp tunes/deployment/admin-schema.mjs "$stage/admin-schema.mjs"
           cp tunes/deployment/platform-backup.mjs "$stage/platform-backup.mjs"
           {
             echo "IMAGE_NAME=${{ steps.image.outputs.image_name }}"
             echo "IMAGE_DIGEST=$IMAGE_DIGEST"
             echo "COMMIT=$GITHUB_SHA"
+            echo "ADMIN_ROUTE=$EXPLORERS_ADMIN_ROUTE"
+            if [[ "$EXPLORERS_ADMIN_ROUTE" != unreserved ]]; then echo "ADMIN_APPROVAL_SHA=$EXPLORERS_ADMIN_APPROVAL_SHA"; fi
             echo "NGINX_SITE_PATH=$NGINX_SITE_PATH"
             echo "SERVER_NAME=$EXPLORERS_SERVER_NAME"
           } > "$stage/deploy.env"
@@ -319,6 +342,26 @@ jobs:
             --candidate-digest "$IMAGE_DIGEST" \
             --candidate-commit "$GITHUB_SHA" \
             --candidate-marker "$marker"
+
+      - name: Install the private Super Admin config
+        if: inputs.admin_route == 'reserved' && inputs.prepare_admin_config
+        shell: bash
+        env:
+          SUPER_ADMIN_GOOGLE_CLIENT_ID: ${{ vars.SUPER_ADMIN_GOOGLE_CLIENT_ID || secrets.SUPER_ADMIN_GOOGLE_CLIENT_ID }}
+          SUPER_ADMIN_GOOGLE_CLIENT_SECRET: ${{ secrets.SUPER_ADMIN_GOOGLE_CLIENT_SECRET }}
+          SUPER_ADMIN_RUNTIME_CONFIG: ${{ secrets.SUPER_ADMIN_RUNTIME_CONFIG }}
+          GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
+          NODE_ENV: production
+        run: |
+          set -euo pipefail
+          if [[ ! -x tunes/node_modules/.bin/tsx ]]; then
+            env -u NODE_ENV -u SUPER_ADMIN_GOOGLE_CLIENT_ID -u SUPER_ADMIN_GOOGLE_CLIENT_SECRET -u SUPER_ADMIN_RUNTIME_CONFIG \
+              npm ci --prefix tunes --no-audit --no-fund --legacy-peer-deps
+          fi
+          remote='${{ steps.stage.outputs.remote }}'
+          private_config="$(cd tunes && node --import tsx scripts/render-super-admin-config.ts)"
+          printf '%s\n' "$private_config" |
+            ssh -T explorers "sudo -n bash '$remote/explorers-deploy.sh' prepare-admin '$remote'"
 
       - name: Stage the API
         shell: bash

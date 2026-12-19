@@ -1,25 +1,25 @@
 {
   "version": "explorers-platform-restore-drill/v1",
-  "runId": "39fac8a3a4ea8497ddc46b84928abc84",
+  "runId": "ab286c1af6371259a20d92b7f5a2b1e2",
   "result": "passed",
-  "drilledAt": "2026-10-27T07:07:45.034Z",
-  "drillCommit": "3dbf9e154b71669fa8cb59bb898dcedefe22ff2d",
-  "manifestDigest": "30b9a999e966b11dd7d4d68f5f8b5d4f297777a9118561a816ac572e01430eeb",
+  "drilledAt": "2026-12-19T10:53:49.259Z",
+  "drillCommit": "f8b33262b6ead1fe7068298fbdfc6c6b7d4c0d70",
+  "manifestDigest": "1601e05034644d3a14adb2df9f1a5493f72fd5a932c1004ca1fa0a765eadc36c",
   "migrationMarker": "0071_explorers_samples",
   "schemaChecksum": "1ae487e31806470234d7ceb43636798d69d94c03bfdf9044d4556b058f8aab1d",
   "cleanup": "database-dropped-container-removed",
   "phases": [
     {
       "phase": "download",
-      "milliseconds": 3740
+      "milliseconds": 4080
     },
     {
       "phase": "decrypt",
-      "milliseconds": 618
+      "milliseconds": 451
     },
     {
       "phase": "acquire-target",
-      "milliseconds": 2173
+      "milliseconds": 1944
     },
     {
       "phase": "bootstrap-roles",
@@ -27,31 +27,39 @@
     },
     {
       "phase": "pg-restore",
-      "milliseconds": 1020
+      "milliseconds": 889
     },
     {
       "phase": "repair-known-drift",
-      "milliseconds": 10
+      "milliseconds": 9
     },
     {
       "phase": "attest-schema",
-      "milliseconds": 296
+      "milliseconds": 252
+    },
+    {
+      "phase": "migrate-forward",
+      "milliseconds": 2393
+    },
+    {
+      "phase": "quarantine-admin",
+      "milliseconds": 59
     },
     {
       "phase": "attest-runtime-role",
-      "milliseconds": 310
+      "milliseconds": 380
     },
     {
       "phase": "boot",
-      "milliseconds": 1989
+      "milliseconds": 1954
     },
     {
       "phase": "probe",
-      "milliseconds": 320
+      "milliseconds": 408
     },
     {
       "phase": "media",
-      "milliseconds": 1662
+      "milliseconds": 1869
     }
   ],
   "proofs": {
@@ -60,22 +68,35 @@
       "currentId": "0071_explorers_samples"
     },
     "identity": {
-      "authUsers": 1,
-      "authSessions": 1,
-      "creatorAccounts": 1
+      "authUsers": 4,
+      "authSessions": 4,
+      "creatorAccounts": 4
     },
     "categories": {
-      "places": 9,
-      "books": 5,
+      "places": 11,
+      "movies": 10,
+      "books": 9,
       "guides": 0,
       "products": 18
     },
     "media": {
-      "objects": 98,
-      "hashesMatched": 98,
-      "gatedRouteResolved": 33
+      "objects": 134,
+      "hashesMatched": 134,
+      "gatedRouteResolved": 54
     },
-    "rowCountsMatched": true
+    "rowCountsMatched": true,
+    "privateSchema": {
+      "version": "ops/v1",
+      "environment": "prod",
+      "migrationMarker": "0110_super_admin_inbox_operations",
+      "schemaChecksum": "3c7dcf3f48d2a29f23ad9c1780691687c435d37607f0525dac8505df973b1d82",
+      "keysVerified": true,
+      "sessionsRemaining": 0,
+      "attemptsRemaining": 0,
+      "previewsRemaining": 0,
+      "unreconciled": 0,
+      "rolesVerified": true
+    }
   },
-  "recoveryMilliseconds": 12145
+  "recoveryMilliseconds": 14695
 }

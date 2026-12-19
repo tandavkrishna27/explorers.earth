@@ -1,0 +1,70 @@
+.content-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: inherit;
+}
+
+.content-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.content-table th,
+.content-table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.content-table thead th {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.content-table thead th button {
+  padding-inline: 0;
+  color: inherit;
+  font-size: inherit;
+  justify-content: flex-start;
+}
+
+.content-table thead th[aria-sort] button {
+  color: var(--accent);
+}
+
+.content-table tbody tr {
+  border-top: 1px solid var(--line);
+}
+
+.content-table tbody tr:has([data-selected]) {
+  background: var(--tint);
+}
+
+.content-table tbody th {
+  min-width: 145px;
+  font-weight: 400;
+}
+
+.content-table td time {
+  white-space: nowrap;
+}
+
+.content-title-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+
+.content-title-link svg {
+  flex-shrink: 0;
+}
+
+.content-table small {
+  display: block;
+}

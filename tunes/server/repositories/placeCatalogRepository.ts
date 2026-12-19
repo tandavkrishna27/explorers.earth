@@ -112,14 +112,8 @@ export async function writePlaceCollectionDetails(db:PoolClient,collectionId:str
  */
 export async function publicPlaceLookup(db:Pick<Pool,'query'>,entityId:string){
  const row=(await db.query<{creators:string}>(`SELECT count(DISTINCT r.account_id)::text AS creators
-   FROM recommendations r
-   JOIN collection_items ci ON ci.recommendation_id=r.id AND ci.account_id=r.account_id AND ci.category=r.category
-   JOIN collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
-   JOIN creator_accounts a ON a.id=r.account_id
-   JOIN account_category_settings s ON s.account_id=a.id AND s.category=r.category
-   WHERE r.entity_id=$1 AND r.category='places' AND r.archived_at IS NULL AND r.publication_state='published'
-     AND c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'
-     AND a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`,[entityId])).rows[0];
+   FROM public.guest_recommendations r
+   WHERE r.entity_id=$1 AND r.category='places'`,[entityId])).rows[0];
  const creators=Number(row?.creators??'0');
  return {found:creators>0,creators};
 }

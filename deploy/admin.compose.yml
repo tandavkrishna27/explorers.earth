@@ -1,0 +1,66 @@
+# Optional overlay. Invoke alongside production.compose.yml only on approved hosts.
+services:
+  super-admin:
+    image: ${EXPLORERS_API_IMAGE_NAME:?required}@${EXPLORERS_API_DIGEST:?required}
+    command: ["node","dist/server/admin/main.js"]
+    user: "1000:1000"
+    init: true
+    restart: "on-failure:3"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    environment:
+      NODE_ENV: production
+    volumes:
+      - type: bind
+        source: ${ADMIN_CONFIG_FILE:?private config required}
+        target: /run/secrets/admin.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /opt/explorers/observations
+        target: /run/explorers
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [internal, egress]
+    ports: ["127.0.0.1:5001:5001"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:5001/internal/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"
+  metrics-worker:
+    profiles: ["reporting"]
+    image: ${EXPLORERS_API_IMAGE_NAME:?required}@${EXPLORERS_API_DIGEST:?required}
+    command: ["node","dist/server/admin/metrics/worker.js","--once"]
+    user: "1000:1000"
+    init: true
+    restart: "no"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    environment:
+      NODE_ENV: production
+      EXPLORERS_API_COMMIT: ${EXPLORERS_API_COMMIT:?required}
+      EXPLORERS_MAINTENANCE_PAUSED: ${EXPLORERS_MAINTENANCE_PAUSED:-}
+    volumes:
+      - type: bind
+        source: /opt/explorers/secrets/reporting.json
+        target: /run/secrets/reporting.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [internal]
+    logging:
+      driver: local
+      options:
+        max-size: "5m"
+        max-file: "2"

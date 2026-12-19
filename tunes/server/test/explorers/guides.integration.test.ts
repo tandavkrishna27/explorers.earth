@@ -42,6 +42,7 @@ async function account() {
   const accountId = (await pool.query("INSERT INTO creator_accounts DEFAULT VALUES RETURNING id")).rows[0].id as string;
   await pool.query(`UPDATE creator_accounts SET status='active',handle=$2,display_name='Owner',account_type='Creator',
     public_profile=true,onboarding_status='complete' WHERE id=$1`, [accountId, `guide-${randomUUID().slice(0, 8)}`]);
+  await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)", [accountId]);
   return accountId;
 }
 

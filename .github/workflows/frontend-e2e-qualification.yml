@@ -63,7 +63,7 @@ jobs:
           cache-dependency-path: explorers-earth/package-lock.json
       - run: npm ci
         if: env.RUN_QUALIFICATION_LANE == 'true'
-      - name: Install Music fixture dependencies
+      - name: Install API fixture dependencies
         if: env.RUN_QUALIFICATION_LANE == 'true'
         run: npm ci --prefix ../tunes --legacy-peer-deps
       - run: npx playwright install --with-deps chromium firefox webkit

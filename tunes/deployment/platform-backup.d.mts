@@ -17,6 +17,18 @@ export const AGE_IMAGE: string;
 export const DEFAULT_COMPOSE_PROJECT: string;
 export const SECRET_FILE_VARIABLES: readonly string[];
 export const ROW_COUNT_QUERY: string;
+export const PRIVATE_ROW_COUNT_QUERY: string;
+export const ROLE_INHERITANCE: Readonly<Record<string, "INHERIT" | "NOINHERIT">>;
+export const PERMITTED_GLOBAL_ROLES: readonly string[];
+export interface PrivateSchemaEvidence {
+  version: "ops/v1";
+  schemaChecksum: string;
+  tableRowCounts: Record<string, number>;
+}
+export function capturePrivateSchema(session: Pick<SnapshotSession, "query">, marker: string): Promise<PrivateSchemaEvidence | undefined>;
+export function matchesPrivateSchema(marker: string, evidence?: PrivateSchemaEvidence): boolean;
+export function matchesRecoveryRoles(marker: string, roles: readonly string[]): boolean;
+export function capturedRoles(globals: string, marker: string): string[];
 export const JOURNAL_HEAD_QUERY: string;
 export const MEDIA_INVENTORY_QUERY: string;
 export const RETENTION: { scheduledDays: number; preDeployDays: number; monthlyCount: number };
@@ -54,7 +66,7 @@ export function ensureAgeImage(run?: RunCommand): void;
 export function buildEncryptCommand(input: { recipient: string; directory: string; inputName: string; outputName: string }): Command;
 export function buildDecryptCommand(input: { identityPath: string; directory: string; inputName: string; outputName: string }): Command;
 export function buildUploadCommand(input: { bucket: string; localPath: string; key: string }): Command;
-export function buildManifest<T extends { members?: Array<{ name: string }> }>(input: T): T & { version: "explorers-platform-backup/v1"; complete: true };
+export function buildManifest<T extends { members?: Array<{ name: string }>; migrationMarker: string; roles: string[]; privateSchema?: PrivateSchemaEvidence }>(input: T): T & { version: "explorers-platform-backup/v1"; complete: true };
 export function writeJson(path: string, value: unknown): string;
 export function runIdentifier(): string;
 export function runFolderName(startedAt: Date, reason: string, runId: string): string;

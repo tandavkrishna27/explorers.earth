@@ -360,7 +360,11 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
           const fault = state.faults.get(name)?.shift(); if (fault?.gate) await fault.gate;
           if (fault?.kind === 'offline') { expectedOffline.add(request.url()); return route.abort('internetdisconnected'); }
           if (fault?.kind === 'error') { const status = fault.status ?? 503; expectedHttpErrors.set(request.url(), status); return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: { code: 'UPSTREAM_UNAVAILABLE' } }) }); }
-          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fault?.kind === 'partial' ? { ...selectedAccount, Bio: null } : selectedAccount) });
+          const publicNavigationCounts = Object.fromEntries(categories.map(({ field, root }) => [
+            field, state.lists[root].filter(list => list.Visibility === true && list.visibility === true).length,
+          ]));
+          const shell = { ...selectedAccount, public_navigation_counts: publicNavigationCounts };
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fault?.kind === 'partial' ? { ...shell, Bio: null } : shell) });
         }
         const facet = url.pathname.match(new RegExp(`^${prefix}/recommendations/(movies/genres|people/sectors)/([a-z0-9-]+)$`));
         if (facet) {

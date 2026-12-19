@@ -34,6 +34,15 @@ set -Eeuo pipefail
 set +x
 umask 077
 
+# The route is deploy metadata only. Never pass these values to public services.
+case "${EXPLORERS_ADMIN_ROUTE:-unreserved}" in
+  unreserved) ;;
+  enabled|reserved)
+    [[ "${GITHUB_SHA-}" =~ ^[a-f0-9]{40}$ && "${EXPLORERS_ADMIN_APPROVAL_SHA-}" == "$GITHUB_SHA" ]] \
+      || { echo "::error::Missing workspace approval for this commit" >&2; exit 1; } ;;
+  *) echo "::error::Invalid workspace route" >&2; exit 1 ;;
+esac
+
 [[ "$#" -eq 1 ]] || { echo "usage: render-production-env.sh <output-file>" >&2; exit 2; }
 out="$1"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

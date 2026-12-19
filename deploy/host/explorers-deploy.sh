@@ -2,6 +2,7 @@
 # Host side of .github/workflows/explorers.yml (P2 Task 7). Runs as root via sudo.
 #
 #   explorers-deploy.sh backup   <staging-dir>
+#   explorers-deploy.sh prepare-admin <staging-dir>  # private config on stdin
 #   explorers-deploy.sh stage    <staging-dir>
 #   explorers-deploy.sh activate <staging-dir>
 #
@@ -42,7 +43,7 @@ readonly KEEP_RELEASES=5
 
 fail() { echo "::error::$*" >&2; exit 1; }
 
-[[ "$#" -eq 2 ]] || fail "usage: explorers-deploy.sh backup|stage|activate <staging-dir>"
+[[ "$#" -eq 2 ]] || fail "usage: explorers-deploy.sh backup|prepare-admin|stage|activate <staging-dir>"
 phase="$1"
 staging="$2"
 [[ "$(id -u)" -eq 0 ]] || fail "run as root (sudo)"
@@ -62,7 +63,19 @@ NGINX_SITE_PATH="$(read_value NGINX_SITE_PATH '^/etc/nginx/[A-Za-z0-9._/-]+$')"
 SERVER_NAME="$(read_value SERVER_NAME '^[A-Za-z0-9.-]+$')"
 readonly IMAGE_NAME IMAGE_DIGEST COMMIT NGINX_SITE_PATH SERVER_NAME
 readonly IMAGE="$IMAGE_NAME@$IMAGE_DIGEST"
-readonly RELEASE="$SRV/releases/$COMMIT"
+ADMIN_ROUTE="$(read_value ADMIN_ROUTE '^(unreserved|reserved|enabled)$')"
+ADMIN_APPROVAL=""
+if [[ "$ADMIN_ROUTE" != unreserved ]]; then
+  ADMIN_APPROVAL="$(read_value ADMIN_APPROVAL_SHA '^[a-f0-9]{40}$')"
+fi
+readonly ADMIN_ROUTE ADMIN_APPROVAL
+# The same public commit may be reserved, enabled and disabled. Keep the
+# private and public artifacts immutable in distinct directories.
+release_name="$COMMIT"
+if [[ "$ADMIN_ROUTE" == enabled ]]; then release_name="$COMMIT-admin"; fi
+readonly RELEASE="$SRV/releases/$release_name"
+source "$staging/admin-runtime.sh"
+admin_check_route
 
 # The shell environment overrides --env-file, so the image is always the verified digest.
 compose() {
@@ -121,8 +134,10 @@ migration_rank() { local id="$1"; printf '%d' "$((10#${id%%_*}))"; }
 backup() {
   install_staged_env
   preflight
+  [[ -f "$staging/admin-schema.mjs" ]] || fail "staging is missing admin-schema.mjs"
   [[ -f "$staging/platform-backup.mjs" ]] || fail "staging is missing platform-backup.mjs"
   install -d -m 0700 "$OPT"
+  install -m 0700 "$staging/admin-schema.mjs" "$OPT/admin-schema.mjs"
   install -m 0700 "$staging/platform-backup.mjs" "$OPT/platform-backup.mjs"
   rm -f "$staging/backup-result" "$staging/backup-manifest.json"
   local running volume db_head=""
@@ -182,10 +197,13 @@ stage() {
       && -f "$incoming/$COMMIT/runtime/headers.conf" && ! -e "$incoming/$COMMIT/dist/headers.conf" \
       && -f "$incoming/$COMMIT/runtime/shell/head.html" && -f "$incoming/$COMMIT/runtime/shell/tail.html" ]] \
       || fail "uploaded release does not have the dist/ + runtime/{headers.conf,shell/} layout"
+    admin_verify_release "$incoming/$COMMIT"
     rm -rf "$RELEASE"
     mv "$incoming/$COMMIT" "$RELEASE"
     rmdir "$incoming"
   fi
+
+  admin_verify_release "$RELEASE"
 
   # 2. The compose file, keeping the previous copy.
   install -d -m 0700 "$OPT"
@@ -288,6 +306,8 @@ activate() {
   [[ -f "$staging/explorers.conf" ]] || fail "staging is missing the rendered nginx site"
   [[ -d "$RELEASE/dist" ]] || fail "release $COMMIT was not staged"
 
+  admin_verify_release "$RELEASE"
+  admin_transition
   local stamp backup="" previous=""
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   install -d -m 0700 "$SRV/nginx-backups"
@@ -300,6 +320,9 @@ activate() {
 
   restore() {
     echo "restoring the previous nginx site and release" >&2
+    if [[ "$ADMIN_ROUTE" == enabled ]]; then
+      admin_disable || echo "::error::private revocation needs reconciliation" >&2
+    fi
     if [[ -n "$backup" ]]; then cp -p "$backup" "$NGINX_SITE_PATH"; else rm -f "$NGINX_SITE_PATH"; fi
     if [[ -n "$previous" ]]; then ln -sfn "$previous" "$SRV/current.next" && mv -Tf "$SRV/current.next" "$SRV/current"
     else rm -f "$SRV/current"; fi
@@ -308,7 +331,7 @@ activate() {
 
   # ln -sfn onto a temporary name, then rename over `current`: rename is atomic,
   # so nginx never sees a missing or half-made link.
-  ln -sfn "releases/$COMMIT" "$SRV/current.next"
+  ln -sfn "releases/$release_name" "$SRV/current.next"
   mv -Tf "$SRV/current.next" "$SRV/current"
   install -D -m 0644 "$staging/explorers.conf" "$NGINX_SITE_PATH"
 
@@ -352,6 +375,9 @@ activate() {
     served="$(curl -sk --max-time 5 --resolve "$SERVER_NAME:443:127.0.0.1" "https://$SERVER_NAME/runtime-config.json" || true)"
     ready="$(curl -sk -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$SERVER_NAME:443:127.0.0.1" "https://$SERVER_NAME/health/ready" || true)"
   done
+  if [[ "$ADMIN_ROUTE" != unreserved ]]; then
+    install -m 0600 /dev/null "$OPT/admin-reserved"
+  fi
   echo "release $COMMIT is live"
 
   # Keep the newest releases, never the live one.
@@ -362,6 +388,7 @@ activate() {
 
 case "$phase" in
   backup) backup ;;
+  prepare-admin) admin_prepare_config ;;
   stage) stage ;;
   activate) activate ;;
   *) fail "unknown phase $phase" ;;

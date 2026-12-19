@@ -81,12 +81,13 @@ describe("public shell gateway cache integration", () => {
 
   // Matching/ownership moved to the server. The browser must use a scoped slug,
   // not fetch a globally addressed document after a client-side index lookup.
-  it("requests the username-scoped Guide slug and waits for usable detail", async () => {
+  it("requests the username-scoped Guide slug and removes detail if revalidation fails", async () => {
     const detail = deferredResponse();
     let shellAttempt = 0;
+    let guideAttempt = 0;
     const requests = installHttp(path => {
       if (path === `${prefix}alice`) return ++shellAttempt === 1 ? Response.json(shell()) : Response.json({}, { status: 503 });
-      if (path === `${prefix}alice/recommendations/guides/weekend`) return detail.promise;
+      if (path === `${prefix}alice/recommendations/guides/weekend`) return ++guideAttempt === 1 ? detail.promise : Response.json({}, { status: 503 });
       throw new Error(`Unexpected request: ${path}`);
     });
     renderPage("/alice/guides/weekend");
@@ -98,8 +99,8 @@ describe("public shell gateway cache integration", () => {
     detail.resolve(Response.json(guideData()));
     expect(await screen.findByRole("heading", { name: "Weekend" })).toBeInTheDocument();
     act(() => publishPublicProfileInvalidation({ accountDocumentId: "alice-account", username: "alice", category: "public_guides", action: "pin", eventId: "guide-shell-refresh" }));
-    expect(await screen.findByText("Some guide data is unavailable.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Weekend" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Guide unavailable" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Weekend" })).not.toBeInTheDocument();
   });
 
   it.each(["unmatched", "unsafe"])("does not render %s Guide detail", async kind => {
@@ -125,7 +126,7 @@ describe("public shell gateway cache integration", () => {
     expect(screen.queryByRole("heading", { name: "Foreign account guide" })).not.toBeInTheDocument();
   });
 
-  it("retains network-populated content when the route unmounts and remounts", async () => {
+  it("requires a fresh server answer when the route unmounts and remounts", async () => {
     const refresh = deferredResponse();
     let appAttempt = 0;
     const requests = installHttp(path => path === `${prefix}alice` ? Response.json(shell())
@@ -134,23 +135,24 @@ describe("public shell gateway cache integration", () => {
     expect(await screen.findByText("Network-cached apps")).toBeInTheDocument();
     first.unmount();
     renderPage("/alice/apps", true);
-    expect(await screen.findByText("Network-cached apps")).toBeInTheDocument();
-    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
     await waitFor(() => expect(appAttempt).toBe(2));
+    expect(screen.queryByText("Network-cached apps")).not.toBeInTheDocument();
+    expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
     expect(new Headers(requests.at(-1)?.init?.headers).get("If-None-Match")).toBe('"apps-1"');
     refresh.resolve(Response.json(appListData("Refreshed apps")));
     expect(await screen.findByText("Refreshed apps")).toBeInTheDocument();
   });
 
-  it("retains complete cached content and shell during gateway revalidation", async () => {
+  it("retains only the shell during gateway revalidation", async () => {
     const refresh = deferredResponse();
     let seeded = false;
-    installHttp(path => path === `${prefix}alice` ? Response.json(shell())
+    const requests = installHttp(path => path === `${prefix}alice` ? Response.json(shell())
       : seeded ? refresh.promise : Response.json(appListData("Cached apps")));
     await gateway.client!.category("alice", "apps");
     seeded = true;
     renderPage();
-    expect(await screen.findByText("Cached apps")).toBeInTheDocument();
+    await waitFor(() => expect(requests).toHaveLength(3));
+    expect(screen.queryByText("Cached apps")).not.toBeInTheDocument();
     expect(document.querySelector('[aria-busy="true"]')).toBeInTheDocument();
     expect(screen.getByRole("banner")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Public navigation" })).toBeInTheDocument();

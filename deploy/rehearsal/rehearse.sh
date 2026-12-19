@@ -63,7 +63,7 @@ readonly GOOGLE_CLIENT_ID=rehearsal-client-id.apps.googleusercontent.com
 # are not commits in the repository; the deploy only needs 40 hex characters.
 readonly COMMIT_V2=2222222222222222222222222222222222222222
 readonly COMMIT_V3=3333333333333333333333333333333333333333
-readonly FORWARD_MIGRATION=0058_rehearsal_forward_probe
+bundles_ready=0
 
 mkdir -p "$OUT"
 transcript="$OUT/transcript.log"
@@ -157,6 +157,7 @@ stage_bootstrap() {
   # The owner's age identity. In production it is generated on the owner's machine
   # and only the public key reaches GitHub; here it is a throwaway, and the
   # backup stage's drill reads the private half from $OUT.
+  docker cp "$(hp "$repo/tunes/deployment/admin-schema.mjs")" "$HOST:/root/deploy/admin-schema.mjs"
   docker cp "$(hp "$repo/tunes/deployment/platform-backup.mjs")" "$HOST:/root/deploy/platform-backup.mjs"
   docker cp "$(hp "$here/standin-host/make-age-identity.sh")" "$HOST:/root/deploy/make-age-identity.sh"
   step "generate the backup age identity" on_host bash /root/deploy/make-age-identity.sh
@@ -231,13 +232,11 @@ stage_images() {
   # v3 adds one migration, so deploying it moves the schema forward.
   local v3ctx="$OUT/v3-context"
   rm -rf "$v3ctx" && mkdir -p "$v3ctx"
-  step "prepare v3 = HEAD plus migration $FORWARD_MIGRATION" bash -c "
-    set -e
-    git -C '$repo' archive HEAD tunes | tar -x -C '$v3ctx' --strip-components=1
-    printf '%s\n' \"COMMENT ON SCHEMA public IS 'cutover rehearsal forward probe';\" > '$v3ctx/migrations/$FORWARD_MIGRATION.sql'
-    sed -i -e 's/^export const EXPECTED_MUSIC_MIGRATION_ID = \"0057_retire_music_category\"/export const EXPECTED_MUSIC_MIGRATION_ID = \"$FORWARD_MIGRATION\"/' \
-      -e 's/^  EXPECTED_MUSIC_MIGRATION_ID,$/  \"0057_retire_music_category\",\n  EXPECTED_MUSIC_MIGRATION_ID,/' '$v3ctx/shared/music-migration-contract.ts'
-    grep -c '0057_retire_music_category' '$v3ctx/shared/music-migration-contract.ts'"
+  step "archive v3 from HEAD" bash -c "
+    set -eo pipefail
+    git -C '$repo' archive HEAD tunes | tar -x -C '$v3ctx' --strip-components=1"
+  step "extend both migration chains and the reviewed private manifest" \
+    node "$here/forward-probe.mjs" prepare "$OUT"
   step "build v3" build_image "$COMMIT_V3" "$v3ctx"
   local commit digest
   : > "$OUT/images.env"
@@ -261,10 +260,31 @@ public_json() {
 }
 stage_release() { # <commit> <site-path> <compose-file>
   local commit="$1" site_path="$2" compose_file="$3" stage="$OUT/stage-$1"
+  local schema="$repo/tunes/deployment/admin-schema.mjs"
+  if [[ "$commit" == "$COMMIT_V3" ]]; then schema="$OUT/v3-context/deployment/admin-schema.mjs"; fi
   public_json
-  [[ -f "$repo/explorers-earth/dist/index.html" ]] || step "build the platform SPA" bash -c "
-    cd '$repo/explorers-earth' && npm run landing:check && npx tsc -b &&
-    npx vite build --config vite.platform.config.ts --mode platform && node scripts/check-music-production-bundle.mjs"
+  # This host rehearsal exercises the ordinary public path. Never inherit
+  # operator approvals from a shell that previously built the dashboard.
+  local -x EXPLORERS_ADMIN_ROUTE=unreserved EXPLORERS_ADMIN_APPROVAL_SHA=""
+  # Build once per invocation. Public assembly must exclude even a freshly
+  # built private entry. Check the exact input bytes before every assembly.
+  if (( bundles_ready == 0 )); then
+    step "build and check public and private bundles" bash -c "
+      set -eo pipefail
+      cd '$repo/explorers-earth'
+      npm run landing:check
+      npx tsc -b
+      npx vite build --config vite.platform.config.ts --mode platform
+      node scripts/check-music-production-bundle.mjs
+      npm run build:admin
+      node ../deploy/host/admin-release.mjs check dist/super-admin
+      find dist -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > '$OUT/bundles.sha256'"
+    bundles_ready=1
+  fi
+  step "verify both bundle checksums and file sets" bash -c "
+    set -eo pipefail
+    cd '$repo/explorers-earth'
+    find dist -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | cmp - '$OUT/bundles.sha256'"
   rm -rf "$stage" "$OUT/release/$commit"; mkdir -p "$stage" "$OUT/release"
   step "render and validate production.env (explorers.yml's render step)" render_env "$stage"
   step "assemble the release" sh "$repo/deploy/assemble-release.sh" "$OUT/public.json" "$repo/explorers-earth/dist" "$OUT/release/$commit"
@@ -275,9 +295,13 @@ stage_release() { # <commit> <site-path> <compose-file>
       EXPLORERS_TLS_CERTIFICATE_KEY=$TLS_DIR/privkey.pem sh '$repo/deploy/nginx/render-site.sh' '$repo/deploy/nginx/explorers.conf' '$stage/explorers.conf'
     cp '$compose_file' '$stage/production.compose.yml'
     cp '$repo/deploy/host/explorers-deploy.sh' '$stage/explorers-deploy.sh'
+    cp '$repo/deploy/host/admin-runtime.sh' '$repo/deploy/host/admin-release.mjs' '$stage/'
+    test ! -e '$OUT/release/$commit/dist/super-admin'
+    cp '$schema' '$stage/admin-schema.mjs'
     cp '$repo/tunes/deployment/platform-backup.mjs' '$stage/platform-backup.mjs'
     printf 'IMAGE_NAME=%s\nIMAGE_DIGEST=%s\nCOMMIT=%s\nNGINX_SITE_PATH=%s\nSERVER_NAME=%s\n' \
       '$IMAGE_NAME' '$(digest_of "$commit")' '$commit' '$site_path' '$SERVER_NAME' > '$stage/deploy.env'
+    printf 'ADMIN_ROUTE=unreserved\n' >> '$stage/deploy.env'
     ls -l '$stage'"
   step "upload to the host (scp)" bash -c "
     docker exec $HOST bash -c 'rm -rf /tmp/explorers-deploy-$commit && install -d -m 700 /tmp/explorers-deploy-$commit' &&
@@ -300,6 +324,9 @@ deploy_backup() { # <commit>
     step "explorers-deploy.sh backup ($commit)" host_bash \
       "bash $remote/explorers-deploy.sh backup $remote && echo backup-result: \$(cat $remote/backup-result) && grep -qx fresh $remote/backup-result"
   else
+    # The normal backup phase installs these helpers. Mirror that in local mode.
+    step "stage local backup verifiers for this schema" host_bash \
+      "install -m 0700 $remote/admin-schema.mjs $remote/platform-backup.mjs /opt/explorers/"
     step "pre-deploy backup ($commit; local mode stands in for the S3 phase)" host_bash \
       "node /opt/explorers/platform-backup.mjs --environment local --reason pre-deploy --candidate-digest $(digest_of "$commit") --candidate-commit $commit --output-manifest $remote/backup-manifest.json && jq -c '{complete, migrationMarker, imageDigest, sourceCommit}' $remote/backup-manifest.json"
   fi
@@ -454,24 +481,57 @@ stage_rollback() {
   step "serving v1" host_bash "readlink /srv/explorers/current; docker inspect -f '{{.Config.Image}} {{.State.Status}} {{.State.Health.Status}}' \$(docker ps -qf label=com.docker.compose.service=api)"
 }
 
+require_journal() {
+  local observed
+  observed="$(journal)" || return 1
+  printf '%s\n' "$observed"
+  [[ "$observed" == "$1 migrations, head $2" ]] || return 1
+}
+
+require_refusal() {
+  local reason="$1" output
+  shift
+  if output="$("$@" 2>&1)"; then
+    echo "rollback unexpectedly succeeded" >&2
+    return 1
+  fi
+  printf '%s\n' "$output"
+  [[ "$output" == *"$reason"* ]] || return 1
+}
+
 stage_forward() {
-  local v1 forward_compose="$OUT/production.compose.v3.yml"
+  local v1 plan current next before after
   v1="$(git -C "$repo" rev-parse HEAD)"
-  sed "s/^x-migration-marker: &migration-marker .*/x-migration-marker: \&migration-marker $FORWARD_MIGRATION/" \
-    "$repo/deploy/production.compose.yml" > "$forward_compose"
-  deploy "$COMMIT_V3" /etc/nginx/sites-available/explorers-legacy "$forward_compose"
-  step "journal after v3 (moved forward)" journal
-  # Rolling the image back past a migration must be refused before anything changes.
+  plan="$(node "$here/forward-probe.mjs" verify "$OUT")"
+  read -r current next before <<< "$plan"
+  [[ "$before" =~ ^[1-9][0-9]*$ && -n "$current" && -n "$next" ]]
+  after=$((before+1))
+  step "journal before v3" require_journal "$before" "$current"
+  deploy "$COMMIT_V3" /etc/nginx/sites-available/explorers-legacy "$OUT/v3-context/production.compose.v3.yml"
+  step "v3 advanced exactly one migration" require_journal "$after" "$next"
+
   stage_release "$v1" /etc/nginx/sites-available/explorers-legacy "$repo/deploy/production.compose.yml"
-  expect_fail "roll back to v1 after the schema moved forward" deploy_stage "$v1"
-  step "journal after the refused rollback (still forward)" journal
-  step "v3 still serving" host_bash "readlink /srv/explorers/current; docker inspect -f '{{.Config.Image}} {{.State.Status}} {{.State.Health.Status}}' \$(docker ps -qf label=com.docker.compose.service=api); curl -sf http://127.0.0.1:5000/health/ready"
-  step "the host's compose file and image record after the refused rollback" host_bash     "grep '^x-migration-marker' /opt/explorers/production.compose.yml; cat /opt/explorers/image.env"
-  # What the refusal prevents: the v1 image's gate against the v3 schema, run by
-  # hand with the v1 compose file. It must fail without touching the journal.
-  expect_fail "a forced rollback: v1's migration gate against the forward schema" host_bash "
-    EXPLORERS_API_IMAGE_NAME=$IMAGE_NAME EXPLORERS_API_DIGEST=$(digest_of "$v1") EXPLORERS_API_COMMIT=$v1 docker compose -f /tmp/explorers-deploy-$v1/production.compose.yml       --env-file /opt/explorers/production.env run --rm --no-deps migrate 2>&1 | tail -n 15; exit \${PIPESTATUS[0]}"
-  step "journal after the forced attempt (still forward)" journal
+  step "v1 refused because the database is newer" require_refusal \
+    "image bundles migrations up to $current but the database is at $next; refusing an older image" \
+    on_host bash "/tmp/explorers-deploy-$v1/explorers-deploy.sh" stage "/tmp/explorers-deploy-$v1"
+  step "journal after refused rollback" require_journal "$after" "$next"
+  step "v3 remains active with its original marker and image" host_bash "
+    set -e
+    test \"\$(readlink -f /srv/explorers/current)\" = '/srv/explorers/releases/$COMMIT_V3'
+    grep -Fx 'x-migration-marker: &migration-marker $next' /opt/explorers/production.compose.yml
+    running=\$(docker ps -q --filter label=com.docker.compose.project=explorers-canonical --filter label=com.docker.compose.service=api)
+    test \"\$(docker inspect -f '{{.Config.Image}}' \"\$running\")\" = '$IMAGE_NAME@$(digest_of "$COMMIT_V3")'
+    grep -Fx 'EXPLORERS_API_COMMIT=$COMMIT_V3' /opt/explorers/image.env
+    grep -Fx 'EXPLORERS_API_DIGEST=$(digest_of "$COMMIT_V3")' /opt/explorers/image.env
+    curl -sf http://127.0.0.1:5000/health/ready"
+
+  # The older migration gate must independently refuse the exact journal.
+  step "v1 migration gate independently refused the forward schema" require_refusal \
+    "unknown future migration in journal" host_bash "
+    EXPLORERS_API_IMAGE_NAME=$IMAGE_NAME EXPLORERS_API_DIGEST=$(digest_of "$v1") EXPLORERS_API_COMMIT=$v1 \
+    docker compose -f /tmp/explorers-deploy-$v1/production.compose.yml \
+      --env-file /opt/explorers/production.env run --rm --no-deps migrate"
+  step "journal after forced attempt" require_journal "$after" "$next"
 }
 
 # Polls /health/ready through nginx every 0.5s while a deploy runs; reports the

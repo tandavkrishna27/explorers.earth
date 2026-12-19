@@ -61,6 +61,7 @@ describe('PublicNav immediate semantic activation', () => {
   beforeEach(() => {
     publicIdentity.state = 'available';
     publicIdentity.account = availableAccount;
+    usePublicRecommendationCategory.mockClear();
     window.history.replaceState(null, '', '/alice/books');
     frameCallbacks.length = 0;
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => {
@@ -142,6 +143,19 @@ describe('PublicNav immediate semantic activation', () => {
     expect(preventedProfile).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: 'Books', exact: true })).toHaveAttribute('aria-current', 'page');
     expect(prevented.pushes).toHaveLength(0);
+  });
+
+  it("fetches only public categories missing a usable shell count", () => {
+    publicIdentity.account = {
+      ...availableAccount,
+      public_apps: "Yes", public_guides: "Yes", public_movie: "Yes",
+      public_navigation_counts: { public_apps: 0, public_books: 3, public_movie: -1 },
+    };
+    renderHeldRouter();
+    const enabled = usePublicRecommendationCategory.mock.calls
+      .filter(([, , active]) => active).map(([, category]) => category);
+    expect(enabled).toEqual(["movies", "guides"]);
+    expect(screen.getByRole("link", { name: "Books" })).toBeVisible();
   });
 
   it('auto-pins from authoritative totals instead of tying categories whose first pages are full', () => {

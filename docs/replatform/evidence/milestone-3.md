@@ -98,3 +98,10 @@ The first drill of a real production backup, which closes the "production backup
 - Drill: `npm run platform:restore-drill` on the owner's machine from a clean checkout of `main` at `3dbf9e15`. Passed on the first attempt.
 - Result: **passed**, `recoveryMilliseconds` 12145. Journal 71 rows, head 0071; every row count matched; 1 account with an authenticated restored session; 98 media objects whose hashes all matched, 33 through the gated route.
 - Receipt: `recovery-receipt.json`, SHA-256 `5a643d4a7fa37b1f130218174aced390a55df1cea1b3b13526c7d6f630641e40`.
+
+## Production restore rehearsal for Super Admin (2026-12-19)
+
+- Restored the latest complete scheduled production backup, recorded at migration `0071_explorers_samples`, into disposable local PostgreSQL.
+- Rehearsed commit `f8b33262`. The drill verified the source journal and row counts, migrated forward through `0110_super_admin_inbox_operations`, and verified the private schema, restricted database roles and quarantine.
+- The drill passed and removed the disposable database and container. The generated receipt is committed unchanged. Neither the backup archive nor its manifest is in the repository.
+- Recovery receipt SHA-256 d17519ffcbebcf81ac4a1bd5103bdc67e5c69ecab2c9a750efad187f3893407d.

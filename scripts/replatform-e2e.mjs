@@ -448,7 +448,7 @@ export function snapshotSource(root){
  if(additions.length||ignored.length)fail('Untracked runtime dependency is outside reviewed source inventory');
  const migrationFiles=readdirSync(join(root,'tunes/migrations')).filter(path=>path.endsWith('.sql')).map(path=>`tunes/migrations/${path}`).sort();
  if(!migrationFiles.length||!equal(migrationFiles,tracked.filter(path=>path.startsWith('tunes/migrations/')&&path.endsWith('.sql')).sort()))fail('Migration disk/tracked inventory mismatch');
- const authority=['music-uat-database','music-fixture-secret','music-vitest-evidence','music-output-redaction','music-qualification-postgres'].map(name=>`tunes/scripts/${name}.ts`).concat(['tunes/scripts/music-local-private-files.ps1','tunes/scripts/windows-write-through.ps1']);
+ const authority=['music-uat-database','music-fixture-secret','music-vitest-evidence','music-output-redaction','music-qualification-postgres'].map(name=>`tunes/scripts/${name}.ts`).concat(['tunes/scripts/music-local-private-files.ps1','tunes/scripts/windows-write-through.ps1','tunes/deployment/admin-schema.mjs']);
  git(['ls-files','--error-unmatch',...authority]);
  const placesHelper='tunes/scripts/places-browser-support.ts';
  git(['ls-files','--error-unmatch',placesHelper]);

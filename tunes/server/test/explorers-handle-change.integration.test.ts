@@ -105,6 +105,15 @@ describe("handle changes", () => {
   it("redirects public requests for the old handle to the new one while it is held", async () => {
     const original = handleName();
     const owner = await publicOwner(original);
+    await pool.query(`
+      INSERT INTO account_category_settings(account_id,category,is_public,display_order)
+      VALUES ($1,'places',true,0)
+      ON CONFLICT (account_id,category) DO UPDATE SET is_public=true`, [owner.accountId]);
+    await pool.query(`
+      INSERT INTO collections(account_id,category,title,slug,visibility,publication_state,display_order)
+      VALUES
+        ($1,'places','Public places','public-places','public','published',0),
+        ($1,'places','Private places','private-places','private','published',1)`, [owner.accountId]);
     const moved = handleName();
     expect((await patch(owner, { expectedRevision: (await me(owner)).revision, handle: moved })).status).toBe(200);
     const shell = await request(composed.app).get(`/api/explorers/v1/profiles/${original.toUpperCase()}`).redirects(0);
@@ -113,8 +122,14 @@ describe("handle changes", () => {
     const category = await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places?limit=5`).redirects(0);
     expect(category.status).toBe(308);
     expect(category.headers.location).toBe(`/api/explorers/v1/profiles/${moved}/recommendations/places?limit=5`);
-    const detail = await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places/some-list`).redirects(0);
-    expect(detail.headers.location).toBe(`/api/explorers/v1/profiles/${moved}/recommendations/places/some-list`);
+    const detail = await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places/public-places`).redirects(0);
+    expect(detail.status).toBe(308);
+    expect(detail.headers.location).toBe(`/api/explorers/v1/profiles/${moved}/recommendations/places/public-places`);
+    for (const slug of ["private-places", "missing-places"]) {
+      const unavailable = await request(composed.app).get(`/api/explorers/v1/profiles/${original}/recommendations/places/${slug}`).redirects(0);
+      expect(unavailable.status).toBe(404);
+      expect(unavailable.headers.location).toBeUndefined();
+    }
     // Following it reaches the new profile.
     expect((await request(composed.app).get(shell.headers.location)).body.username).toBe(moved);
     // The new handle itself is never redirected.

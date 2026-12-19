@@ -4,6 +4,7 @@ import pg, { type Pool } from "pg";
 import { resolveMusicDatabaseConnection } from "../config/music-database-config";
 import { verifyMusicRuntimeDatabaseConnection } from "../db/music-runtime-role";
 import { checkMusicDatabaseReadiness } from "../db/readiness";
+import { startRequesterSupport } from "../config/requesterSupport";
 import { createCanonicalApp } from "./canonicalApp";
 import { resolveExplorersAuthConfig } from "./betterAuth";
 import { runAccountLifecycleMaintenance } from "../application/accountLifecycleMaintenance";
@@ -63,10 +64,12 @@ export async function startCanonicalServer(
   }
   /** Declared outside the try so the catch can close a listener the try opened. */
   let listening: Server | undefined;
+  let requesterSupport: Awaited<ReturnType<typeof startRequesterSupport>>;
   try {
     const readiness = await checkMusicDatabaseReadiness(pool);
     if (!readiness.ready) throw new Error("Canonical identity schema is not ready");
-    const { app } = createCanonicalApp(pool, config,{appEnrichmentChoices});
+    requesterSupport = await startRequesterSupport(environment);
+    const { app } = createCanonicalApp(pool, config,{appEnrichmentChoices,requesterSupport});
     const httpServer = createServer(app);
     const port = options.port ?? Number(environment.PORT ?? "5000");
     if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error("PORT must be a valid TCP port");
@@ -101,6 +104,7 @@ export async function startCanonicalServer(
         clearInterval(maintenanceTimer);
         await Promise.all([maintenance,stopAnalyticsMaintenance()]);
         await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
+        await requesterSupport?.pool.end();
         if (ownsPool) await pool.end();
       },
     };
@@ -111,6 +115,7 @@ export async function startCanonicalServer(
     // kept the event loop alive: the process never exited, Docker never restarted it,
     // and /health/live (the Dockerfile healthcheck) answered 200 forever.
     if (listening) await new Promise<void>((resolve) => listening!.close(() => resolve()));
+    await requesterSupport?.pool.end().catch(() => undefined);
     if (ownsPool) await pool.end().catch(() => undefined);
     throw error;
   }

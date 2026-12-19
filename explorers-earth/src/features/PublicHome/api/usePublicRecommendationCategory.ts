@@ -6,7 +6,7 @@ import {completePeoplePreviews} from '../../People/api/publicPeopleSectorViewMod
 import { publicProfileGatewayClient, type PublicCategory } from "./publicProfileGatewayClient";
 import { subscribePublicProfileInvalidation } from "./publicProfileInvalidation";
 import { completePlacesPreviews, mergePublicPage, PUBLIC_PROFILE_PAGE_SIZE, readPublicPageRows } from "./publicProfilePagination";
-import { usePublicPagedResource, type PublicPagedState, type PublicPagePayload } from "./usePublicPagedResource";
+import { usePublicPagedResource, type PublicPagedState } from "./usePublicPagedResource";
 
 export type PublicCategoryGatewayState = PublicPagedState;
 
@@ -34,13 +34,17 @@ export function usePublicRecommendationCategory(
     if(!signal.aborted){if(movieCursors.current.size>=1000)throw Error('PUBLIC_PROFILE_PAGINATION_LIMIT');movieCursors.current.set(offset+rows.length,cursor);}return complete;
   };
   const state = usePublicPagedResource({
-    scope, enabled, retainOnFirst:category!=='places',restartOnConflict:category==='places', bypassFirst: Boolean(scope && deferredInvalidation.current === scope),
-    readFirst: (signal, bypass) => {movieCursors.current.clear();peopleBudget.current={bytes:0};return richPage(publicProfileGatewayClient.category(username!, category, signal, bypass),signal,bypass);},
+    scope, enabled, bypassFirst: Boolean(scope && deferredInvalidation.current === scope),
+    readFirst: (signal, bypass) => publicProfileGatewayClient.category(username!, category, signal, bypass),
+    prepareFirst: (page, signal, bypass) => {
+      movieCursors.current.clear();
+      peopleBudget.current = { bytes: 0 };
+      return richPage(Promise.resolve(page), signal, bypass);
+    },
     readNext: (offset, signal, bypass) => {const cursor=(category==='movies'||category==='games')?movieCursors.current.get(offset):`o${offset}`;if(!cursor)throw Error('PUBLIC_PROFILE_PAGINATION_LIMIT');return richPage(publicProfileGatewayClient.categoryPage(username!, category, { limit: PUBLIC_PROFILE_PAGE_SIZE, cursor }, signal, bypass),signal,bypass,offset);},
-    peek: () => category==='places'?undefined:publicProfileGatewayClient.peekCategory(username!, category) as PublicPagePayload | undefined,
     readRows: (data) => readPublicPageRows(data, category, false),
     merge: (previous, next) => category==='games'?mergeGamePage(previous,next,false,PUBLIC_PROFILE_PAGE_SIZE):category==='movies'?mergeMoviePage(previous,next,false,PUBLIC_PROFILE_PAGE_SIZE):mergePublicPage(previous, next, category, false),
-    showLoadingOnRevalidation: true, revalidate,
+    revalidate,
   });
 
   useEffect(() => {

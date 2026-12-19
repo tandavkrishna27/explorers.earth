@@ -14,6 +14,7 @@ async function fixture() {
     const userId = randomUUID(), handle = `analytics-${randomUUID().slice(0, 8)}`;
     await pool.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Analytics',$2)", [userId, `${userId}@example.invalid`]);
     const accountId = (await pool.query("INSERT INTO creator_accounts(handle,display_name,account_type,onboarding_status) VALUES($1,'Analytics','Personal','complete') RETURNING id", [handle])).rows[0].id;
+    await pool.query("INSERT INTO account_presentation(account_id) VALUES($1)", [accountId]);
     await pool.query("INSERT INTO account_memberships(user_id,account_id,role) VALUES($1,$2,'owner')", [userId, accountId]);
     await pool.query('INSERT INTO user_security_state(user_id) VALUES($1)', [userId]);
     await pool.query("INSERT INTO account_category_settings(account_id,category,is_public,display_order) VALUES($1,'books',true,0)", [accountId]);
@@ -263,4 +264,32 @@ it('a contended retention candidate consumes its bounded inspection budget inste
   await db.query('BEGIN');expect((await db.query('SELECT purge_expired_analytics_events(2) AS removed')).rows[0].removed).toBe(0);
   expect((await db.query('SELECT count(*) FROM analytics_events WHERE account_id=ANY($1::uuid[])',[owners.map(f=>f.accountId)])).rows[0].count).toBe('3');
  }finally{await db.query('ROLLBACK');db.release();await blocker.query('ROLLBACK');blocker.release();}
+});
+it('refuses a missing public profile at ingestion and preserves previously accepted receipts', async () => {
+    const f = await fixture();
+    expect((await service.recordAnalyticsEvent(f.input, { requestId: 'initial' })).status).toBe('accepted');
+    await pool.query('DELETE FROM account_presentation WHERE account_id=$1', [f.accountId]);
+    for (const input of [f.input, { ...f.input, eventId: 'event-' + randomUUID() }]) {
+        await expect(service.recordAnalyticsEvent(input, { requestId: 'withdrawn' })).rejects.toMatchObject({ status: 404 });
+    }
+    expect((await pool.query('SELECT count(*) FROM analytics_events WHERE account_id=$1', [f.accountId])).rows[0].count).toBe('1');
+    await pool.query('INSERT INTO account_presentation(account_id) VALUES($1)', [f.accountId]);
+    expect((await service.recordAnalyticsEvent(f.input, { requestId: 'restored' })).status).toBe('duplicate');
+});
+
+it('requires a visible list URL for direct and old links even without a target ID', async () => {
+    const f = await fixture();
+    const path = f.input.event.canonicalPath;
+    const old = path.replace('/visible', '/old-shelf');
+    await pool.query(`INSERT INTO collection_slug_redirects(account_id,category,old_slug,collection_id)
+        VALUES ($1,'books','old-shelf',$2)`,[f.accountId,f.collectionId]);
+    const event = (canonicalPath:string) => service.recordAnalyticsEvent({
+        ...f.input, eventId: 'event-' + randomUUID(), locationId: null,
+        event: {...f.input.event, canonicalPath},
+    }, {requestId:'path'});
+    for(const link of [path,old])expect((await event(link)).status).toBe('accepted');
+    await pool.query("UPDATE collections SET visibility='private' WHERE id=$1", [f.collectionId]);
+    for(const link of [path,old])await expect(event(link)).rejects.toMatchObject({status:404});
+    expect((await event(path.replace('/visible','/subject/nature'))).status).toBe('accepted');
+    expect((await pool.query('SELECT count(*) FROM analytics_events WHERE account_id=$1', [f.accountId])).rows[0].count).toBe('3');
 });
