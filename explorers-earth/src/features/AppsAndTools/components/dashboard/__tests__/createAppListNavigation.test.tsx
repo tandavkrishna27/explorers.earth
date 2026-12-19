@@ -6,6 +6,7 @@ import ts from 'typescript';
 import path from 'node:path';
 import AppTopPicksMobileHero from '../../public/AppTopPicksMobileHero';
 import AppTopPicksHero from '../../public/AppTopPicksHero';
+import TopPicksHero from '../../../../shared/topPicks/TopPicksHero';
 import userEvent from "@testing-library/user-event";
 import { loginSurface, surfaceHarness } from "../../../../navigation/__tests__/surfaceHarness";
 
@@ -97,22 +98,38 @@ describe("AppsHome create-list navigation (BUG-3)", () => {
     expect(specOracle('renderedNoteText')(note.html)).toBe('Native Apps thoughts');
   });
 
-  it('the actual mobile manager oracle selects one active card among fifteen real cards',async()=>{
-    const onManage=vi.fn();const apps=Array.from({length:15},(_,i)=>({documentId:`app-${i}`,title:`App ${i}`,platforms:[],screenshots:[]}));
-    const {container}=render(<AppTopPicksMobileHero apps={apps as never} onAppClick={()=>{}} showManageButton onManageClick={onManage}/>);
-    expect(within(container).getAllByRole('button',{name:'Manage Top Picks'})).toHaveLength(15);
-    const selector='[data-public-category-artwork="true"]';
-    type DOMLocator={nodes():HTMLElement[];count():Promise<number>;or(other:DOMLocator):DOMLocator;click():Promise<void>};
-    const locator=(nodes:()=>HTMLElement[]):DOMLocator=>({nodes,count:async()=>nodes().length,or:other=>locator(()=>[...new Set([...nodes(),...other.nodes()])]),click:async()=>{expect(nodes()).toHaveLength(1);await userEvent.click(nodes()[0]);}});
-    const page={locator:(argument:string)=>{expect(argument).toBe(selector);return{count:async()=>container.querySelectorAll(argument).length,getByRole:(role:string,options:{name:RegExp})=>{expect(role).toBe('button');expect(options.name.source).toBe(/^Manage Top Picks/.source);return locator(()=>Array.from(container.querySelectorAll(argument)).flatMap(card=>within(card as HTMLElement).queryAllByRole('button',options)));}};},getByRole:(role:string,options:{name:RegExp})=>{expect(role).toBe('button');expect(options.name.source).toBe(/^Manage Top Picks \(0\//.source);return locator(()=>within(container).queryAllByRole('button',options));}};
-    const first=container.querySelector(selector)!;first.removeAttribute('data-public-category-artwork');
-    setTimeout(()=>first.setAttribute('data-public-category-artwork','true'),0);
-    const selected=await specOracle('mobileManagerButton')(page);await selected.click();expect(onManage).toHaveBeenCalledTimes(1);
-    first.parentElement!.children[1].setAttribute('data-public-category-artwork','true');
-    await expect(specOracle('mobileManagerButton')(page)).rejects.toThrow();expect(onManage).toHaveBeenCalledTimes(1);
-    container.querySelectorAll(selector).forEach(card=>card.removeAttribute('data-public-category-artwork'));
-    const empty=document.createElement('button');empty.textContent='Manage Top Picks (0/15)';empty.onclick=()=>onManage();container.append(empty);
-    await (await specOracle('mobileManagerButton')(page)).click();expect(onManage).toHaveBeenCalledTimes(2);
+  it('the actual owner manager oracle selects one button in the Top Picks section',async()=>{
+    const onManage=vi.fn();
+    const apps=Array.from({length:15},(_,i)=>({
+      id:`app-${i}`, title:`App ${i}`, subtitle:null, imageUrl:null, listId:'list-1',
+      listTitle:'Tools', pinned:true, pinnable:true,
+    }));
+    const view=(state:'empty'|'picks')=><>
+      <button type="button">Manage Top Picks</button>
+      <TopPicksHero category="apps" state={state} picks={state==='picks'?apps:[]} onOpenPick={vi.fn()} onManage={onManage}/>
+    </>;
+    const {container,rerender}=render(view('empty'));
+    const page={getByRole:(role:'region',options:{name:string;exact:boolean})=>{
+      expect(role).toBe('region');
+      expect(options).toEqual({name:'Top Picks',exact:true});
+      const region=()=>within(container).getByRole(role,options);
+      return {getByRole:(buttonRole:'button',buttonOptions:{name:RegExp})=>{
+        expect(buttonRole).toBe('button');
+        expect(buttonOptions.name.source).toBe(/Manage Top Picks$/.source);
+        const buttons=()=>within(region()).queryAllByRole(buttonRole,buttonOptions);
+        return {count:async()=>buttons().length,click:async()=>{expect(buttons()).toHaveLength(1);await userEvent.click(buttons()[0]);}};
+      }};
+    }};
+    const select=specOracle('ownerTopPicksManagerButton');
+    await (await select(page)).click();
+    expect(onManage).toHaveBeenCalledTimes(1);
+    rerender(view('picks'));
+    await (await select(page)).click();
+    expect(onManage).toHaveBeenCalledTimes(2);
+    const region=within(container).getByRole('region',{name:'Top Picks',exact:true});
+    region.append(within(region).getByRole('button',{name:/Manage Top Picks$/}).cloneNode(true));
+    await expect(select(page)).rejects.toThrow();
+    expect(onManage).toHaveBeenCalledTimes(2);
   });
 
   it('the actual public mobile hero oracle excludes the hidden desktop hero and retains every ordered card',async()=>{

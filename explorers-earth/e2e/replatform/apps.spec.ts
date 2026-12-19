@@ -189,12 +189,28 @@ async function start(page:Page,info:TestInfo){
  await navigateApps(page,'/recommendations/apps');return manifest;
 }
 function visibleButton(page:Page,name:string|RegExp){return page.getByRole('button',{name,exact:typeof name==='string'}).and(page.locator('button:visible'));}
+async function ownerTopPicksManagerButton(page:Page){
+ const hero=page.getByRole('region',{name:'Top Picks',exact:true});
+ const button=hero.getByRole('button',{name:/Manage Top Picks$/});
+ await expect(button).toHaveCount(1);
+ return button;
+}
 function renderedNoteText(html:string){const template=document.createElement('template');template.innerHTML=html;return (template.content.textContent??'').replace(/\s+/g,' ').trim();}
-async function mobileManagerButton(page:Page){const active=page.locator('[data-public-category-artwork="true"]').getByRole('button',{name:/^Manage Top Picks/});const empty=page.getByRole('button',{name:/^Manage Top Picks \(0\//});const button=active.or(empty);await expect(button).toHaveCount(1);return button;}
 function appRow(page:Page,title:string){return page.locator('div.group').filter({has:page.getByText(title,{exact:true})});}
 async function edit(page:Page,listId:string,id:string,title:string){
  await navigateApps(page,`/recommendations/apps/${listId}`);const row=appRow(page,title);await expect(row).toHaveCount(1);
  await row.getByRole('button').last().click();await row.getByRole('button',{name:'Edit',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Edit App',exact:true})).toBeVisible();
+ await expect(page).toHaveURL(new RegExp(`/edit/${id}$`));
+}
+function appsRecommendationsPanel(page:Page){return page.getByRole('tabpanel',{name:'Recommendations',exact:true});}
+function appsSharedAddButton(page:Page){return appsRecommendationsPanel(page).getByRole('button',{name:/^＋ Add app$/});}
+async function editAppScreenshotCase(page:Page,listId:string,id:string,title:string){
+ await navigateApps(page,`/recommendations/apps/${listId}`);
+ const row=appsRecommendationsPanel(page).getByRole('list',{name:'Items',exact:true}).getByRole('listitem').filter({has:page.getByText(title,{exact:true})});
+ await expect(row).toHaveCount(1);
+ await row.getByRole('button',{name:`More actions for ${title}`,exact:true}).click();
+ await row.getByRole('menuitem',{name:'Edit',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Edit App',exact:true})).toBeVisible();
  await expect(page).toHaveURL(new RegExp(`/edit/${id}$`));
 }
@@ -217,13 +233,13 @@ async function fillApp(page:Page,title:string,suffix:string){
 }
 function acknowledgement(page:Page,path:string,method:string,body:(value:Record<string,unknown>)=>boolean){return page.waitForResponse(r=>new URL(r.url()).origin===origin&&new URL(r.url()).pathname===`${base}${path}`&&r.request().method()===method&&body(r.request().postDataJSON()));}
 async function browserBody(response:Response,expected:number){expect(response.status()).toBe(expected);const body=await response.json();expect(await response.finished()).toBeNull();return body;}
-async function save(page:Page){
+async function save(page:Page,addButton=page.getByRole('button',{name:'Add App',exact:true})){
  const route=new URL(page.url()).pathname,match=/^\/recommendations\/apps\/([a-f0-9-]+)\/(add|edit\/([a-f0-9-]+))$/.exec(route);if(!match)throw Error('Apps save route invalid');
  const listId=uuid.parse(match[1]),id=match[3]?uuid.parse(match[3]):undefined;
  const title=await page.getByLabel('App title',{exact:true}).inputValue(),developer=await page.getByLabel('Developer',{exact:true}).inputValue();
  const response=acknowledgement(page,id?`/recommendations/${id}`:'/recommendations',id?'PATCH':'POST',body=>id?typeof body.expectedRevision==='number'&&!!body.displayOverrides&&(body.displayOverrides as Record<string,unknown>).title===title&&(body.displayOverrides as Record<string,unknown>).developer===developer:body.collectionId===listId&&body.category==='apps'&&body.publicationState==='draft'&&typeof body.expectedCollectionRevision==='number'&&typeof body.entityId==='string');
  await saveButton(page).click();const result=recommendationCoreDtoSchema.parse((await browserBody(await response,id?200:201)).recommendation);expect(result.category==='apps'&&(!id||result.id===id)).toBe(true);
- await expect(page).toHaveURL(`${origin}/recommendations/apps/${listId}`);await expect(page.getByRole('button',{name:'Add App',exact:true})).toBeVisible();return result.id;
+ await expect(page).toHaveURL(`${origin}/recommendations/apps/${listId}`);await expect(addButton).toBeVisible();return result.id;
 }
 async function invalidThenValid(page:Page,title:string,suffix:string){
  await manualEntry(page);await expect(saveButton(page)).toBeDisabled();await fillApp(page,title,suffix);await page.getByLabel('App URL',{exact:true}).fill('javascript:invalid');
@@ -316,10 +332,10 @@ test(titles[1],async({page},info)=>{
   phase('b');const guest=await anonymous(page);contexts.push(guest.context);const other=await anonymous(page);contexts.push(other.context);
   await signIn(other.page,m.personas.ownerB);const etag=await bytes(guest.request,shared.id,shared);await bytes(other.request,shared.id,shared);
   await liveMedia(page.request,info,shared.id,m.personas.ownerA.accountId,shared);
-  phase('c');await edit(page,target.collectionId,target.id,target.title);phase('d');await page.getByLabel('Screenshots',{exact:true}).setInputFiles(m.uploadFiles.map(uploaded));await expect(page.getByRole('status').filter({hasText:'Uploading screenshots'})).toHaveCount(0);await save(page);await reloadApps(page);
+  phase('c');await editAppScreenshotCase(page,target.collectionId,target.id,target.title);phase('d');await page.getByLabel('Screenshots',{exact:true}).setInputFiles(m.uploadFiles.map(uploaded));await expect(page.getByRole('status').filter({hasText:'Uploading screenshots'})).toHaveCount(0);await save(page,appsSharedAddButton(page));await reloadApps(page);
   let detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toHaveLength(3);const added=detail.appScreenshots!.screenshotMediaIds.slice(1);for(let i=0;i<2;i++)await bytes(page.request,added[i],m.uploadFiles[i]);
   phase('e');const publicTarget=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.find(x=>x.documentId===target.collectionId)!.recommended_apps.find(x=>x.documentId===target.id)!;expect(publicTarget.screenshots).toEqual(detail.appScreenshots!.screenshotMediaIds.map(id=>`${base}/media/${id}/content`));for(let i=0;i<2;i++){await bytes(guest.request,added[i],m.uploadFiles[i]);await liveMedia(page.request,info,added[i],m.personas.ownerA.accountId,m.uploadFiles[i]);}await gallery(guest.page,m.personas.ownerA.handle,m.collections.find(x=>x.id===target.collectionId)!,target.title,target.developer,detail.appScreenshots!.screenshotMediaIds);
-  phase('f');await edit(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();
+  phase('f');await editAppScreenshotCase(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();
   // Delay one original screenshot PATCH, advance its real revision, then forward it
   // unchanged. No fulfilled response, replay, or synthetic conflict is admitted.
   let captured!:()=>void,release!:()=>void;const ready=new Promise<void>(resolve=>{captured=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});const handlers:Promise<void>[]=[];
@@ -344,7 +360,7 @@ test(titles[1],async({page},info)=>{
   // Withdrawal of one attachment must leave the second legitimate public attachment readable.
   await patchList(page.request,target.collectionId,{visibility:'private'});await bytes(guest.request,shared.id,shared);
   await patchList(page.request,survivor.collectionId,{visibility:'private'});await denied(guest.request,shared.id,etag);await denied(other.request,shared.id,etag);await bytes(page.request,shared.id,shared,true);
-  await edit(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await save(page);await reloadApps(page);detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toEqual([added[1]]);await bytes(page.request,added[1],m.uploadFiles[1]);
+  await editAppScreenshotCase(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await save(page,appsSharedAddButton(page));await reloadApps(page);detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toEqual([added[1]]);await bytes(page.request,added[1],m.uploadFiles[1]);
   const foreign=m.media.find(x=>x.owner==='ownerB')!;expect(foreign).toBeDefined();await status(await page.request.get(`${base}/media/${foreign.id}/content`),404);await status(await command(page.request,'delete',`/media/${foreign.id}`,{}),404);await bytes(other.request,foreign.id,foreign,true);await liveMedia(other.request,info,foreign.id,m.personas.ownerB.accountId,foreign);expect((await recommendation(page.request,target.id)).appScreenshots?.screenshotMediaIds).toEqual([added[1]]);
   await observe(page.request,info);
  // eslint-disable-next-line no-unsafe-finally -- unguarded: a cleanup failure here can replace an in-flight failure. Tracked as a follow-up; changing this control flow needs the Apps protected lane, which no CI job runs.
@@ -365,14 +381,19 @@ test(titles[2],async({page},info)=>{
 
 test(titles[3],async({page},info)=>{
  const phase=appsPhase(info,'h');const m=await start(page,info);expect(m.recommendations).toHaveLength(16);const guest=await anonymous(page);
-  async function manager(){const button=info.project.name==='apps-mobile'?await mobileManagerButton(page):visibleButton(page,/^Manage Top Picks/);await button.click();return page.getByRole('heading',{name:/^Manage Top Picks \(/}).locator('../..');}
- async function savePins(modal:Locator,items:Manifest['recommendations']){const expected=items.map(x=>({recommendationId:x.id,collectionId:x.collectionId}));const ack=acknowledgement(page,'/categories/apps/top-picks','PUT',body=>JSON.stringify(body.orderedPins)===JSON.stringify(expected)&&typeof body.expectedCategoryRevision==='string'&&(body.expectedPinRevision===null||typeof body.expectedPinRevision==='number'));await modal.getByRole('button',{name:'Save Top Picks',exact:true}).click();await browserBody(await ack,200);await expect(page.getByRole('heading',{name:/^Manage Top Picks \(/})).toHaveCount(0);await reloadApps(page);}
+ async function manager(){
+  await (await ownerTopPicksManagerButton(page)).click();
+  const dialog=page.getByRole('dialog',{name:'Manage Top Picks',exact:true});
+  await expect(dialog).toBeVisible();
+  return dialog;
+ }
+ async function savePins(modal:Locator,items:Manifest['recommendations']){const expected=items.map(x=>({recommendationId:x.id,collectionId:x.collectionId}));const ack=acknowledgement(page,'/categories/apps/top-picks','PUT',body=>JSON.stringify(body.orderedPins)===JSON.stringify(expected)&&typeof body.expectedCategoryRevision==='string'&&(body.expectedPinRevision===null||typeof body.expectedPinRevision==='number'));await modal.getByRole('button',{name:'Save Top Picks',exact:true}).click();await browserBody(await ack,200);await expect(modal).toHaveCount(0);await reloadApps(page);}
  try{
-  phase('i');let modal=await manager();phase('j');for(const item of m.recommendations.slice(0,15))await modal.getByRole('button',{name:item.title,exact:true}).click();await expect(modal.getByRole('button',{name:m.recommendations[15].title,exact:true})).toBeDisabled();expect((await complete(page.request,m.personas.ownerA.accountId)).pins).toHaveLength(0);await savePins(modal,m.recommendations.slice(0,15));
+  phase('i');let modal=await manager();phase('j');for(const item of m.recommendations.slice(0,15))await modal.getByRole('button',{name:`Pin ${item.title}`,exact:true}).click();await expect(modal.getByRole('button',{name:`Pin ${m.recommendations[15].title}`,exact:true})).toBeDisabled();expect((await complete(page.request,m.personas.ownerA.accountId)).pins).toHaveLength(0);await savePins(modal,m.recommendations.slice(0,15));
   let state=await complete(page.request,m.personas.ownerA.accountId);expect(state.pins.map(x=>x.recommendationId)).toEqual(m.recommendations.slice(0,15).map(x=>x.id));expect(state.pins.map(x=>x.position)).toEqual(Array.from({length:15},(_,i)=>i));
-  phase('k');modal=await manager();const first=modal.locator('li').filter({has:page.getByText(m.recommendations[0].title,{exact:true})});await expect(first.getByRole('button').nth(0)).toBeDisabled();await first.getByRole('button').nth(1).click();const reordered=[m.recommendations[1],m.recommendations[0],...m.recommendations.slice(2,15)];await savePins(modal,reordered);state=await complete(page.request,m.personas.ownerA.accountId);expect(state.pins.map(x=>x.recommendationId)).toEqual(reordered.map(x=>x.id));
+  phase('k');modal=await manager();const first=m.recommendations[0].title;await expect(modal.getByRole('button',{name:`Move ${first} up`,exact:true})).toBeDisabled();await modal.getByRole('button',{name:`Move ${first} down`,exact:true}).click();const reordered=[m.recommendations[1],m.recommendations[0],...m.recommendations.slice(2,15)];await savePins(modal,reordered);state=await complete(page.request,m.personas.ownerA.accountId);expect(state.pins.map(x=>x.recommendationId)).toEqual(reordered.map(x=>x.id));
   phase('l');const projected=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.flatMap(x=>x.recommended_apps).filter(x=>x.is_pinned).sort((a,b)=>a.pin_order!-b.pin_order!);expect(projected.map(x=>x.documentId)).toEqual(reordered.map(x=>x.id));
   await hero(guest.page,m.personas.ownerA.handle,reordered);
-  phase('m');modal=await manager();await modal.locator('li').filter({has:page.getByText(reordered[0].title,{exact:true})}).getByRole('button').nth(2).click();await savePins(modal,reordered.slice(1));const final=await complete(page.request,m.personas.ownerA.accountId);expect(final.pins).toHaveLength(14);expect(final.pins.map(x=>x.recommendationId)).toEqual(reordered.slice(1).map(x=>x.id));expect(final.pins.map(x=>x.position)).toEqual(Array.from({length:14},(_,i)=>i));const finalPublic=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.flatMap(x=>x.recommended_apps).filter(x=>x.is_pinned).sort((a,b)=>a.pin_order!-b.pin_order!);expect(finalPublic.map(x=>x.documentId)).toEqual(reordered.slice(1).map(x=>x.id));expect(finalPublic.map(x=>x.pin_order)).toEqual(Array.from({length:14},(_,i)=>i));await hero(guest.page,m.personas.ownerA.handle,reordered.slice(1));await observe(page.request,info);
+  phase('m');modal=await manager();await modal.getByRole('button',{name:`Unpin ${reordered[0].title}`,exact:true}).click();await savePins(modal,reordered.slice(1));const final=await complete(page.request,m.personas.ownerA.accountId);expect(final.pins).toHaveLength(14);expect(final.pins.map(x=>x.recommendationId)).toEqual(reordered.slice(1).map(x=>x.id));expect(final.pins.map(x=>x.position)).toEqual(Array.from({length:14},(_,i)=>i));const finalPublic=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.flatMap(x=>x.recommended_apps).filter(x=>x.is_pinned).sort((a,b)=>a.pin_order!-b.pin_order!);expect(finalPublic.map(x=>x.documentId)).toEqual(reordered.slice(1).map(x=>x.id));expect(finalPublic.map(x=>x.pin_order)).toEqual(Array.from({length:14},(_,i)=>i));await hero(guest.page,m.personas.ownerA.handle,reordered.slice(1));await observe(page.request,info);
  }finally{await closeAppsContext(guest.context);}
 });
