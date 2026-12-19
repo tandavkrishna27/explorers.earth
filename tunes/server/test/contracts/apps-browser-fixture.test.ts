@@ -215,6 +215,78 @@ function defaultFunction(name:string,bindings:Record<string,unknown>){
  const code=ts.transpileModule(`${body}\nreturn ${name};`.replaceAll('await import(', 'await load('),{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
  return new Function(...Object.keys(bindings),code)(...Object.values(bindings));
 }
+it('Apps port probe skips occupied and reserved loopback ports and waits for close', async () => {
+ const socket = { destroy: vi.fn() };
+ const candidates = [52000, 52001, 52002];
+ const listen = vi.fn();
+ let finishClose!: (error?: Error) => void;
+ const load = async (module: string) => {
+  expect(module).toBe('node:net');
+  return { createServer: (connect: (socket: unknown) => void) => {
+   const server = new EventEmitter();
+   return Object.assign(server, {
+    listen(options: { port: number }, ready: () => void) {
+     listen(options);
+     if (options.port !== 52002) {
+      server.emit('error', { code: options.port === 52000 ? 'EADDRINUSE' : 'EACCES' });
+      return;
+     }
+     connect(socket);
+     ready();
+    },
+    close(done: (error?: Error) => void) { finishClose = done; },
+   });
+  }};
+ };
+ const probe = defaultFunction('probeFixturePort', {
+  load,
+  randomBytes: () => ({ readUInt16BE: () => candidates.shift()! - 52000 }),
+  Refusal: class extends Error {},
+ });
+ let resolved = false;
+ const result = probe(52000, 53999).then((port: number) => { resolved = true; return port; });
+ await vi.waitFor(() => expect(finishClose).toBeTypeOf('function'));
+ expect(resolved).toBe(false);
+ expect(socket.destroy).toHaveBeenCalledTimes(1);
+ expect(listen.mock.calls).toEqual([52000, 52001, 52002]
+  .map(port => [{ port, host: '127.0.0.1', exclusive: true }]));
+ finishClose();
+ await expect(result).resolves.toBe(52002);
+});
+
+it('Apps port probe refuses after bounded unavailable candidates', async () => {
+ const createServer = vi.fn(() => {
+  const server = new EventEmitter();
+  return Object.assign(server, {
+   listen() { server.emit('error', { code: 'EACCES' }); },
+  });
+ });
+ const probe = defaultFunction('probeFixturePort', {
+  load: async () => ({ createServer }),
+  randomBytes: () => Buffer.alloc(2),
+  Refusal: class extends Error {},
+ });
+ await expect(probe(54000, 55999)).rejects.toThrow();
+ expect(createServer).toHaveBeenCalledTimes(150);
+});
+
+it('Apps port probe refuses uncertain close without returning a port', async () => {
+ const createServer = vi.fn(() => {
+  const server = new EventEmitter();
+  return Object.assign(server, {
+   listen(_options: unknown, ready: () => void) { ready(); },
+   close(done: (error: Error) => void) { done(new Error('synthetic close failure')); },
+  });
+ });
+ const probe = defaultFunction('probeFixturePort', {
+  load: async () => ({ createServer }),
+  randomBytes: () => Buffer.alloc(2),
+  Refusal: class extends Error {},
+ });
+ await expect(probe(56000, 60999)).rejects.toThrow();
+ expect(createServer).toHaveBeenCalledTimes(1);
+});
+
 it.each(['spawn-error','nonzero','signal','deadline'])('actual fixed PowerShell records only %s category',async fault=>{
  const categories:string[]=[];let timer:(()=>void)|undefined,stopped=false;
  const child={closed:fault==='deadline'?new Promise(()=>{}):Promise.resolve({code:fault==='nonzero'?1:0,signal:fault==='signal'?'SIGTERM':null,stdioClosed:true}),output:()=> 'raw-sensitive-output',stop:async()=>{stopped=true;}};
