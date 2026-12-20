@@ -105,3 +105,10 @@ The first drill of a real production backup, which closes the "production backup
 - Rehearsed commit `f8b33262`. The drill verified the source journal and row counts, migrated forward through `0110_super_admin_inbox_operations`, and verified the private schema, restricted database roles and quarantine.
 - The drill passed and removed the disposable database and container. The generated receipt is committed unchanged. Neither the backup archive nor its manifest is in the repository.
 - Recovery receipt SHA-256 d17519ffcbebcf81ac4a1bd5103bdc67e5c69ecab2c9a750efad187f3893407d.
+
+## Production restore after Super Admin route reservation (2026-12-20)
+
+- Restored the complete 02:17 UTC scheduled production backup into disposable PostgreSQL. Both the source and the restored schema were at `0110_super_admin_inbox_operations`.
+- Verified the public journal and row counts, the private restore and quarantine checks, and the restricted database roles. The drill removed the temporary database and container.
+- The drill checkout at `671c896c` had the same source tree as the reserved production release `9fe93e00`.
+- Recovery receipt SHA-256 835d557288d88ee62c5c2d510ad869af55229845cf3cac9517b1585c856e698b.

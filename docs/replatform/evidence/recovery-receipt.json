@@ -1,71 +1,67 @@
 {
   "version": "explorers-platform-restore-drill/v1",
-  "runId": "ab286c1af6371259a20d92b7f5a2b1e2",
+  "runId": "e19f7cfafa3cdff9afe09ba04ee2330d",
   "result": "passed",
-  "drilledAt": "2026-12-19T10:53:49.259Z",
-  "drillCommit": "f8b33262b6ead1fe7068298fbdfc6c6b7d4c0d70",
-  "manifestDigest": "1601e05034644d3a14adb2df9f1a5493f72fd5a932c1004ca1fa0a765eadc36c",
-  "migrationMarker": "0071_explorers_samples",
-  "schemaChecksum": "1ae487e31806470234d7ceb43636798d69d94c03bfdf9044d4556b058f8aab1d",
+  "drilledAt": "2026-12-20T03:14:25.244Z",
+  "drillCommit": "671c896c81167fcdf999223a71c8dbaf05e77268",
+  "manifestDigest": "36b21c7e0c769c9a4c30b5cd8255cf9f1ae2959a0af2d770b32e0f0ef62c7cd3",
+  "migrationMarker": "0110_super_admin_inbox_operations",
+  "schemaChecksum": "ad1454a3c2dbebdab91bcbfba384575263cfcb39e93a0ed7279bb23b502ebc25",
   "cleanup": "database-dropped-container-removed",
   "phases": [
     {
       "phase": "download",
-      "milliseconds": 4080
+      "milliseconds": 4501
     },
     {
       "phase": "decrypt",
-      "milliseconds": 451
+      "milliseconds": 477
     },
     {
       "phase": "acquire-target",
-      "milliseconds": 1944
+      "milliseconds": 1981
     },
     {
       "phase": "bootstrap-roles",
-      "milliseconds": 7
+      "milliseconds": 10
     },
     {
       "phase": "pg-restore",
-      "milliseconds": 889
+      "milliseconds": 1244
     },
     {
       "phase": "repair-known-drift",
-      "milliseconds": 9
+      "milliseconds": 11
     },
     {
       "phase": "attest-schema",
-      "milliseconds": 252
-    },
-    {
-      "phase": "migrate-forward",
-      "milliseconds": 2393
+      "milliseconds": 827
     },
     {
       "phase": "quarantine-admin",
-      "milliseconds": 59
+      "milliseconds": 46
     },
     {
       "phase": "attest-runtime-role",
-      "milliseconds": 380
+      "milliseconds": 413
     },
     {
       "phase": "boot",
-      "milliseconds": 1954
+      "milliseconds": 16677
     },
     {
       "phase": "probe",
-      "milliseconds": 408
+      "milliseconds": 412
     },
     {
       "phase": "media",
-      "milliseconds": 1869
+      "milliseconds": 1797
     }
   ],
   "proofs": {
     "journal": {
-      "rows": 71,
-      "currentId": "0071_explorers_samples"
+      "rows": 110,
+      "currentId": "0110_super_admin_inbox_operations"
     },
     "identity": {
       "authUsers": 4,
@@ -98,5 +94,5 @@
       "rolesVerified": true
     }
   },
-  "recoveryMilliseconds": 14695
+  "recoveryMilliseconds": 28396
 }
