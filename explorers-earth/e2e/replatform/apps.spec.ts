@@ -301,17 +301,25 @@ test(titles[0],async({page},info)=>{
  await observe(page.request,info);
 });
 
+// Record only the last fixed phase. The protected receipt validates the actual attempt and identity.
+type AppsPhase = 'a'|'b'|'c'|'d'|'e'|'f'|'g'|'h'|'i'|'j'|'k'|'l'|'m';
+function appsPhase(info:TestInfo,initial:AppsPhase){
+ const annotation={type:'apps-owned-case-phase-v1',description:initial};
+ info.annotations.push(annotation);
+ return (phase:AppsPhase)=>{annotation.description=phase;};
+}
+
 test(titles[1],async({page},info)=>{
- const m=await start(page,info);expect(m.collections).toHaveLength(2);expect(m.recommendations).toHaveLength(2);expect(m.uploadFiles).toHaveLength(2);
+ const phase=appsPhase(info,'a');const m=await start(page,info);expect(m.collections).toHaveLength(2);expect(m.recommendations).toHaveLength(2);expect(m.uploadFiles).toHaveLength(2);
  const target=m.recommendations[0],survivor=m.recommendations[1],shared=m.media.find(x=>x.owner==='ownerA')!;expect(shared).toBeDefined();const contexts:BrowserContext[]=[];
  try{
-  const guest=await anonymous(page);contexts.push(guest.context);const other=await anonymous(page);contexts.push(other.context);
+  phase('b');const guest=await anonymous(page);contexts.push(guest.context);const other=await anonymous(page);contexts.push(other.context);
   await signIn(other.page,m.personas.ownerB);const etag=await bytes(guest.request,shared.id,shared);await bytes(other.request,shared.id,shared);
   await liveMedia(page.request,info,shared.id,m.personas.ownerA.accountId,shared);
-  await edit(page,target.collectionId,target.id,target.title);await page.getByLabel('Screenshots',{exact:true}).setInputFiles(m.uploadFiles.map(uploaded));await expect(page.getByRole('status').filter({hasText:'Uploading screenshots'})).toHaveCount(0);await save(page);await reloadApps(page);
+  phase('c');await edit(page,target.collectionId,target.id,target.title);phase('d');await page.getByLabel('Screenshots',{exact:true}).setInputFiles(m.uploadFiles.map(uploaded));await expect(page.getByRole('status').filter({hasText:'Uploading screenshots'})).toHaveCount(0);await save(page);await reloadApps(page);
   let detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toHaveLength(3);const added=detail.appScreenshots!.screenshotMediaIds.slice(1);for(let i=0;i<2;i++)await bytes(page.request,added[i],m.uploadFiles[i]);
-  const publicTarget=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.find(x=>x.documentId===target.collectionId)!.recommended_apps.find(x=>x.documentId===target.id)!;expect(publicTarget.screenshots).toEqual(detail.appScreenshots!.screenshotMediaIds.map(id=>`${base}/media/${id}/content`));for(let i=0;i<2;i++){await bytes(guest.request,added[i],m.uploadFiles[i]);await liveMedia(page.request,info,added[i],m.personas.ownerA.accountId,m.uploadFiles[i]);}await gallery(guest.page,m.personas.ownerA.handle,m.collections.find(x=>x.id===target.collectionId)!,target.title,target.developer,detail.appScreenshots!.screenshotMediaIds);
-  await edit(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();
+  phase('e');const publicTarget=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.find(x=>x.documentId===target.collectionId)!.recommended_apps.find(x=>x.documentId===target.id)!;expect(publicTarget.screenshots).toEqual(detail.appScreenshots!.screenshotMediaIds.map(id=>`${base}/media/${id}/content`));for(let i=0;i<2;i++){await bytes(guest.request,added[i],m.uploadFiles[i]);await liveMedia(page.request,info,added[i],m.personas.ownerA.accountId,m.uploadFiles[i]);}await gallery(guest.page,m.personas.ownerA.handle,m.collections.find(x=>x.id===target.collectionId)!,target.title,target.developer,detail.appScreenshots!.screenshotMediaIds);
+  phase('f');await edit(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();
   // Delay one original screenshot PATCH, advance its real revision, then forward it
   // unchanged. No fulfilled response, replay, or synthetic conflict is admitted.
   let captured!:()=>void,release!:()=>void;const ready=new Promise<void>(resolve=>{captured=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});const handlers:Promise<void>[]=[];
@@ -332,6 +340,7 @@ test(titles[1],async({page},info)=>{
    catch(error){try{await closeAppsContext(page.context());}catch(closeError){throw new AggregateError([...(primaryFailure?[primaryFailure]:[]),error,closeError],'Apps held request containment failed');}throw primaryFailure?new AggregateError([primaryFailure,error],'Apps failure and request drain failure'):error;}finally{if(timer)clearTimeout(timer);}
   }
   await reloadApps(page);
+  phase('g');
   // Withdrawal of one attachment must leave the second legitimate public attachment readable.
   await patchList(page.request,target.collectionId,{visibility:'private'});await bytes(guest.request,shared.id,shared);
   await patchList(page.request,survivor.collectionId,{visibility:'private'});await denied(guest.request,shared.id,etag);await denied(other.request,shared.id,etag);await bytes(page.request,shared.id,shared,true);
@@ -355,15 +364,15 @@ test(titles[2],async({page},info)=>{
 });
 
 test(titles[3],async({page},info)=>{
- const m=await start(page,info);expect(m.recommendations).toHaveLength(16);const guest=await anonymous(page);
+ const phase=appsPhase(info,'h');const m=await start(page,info);expect(m.recommendations).toHaveLength(16);const guest=await anonymous(page);
   async function manager(){const button=info.project.name==='apps-mobile'?await mobileManagerButton(page):visibleButton(page,/^Manage Top Picks/);await button.click();return page.getByRole('heading',{name:/^Manage Top Picks \(/}).locator('../..');}
  async function savePins(modal:Locator,items:Manifest['recommendations']){const expected=items.map(x=>({recommendationId:x.id,collectionId:x.collectionId}));const ack=acknowledgement(page,'/categories/apps/top-picks','PUT',body=>JSON.stringify(body.orderedPins)===JSON.stringify(expected)&&typeof body.expectedCategoryRevision==='string'&&(body.expectedPinRevision===null||typeof body.expectedPinRevision==='number'));await modal.getByRole('button',{name:'Save Top Picks',exact:true}).click();await browserBody(await ack,200);await expect(page.getByRole('heading',{name:/^Manage Top Picks \(/})).toHaveCount(0);await reloadApps(page);}
  try{
-  let modal=await manager();for(const item of m.recommendations.slice(0,15))await modal.getByRole('button',{name:item.title,exact:true}).click();await expect(modal.getByRole('button',{name:m.recommendations[15].title,exact:true})).toBeDisabled();expect((await complete(page.request,m.personas.ownerA.accountId)).pins).toHaveLength(0);await savePins(modal,m.recommendations.slice(0,15));
+  phase('i');let modal=await manager();phase('j');for(const item of m.recommendations.slice(0,15))await modal.getByRole('button',{name:item.title,exact:true}).click();await expect(modal.getByRole('button',{name:m.recommendations[15].title,exact:true})).toBeDisabled();expect((await complete(page.request,m.personas.ownerA.accountId)).pins).toHaveLength(0);await savePins(modal,m.recommendations.slice(0,15));
   let state=await complete(page.request,m.personas.ownerA.accountId);expect(state.pins.map(x=>x.recommendationId)).toEqual(m.recommendations.slice(0,15).map(x=>x.id));expect(state.pins.map(x=>x.position)).toEqual(Array.from({length:15},(_,i)=>i));
-  modal=await manager();const first=modal.locator('li').filter({has:page.getByText(m.recommendations[0].title,{exact:true})});await expect(first.getByRole('button').nth(0)).toBeDisabled();await first.getByRole('button').nth(1).click();const reordered=[m.recommendations[1],m.recommendations[0],...m.recommendations.slice(2,15)];await savePins(modal,reordered);state=await complete(page.request,m.personas.ownerA.accountId);expect(state.pins.map(x=>x.recommendationId)).toEqual(reordered.map(x=>x.id));
-  const projected=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.flatMap(x=>x.recommended_apps).filter(x=>x.is_pinned).sort((a,b)=>a.pin_order!-b.pin_order!);expect(projected.map(x=>x.documentId)).toEqual(reordered.map(x=>x.id));
+  phase('k');modal=await manager();const first=modal.locator('li').filter({has:page.getByText(m.recommendations[0].title,{exact:true})});await expect(first.getByRole('button').nth(0)).toBeDisabled();await first.getByRole('button').nth(1).click();const reordered=[m.recommendations[1],m.recommendations[0],...m.recommendations.slice(2,15)];await savePins(modal,reordered);state=await complete(page.request,m.personas.ownerA.accountId);expect(state.pins.map(x=>x.recommendationId)).toEqual(reordered.map(x=>x.id));
+  phase('l');const projected=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.flatMap(x=>x.recommended_apps).filter(x=>x.is_pinned).sort((a,b)=>a.pin_order!-b.pin_order!);expect(projected.map(x=>x.documentId)).toEqual(reordered.map(x=>x.id));
   await hero(guest.page,m.personas.ownerA.handle,reordered);
-  modal=await manager();await modal.locator('li').filter({has:page.getByText(reordered[0].title,{exact:true})}).getByRole('button').nth(2).click();await savePins(modal,reordered.slice(1));const final=await complete(page.request,m.personas.ownerA.accountId);expect(final.pins).toHaveLength(14);expect(final.pins.map(x=>x.recommendationId)).toEqual(reordered.slice(1).map(x=>x.id));expect(final.pins.map(x=>x.position)).toEqual(Array.from({length:14},(_,i)=>i));const finalPublic=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.flatMap(x=>x.recommended_apps).filter(x=>x.is_pinned).sort((a,b)=>a.pin_order!-b.pin_order!);expect(finalPublic.map(x=>x.documentId)).toEqual(reordered.slice(1).map(x=>x.id));expect(finalPublic.map(x=>x.pin_order)).toEqual(Array.from({length:14},(_,i)=>i));await hero(guest.page,m.personas.ownerA.handle,reordered.slice(1));await observe(page.request,info);
+  phase('m');modal=await manager();await modal.locator('li').filter({has:page.getByText(reordered[0].title,{exact:true})}).getByRole('button').nth(2).click();await savePins(modal,reordered.slice(1));const final=await complete(page.request,m.personas.ownerA.accountId);expect(final.pins).toHaveLength(14);expect(final.pins.map(x=>x.recommendationId)).toEqual(reordered.slice(1).map(x=>x.id));expect(final.pins.map(x=>x.position)).toEqual(Array.from({length:14},(_,i)=>i));const finalPublic=(await publicApps(guest.request,m.personas.ownerA.handle)).appLists.flatMap(x=>x.recommended_apps).filter(x=>x.is_pinned).sort((a,b)=>a.pin_order!-b.pin_order!);expect(finalPublic.map(x=>x.documentId)).toEqual(reordered.slice(1).map(x=>x.id));expect(finalPublic.map(x=>x.pin_order)).toEqual(Array.from({length:14},(_,i)=>i));await hero(guest.page,m.personas.ownerA.handle,reordered.slice(1));await observe(page.request,info);
  }finally{await closeAppsContext(guest.context);}
 });
