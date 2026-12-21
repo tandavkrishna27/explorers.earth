@@ -19,8 +19,8 @@ function outcome(receipt: DecisionReceipt, attempt: Attempt) {
 
 // This hook lives above the editor. Navigating away drops the form, while the
 // same signed-in session can still check an uncertain result by its original key.
-export function useDecision(target: Target, refresh: (message: string, appliedId?: string) => void) {
-  const [pending, remember] = useMemory<Attempt | undefined>('decision:' + target.type + ':' + target.id, undefined);
+export function useDecision(target: Target, refresh: (message: string, appliedId?: string) => void, basePath = '/actions') {
+  const [pending, remember] = useMemory<Attempt | undefined>('decision:' + basePath + ':' + target.type + ':' + target.id, undefined);
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController>();
   useEffect(() => () => active.current?.abort(), []);
@@ -35,7 +35,7 @@ export function useDecision(target: Target, refresh: (message: string, appliedId
     let receipt: DecisionReceipt | undefined;
     if (request) {
       try {
-        receipt = await post<DecisionReceipt>('/actions/commit', request, signal);
+        receipt = await post<DecisionReceipt>(basePath + '/commit', request, signal);
         message = outcome(receipt, attempt);
       } catch (error) {
         // A refusal is definitive only after checking this exact request.
@@ -48,7 +48,7 @@ export function useDecision(target: Target, refresh: (message: string, appliedId
     }
     if (!message && !signal.aborted) {
       try {
-        receipt = await adminFetch<DecisionReceipt>('/actions/' + encodeURIComponent(attempt.requestKey), { signal });
+        receipt = await adminFetch<DecisionReceipt>(basePath + '/' + encodeURIComponent(attempt.requestKey), { signal });
         message = outcome(receipt, attempt);
       } catch { /* Keep the attempt available for a read-only status check. */ }
     }

@@ -9,11 +9,14 @@ export type Draft<D = DecisionInput> = D extends DecisionInput ? Pick<D, 'action
 type Preview = { input: DecisionInput; result: DecisionPreview };
 type Props = {
   title: string; subject: string; target: Target; draft?: Draft; ticket?: DecisionInput['ticket']; children: ReactNode; changes: ReactNode;
+  basePath?: string;
   close: () => void; apply: (request: DecisionRequest) => void;
 };
 
-export function DecisionReview({ title, subject, target, draft, ticket, children, changes, close, apply }: Props) {
+export function DecisionReview({ title, subject, target, draft, ticket, children, changes, close, apply, basePath = '/actions' }: Props) {
   const moderation = draft?.action === 'hide' || draft?.action === 'restore';
+  const reasonChoices = basePath === '/profile-corrections'
+    ? { '': reasons[''], support: reasons.support, correction: reasons.correction } : reasons;
   const [reason, setReason] = useState(moderation ? 'moderation' : '');
   const [note, setNote] = useState('');
   const [confirmation, confirm] = useState('');
@@ -50,7 +53,7 @@ export function DecisionReview({ title, subject, target, draft, ticket, children
     setBusy(true);
     setError('');
     try {
-      const result = await post<DecisionPreview>('/actions/preview', input, controller.signal);
+      const result = await post<DecisionPreview>(basePath + '/preview', input, controller.signal);
       if (controller.signal.aborted) return;
       if (result?.requestKey !== input.requestKey || !result.previewId || !result.confirmation?.trim() || !result.summary) {
         edit('The preview could not be verified. Review the change again.');
@@ -105,7 +108,7 @@ export function DecisionReview({ title, subject, target, draft, ticket, children
     </> : <>
       <fieldset className="stack decision-fields" disabled={busy}>
         {children}
-        {moderation ? <p>Reason · Moderation</p> : <Select name="Reason" choices={reasons} value={reason} set={setReason} />}
+        {moderation ? <p>Reason · Moderation</p> : <Select name="Reason" choices={reasonChoices} value={reason} set={setReason} />}
         <label>Explanation (optional)<textarea rows={2} maxLength={500} autoComplete="off" value={note}
           onChange={event => setNote(event.target.value)} /></label>
       </fieldset>

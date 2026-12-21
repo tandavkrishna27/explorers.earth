@@ -118,3 +118,13 @@ Candidate `2b921ea4` joins the pilot-release and Inbox histories. The merge pres
 ### Evidence entry
 
 Use one line per subcase with the ID, build commit, migration marker, artifact digest, synthetic fixture, viewport/input, expected, observed, redacted evidence, owner, result and retest. Use Pending, Passed, Failed or Blocked. Keep personal data, credentials and private content out of notes. Link related automated logs without copying protected payloads.
+
+### U07a hosted profile correction
+
+Status: Pending founder acceptance. This rollout covers display name and plain-text bio for a connected, active public profile.
+
+1. With the capability disabled, confirm the edit control and correction endpoints are unavailable. Confirm ordinary Google login still opens the ordinary workspace.
+2. Enable `profileCorrections` alongside `records` and `audit` for the hosted acceptance run. Confirm a signed-out browser and a non-founder account have no correction access.
+3. Use a dedicated founder-controlled test profile. Record its original name, bio, URL, QR target, account type, and linked login. Open **Users & Accounts → Review profile → Edit profile**. Preview the old and proposed values, then cancel. Confirm the public profile still shows the original values.
+4. Preview again and enter the wrong username. Confirm the edit is blocked. Apply with the exact username and verify that the profile and public guest page show the new values. Check that Audit has one applied event for this account and that the URL, QR target, type and linked login still match the baseline.
+5. On a fresh preview, change the same profile as its owner before confirming. Confirm Super Admin reports the newer revision and the owner's value remains. Restore the original values through a fresh founder correction and check the corresponding audit event.

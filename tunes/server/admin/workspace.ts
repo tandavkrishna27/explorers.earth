@@ -16,6 +16,7 @@ export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoin
   const routes=[
     ...(has("contentUndo")?createContentActions(command,config.keys):[]),
     ...(has("decisions")?createDecisions(command,config.keys,has("moderation")).endpoints:[]),
+    ...(has("profileCorrections")?createDecisions(command,config.keys,false,true).endpoints:[]),
     ...(has("support")&&config.supportKeys?createInbox(command,config.supportKeys).endpoints:[]),
     ...recordEndpoints.filter(e=>has("records")&&(!e.path.startsWith("/inspections")||has("privateInspection"))),
     ...metricEndpoints.filter(e=>e.path==="/operations"?has("operations"):e.path==="/today"?

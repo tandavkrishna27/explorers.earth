@@ -139,7 +139,8 @@
     "0107_super_admin_support_chat",
     "0108_super_admin_support_delivery",
     "0109_super_admin_activation_funnel",
-    "0110_super_admin_inbox_operations"
+    "0110_super_admin_inbox_operations",
+    "0111_super_admin_profile_corrections"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",
