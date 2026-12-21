@@ -112,3 +112,9 @@ The first drill of a real production backup, which closes the "production backup
 - Verified the public journal and row counts, the private restore and quarantine checks, and the restricted database roles. The drill removed the temporary database and container.
 - The drill checkout at `671c896c` had the same source tree as the reserved production release `9fe93e00`.
 - Recovery receipt SHA-256 835d557288d88ee62c5c2d510ad869af55229845cf3cac9517b1585c856e698b.
+
+## Production restore rehearsal for profile corrections
+
+- Restored the December 21 02:25 UTC scheduled production backup into disposable PostgreSQL and migrated it from 0110_super_admin_inbox_operations to 0111_super_admin_profile_corrections.
+- Verified the source journal and row counts, recovery key ring, target private schema, restricted roles and quarantine. The drill removed the temporary database and container.
+- Candidate source commit f6aee10de8230246e52fab5ed62015bb02d24f2c. Recovery receipt SHA-256 68505176c0fdd70ce370b42fd2d839fe9a49eade51bd1df645cf3ef9f1229a0d.

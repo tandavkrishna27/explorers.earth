@@ -1,25 +1,25 @@
 {
   "version": "explorers-platform-restore-drill/v1",
-  "runId": "e19f7cfafa3cdff9afe09ba04ee2330d",
+  "runId": "3d6f0174b4d8d1dcb120a70fedb680d5",
   "result": "passed",
-  "drilledAt": "2026-12-20T03:14:25.244Z",
-  "drillCommit": "671c896c81167fcdf999223a71c8dbaf05e77268",
-  "manifestDigest": "36b21c7e0c769c9a4c30b5cd8255cf9f1ae2959a0af2d770b32e0f0ef62c7cd3",
+  "drilledAt": "2026-12-21T09:35:23.236Z",
+  "drillCommit": "f6aee10de8230246e52fab5ed62015bb02d24f2c",
+  "manifestDigest": "bea79d826ee947e3203d61b73759bb5b73dfc281f094317f180b599a1fb55a45",
   "migrationMarker": "0110_super_admin_inbox_operations",
   "schemaChecksum": "ad1454a3c2dbebdab91bcbfba384575263cfcb39e93a0ed7279bb23b502ebc25",
   "cleanup": "database-dropped-container-removed",
   "phases": [
     {
       "phase": "download",
-      "milliseconds": 4501
+      "milliseconds": 9125
     },
     {
       "phase": "decrypt",
-      "milliseconds": 477
+      "milliseconds": 805
     },
     {
       "phase": "acquire-target",
-      "milliseconds": 1981
+      "milliseconds": 2059
     },
     {
       "phase": "bootstrap-roles",
@@ -27,15 +27,19 @@
     },
     {
       "phase": "pg-restore",
-      "milliseconds": 1244
+      "milliseconds": 1183
     },
     {
       "phase": "repair-known-drift",
-      "milliseconds": 11
+      "milliseconds": 10
     },
     {
       "phase": "attest-schema",
-      "milliseconds": 827
+      "milliseconds": 823
+    },
+    {
+      "phase": "migrate-forward",
+      "milliseconds": 232
     },
     {
       "phase": "quarantine-admin",
@@ -43,19 +47,19 @@
     },
     {
       "phase": "attest-runtime-role",
-      "milliseconds": 413
+      "milliseconds": 398
     },
     {
       "phase": "boot",
-      "milliseconds": 16677
+      "milliseconds": 16849
     },
     {
       "phase": "probe",
-      "milliseconds": 412
+      "milliseconds": 416
     },
     {
       "phase": "media",
-      "milliseconds": 1797
+      "milliseconds": 1888
     }
   ],
   "proofs": {
@@ -65,7 +69,7 @@
     },
     "identity": {
       "authUsers": 4,
-      "authSessions": 4,
+      "authSessions": 5,
       "creatorAccounts": 4
     },
     "categories": {
@@ -84,8 +88,8 @@
     "privateSchema": {
       "version": "ops/v1",
       "environment": "prod",
-      "migrationMarker": "0110_super_admin_inbox_operations",
-      "schemaChecksum": "3c7dcf3f48d2a29f23ad9c1780691687c435d37607f0525dac8505df973b1d82",
+      "migrationMarker": "0111_super_admin_profile_corrections",
+      "schemaChecksum": "73647d30211242c807c71b252eb50d6e0ca2a3c71a04fa0be5402098e428d373",
       "keysVerified": true,
       "sessionsRemaining": 0,
       "attemptsRemaining": 0,
@@ -94,5 +98,5 @@
       "rolesVerified": true
     }
   },
-  "recoveryMilliseconds": 28396
+  "recoveryMilliseconds": 33844
 }
