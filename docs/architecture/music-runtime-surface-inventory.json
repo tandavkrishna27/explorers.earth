@@ -3160,6 +3160,27 @@
     },
     {
       "method": "POST",
+      "path": "/profile-corrections/preview",
+      "classification": "private-admin-profileCorrections",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
+      "path": "/profile-corrections/commit",
+      "classification": "private-admin-profileCorrections",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "GET",
+      "path": "/profile-corrections/:requestKey",
+      "classification": "private-admin-profileCorrections",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "POST",
       "path": "/moderation/verify",
       "classification": "private-admin-moderation",
       "source": "tunes/server/admin/auth/requireFounder.ts",
@@ -3560,6 +3581,27 @@
     {
       "method": "ALL",
       "path": "/actions/:requestKey",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/profile-corrections/preview",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/profile-corrections/commit",
+      "classification": "private-admin-method-guard",
+      "source": "tunes/server/admin/auth/requireFounder.ts",
+      "line": 57
+    },
+    {
+      "method": "ALL",
+      "path": "/profile-corrections/:requestKey",
       "classification": "private-admin-method-guard",
       "source": "tunes/server/admin/auth/requireFounder.ts",
       "line": 57
