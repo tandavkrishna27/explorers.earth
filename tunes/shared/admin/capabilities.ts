@@ -1,5 +1,4 @@
-// Every domain mutation remains outside this list until independently qualified.
-export const capabilities=["records","analytics","operations","audit","privateInspection","support","decisions","moderation","seeding","contentUndo"] as const;
+export const capabilities=["records","analytics","operations","audit","privateInspection","support","decisions","moderation","seeding","contentUndo","profileCorrections"] as const;
 export type Capability=typeof capabilities[number];
 export const workspaceRoutes = {
   "GET /session":"session", "GET /access":"session", "POST /activity":"session", "POST /logout":"session", "POST /sessions/revoke":"session",
@@ -15,6 +14,8 @@ export const workspaceRoutes = {
   "POST /inspections":"privateInspection","POST /inspections/close":"privateInspection",
   "POST /inspections/profile":"privateInspection","POST /inspections/media":"privateInspection",
   "POST /actions/preview":"decisions","POST /actions/commit":"decisions","GET /actions/:requestKey":"decisions",
+  "POST /profile-corrections/preview":"profileCorrections","POST /profile-corrections/commit":"profileCorrections",
+  "GET /profile-corrections/:requestKey":"profileCorrections",
   "POST /moderation/verify":"moderation","POST /holds/:id/review":"moderation",
   "POST /seeding/query":"seeding","GET /seeding/drafts/:id":"seeding","GET /seeding/preview/:username":"seeding",
   "GET /seeding/runs/:clientId/:runId":"seeding",

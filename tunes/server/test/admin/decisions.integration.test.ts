@@ -276,3 +276,80 @@ describe.sequential("R5b / H3 founder decisions on synthetic accounts", () => {
     expect((await db.query("SELECT account_id FROM account_handle_holds")).rows).toEqual([{account_id:disconnected}]);
   });
 });
+
+describe.sequential("production profile corrections in a disposable database", () => {
+  const production = {...keys,environment:"production"} as const;
+  beforeEach(async () => {
+    configureRecordReads({publicOrigin:"https://example.invalid",privateInspection:false});
+    const {db,fixture:{founder,linked}} = env();
+    await db.query("UPDATE ops.admin_grants SET environment='production' WHERE id=$1",[founder.grantId]);
+    await db.query("INSERT INTO account_presentation(account_id) VALUES ($1)",[linked]);
+  });
+
+  function context() {
+    const {reader,fixture:{founder}} = env();
+    return createAdminContext(reader,{...founder,environment:"production",now:new Date(),requestId:randomUUID(),
+      signal:new AbortController().signal});
+  }
+
+  async function correction() {
+    const {id,version} = await readRecord(context(),"account",env().fixture.linked);
+    return {action:"edit_profile",change:profile,requestKey:randomUUID(),target:{type:"account",id,version},
+      reasonCode:"correction"} as const;
+  }
+
+  it("updates the guest profile once and records an applied audit event", async () => {
+    const {db,guest,command,fixture:{linked}} = env();
+    const api = createDecisions(command,production,false,true);
+    const input = await correction();
+    const preview = await api.preview(context(),input);
+    const query = "SELECT display_name,bio_plain,handle,account_type FROM guest_creator_accounts WHERE id=$1";
+    const original = (await guest.query(query,[linked])).rows[0];
+    expect(original).toMatchObject({display_name:"River Club",handle:"river-club",account_type:"Business"});
+    const request = {...input,previewId:preview.previewId,confirmation:preview.confirmation};
+    await expect(api.commit(context(),{...request,confirmation:"someone-else"})).rejects.toMatchObject({status:422});
+    const applied = await api.commit(context(),request);
+    expect(applied).toMatchObject({state:"applied",outcome:"edit_profile"});
+    expect(await api.commit(context(),request)).toEqual(applied);
+    expect(await api.receipt(context(),input.requestKey)).toEqual(applied);
+    expect((await guest.query(query,[linked])).rows).toEqual([
+      {...original,display_name:profile.displayName,bio_plain:profile.bio},
+    ]);
+    expect((await db.query(`SELECT environment,event_type,target_ref FROM ops.audit_events
+      WHERE action_id=$1 AND event_type='decision_applied'`,[applied.receiptId])).rows).toEqual([
+      {environment:"production",event_type:"decision_applied",target_ref:linked},
+    ]);
+  });
+
+  it("refuses stale revisions and rejects production type changes outside the UI", async () => {
+    const {guest,command,fixture:{linked}} = env();
+    const api = createDecisions(command,production,false,true);
+    const input = await correction();
+    const review = await api.preview(context(),input);
+    await guest.query("UPDATE creator_accounts SET display_name='Creator corrected',revision=revision+1 WHERE id=$1",[linked]);
+    await expect(api.commit(context(),{...input,previewId:review.previewId,confirmation:review.confirmation}))
+      .rejects.toMatchObject({status:409,code:"stale_record"});
+    expect((await api.receipt(context(),input.requestKey)).state).toBe("previewed");
+    const unsafe = {...input,requestKey:randomUUID(),action:"change_type",change:{type:"change_type",accountType:"Creator"}};
+    await expect(api.preview(context(),unsafe)).rejects.toMatchObject({status:422});
+    const authority = adminAuthority(context()).parameters;
+    for (const [mode,payload] of [["preview",input],["profile_preview",unsafe],["profile_preview",{
+      ...input,change:{...profile,handle:"replacement"},
+    }]]) {
+      expect((await command.query("SELECT ops.admin_decision($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS result",
+        [...authority,mode,JSON.stringify(payload)])).rows).toEqual([{result:{error:"invalid_input"}}]);
+    }
+    expect((await guest.query("SELECT display_name,account_type FROM guest_creator_accounts WHERE id=$1",[linked])).rows)
+      .toEqual([{display_name:"Creator corrected",account_type:"Business"}]);
+  });
+
+  it("rejects a revoked founder before applying a prepared correction", async () => {
+    const {db,command,fixture:{founder}} = env();
+    const api = createDecisions(command,production,false,true);
+    const input = await correction();
+    const {previewId,confirmation} = await api.preview(context(),input);
+    await db.query("UPDATE ops.admin_sessions SET revoked_at=clock_timestamp() WHERE id=$1",[founder.sessionId]);
+    await expect(api.commit(context(),{...input,previewId,confirmation})).rejects.toMatchObject({status:401});
+    expect((await db.query("SELECT FROM ops.audit_events WHERE event_type='decision_applied'")).rowCount).toBe(0);
+  });
+});

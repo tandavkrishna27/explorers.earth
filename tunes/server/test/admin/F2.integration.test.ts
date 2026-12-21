@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0110_super_admin_inbox_operations";
+const head = "0111_super_admin_profile_corrections";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -141,7 +141,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     await expect(verifyMusicDatabase(pool, options(reviews))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(visibility))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(workspace))).rejects.toThrow(/future migration/);
-    expect(upgraded.appliedIds).toEqual(["0108_super_admin_support_delivery","0109_super_admin_activation_funnel","0110_super_admin_inbox_operations"]);
+    expect(upgraded.appliedIds).toEqual(["0108_super_admin_support_delivery","0109_super_admin_activation_funnel","0110_super_admin_inbox_operations","0111_super_admin_profile_corrections"]);
     await expect(verifyMusicDatabase(pool, options(beforeDeliveryWave))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(beforeNextWave))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(metrics))).rejects.toThrow(/future migration/);

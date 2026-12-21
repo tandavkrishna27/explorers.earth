@@ -55,6 +55,31 @@ describe("F6 optional private runtime",()=>{
    await request(app).post(path).set("Origin",local).set("Cookie","user=normal").send({}).expect(401);
    expect(query).not.toHaveBeenCalled();
  });
+
+ it("mounts only profile corrections when enabled for a production founder",async()=>{
+   const live="https://explorers.earth";
+   const prod={...config,origin:live,keys:{...config.keys,environment:"production"}};
+   for(const capabilities of [["profileCorrections"],["records","profileCorrections"],["audit","profileCorrections"]])
+     expect(()=>parseConfig({...prod,capabilities})).toThrow();
+   expect(()=>parseConfig({...config,capabilities:["records","audit","profileCorrections"]})).toThrow();
+   const query=vi.fn();
+   const pool={query} as any;
+   function app(capabilities:string[]){
+     const runtime=parseConfig({...prod,capabilities});
+     return createAdminApp({config:runtime,command:pool,reader:pool,aggregate:pool,ready:async()=>true,
+       endpoints:workspaceEndpoints(runtime,pool)});
+   }
+   const base=["records","audit"];
+   const off=app(base);
+   const on=app([...base,"profileCorrections"]);
+   for(const path of ["/profile-corrections/preview","/profile-corrections/commit"]){
+     await request(off).post(adminApi+path).set("Origin",live).send({}).expect(404);
+     await request(on).post(adminApi+path).set("Origin",live).set("Cookie","user=normal").send({}).expect(401);
+   }
+   await request(on).get(adminApi+"/profile-corrections/00000000-0000-4000-8000-000000000003").expect(401);
+   await request(on).post(adminApi+"/actions/preview").set("Origin",live).send({}).expect(404);
+   expect(query).not.toHaveBeenCalled();
+ });
  it("mounts moderation only for the test decision workspace with records and audit",async()=>{
    const local="https://127.0.0.1:5499";
    const base=["records","audit","decisions"];

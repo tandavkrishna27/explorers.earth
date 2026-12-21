@@ -664,3 +664,51 @@ test('directory and keyboard search have accessible names and focus', async ({ p
   await expect(trigger).toBeFocused();
   expect(unexpected).toEqual([]);
 });
+
+test('applies a founder profile correction from a phone viewport', async ({ page, context }) => {
+  const unexpected = await fixture(context);
+  const profile = '/accounts/' + river.id;
+  const headers = { 'X-Admin-Session': session.sessionId, 'X-Admin-Generation': session.generation };
+  const founder = { ...verified, environment: 'production', capabilities: [...verified.capabilities, 'profileCorrections'] };
+  const proposed = { displayName: 'River Sports', bio: 'Riverside walks every week.' };
+  let saved = false;
+  let submitted = 0;
+  await context.route(origin + api + '/session', route => route.fulfill({ json: founder, headers }));
+  await context.route(origin + api + '/activity', route => route.fulfill({ json: founder, headers }));
+  await context.route(origin + api + profile, route => route.fulfill({
+    json: saved ? { ...river, name: proposed.displayName, bio: proposed.bio, version: '2' } : river, headers,
+  }));
+  await context.route(origin + api + '/profile-corrections/preview', route => {
+    const request = route.request().postDataJSON();
+    expect(request.change).toEqual({ type: 'edit_profile', ...proposed });
+    return route.fulfill({ headers, json: { requestKey: request.requestKey, previewId: crypto.randomUUID(),
+      expiresAt: new Date(Date.now() + 300_000).toISOString(), summary: 'Update the public profile.', confirmation: river.handle } });
+  });
+  await context.route(origin + api + '/profile-corrections/commit', route => {
+    const request = route.request().postDataJSON();
+    expect(request.confirmation).toBe(river.handle);
+    submitted++;
+    saved = true;
+    return route.fulfill({ headers, json: { requestKey: request.requestKey, target: request.target,
+      state: 'applied', receiptId: crypto.randomUUID(), at, outcome: 'edit_profile' } });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(base + profile);
+  await page.getByRole('button', { name: 'Review profile' }).click();
+  await expect(page.getByRole('button', { name: 'Change username' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const form = page.getByRole('dialog', { name: 'Edit profile' });
+  await form.getByLabel('Display name').fill(proposed.displayName);
+  await form.getByLabel('Bio').fill(proposed.bio);
+  await form.getByLabel('Reason').selectOption('correction');
+  await form.getByRole('button', { name: 'Preview change' }).click();
+  await expect(form.getByText('Update the public profile.')).toBeVisible();
+  const apply = form.getByRole('button', { name: 'Apply change' });
+  await form.getByLabel('Confirmation').fill('wrong-user');
+  await expect(apply).toBeDisabled();
+  await form.getByLabel('Confirmation').fill(river.handle!);
+  await apply.click();
+  await expect(page.getByRole('heading', { name: proposed.displayName })).toBeVisible();
+  expect(submitted).toBe(1);
+  expect(unexpected).toEqual([]);
+});

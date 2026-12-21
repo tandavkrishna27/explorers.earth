@@ -244,3 +244,20 @@ it('allows review of another username when a matching receipt confirms the confl
   expect(await screen.findByRole('button', { name: 'Review profile' })).toBeVisible();
   expect(requests.filter(r => r.route === '/actions/commit')).toHaveLength(1);
 });
+
+it('offers only the audited profile correction on a production session with the capability', async () => {
+  const { requests } = openApp(account, {
+    '/session': { ...session, environment: 'production', capabilities: [...session.capabilities, 'profileCorrections'] },
+    '/profile-corrections/preview': preview,
+    '/profile-corrections/commit': receipt,
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Review profile' }));
+  for (const name of ['Change account type', 'Change username', 'Verify account']) {
+    expect(screen.queryByRole('button', { name })).toBeNull();
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await apply();
+  await waitFor(() => expect(requests.filter(r => r.route === '/profile-corrections/commit')).toHaveLength(1));
+  expect(requests.find(r => r.route === '/profile-corrections/preview')?.json).toEqual(edit);
+  expect(requests.some(r => r.route.startsWith('/actions/'))).toBe(false);
+});

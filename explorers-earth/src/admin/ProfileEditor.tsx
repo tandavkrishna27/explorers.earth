@@ -13,6 +13,7 @@ export type ProfileAction = keyof typeof titles;
 
 type Props = {
   record: AccountRecord; action: ProfileAction; target: Target;
+  basePath: string;
   close: () => void; apply: (request: DecisionRequest) => void;
 };
 
@@ -25,7 +26,7 @@ function Difference({ label, current, proposed }: { label: string; current: stri
   </div>;
 }
 
-export function ProfileEditor({ record, action, target, close, apply }: Props) {
+export function ProfileEditor({ record, action, target, close, apply, basePath }: Props) {
   const [name, setName] = useState(record.name);
   const [about, setAbout] = useState(record.bio ?? '');
   const [type, setType] = useState<AccountType | null>(record.type);
@@ -84,7 +85,7 @@ export function ProfileEditor({ record, action, target, close, apply }: Props) {
         proposed={action === 'verify' ? 'Verified' : 'Unverified'} />;
   }
 
-  return <DecisionReview target={target} subject={record.name + ' · @' + record.handle} title={titles[action]}
+  return <DecisionReview basePath={basePath} target={target} subject={record.name + ' · @' + record.handle} title={titles[action]}
     draft={draft} changes={changes} apply={apply} close={close}>
     {fields}
   </DecisionReview>;

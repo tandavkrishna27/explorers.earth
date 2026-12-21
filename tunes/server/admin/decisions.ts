@@ -15,8 +15,9 @@ const target = z.strictObject({type:z.literal("account"),id:uuid,version:revisio
 // PostgreSQL JSON rejects NUL and unpaired surrogates. Keep the creator limits
 // and username policy, but accept only the fields each review actually covers.
 const text = z.string().regex(/^[^\u0000\uD800-\uDFFF]*$/u);
+const editProfile = z.strictObject({type:z.literal("edit_profile"),displayName:text.trim().min(1).max(200),bio:text.trim().max(5000).nullable()});
 const change = z.discriminatedUnion("type",[
-  z.strictObject({type:z.literal("edit_profile"),displayName:text.trim().min(1).max(200),bio:text.trim().max(5000).nullable()}),
+  editProfile,
   z.strictObject({type:z.literal("change_type"),accountType:z.enum(["Personal","Creator","Business"])}),
   z.strictObject({type:z.literal("change_handle"),handle:text.trim().toLowerCase().refine(v => !handleRuleViolations(v).length)}),
   z.strictObject({type:z.literal("verify")}),
@@ -42,6 +43,9 @@ const review = z.union([z.strictObject(fields),z.strictObject(moderationFields)]
 const confirmation = text.min(1).max(200);
 const proof = {previewId:uuid,confirmation};
 const confirmed = z.union([z.strictObject({...fields,...proof}),z.strictObject({...moderationFields,...proof})]);
+const correctionFields = {...fields,action:z.literal("edit_profile"),change:editProfile,reasonCode:z.enum(["support","correction"])};
+const correction = z.strictObject(correctionFields);
+const confirmedCorrection = z.strictObject({...correctionFields,...proof});
 const instant = z.iso.datetime({offset:true});
 const previewResult = z.strictObject({
   requestKey:uuid, previewId:uuid, expiresAt:instant, confirmation, summary:text.min(1),
@@ -58,11 +62,13 @@ type Mode = "preview" | "commit" | "receipt" | "receipt_all" | "verify_visibilit
 const errors = {not_found:404, stale_record:409, invalid_input:422, verification_required:403, conflict:409, expired:409};
 const unavailable = () => new AdminError(503,"decisions_unavailable");
 
-export function createDecisions(command:Pool, keys:AuthKeys, moderation=false) {
+export function createDecisions(command:Pool, keys:AuthKeys, moderation=false, profileOnly=false) {
   validateKeys(keys);
   if (moderation && (keys.environment !== "test" || process.env.NODE_ENV === "production")) {
     throw Error("Moderation unavailable");
   }
+  if (profileOnly && (moderation || keys.environment !== "production")) throw Error("Profile corrections unavailable");
+  const basePath = profileOnly ? "/profile-corrections" : "/actions";
   const digestKey = Buffer.from(keys.pins[keys.pinVersion],"hex");
 
   function prepare(input:z.infer<typeof review>) {
@@ -87,7 +93,7 @@ export function createDecisions(command:Pool, keys:AuthKeys, moderation=false) {
     ctx:AdminContext, mode:Mode, payload:object, schema:z.ZodType<T>, matches:(response:T)=>boolean,
   ):Promise<T> {
     if (ctx.environment !== keys.environment || ctx.signal.aborted) throw new AdminError(403,"DENIED");
-    const args = [...adminAuthority(ctx).parameters,mode,JSON.stringify(payload)];
+    const args = [...adminAuthority(ctx).parameters,profileOnly ? `profile_${mode}` : mode,JSON.stringify(payload)];
     const result = await command.query<{result:unknown}>(
       "SELECT ops.admin_decision($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb) AS result",args,
     ).catch((error:{code?:string}) => {
@@ -107,7 +113,7 @@ export function createDecisions(command:Pool, keys:AuthKeys, moderation=false) {
   }
 
   async function preview(ctx:AdminContext, input:unknown):Promise<DecisionPreview> {
-    const parsed = checked(review,input);
+    const parsed = checked(profileOnly ? correction : review,input);
     const {payload,frozen} = prepare(parsed);
     const actionId = randomUUID();
     const ciphertext = seal(keys,"actions.preview_ciphertext",actionId,frozen).toString("hex");
@@ -118,7 +124,7 @@ export function createDecisions(command:Pool, keys:AuthKeys, moderation=false) {
   }
 
   async function commit(ctx:AdminContext, input:unknown):Promise<DecisionReceipt> {
-    const parsed = checked(confirmed,input);
+    const parsed = checked(profileOnly ? confirmedCorrection : confirmed,input);
     const {payload} = prepare(parsed);
     const request = {...payload,previewId:parsed.previewId,confirmation:parsed.confirmation};
     return run(ctx,"commit",request,receiptResult,row =>
@@ -145,9 +151,9 @@ export function createDecisions(command:Pool, keys:AuthKeys, moderation=false) {
   }
 
   const endpoints:AdminEndpoint[] = [
-    {method:"POST",path:"/actions/preview",handler:preview},
-    {method:"POST",path:"/actions/commit",handler:commit},
-    {method:"GET",path:"/actions/:requestKey",handler:(ctx,_,params)=>receipt(ctx,params.requestKey)},
+    {method:"POST",path:basePath+"/preview",handler:preview},
+    {method:"POST",path:basePath+"/commit",handler:commit},
+    {method:"GET",path:basePath+"/:requestKey",handler:(ctx,_,params)=>receipt(ctx,params.requestKey)},
   ];
   if (moderation) endpoints.push(
     {method:"POST",path:"/moderation/verify",handler:verifyVisibility},

@@ -33,7 +33,7 @@ describe("F2 private inventory", () => {
     } finally { rmSync(root, {recursive: true, force: true}); }
   });
   it("pins 47 private tables separately from 107 creator tables", async () => {
-    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0110_super_admin_inbox_operations");
+    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0111_super_admin_profile_corrections");
     const { adminTables } = await import("../../../deployment/admin-schema.mjs");
     const data = inventoryRuntimeTables(resolve(import.meta.dirname, "../../../.."));
     expect(data.applicationTables.some(name => name === "ops" || name.startsWith("ops."))).toBe(false);

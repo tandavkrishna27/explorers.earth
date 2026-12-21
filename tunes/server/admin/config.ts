@@ -42,6 +42,9 @@ export function parseConfig(value:unknown):AdminConfig{
   if(c.capabilities.includes("moderation")&&!c.capabilities.includes("decisions"))throw Error("Moderation unavailable");
   if(c.capabilities.includes("decisions")&&(new URL(c.origin).hostname!=="127.0.0.1"||c.keys.environment!=="test"||
     !c.capabilities.includes("records")||!c.capabilities.includes("audit")))throw Error("Decisions unavailable");
+  if(c.capabilities.includes("profileCorrections")&&
+    (c.keys.environment!=="production"||!c.capabilities.includes("records")||!c.capabilities.includes("audit")))
+    throw Error("Profile corrections unavailable");
   if(c.capabilities.includes("support")){
     const sk=c.supportKeys;
     if(!sk||sk.environment!==c.keys.environment||!sk.encryption[sk.encryptionVersion])throw Error("Support keys unavailable");
