@@ -232,25 +232,40 @@ describe.sequential("R5b / H3 founder decisions on synthetic accounts", () => {
     expect((await commit(request)).state).toBe("applied");
   });
 
-  it("records internal verification, supports explicit revocation and invalidates verification on type changes", async () => {
+  it("records explicit revocation and lets the founder verify the same account again", async () => {
     const {db,fixture:{linked}} = env();
     await apply({type:"verify"});
     expect((await record()).verified).toBe(true);
     await apply({type:"revoke_verification"});
     expect((await record()).verified).toBe(false);
+    const history = await db.query(`SELECT revoked_by_action_id, invalidation_event_ref
+      FROM ops.account_verifications WHERE account_id=$1 AND revoked_at IS NOT NULL`,[linked]);
+    expect(history.rows).toEqual([{revoked_by_action_id:expect.any(String),invalidation_event_ref:null}]);
+    await apply({type:"verify"});
+    expect((await record()).verified).toBe(true);
+  });
+
+  it("invalidates Business verification when the account becomes Personal", async () => {
+    const {db,fixture:{linked}} = env();
     await apply({type:"verify"});
     await apply({type:"change_type",accountType:"Personal"});
     expect(await record()).toMatchObject({type:"Personal",verified:false});
     await expect(preview(await inputFor({type:"verify"}))).rejects.toMatchObject({status:409});
-    await apply({type:"change_type",accountType:"Creator"});
+    const history = await db.query(`SELECT revoked_by_action_id, invalidation_event_ref
+      FROM ops.account_verifications WHERE account_id=$1 AND revoked_at IS NOT NULL`,[linked]);
+    expect(history.rows).toEqual([{revoked_by_action_id:null,invalidation_event_ref:expect.any(String)}]);
+  });
+
+  it("invalidates Creator verification when the account becomes Business", async () => {
+    const {db,guest,fixture:{linked}} = env();
+    await guest.query("UPDATE creator_accounts SET account_type='Creator',revision=revision+1 WHERE id=$1",[linked]);
     await apply({type:"verify"});
     expect((await record()).verified).toBe(true);
     await apply({type:"change_type",accountType:"Business"});
     expect(await record()).toMatchObject({type:"Business",verified:false});
-    const result = await db.query(`SELECT count(*) FILTER(WHERE revoked_by_action_id IS NOT NULL)::int AS explicit,
-      count(*) FILTER(WHERE invalidation_event_ref IS NOT NULL)::int AS automatic
+    const history = await db.query(`SELECT revoked_by_action_id, invalidation_event_ref
       FROM ops.account_verifications WHERE account_id=$1 AND revoked_at IS NOT NULL`,[linked]);
-    expect(result.rows[0]).toEqual({explicit:1,automatic:2});
+    expect(history.rows).toEqual([{revoked_by_action_id:null,invalidation_event_ref:expect.any(String)}]);
   });
 
   it("preserves the login, holds the old username for 30 days and refuses a second change during cooldown", async () => {
