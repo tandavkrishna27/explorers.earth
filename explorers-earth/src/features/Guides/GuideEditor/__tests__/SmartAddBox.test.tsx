@@ -69,22 +69,31 @@ describe('SmartAddBox (GD-18)', () => {
   })}));
  });
  it('reopens the same place form and preserves provider attribution and photos on edit',async()=>{
-  const onAdd=vi.fn(),onUpdatePlace=vi.fn();
+  const onAdd=vi.fn(),onUpdatePlace=vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   const place={localId:'visit-1',placeId:'google-1',name:'Old name',formattedAddress:'Old address',geometry:{location:{lat:15,lng:74}},types:['park'],tips:null,
    photos:[{id:'photo-1',documentId:'photo-1',url:'/photo.jpg',fileName:'photo.jpg',width:400,height:300,aspectRatio:'4:3'}],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'google' as const,verified:true};
-  const {rerender}=render(<SmartAddBox dayName="Day 1" onAdd={onAdd} onClose={vi.fn()} initialPlace={place} onUpdatePlace={onUpdatePlace}/>);
+  const onClose=vi.fn();
+  const {rerender}=render(<SmartAddBox dayName="Day 1" onAdd={onAdd} onClose={onClose} initialPlace={place} onUpdatePlace={onUpdatePlace}/>);
   expect(screen.getByLabelText('Place name')).toHaveValue('Old name');
+  expect(screen.getByLabelText('Place name')).toHaveFocus();
   await userEvent.clear(screen.getByLabelText('Place name'));
   await userEvent.type(screen.getByLabelText('Place name'),'Updated name');
   await userEvent.click(screen.getByRole('button',{name:'Cancel'}));
   expect(onUpdatePlace).not.toHaveBeenCalled();
-  rerender(<SmartAddBox dayName="Day 1" onAdd={onAdd} onClose={vi.fn()} initialPlace={place} onUpdatePlace={onUpdatePlace}/>);
+  expect(onClose).toHaveBeenCalledTimes(1);
+  rerender(<SmartAddBox key="retry" dayName="Day 1" onAdd={onAdd} onClose={onClose} initialPlace={place} onUpdatePlace={onUpdatePlace}/>);
   await userEvent.clear(screen.getByLabelText('Place name'));
   await userEvent.type(screen.getByLabelText('Place name'),'Updated name');
+  await userEvent.click(screen.getByRole('button',{name:'Save place'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save this place. Try again.');
+  expect(screen.getByLabelText('Place name')).toHaveValue('Updated name');
+  expect(onClose).toHaveBeenCalledTimes(1);
   await userEvent.click(screen.getByRole('button',{name:'Save place'}));
   expect(onUpdatePlace).toHaveBeenCalledWith(expect.objectContaining({localId:'visit-1',placeId:'google-1',name:'Updated name',source:'google',verified:true,
    photos:place.photos,types:['park']}));
   expect(onAdd).not.toHaveBeenCalled();
+  expect(onUpdatePlace).toHaveBeenCalledTimes(2);
+  expect(onClose).toHaveBeenCalledTimes(2);
  });
  it('offers only eligible Experience catalog results for v3 guides and adds a typed reference',async()=>{
   request.mockResolvedValue({items:[{targetId:'11111111-1111-4111-8111-111111111111',title:'Sunrise kayak',family:'outdoor',revision:2}],nextCursor:null});

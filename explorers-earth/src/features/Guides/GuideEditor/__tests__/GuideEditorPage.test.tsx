@@ -143,6 +143,44 @@ describe('GuideEditorPage', () => {
   await userEvent.click(screen.getAllByRole('button', {name: '+ Add to Day 2'}).at(-1)!);
   expect(screen.getByRole('combobox', {name: 'Add to Day 2'})).toBeTruthy();
  });
+ it('keeps a failed Place edit open and returns to the same visit after cancel or a saved retry',async()=>{
+  const place={localId:'visit-1',placeId:'g-place',name:'Original lookout',formattedAddress:null,geometry:null,types:[],tips:null,photos:[],
+   priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'google',verified:true};
+  const blocks=guideReadableBlocksSchema.parse({...guideEmptySectionBlocks,version:'guide-section-blocks/v3',
+   items:[{kind:'place',localId:'visit-1',timeLabel:null,place}]});
+  const plan=stageVersionedPlan([{...section('d1',0),blocks}]);
+  at('/recommendations/guides/g1');
+  const trigger=screen.getByRole('button',{name:'Actions for Original lookout'});
+  const open=async()=>{
+   await userEvent.click(trigger);
+   await userEvent.click(screen.getByRole('menuitem',{name:'Edit place'}));
+   expect(screen.getByLabelText('Place name')).toHaveFocus();
+  };
+  await open();
+  await userEvent.clear(screen.getByLabelText('Place name'));
+  await userEvent.type(screen.getByLabelText('Place name'),'Abandoned edit');
+  await userEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(plan.write).not.toHaveBeenCalled();
+  await waitFor(()=>expect(trigger).toHaveFocus());
+
+  await open();
+  const placeName=screen.getByLabelText('Place name');
+  expect(placeName).toHaveValue('Original lookout');
+  await userEvent.clear(placeName);
+  await userEvent.type(placeName,'New lookout');
+  plan.write.mockRejectedValueOnce(new Error('Temporary failure'));
+  await userEvent.click(screen.getByRole('button',{name:'Save place'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save this place. Try again.');
+  expect(placeName).toHaveValue('New lookout');
+  expect(screen.getByRole('button',{name:'Actions for Original lookout'})).toBe(trigger);
+  await userEvent.click(screen.getByRole('button',{name:'Save place'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Actions for New lookout'})).toHaveFocus());
+  expect(screen.queryByLabelText('Place name')).toBeNull();
+  expect(plan.write).toHaveBeenCalledTimes(2);
+  expect(plan.sections()[0].blocks.items).toEqual([expect.objectContaining({
+   localId:'visit-1',place:{...place,name:'New lookout'},
+  })]);
+ });
  it('adds and replaces the selected Experience in the owner Plan and cancels without writing',async()=>{
   const kayak={targetId:'11111111-1111-4111-8111-111111111111',title:'Sunrise kayak',family:'outdoor',revision:2};
   const mosaic={targetId:'22222222-2222-4222-8222-222222222222',title:'Glass mosaic',family:'classes',revision:4};

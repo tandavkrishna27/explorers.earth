@@ -208,7 +208,16 @@ export function useGuidePlan(initial: GuideObservation) {
   send((id, revision, key) => explorersApiClient.setMyGuideTimeLabel(id, sectionId, localId, {revision, timeLabel}, key));
  const setPlace = (sectionId:string,localId:string,place:GuideDayPlace) => {
   if(!isV3(sections().find(row=>row.id===sectionId)))return Promise.resolve(false);
-  return sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId&&item.kind==='place'?{...item,place:{...place,localId:item.localId}}:item)}}}];});
+  return sendPlan(live=>{
+   const row=live.find(item=>item.id===sectionId);
+   if(!row||row.blocks.version!=='guide-section-blocks/v3')return [];
+   const index=row.blocks.items.findIndex(item=>item.localId===localId&&item.kind==='place');
+   const original=row.blocks.items[index];
+   if(!original||original.kind!=='place')return [];
+   const items=[...row.blocks.items];
+   items[index]={...original,place:{...place,localId}};
+   return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items}}}];
+  },false);
  };
  const setNoteText = (sectionId: string, localId: string, text: string) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId&&item.kind==='note'?{...item,text}:item)}}}];}) :
   send((id, revision, key) => explorersApiClient.setMyGuideNoteText(id, sectionId, localId, {revision, text}, key));

@@ -116,7 +116,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const mapTab=useRef<HTMLButtonElement>(null);
  const [pendingRemoval,setPendingRemoval]=useState<Parameters<DayListActions['onRemoveItem']>|null>(null);
  const [removing,setRemoving]=useState(false);
- const closeExperience=()=>{
+ const closeEntry=()=>{
   const entry=editingEntry;
   setEditingEntry(null);
   if(!entry)return;
@@ -306,8 +306,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
          const editing=editingEntry?.sectionId===id?day?.blocks.items.find(item=>item.localId===editingEntry.localId):undefined;
          const name=dayName(days.findIndex(day=>day.id===id));
          if(editing?.kind==='place')return <SmartAddBox key={editing.localId} dayName={name} onAdd={add(id)} initialPlace={editing.place}
-          onUpdatePlace={place=>void plan.setPlace(id,editing.localId,place)} onClose={()=>setEditingEntry(null)} />;
-         if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} onAdd={add(id)} onClose={closeExperience}
+          onUpdatePlace={place=>plan.setPlace(id,editing.localId,place)} onClose={closeEntry} />;
+         if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} onAdd={add(id)} onClose={closeEntry}
           experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>plan.replaceExperience(id,editing.localId,choice)}} />;
          const versioned=day?.blocks.version==='guide-section-blocks/v3';
          return adding===id?<SmartAddBox dayName={name} onAdd={add(id)} allowTypedExperiences={versioned} ownerListItems={versioned}
@@ -315,7 +315,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={requestRemoval} onEditNote={(...a) => void plan.setNoteText(...a)}
-        onEditPlace={isVersionedPlan?(sectionId,localId)=>{setAdding(null);setEditingEntry({sectionId,localId});}:undefined}
+        onEditPlace={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
         onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}

@@ -40,9 +40,10 @@ describe('DayList', () => {
   const onEditPlace=vi.fn();
   const place:GuideDayItem={kind:'place',localId:'visit-1',timeLabel:null,place:{localId:'visit-1',placeId:'manual-1',name:'Hidden cove',formattedAddress:null,geometry:null,types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'manual',verified:false}};
   render(<DayList days={[day('d1',[place])]} startDate={null} {...actions()} onEditPlace={onEditPlace}/>);
-  await userEvent.click(screen.getByRole('button',{name:'Actions for Hidden cove'}));
+  const trigger=screen.getByRole('button',{name:'Actions for Hidden cove'});
+  await userEvent.click(trigger);
   await userEvent.click(screen.getByRole('menuitem',{name:'Edit place'}));
-  expect(onEditPlace).toHaveBeenCalledWith('d1','visit-1');
+  expect(onEditPlace).toHaveBeenCalledWith('d1','visit-1',trigger);
  });
  it('reorders with Space, arrows and Space (GD-26 keyboard path)', async () => {
   const a = actions();
