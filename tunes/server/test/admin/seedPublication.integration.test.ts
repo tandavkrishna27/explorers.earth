@@ -8,6 +8,7 @@ import {seedAdmin} from "../../admin/seeding";
 import {seedRunReceiptLimit} from "../../../shared/admin/seedWorkspace";
 import {readSeedGuest,claimFixture} from "../../application/seedPublication";
 import {ExplorersAccountRepository} from "../../repositories/explorersAccountRepository";
+import {canonicalSeedMaterializer} from "../../application/canonicalSeedMaterializer";
 import {canonicalSeedPilot} from "../uat/canonicalSeedPilot";
 import {PostgresPublicProfileGateway} from "../../publicProfile/postgresPublicProfileGateway";
 import {PublicProfileService} from "../../publicProfile/publicProfileService";
@@ -94,6 +95,72 @@ describe("SEED4–7 private rehearsal",()=>{
      (SELECT count(*)::int FROM collections WHERE account_id=$1) AS lists,
      (SELECT count(*)::int FROM recommendations WHERE account_id=$1) AS recommendations`,[accountId]);
    expect(counts.rows).toEqual([{lists:2,recommendations:1}]);
+ });
+ it("materializes a durable canonical edition, preserves content IDs, and stops after ownership",async()=>{
+   const {db,guest,ctx,fixture}=state();
+   const admin=seedAdmin(db,true,canonicalSeedMaterializer);
+   const exec=createSeedExecutor(db);
+   const profiles=new PublicProfileService(new PostgresPublicProfileGateway(guest),{ttlMs:0});
+   const initial=input();
+   const list=initial.content.lists.find(list=>list.category==="places")!;
+   const content={lists:[list],guides:initial.content.guides};
+   await exec(id,"create_seed_profile",{...initial,content});
+   await exec(id,"submit_for_review",meta(1));
+   const {username,draftId}=await selected();
+   const review=async(action:"approve"|"publish"|"withdraw")=>{
+     const {revision,digest}=await admin.detail(ctx(),draftId);
+     return admin.review(ctx(),{action,draftId,revision,digest,confirmation:username,requestKey:randomUUID(),
+       ...(action==="approve"?{rightsConfirmed:true}:{})});
+   };
+
+   await expect(review("publish")).rejects.toMatchObject({status:409});
+   await review("approve");
+   expect(await profiles.shell(username)).toBeUndefined();
+   await review("publish");
+   const {accountId,publicationId}=(await readSeedGuest(db,username))!;
+   const shell=await profiles.shell(username);
+   expect(JSON.stringify(shell)).toContain("https://www.instagram.com/travel.ana/");
+   expect(await profiles.detail(username,"places",list.slug,12)).toBeDefined();
+   expect(await profiles.detail(username,"guides",content.guides[0].slug,12)).toBeDefined();
+   const graph=async()=> (await db.query(`SELECT id FROM public.collections WHERE account_id=$1
+     UNION ALL SELECT id FROM public.recommendations WHERE account_id=$1 ORDER BY id`,[accountId])).rows;
+   const ids=await graph();
+   expect(ids).toHaveLength(3);
+   expect((await db.query(`SELECT canonical_materialized,claimed_at,account_id,
+     published_account_version=(SELECT revision FROM public.creator_accounts WHERE id=$2) AS current_account
+     FROM ops.seed_publications WHERE publication_id=$1`,[publicationId,accountId])).rows)
+     .toEqual([{canonical_materialized:true,claimed_at:null,account_id:accountId,current_account:true}]);
+   expect((await db.query(`SELECT
+     (SELECT count(*)::int FROM public.account_memberships WHERE account_id=$1) AS members,
+     (SELECT count(*)::int FROM ops.profile_provenance WHERE account_id=$1) AS provenance`,[accountId])).rows)
+     .toEqual([{members:0,provenance:0}]);
+   await expect(guest.query("SELECT FROM ops.seed_publications")).rejects.toMatchObject({code:"42501"});
+   await expect(claimFixture(db,draftId,1,publicationId)).rejects.toThrow("stale_record");
+
+   await exec(id,"update_seed_profile",{...initial,...meta(1),payload:{...initial.payload,bio:"Updated bio"},content});
+   await exec(id,"submit_for_review",meta(2));
+   await review("withdraw");
+   expect(await profiles.shell(username)).toBeUndefined();
+   await review("approve");
+   await review("publish");
+   const next=(await readSeedGuest(db,username))!;
+   expect(next.accountId).toBe(accountId);
+   expect(next.publicationId).not.toBe(publicationId);
+   expect(JSON.stringify(await profiles.shell(username))).toContain("Updated bio");
+   expect(await graph()).toEqual(ids);
+
+   await exec(id,"update_seed_profile",{...initial,...meta(2),payload:{...initial.payload,bio:"A later edit"},
+     content:{...content,lists:[{...list,title:"Changed title"}]}});
+   await exec(id,"submit_for_review",meta(3));
+   await review("approve");
+   await expect(review("publish")).rejects.toMatchObject({status:409});
+   expect((await readSeedGuest(db,username))?.publicationId).toBe(next.publicationId);
+   expect(await graph()).toEqual(ids);
+
+   await db.query("INSERT INTO public.account_memberships(account_id,user_id) VALUES($1,$2)",[accountId,fixture.creator]);
+   await expect(review("withdraw")).rejects.toMatchObject({status:409});
+   expect(await profiles.shell(username)).toBeDefined();
+   expect(await graph()).toEqual(ids);
  });
  it("locks the prepared fixture account before waiting for a self-serve rename and respects the committed hold",async()=>{
    const {db,ctx}=state();

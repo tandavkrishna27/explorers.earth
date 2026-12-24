@@ -284,7 +284,9 @@ export function seedAdmin(pool:Pool,auditSeedingEnabled=false,pilot?:SeedAccount
       if(x.action==="withdraw"){
         if(!row.published)throw stale();
         if(pilot)await pilot.withdraw(db,d.id);
-        await db.query("UPDATE ops.seed_publications SET withdrawn_at=clock_timestamp() WHERE draft_id=$1",[d.id]);
+        const hidden=await db.query("UPDATE ops.seed_publications SET withdrawn_at=clock_timestamp() " +
+          "WHERE draft_id=$1 AND ($2 OR NOT canonical_materialized)",[d.id,!!pilot]);
+        if(!hidden.rowCount)throw stale();
         // Keep a newer working edition. Withdrawal changes its approval digest,
         // so a previously approved working edition needs another review.
         if(row.publishedRevision!==row.revision)status=row.status==="approved"?"submitted":row.status;
