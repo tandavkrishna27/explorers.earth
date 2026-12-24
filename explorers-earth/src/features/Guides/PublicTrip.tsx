@@ -27,6 +27,7 @@ export type TripSummary={
   startDate:string|null;endDate:string|null;startsAt:string|null;timeZone:string|null;departureOffset:string|null;
   audience:"public"|"private"|"invited"|"link";published:boolean;mode:"view"|"instant"|"request";
   capacity:number|null;cancelled:boolean;endedEarly?:boolean;openForParticipation:boolean;items:{id:string;title:string}[];
+  completed?:boolean;archived?:boolean;restored?:boolean;canComplete?:boolean;canArchive?:boolean;canRestore?:boolean;canDelete?:boolean;
   overview?:TripOverview;
   meeting?:TripMeeting;
   coverMediaId?:string|null;
@@ -310,7 +311,7 @@ function PublicTrip(){
       {trip.groupOrigin&&<p className="mt-3 text-sm">Group departure from {trip.groupOrigin}</p>}
       {trip.overview?.summary&&<p className="mt-5 max-w-prose whitespace-pre-wrap">{trip.overview.summary}</p>}
       {trip.overview?.relatedPostUrl&&<a className="mt-3 inline-block underline" href={trip.overview.relatedPostUrl} target="_blank" rel="noreferrer">Related post</a>}
-      {trip.startsAt&&!trip.cancelled&&!trip.endedEarly&&<div className="mt-5 rounded-2xl border border-[var(--category-control-border,#374151)] bg-[var(--category-panel,#1F2937)] p-4 text-[var(--category-text,#F9FAFB)]">
+      {trip.startsAt&&!trip.cancelled&&!trip.endedEarly&&!trip.completed&&<div className="mt-5 rounded-2xl border border-[var(--category-control-border,#374151)] bg-[var(--category-panel,#1F2937)] p-4 text-[var(--category-text,#F9FAFB)]">
         <ParticipationPanel trip targetId={trip.targetId}
           publicAction={open&&trip.mode!=="view"?(trip.mode==="instant"?"join":"request"):undefined}
           tripReturn={{returnTo:location.pathname+location.search,scheduleRevision:trip.revision,resume}}/>
@@ -318,6 +319,7 @@ function PublicTrip(){
     </header>
     {trip.cancelled&&<p role="status">This trip was cancelled.</p>}
     {trip.endedEarly&&!trip.cancelled&&<p role="status">This trip ended early. Confirmed places and trip history are retained.</p>}
+    {trip.completed&&<p role="status">This Trip is complete.</p>}
     {trip.overview&&(trip.overview.included.length||trip.overview.excluded.length||trip.overview.optional.length)>0&&<section aria-label="Trip expectations" className="grid gap-3 sm:grid-cols-3">
       {(["included","excluded","optional"] as const).map(key=>trip.overview?.[key].length?<article key={key} className="rounded-xl border border-dashboard p-4">
         <h2 className="font-semibold">{key[0].toUpperCase()+key.slice(1)}</h2><ul className="mt-2 list-inside list-disc">{trip.overview[key].map((item,index)=><li key={index}>{item}</li>)}</ul>

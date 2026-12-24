@@ -33,7 +33,7 @@ import {withOrigin} from '../../../lib/navigation/originBack';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
 
 type Tab = 'plan' | 'map' | 'trips' | 'share' | 'manage';
-type OriginTrip = {tripId:string;title:string;startDate:string|null;endDate:string|null;sourceGuideId:string|null;cancelled:boolean;endedEarly?:boolean};
+type OriginTrip = {tripId:string;title:string;startDate:string|null;endDate:string|null;sourceGuideId:string|null;cancelled:boolean;endedEarly?:boolean;archived?:boolean;completed?:boolean};
 const WIDE = '(min-width: 768px)';
 /** md and up: the My lists column. Below md the panel lives in a bottom sheet instead. */
 function useWide() {
@@ -410,7 +410,9 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
      :originTrips.length===0?<p>{t('dashboard.guides.noTripsFromGuide',{defaultValue:'No Trips have been created from this Guide yet.'})}</p>
      :<ul className="space-y-2">{originTrips.map(trip=><li key={trip.tripId} className="rounded-xl border border-dashboard-border p-3">
       <a className="font-medium underline" href={'/recommendations/guides/trips/'+encodeURIComponent(trip.tripId)}>{trip.title}</a>
-      <p className="text-sm text-dashboard-muted">{trip.cancelled?t('trips.cancelled',{defaultValue:'Cancelled'}):trip.endedEarly?'Ended early':t('trips.planned',{defaultValue:'Planned'})}
+      <p className="text-sm text-dashboard-muted">{trip.archived?t('trips.archived',{defaultValue:'Archived'}):
+        trip.cancelled?t('trips.cancelled',{defaultValue:'Cancelled'}):trip.endedEarly?'Ended early':
+        trip.completed?t('trips.completed',{defaultValue:'Completed'}):t('trips.planned',{defaultValue:'Planned'})}
        {trip.startDate&&trip.endDate?` · ${trip.startDate} – ${trip.endDate}`:''}</p>
      </li>)}</ul>}
    </div>

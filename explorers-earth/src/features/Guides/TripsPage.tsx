@@ -3,6 +3,7 @@ import PlanDetails from "./GuideEditor/PlanDetails";
 import {useGooglePlaceResults} from "./GuideEditor/GooglePlaceResults";
 import {SharePanel} from "../Phase1/SharePanel";
 import {ParticipationPanel} from "../Participation/ParticipationPanel";
+import {Roster} from "../Participation/Roster";
 import type {TripSummary} from "./PublicTrip";
 import {ScheduledStart} from "../shared/ScheduledStart";
 import {useEffect,useRef,useState} from "react";
@@ -29,6 +30,7 @@ import TripCoverEditor from "./TripCoverEditor";
 import TripDestinationsEditor from "./TripDestinationsEditor";
 import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 import TripRelatedListsEditor from "./TripRelatedListsEditor";
+import TripLifecycleControls from "./TripLifecycleControls";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
@@ -90,7 +92,7 @@ export default function TripsPage(){
       target?.scrollIntoView({block:"center",behavior:"smooth"});
     });
   },[workspaceTab,stopToFocus,dayToFocus]);
-  const [items,setItems]=useState<Pick<TripPlan,"tripId"|"title"|"startDate"|"endDate">[]>([]);
+  const [items,setItems]=useState<(Pick<TripPlan,"tripId"|"title"|"startDate"|"endDate">&{archived?:boolean})[]>([]);
   const [busy,setBusy]=useState(false);
   const [loadingDays,setLoadingDays]=useState(false);
   const [dayNotice,setDayNotice]=useState<"error"|"changed">();
@@ -265,6 +267,11 @@ export default function TripsPage(){
   }
 
   if(!tripsEnabled())return null;
+  const archived=ownerSummary?.archived===true;
+  const outcome=ownerSummary?.cancelled||ownerSummary?.endedEarly||ownerSummary?.completed;
+  const restoredDraft=ownerSummary?.restored&&ownerSummary.audience==="private"&&!ownerSummary.published;
+  const editableSummary=!archived&&(!outcome||restoredDraft);
+  const readOnlyPlan=archived||Boolean(ownerSummary?.restored&&outcome);
   return <main className="mx-auto max-w-3xl space-y-5 p-5 pb-28 md:pb-24 text-dashboard">
     {tripId&&<Link to="/recommendations/guides" className="underline">{t("trips.back","Guides and Trips")}</Link>}
     {!tripId&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<>
@@ -278,9 +285,10 @@ export default function TripsPage(){
     {tripId ? plan ? <>
       <header className="space-y-3">
       <h1 className="text-2xl font-semibold">{plan.title}</h1>
+      {archived&&<p role="status">Archived Trip</p>}
       {ownerSummary?.owner&&<PublicJourneyHost hosts={ownerSummary.hosts} surface="workspace"/>}
       <TripCoverImage mediaId={ownerSummary?.coverMediaId}/>
-      {ownerSummary?.owner&&!ownerSummary.cancelled&&!ownerSummary.endedEarly&&<TripCoverEditor
+      {ownerSummary?.owner&&!archived&&!ownerSummary.cancelled&&!ownerSummary.endedEarly&&!ownerSummary.completed&&<TripCoverEditor
         key={plan.tripId} tripId={plan.tripId} tripRevision={plan.tripRevision} collectionRevision={plan.collectionRevision}
         coverMediaId={ownerSummary.coverMediaId}
         restoresSourceCoverOnRemove={ownerSummary.restoresSourceCoverOnRemove}
@@ -299,31 +307,34 @@ export default function TripsPage(){
       {plan.sourceCredit&&<Link className="underline" to={"/"+encodeURIComponent(plan.sourceCredit.handle)+"/guides/"+encodeURIComponent(plan.sourceCredit.slug)}>
         {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",...plan.sourceCredit})}
       </Link>}
-      {plan.canManage&&<TripTitleEditor key={"title:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
+      {plan.canManage&&editableSummary&&<TripTitleEditor key={"title:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
       {plan.startDate&&<p>{plan.startDate} – {plan.endDate} · {plan.timeZone}</p>}
       {plan.startsAt&&plan.timeZone&&<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone} offset={plan.departureOffset??undefined}/>}
       {plan.groupOrigin&&<p>Group departure from {plan.groupOrigin}</p>}
-      {plan.canManage&&<TripSchedule key={"schedule:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
+      {plan.canManage&&!archived&&!outcome&&<TripSchedule key={"schedule:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
+      {plan.canManage&&ownerSummary?.restored&&<p>The recorded departure and guest history stay with this Trip. Create a new Trip for a new departure.</p>}
       {plan.canManage&&ownerSummary?.owner&&<TripDestinationsEditor key={plan.tripId} tripId={plan.tripId}
         tripRevision={plan.tripRevision} collectionRevision={plan.collectionRevision} destinations={ownerSummary.destinationLabels??[]}
-        readOnly={ownerSummary.cancelled||ownerSummary.endedEarly} onSaved={(receipt,destinations)=>{
+        readOnly={archived||ownerSummary.cancelled||ownerSummary.endedEarly||ownerSummary.completed} onSaved={(receipt,destinations)=>{
           setOwnerSummary(current=>current?.targetId===receipt.targetId&&current.revision<=receipt.tripRevision
             ?{...current,revision:receipt.tripRevision,destinationLabels:destinations}:current);
           setPlan(current=>current?.tripId===receipt.tripId&&current.tripRevision<receipt.tripRevision
             ?{...current,tripRevision:receipt.tripRevision,collectionRevision:receipt.collectionRevision}:current);
         }}/>}
-      {plan.canManage&&ownerSummary?.owner&&<TripOverviewEditor key={"overview:"+plan.tripId+":"+ownerSummary.revision} trip={plan}
+      {plan.canManage&&ownerSummary?.owner&&editableSummary&&<TripOverviewEditor key={"overview:"+plan.tripId+":"+ownerSummary.revision} trip={plan}
         overview={ownerSummary.overview??emptyTripOverview} meeting={ownerSummary.meeting??emptyTripMeeting} onSaved={async()=>{
           const [freshPlan,freshSummary]=await Promise.all([request("trips/"+plan.tripId+"/plan"),request("trips/targets/"+plan.targetId)]);
           setPlan(freshPlan);setOwnerSummary(freshSummary);
         }}/>}
-      {plan.canManage&&import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&
+      {plan.canManage&&!archived&&import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&
         <button type="button" disabled={busy} className="underline" onClick={()=>void exportGuide(plan)}>
           {t("trips.exportGuide","Save itinerary as a new Guide")}
         </button>}
       </section>
       {plan.canManage&&["share","manage","guests"].includes(workspaceTab)&&<TripAccess key={plan.targetId+":"+workspaceTab} targetId={plan.targetId} timed={!!plan.startsAt} categoryVisible={categoryVisible}
-        activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"} onChanged={()=>void request("trips/"+plan.tripId+"/plan").then(setPlan,()=>setFailed(true))}/>}
+        activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"}
+        onChanged={()=>void request("trips/"+plan.tripId+"/plan").then(setPlan,()=>setFailed(true))}
+        onDeleted={()=>navigate(path,{replace:true})}/>}
       {plan.canManage&&workspaceTab==="map"&&<TripOwnerMap stops={plan.sections.flatMap((day,index)=>day.blocks.items.flatMap(item=>item.kind==="place"&&item.place.geometry?
         [{dayId:day.id,dayTitle:day.title,dayOrder:day.displayOrder??index,localId:item.localId,name:item.place.name,
           lat:item.place.geometry.location.lat,lng:item.place.geometry.location.lng,tips:item.place.tips} satisfies TripMapStop]:[]))}
@@ -333,7 +344,7 @@ export default function TripsPage(){
         }}/>}
       <section hidden={plan.canManage&&workspaceTab!=="plan"} aria-label="Plan">
       <TripRelatedListsEditor key={plan.tripId} tripId={plan.tripId} tripTitle={plan.title} tripRevision={plan.tripRevision}
-        collectionRevision={plan.collectionRevision} canEdit={Boolean(plan.canManage&&ownerSummary?.owner&&!ownerSummary.cancelled&&!ownerSummary.endedEarly)}
+        collectionRevision={plan.collectionRevision} canEdit={Boolean(plan.canManage&&ownerSummary?.owner&&!archived&&!ownerSummary.cancelled&&!ownerSummary.endedEarly&&!ownerSummary.completed)}
         lists={plan.relatedLists??[]} bindings={plan.relatedListBindings} onSaved={async receipt=>{
           const fresh:TripPlan=await request("trips/"+plan.tripId+"/plan");
           setPlan(current=>{
@@ -346,12 +357,12 @@ export default function TripsPage(){
         }}/>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-medium">{t("trips.itinerary","Itinerary")}</h2>
-        {plan.sectionCount<60&&<button className="min-h-11 underline" type="button" disabled={busy}
+        {!readOnlyPlan&&plan.sectionCount<60&&<button className="min-h-11 underline" type="button" disabled={busy}
           onClick={()=>void changeDay(plan,plan.tripId,"add")}>Add day</button>}
       </div>
       <ol aria-label={t("trips.itineraryDays","Itinerary days")} className="space-y-3">{plan.sections.map(day=>{
         const dayTitle=day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1});
-        const canReorder=plan.canManage&&plan.sectionCount>1&&!busy;
+        const canReorder=plan.canManage&&!readOnlyPlan&&plan.sectionCount>1&&!busy;
         const acceptsDrop=()=>canReorder&&draggedDay.current?.planKey===planKey&&draggedDay.current.dayId!==day.id;
         return <li key={day.id} id={"trip-day-"+day.id}
           className={"rounded-xl border border-dashboard p-4"+(dragTarget===day.id?" ring-2 ring-[var(--category-focus,#60A5FA)]":"")}
@@ -374,7 +385,7 @@ export default function TripsPage(){
             setDayReorder({planKey,dayId:source.dayId,action:"move",destinationId:day.id});
           }}>
         <div className="flex items-center gap-2">
-          {plan.canManage&&plan.sectionCount>1&&<button type="button" disabled={busy} draggable={canReorder}
+          {plan.canManage&&!readOnlyPlan&&plan.sectionCount>1&&<button type="button" disabled={busy} draggable={canReorder}
             aria-label={"Reorder "+dayTitle} title="Drag to reorder or choose a destination"
             className="min-h-11 min-w-11 cursor-grab rounded border border-dashboard text-lg active:cursor-grabbing"
             onClick={()=>setDayReorder({planKey,dayId:day.id,action:"move"})}
@@ -397,9 +408,11 @@ export default function TripsPage(){
             {hosted.title} {conflict==="outside-trip"?"falls outside the Trip dates.":"takes place on a different itinerary day."}
           </p>;
         })}
-        <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>
-        <TripDayContent trip={plan} day={day} onSaved={setPlan}/>
-        <details><summary>Day options</summary>
+        {!readOnlyPlan&&<TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>}
+        {readOnlyPlan?<ul>{day.blocks.items.map(item=><li key={item.localId} id={"trip-stop-"+day.id+"-"+item.localId}>
+          {item.kind==="note"?item.text:item.kind==="place"?item.place.name:item.snapshot.title}
+        </li>)}</ul>:<TripDayContent trip={plan} day={day} onSaved={setPlan}/>}
+        {!readOnlyPlan&&<details><summary>Day options</summary>
           {plan.canManage&&day.displayOrder===0&&plan.startDate&&plan.endDate&&plan.timeZone&&
             <TripChangeDayOne trip={plan} onSaved={setPlan}/>}
           <button type="button" disabled={busy||day.displayOrder===0} onClick={()=>{
@@ -419,11 +432,11 @@ export default function TripsPage(){
           {plan.canManage&&plan.sectionCount<60&&<button type="button" disabled={busy}
             onClick={()=>setDayReorder({planKey,dayId:day.id,action:"duplicate"})}>Duplicate day…</button>}
           {" "}<button type="button" disabled={busy||plan.sectionCount<=1} onClick={()=>{if(window.confirm("Remove this day from the Trip?"))void changeDay(plan,day.id,"remove");}}>Remove day</button>
-        </details>
+        </details>}
         {tripDayOutsideSchedule(plan,day.displayOrder)&&
           <span className="text-sm">{t("trips.unscheduled","Unscheduled")}</span>}
       </li>;})}</ol>
-      {workspaceTab==="plan"&&plan.canManage&&dayReorder?.planKey===planKey&&<TripReorderDay key={planKey}
+      {workspaceTab==="plan"&&plan.canManage&&!readOnlyPlan&&dayReorder?.planKey===planKey&&<TripReorderDay key={planKey}
         trip={plan} selection={dayReorder} onClose={()=>setDayReorder(undefined)} onSaved={setPlan}/>}
       {plan.nextOrder!==null&&<>
         <p role="status">{t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}</p>
@@ -438,6 +451,7 @@ export default function TripsPage(){
       <h1 className="text-2xl font-semibold">{t("trips.trips","Trips")}</h1>
       {!!items.length&&<ul className="space-y-2">{items.map(item=><li key={item.tripId}>
         <Link className="underline" to={path+"/"+item.tripId}>{item.title}</Link>
+        {item.archived&&<span className="ml-2">Archived</span>}
         {item.startDate&&<p>{item.startDate} – {item.endDate}</p>}
       </li>)}</ul>}
       <h2 className="text-lg font-semibold">{t("trips.create","Create trip")}</h2>
@@ -861,7 +875,8 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   </form>;
 }
 
-function TripAccess({targetId,timed,categoryVisible,onChanged,activeTab:tab="manage"}:{targetId:string;timed:boolean;categoryVisible:boolean;onChanged:()=>void;activeTab?:"people"|"share"|"manage"}){
+function TripAccess({targetId,timed,categoryVisible,onChanged,onDeleted,activeTab:tab="manage"}:{targetId:string;timed:boolean;
+  categoryVisible:boolean;onChanged:()=>void;onDeleted:()=>void;activeTab?:"people"|"share"|"manage"}){
   const [confirmCancel,setConfirmCancel]=useState(false);
   const [confirmEndEarly,setConfirmEndEarly]=useState(false);
   const [summary,setSummary]=useState<TripSummary>();
@@ -873,13 +888,23 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,activeTab:tab="man
     request("trips/targets/"+targetId).then(value=>{if(current)setSummary(value);},()=>{if(current)setError(true);});
     return ()=>{current=false;};
   },[targetId,timed,revision]);
+  const departed=!!summary?.startsAt&&Date.parse(summary.startsAt)<=Date.now();
+  const hasOutcome=summary?.cancelled||summary?.endedEarly||summary?.completed;
+  const closed=hasOutcome||summary?.archived;
   return <section className="grid gap-4 rounded-xl border border-dashboard p-4" aria-label="Trip management">
     <h2 className="sr-only">Trip management</h2>
     {error&&<p role="alert">Couldn’t update this trip. Refresh and try again.</p>}
     {summary?.cancelled&&<p role="status">This trip was cancelled.</p>}
     {summary?.endedEarly&&!summary.cancelled&&<p role="status">This trip ended early. Confirmed places and trip history are retained.</p>}
-    {tab==="manage"&&summary&&!summary.cancelled&&!summary.endedEarly&&<div className="grid gap-3">
-      {summary.startsAt&&Date.parse(summary.startsAt)<=Date.now()&&<div className="grid gap-2">
+    {summary?.completed&&<p role="status">This Trip is complete.</p>}
+    {summary&&!summary.archived&&hasOutcome&&!summary.published&&<p role="status">This Trip is a private draft.</p>}
+    {tab==="manage"&&summary&&<TripLifecycleControls summary={summary}
+      onSaved={action=>{
+        if(action==="delete"){onDeleted();return;}
+        refresh(value=>value+1);onChanged();
+      }} onConflict={()=>{refresh(value=>value+1);onChanged();}}/>}
+    {tab==="manage"&&summary&&!closed&&<div className="grid gap-3">
+      {departed&&<div className="grid gap-2">
         {confirmEndEarly&&<p>End this Trip early? New participation will close, confirmed places and history will stay intact, and guests will be notified.</p>}
         <button type="button" className="justify-self-start underline" disabled={busy} onClick={async()=>{
           if(!confirmEndEarly){setConfirmEndEarly(true);return;}
@@ -894,6 +919,7 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,activeTab:tab="man
         }}>{confirmEndEarly?"Confirm End Trip early":"End Trip early"}</button>
         {confirmEndEarly&&<button type="button" onClick={()=>setConfirmEndEarly(false)}>Keep Trip open</button>}
       </div>}
+      {!departed&&<>
       {confirmCancel&&<p>Cancel this departure and notify everyone with a confirmed place or pending request?</p>}
       <button type="button" className="justify-self-start underline" disabled={busy} onClick={async()=>{
         if(!confirmCancel){setConfirmCancel(true);return;}
@@ -909,8 +935,11 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,activeTab:tab="man
         finally{setBusy(false);}
       }}>{confirmCancel?"Confirm cancellation":"Cancel trip"}</button>
       {confirmCancel&&<button type="button" onClick={()=>setConfirmCancel(false)}>Keep trip</button>}
+      </>}
     </div>}
-    {tab==="people"&&!summary?.cancelled&&!summary?.endedEarly&&(timed&&summary?<div className="grid gap-4">
+    {tab==="people"&&closed&&summary?.owner&&timed&&<Roster key={summary.revision+":"+summary.accessRevision}
+      targetId={targetId} accessRevision={summary.accessRevision} readOnly/>}
+    {tab==="people"&&!closed&&(timed&&summary?<div className="grid gap-4">
       <form className="grid gap-3" key={summary.revision} onSubmit={async event=>{
         event.preventDefault();
         if(busy)return;
@@ -935,7 +964,8 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,activeTab:tab="man
       </form>
       <ParticipationPanel key={summary.revision+":"+summary.accessRevision} targetId={targetId} trip/>
     </div>:<p>Set a departure time and time zone to enable participation.</p>)}
-    {tab==="share"&&summary&&<SharePanel key={summary.accessRevision} data={{
+    {tab==="share"&&summary?.archived&&<p>Restore this Trip to create new share links or invitations.</p>}
+    {tab==="share"&&summary&&!summary.archived&&<SharePanel key={summary.accessRevision} data={{
       targetId,revision:summary.accessRevision,audience:summary.audience,published:summary.published,
     }} reload={()=>refresh(value=>value+1)} allowPublic subject="trip">
       {summary.audience==="public"&&summary.published&&categoryVisible&&summary.handle&&<TripPublicShare url={window.location.origin+"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId}/>}

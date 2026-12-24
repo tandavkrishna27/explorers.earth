@@ -25,7 +25,7 @@ type Page = z.infer<typeof pageSchema>;
 type Person = Page["items"][number];
 const button = "min-h-11 rounded-lg border border-dashboard px-3 py-2 text-sm disabled:opacity-50";
 
-export function Roster({ targetId, accessRevision }: { targetId: string; accessRevision: number }) {
+export function Roster({ targetId, accessRevision, readOnly }: { targetId: string; accessRevision: number; readOnly?: boolean }) {
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -145,26 +145,26 @@ export function Roster({ targetId, accessRevision }: { targetId: string; accessR
   }
 
   return <section aria-label="Participant roster" className="grid gap-3 rounded-xl border border-dashboard p-4">
-    <h2 className="text-lg font-semibold">Manage participants</h2>
+    <h2 className="text-lg font-semibold">{readOnly ? "Participant history" : "Manage participants"}</h2>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {page?.items.length === 0 && <p>No participants yet.</p>}
     {page && <ul className="grid gap-2">
       {page.items.map(person => <li key={person.rosterSubjectId} className="grid gap-2 border-b border-dashboard pb-3">
         <div><span className="font-medium">{person.displayName || "Participant"}</span> · <span>{person.status}</span></div>
-        <div className="flex flex-wrap gap-2">
+        {!readOnly && <div className="flex flex-wrap gap-2">
           {person.nextActions.map(action => <button type="button" key={action} className={button} disabled={busy || !!confirmation}
             onClick={() => setConfirmation({ person, action, key: crypto.randomUUID() })}>{action[0].toUpperCase() + action.slice(1)}</button>)}
-        </div>
+        </div>}
       </li>)}
     </ul>}
-    {confirmation && <div className="grid gap-2">
+    {!readOnly && confirmation && <div className="grid gap-2">
       <p>Confirm {confirmation.action} for {confirmation.person.displayName || "this participant"}?</p>
       <button type="button" className={button} disabled={busy} onClick={confirm}>Confirm {confirmation.action}</button>
       <button type="button" className={button} disabled={busy} onClick={() => setConfirmation(undefined)}>Back</button>
     </div>}
     {page?.nextCursor && <button type="button" className={button} disabled={busy} onClick={loadMore}>Load more participants</button>}
-    <form className="grid gap-2" onSubmit={invite}>
+    {!readOnly && <><form className="grid gap-2" onSubmit={invite}>
       <label className="grid gap-1">Invite by email
         <input type="email" autoComplete="off" required value={email} maxLength={254}
           onChange={event => setEmail(event.target.value)} className="rounded-lg border border-dashboard bg-transparent px-3 py-2" />
@@ -184,6 +184,6 @@ export function Roster({ targetId, accessRevision }: { targetId: string; accessR
       {moreInvites && <button type="button" className={button} disabled={busy} onClick={() => void run(() => loadInvitations(true))}>
         Load more invitations
       </button>}
-    </>}
+    </>}</>}
   </section>;
 }

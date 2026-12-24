@@ -58,6 +58,44 @@ it("edits the group departure area through the owner schedule without changing i
   ]]);
 });
 
+it("restores an archived Trip into an editable private summary with its original departure and guest history",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  const start={startDate:"2035-01-10",endDate:"2035-01-12",timeZone:"Asia/Makassar",
+    startsAt:"2035-01-09T22:00:00Z",departureTime:"06:00",departureOffset:"+08:00"};
+  const plan={...start,tripId:"trip",targetId:"target",canManage:true,title:"Coastal Trip",sectionCount:1,nextOrder:null,
+    tripRevision:8,collectionRevision:13,sections:[],publicSections:{transport:true,stay:true,tips:true}};
+  let restored=false;
+  request.mockImplementation(async(path:string)=>{
+    if(path==="trips/targets/target")return {...start,title:plan.title,targetId:"target",owner:true,cancelled:true,
+      archived:!restored,restored,canRestore:!restored,revision:restored?9:8,accessRevision:restored?4:3,
+      audience:"private",published:false,openForParticipation:false};
+    if(path==="trips/targets/target/lifecycle"){restored=true;return {targetId:"target",revision:9,action:"restore"};}
+    if(path==="trips/trip/plan")return {...plan,tripRevision:restored?9:8};
+    if(path==="participation/target/roster")return {items:[{rosterSubjectId:"137f9f7a-a60d-481c-8377-feb0ddd4c886",
+      displayName:"Past guest",status:"cancelled",participationRevision:2,nextActions:[]}],
+      nextCursor:null,scheduleRevision:9,accessRevision:4};
+    throw new Error("Unexpected request: "+path);
+  });
+  const user=userEvent.setup();
+  renderTrip("?tab=manage");
+  expect(await screen.findByText("Archived Trip")).toBeVisible();
+  await user.click(await screen.findByRole("button",{name:"Restore Trip"}));
+  await user.click(screen.getByRole("button",{name:"Confirm Restore Trip"}));
+  expect(await screen.findByText("This Trip is a private draft.")).toBeVisible();
+  expect(screen.queryByText("Archived Trip")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("tab",{name:"Trip",exact:true}));
+  expect(screen.getByRole("button",{name:"Edit Trip title"})).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Edit schedule"})).not.toBeInTheDocument();
+  expect(screen.getByText("2035-01-10 – 2035-01-12 · Asia/Makassar")).toBeVisible();
+  await user.click(screen.getByRole("tab",{name:"Guests",exact:true}));
+  expect(await screen.findByText("Past guest")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Invite participant"})).not.toBeInTheDocument();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([[
+    "trips/targets/target/lifecycle",{action:"restore",expectedRevision:8,expectedAccessRevision:3,confirm:true},
+    undefined,"POST",expect.any(String),
+  ]]);
+});
+
 it.each([
   {via:"menu",change:"move",title:"Move to day",confirm:"Move day",from:0,to:2,expected:[1,2,0]},
   {via:"menu",change:"swap",title:"Swap with another day",confirm:"Swap days",from:0,to:2,expected:[2,1,0]},
