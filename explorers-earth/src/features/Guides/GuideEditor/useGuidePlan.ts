@@ -4,6 +4,7 @@ import {toast} from 'sonner';
 import {explorersApiClient, ExplorersApiError} from '../../../lib/explorersApiClient';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation} from '../api/guidesClient';
 import type {GuidePlanSection, GuideDayItem, GuideDayItemInput, GuideDayPlace, GuideTimeLabel, GuideSectionBlocks, GuideCollectionDetails} from '../../../../../tunes/shared/explorersGuideContract';
+import type {GuideEditorItemInput, GuideExperienceChoice} from './dayItems';
 
 type Call = (id: string, revision: number, key: string) => Promise<unknown>;
 type Section = GuidePlanSection;
@@ -13,7 +14,7 @@ const toInput = (item: GuideDayItem): GuideDayItemInput => item.kind === 'place'
  : {kind: 'listItem', timeLabel: item.timeLabel, ref: {recommendationId: item.ref.recommendationId, collectionId: item.ref.collectionId}};
 
 /** A price or a route on the item is not carried back by re-adding or moving it, so Undo would silently lose it. */
-const touchesItemData = (section: Section | undefined, localId: string) => !!section && (
+export const touchesItemData = (section: Section | undefined, localId: string) => !!section && (
  section.blocks.budget.entries.some((e) => e.localId === localId)
  || section.blocks.transport.segments.some((s) => s.fromLocalId === localId || s.toLocalId === localId));
 /** The day commands restore a title and items only; anything else on the day would be lost by an Undo. */
@@ -81,7 +82,7 @@ export function useGuidePlan(initial: GuideObservation) {
   return next;
  }, [replace]);
 
- const sendPlan = useCallback((change: (live: Section[]) => any[]) => {
+ const sendPlan = useCallback((change: (live: Section[]) => any[], offerRetry = true) => {
   const next = queue.current.then(async () => {
    try {
     if (refreshRequired.current) replace(await GuidesClient.observeWholeGuide(current.current.collectionId));
@@ -92,13 +93,24 @@ export function useGuidePlan(initial: GuideObservation) {
     replace(updated);
     return true;
    } catch (failure) {
+    if(failure instanceof GuideRefreshRequired){
+     refreshRequired.current=true;
+     setIncomplete(true);
+     const refresh=async()=>{
+      try {replace(await GuidesClient.observeWholeGuide(current.current.collectionId));}
+      catch {refreshRequired.current=true;setIncomplete(true);}
+     };
+     toast.error(tr.current('dashboard.guides.savedRefreshFailed',{defaultValue:failure.message}),
+      {action:{label:tr.current('dashboard.wp9.retry',{defaultValue:'Retry'}),onClick:()=>void refresh()}});
+     return false;
+    }
     if (failure instanceof ExplorersApiError && failure.status === 409) {
      try { replace(await GuidesClient.observeWholeGuide(current.current.collectionId)); }
      catch { setIncomplete(true); }
     }
     setObservation(current.current);
-    toast.error(tr.current('dashboard.wp9.saveFailed', {defaultValue: "Couldn't save that change"}),
-     {action: {label: tr.current('dashboard.wp9.retry', {defaultValue: 'Retry'}), onClick: () => void sendPlan(change)}});
+    toast.error(tr.current('dashboard.wp9.saveFailed', {defaultValue: "Couldn't save that change"}), offerRetry
+     ? {action: {label: tr.current('dashboard.wp9.retry', {defaultValue: 'Retry'}), onClick: () => void sendPlan(change)}} : undefined);
     return false;
    }
   });
@@ -139,9 +151,38 @@ export function useGuidePlan(initial: GuideObservation) {
   return send((id, revision, key) => explorersApiClient.deleteMyGuideDay(id, sectionId, revision, key), section && {
    message: t('dashboard.wp9.dayDeleted', {defaultValue: 'Day deleted'}), ...(onlyTitleAndItems(section) ? {undo: () => void restoreDay(index, section)} : {})});
  };
- const addItem = (sectionId: string, item: GuideDayItemInput, at?: number) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];const blocks={...row.blocks},items=[...blocks.items];items.splice(Math.max(0,Math.min(at??items.length,items.length)),0,{...item,localId:crypto.randomUUID()} as GuidePlanSection['blocks']['items'][number]);return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...blocks,items}}}];}) : send(
-  (id, revision, key) => explorersApiClient.addMyGuideDayItem(id, sectionId, {revision, item, ...(at === undefined ? {} : {at})}, key),
-  {message: t('dashboard.wp9.addedToDay', {defaultValue: 'Added to Day {{day}}', day: dayNumber(sectionId)})});
+ const addItem = (sectionId: string, item: GuideEditorItemInput, at?: number) => {
+  if(isV3(sections().find(row=>row.id===sectionId))){
+   const localId=crypto.randomUUID();
+   const candidate={...item,localId,timeLabel:item.timeLabel??null};
+   const entry=item.kind==='place'?{...candidate,place:{...item.place,localId}}:candidate;
+   return sendPlan(live=>{
+    const row=live.find(day=>day.id===sectionId);
+    if(!row||row.blocks.version!=='guide-section-blocks/v3')return [];
+    const before=row.blocks.items;
+    const index=Math.max(0,Math.min(at??before.length,before.length));
+    return [{type:'section',sectionId,section:{title:row.title,description:row.description,
+     blocks:{...row.blocks,items:[...before.slice(0,index),entry,...before.slice(index)]}}}];
+   });
+  }
+  if(item.kind==='experience')return Promise.resolve(false);
+  return send((id, revision, key) => explorersApiClient.addMyGuideDayItem(id, sectionId, {revision, item, ...(at === undefined ? {} : {at})}, key),
+   {message: t('dashboard.wp9.addedToDay', {defaultValue: 'Added to Day {{day}}', day: dayNumber(sectionId)})});
+ };
+ const replaceExperience = (sectionId:string,localId:string,choice:GuideExperienceChoice) => {
+  const original=sections().find(day=>day.id===sectionId);
+  const item=original?.blocks.items.find(item=>item.localId===localId);
+  if(original?.blocks.version!=='guide-section-blocks/v3'||item?.kind!=='experience'||item.targetId===choice.targetId) return Promise.resolve(false);
+  const replacement={kind:'experience' as const,localId:crypto.randomUUID(),targetId:choice.targetId,timeLabel:item.timeLabel,snapshot:{title:choice.title}};
+  return sendPlan(live=>{
+   const day=live.find(day=>day.id===sectionId);
+   if(!day||JSON.stringify(day)!==JSON.stringify(original))throw new ExplorersApiError(409,'CONFLICT','This day changed. Review the latest guide before saving.');
+   const blocks={...day.blocks,items:day.blocks.items.map(entry=>entry.localId===localId?replacement:entry),
+    transport:{segments:day.blocks.transport.segments.filter(segment=>segment.fromLocalId!==localId&&segment.toLocalId!==localId)},
+    budget:{...day.blocks.budget,entries:day.blocks.budget.entries.filter(entry=>entry.localId!==localId)}};
+   return [{type:'section',sectionId,section:{title:day.title,description:day.description,blocks}}];
+  },false);
+ };
  const moveItem = (fromSectionId: string, localId: string, toSectionId: string, toIndex: number, origin: {fromIndex: number}): Promise<boolean> => {
   if(isV3(sections().find(row=>row.id===fromSectionId))) return sendPlan(live=>{const from=live.find(row=>row.id===fromSectionId),to=live.find(row=>row.id===toSectionId);if(!from||!to)return[];const item=from.blocks.items.find(row=>row.localId===localId);if(!item)return[];
    if(from.id!==to.id&&from.blocks.transport.segments.some(segment=>segment.fromLocalId===localId||segment.toLocalId===localId)){toast.error(tr.current('dashboard.guides.keepTransportWithDay',{defaultValue:'This item is part of a transport segment. Edit that segment before moving it to another day.'}));return[];}
@@ -194,5 +235,5 @@ export function useGuidePlan(initial: GuideObservation) {
    return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
   });
  };
- return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
+ return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
 }

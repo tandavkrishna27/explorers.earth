@@ -1,6 +1,7 @@
 import {publicAccountGate as gate, publicCollectionGate as guideGate} from './publicProfilePolicy';
 import type {Pool, PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
+import {catalogRecommendationGate} from '../application/phase1/catalog';
 import {publicProfileCursorStart} from './publicProfileContract';
 import {type GuideDayPlace, GUIDE_SECTION_BLOCK_V3, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
 
@@ -79,6 +80,9 @@ export async function entryVisibility(db:Pick<Pool,"query">,sectionIds:string[])
    publicEndorsementScope("ref.source_list_id","ref.source_recommendation_id"),
    " )",
    " ELSE public.phase1_guide_catalog_title(ref.target_id) IS NOT NULL OR EXISTS(",
+   "  SELECT FROM public.experience_entity_details d JOIN public.experience_families f ON f.code=d.family",
+   "  WHERE d.target_id=ref.target_id AND "+catalogRecommendationGate,
+   " ) OR EXISTS(",
    "  SELECT FROM public.phase1_seat_facts(ref.target_id) f",
    "  JOIN public.participation_targets p ON p.target_id=ref.target_id",
    "  WHERE f.audience='public' AND f.eligible AND f.published AND p.status='active'",

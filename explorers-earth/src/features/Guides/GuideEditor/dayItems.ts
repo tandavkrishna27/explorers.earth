@@ -1,7 +1,9 @@
 import {guidePoint} from '../../PublicHome/utils/guideStops';
-import type {GuidePlanSection, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
+import type {GuideDayItemInput, GuidePlanSection, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
 
 export type ReadableGuideItem = GuidePlanSection['blocks']['items'][number];
+export type GuideExperienceChoice = {targetId:string;title:string};
+export type GuideEditorItemInput = GuideDayItemInput | {kind:'experience';targetId:string;snapshot:{title:string};timeLabel:GuideTimeLabel|null};
 
 const WORDS: Record<string, string> = {morning: 'Morning', afternoon: 'Afternoon', evening: 'Evening', night: 'Night'};
 /** 'night' → 'Night'; '09:30' → '9:30' (as the mock shows). */

@@ -9,6 +9,7 @@ import {tripExportPlan,tripPlan} from "./tripCopy";
 import {TripCopyNeedsReview} from "./tripPlanCopy";
 import {emptyGuideDetails} from "../guides";
 import {readHosted} from "../../publicProfile/publicHostingProjection";
+import {readCatalogExperienceTitle} from "./catalog";
 import {guidePublication} from "./guidePublication";
 import {CommandError,commandDigest,runCommand,type CommandActor,type CommandTx} from "./command";
 
@@ -117,6 +118,10 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
       title=row?.title;
     }else if(entry.kind==="experience"){
       title=(await readHosted(client,entry.targetId))?.title;
+      if(!title){
+        await client.query("SELECT public.phase1_lock_experience($1)",[entry.targetId]);
+        title=await readCatalogExperienceTitle(client,entry.targetId);
+      }
     }else {
       const {rows:[row]}=await client.query("SELECT public.phase1_guide_catalog_title($1) AS title",[entry.targetId]);
       title=row?.title;

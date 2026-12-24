@@ -16,6 +16,7 @@ export type DayListActions = {
  onRemoveItem: (sectionId: string, localId: string, origin: {index: number; item: GuidePlanSection['blocks']['items'][number]}) => void;
  onEditNote: (sectionId: string, localId: string, text: string) => void;
  onEditPlace?: (sectionId:string,localId:string)=>void;
+ onEditExperience?: (sectionId:string,localId:string,trigger:HTMLButtonElement|null)=>void;
  onOpenAdd: (sectionId: string) => void;
  onInsertDay: (at: number) => void; onDuplicateDay: (sectionId: string) => void; onClearDay: (sectionId: string) => void;
  onDeleteDay: (sectionId: string) => void; onMoveDay: (sectionId: string, toIndex: number, fromIndex: number) => void;
@@ -66,7 +67,7 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
   return <ItemRow key={it.localId} item={it} index={at} day={day} days={days} startDate={startDate} onDrop={allowReorder ? dropAt(at) : undefined} number={headed ? undefined : at + 1} readOnly={readOnly} {...a} />;
  };
  return (
-  <section id={`guide-day-${day.id}`} aria-label={name} className="rounded-xl border border-white/10 bg-white/5 p-4 text-white"
+  <section id={`guide-day-${day.id}`} tabIndex={-1} aria-label={name} className="rounded-xl border border-white/10 bg-white/5 p-4 text-white"
    onDragOver={allowReorder ? (e) => e.preventDefault() : undefined} onDrop={allowReorder ? dropAt(day.items.length) : undefined}>
    <header className="mb-3 flex items-center gap-2">
     {allowReorder && <span aria-hidden className="cursor-grab text-gray-400">⠿</span>}
@@ -147,6 +148,7 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, .
       <MenuItem disabled={days.length < 2} autoFocus={days.length > 1} onClick={() => setMenu('days')}>{t('dashboard.wp9.moveToDay', {defaultValue: 'Move to day…'})}</MenuItem>
       {item.kind === 'note' && <MenuItem onClick={() => {setMenu('closed'); const next = window.prompt(t('dashboard.wp9.editNote', {defaultValue: 'Edit note'}), item.text); if (next && next.trim()) a.onEditNote(day.id, item.localId, next.trim());}}>{t('dashboard.wp9.editNote', {defaultValue: 'Edit note'})}</MenuItem>}
       {item.kind === 'place' && a.onEditPlace && <MenuItem onClick={() => {setMenu('closed');a.onEditPlace?.(day.id,item.localId);}}>{t('dashboard.wp9.editPlace',{defaultValue:'Edit place'})}</MenuItem>}
+      {item.kind === 'experience' && a.onEditExperience && <MenuItem onClick={()=>{setMenu('closed');a.onEditExperience?.(day.id,item.localId,trigger.current);}}>{t('dashboard.wp9.editExperience',{defaultValue:'Edit Experience'})}</MenuItem>}
       {item.kind === 'listItem' && <OpenSourceItem day={day.id} entry={item.localId} source={item.ref} onDone={() => setMenu('closed')} />}
       <MenuItem onClick={() => {setMenu('closed'); a.onRemoveItem(day.id, item.localId, {index, item});}}>{t('dashboard.wp9.removeItem', {defaultValue: 'Remove from guide'})}</MenuItem>
      </div>

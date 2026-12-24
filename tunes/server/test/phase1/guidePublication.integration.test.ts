@@ -133,6 +133,49 @@ it("writes a typed hosted Experience from its authorized source and hides it aft
   expect(owner.sections[0].blocks.items[0]).toMatchObject({kind:"experience",targetId,snapshot:{title:"Walk"}});
 });
 
+it("writes the exact Experience catalog selection, keeps other pages stable and hides the item after catalog revocation",async()=>{
+  const {host,post,patch,get,sql,db}=await fixture();
+  const title="Glass mosaic fixture";
+  const {rows:[entity]}=await sql.query("INSERT INTO entities(kind,title,origin) VALUES('experience',$1,'manual') RETURNING id",[title]);
+  const {rows:[catalog]}=await sql.query("INSERT INTO experience_entity_details(entity_id,family,form,approved_at,source_ref) "+
+    "VALUES($1,'classes','original',now(),'fixture review') RETURNING target_id",[entity.id]);
+  const lookup=()=>get("experience-catalog?intent=recommend&q="+encodeURIComponent(title),host);
+  const selected=(await lookup().expect(200)).body.items[0];
+  expect(selected).toMatchObject({title,targetId:catalog.target_id});
+  await sql.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='guides'",[host.accountId]);
+  const blocks={...guideEmptySectionBlocks,version:"guide-section-blocks/v3"};
+  const note={kind:"note",localId:"page-two-note",timeLabel:null,text:"Keep the second page"};
+  const {body:guide}=await post("guides",host).send({title:"Mosaic Guide",description:null,
+    details:{...emptyGuideDetails,guideType:"collection"},sections:Array.from({length:21},(_,index)=>({title:`Section ${index+1}`,description:null,
+      blocks:{...blocks,items:index===20?[note]:[]}}))}).expect(200);
+  const path="collections/"+guide.collectionId+"/guide/plan";
+  const read=async(cursor?:string)=>(await get(path+(cursor?"?cursor="+cursor:""),host).expect(200)).body.plan;
+  const {rows:[guideTarget]}=await sql.query("SELECT p.target_id,p.revision::int FROM resource_access p JOIN content_targets t ON t.id=p.target_id WHERE t.collection_id=$1",[guide.collectionId]);
+  await patch("targets/"+guideTarget.target_id+"/access",host).send({expectedRevision:guideTarget.revision,audience:"public"}).expect(200);
+  const before=await read(),last=(await read(before.nextCursor)).sections[0];
+  const entry={kind:"experience",localId:"exact-mosaic-visit",timeLabel:null,targetId:selected.targetId,snapshot:{title:"Untrusted title"}};
+  const write=(plan:typeof before,items:unknown[])=>patch(path,host).send({expectedRevision:plan.collectionRevision,expectedLegacyRevision:plan.legacyRevision,
+    changes:[{type:"section",sectionId:plan.sections[0].id,section:{title:"Section 1",description:null,blocks:{...blocks,items}}}]});
+  await write(before,[entry]).expect(200);
+  await write(before,[]).expect(409);
+  const saved=await read();
+  expect(saved.sections[0].id).toBe(before.sections[0].id);
+  const expected={...entry,snapshot:{title}};
+  expect(saved.sections[0].blocks.items).toEqual([expected]);
+  expect((await read(saved.nextCursor)).sections[0]).toEqual(last);
+  const {rows:[{slug}]}=await sql.query("SELECT slug FROM collections WHERE id=$1",[guide.collectionId]);
+  const view=async()=>(await publicGuidesProjection(db.runtime,"maya",1,undefined,slug)).guides[0].guide_sections[0].Plan_Items;
+  expect(await view()).toEqual([expected]);
+  await sql.query("UPDATE experience_entity_details SET archived_at=now() WHERE target_id=$1",[selected.targetId]);
+  expect((await lookup().expect(200)).body.items).toEqual([]);
+  expect(await view()).toEqual([]);
+  await write(saved,[{...entry,localId:"stale-picker-retry"}]).expect(404);
+  const unchanged=await read();
+  expect(unchanged.collectionRevision).toBe(saved.collectionRevision);
+  expect(unchanged.sections[0].blocks.items).toEqual([expected]);
+  await write(unchanged,[]).expect(200);
+});
+
 it("allows a Theme Guide with written advice and no mapped stop",async()=>{
   const {host,post,patch,sql}=await fixture();
   const {body:guide}=await post("guides",host).send({

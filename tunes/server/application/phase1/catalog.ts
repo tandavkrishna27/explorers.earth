@@ -6,8 +6,16 @@ import { CommandError, type CommandActor } from "./command";
 
 // Only public catalog data is returned, even to an owner. Search and save
 // deliberately share the eligibility predicate. No implicit title matching on save.
-const eligible = `d.approved_at <= now() AND d.archived_at IS NULL AND f.active
-  AND ($1='recommend' OR (d.form='shared' AND d.reusable))`;
+export const catalogRecommendationGate = `d.approved_at <= now() AND d.archived_at IS NULL AND f.active`;
+const eligible = `${catalogRecommendationGate} AND ($1='recommend' OR (d.form='shared' AND d.reusable))`;
+
+export async function readCatalogExperienceTitle(db:Pick<Pool,"query">, targetId:string, intent:CatalogIntent="recommend"):Promise<string|undefined> {
+  const {rows:[row]}=await db.query<{title:string}>(`
+    SELECT d.reviewed_title AS title FROM public.experience_entity_details d
+    JOIN public.experience_families f ON f.code=d.family
+    WHERE ${eligible} AND d.target_id=$2`, [intent,targetId]);
+  return row?.title;
+}
 
 export const catalogCoverGate = `d.form='original' AND d.approved_at <= now() AND d.archived_at IS NULL
   AND EXISTS (SELECT FROM public.experience_families family WHERE family.code=d.family AND family.active)
