@@ -90,25 +90,39 @@ origin="$(env_value EXPLORERS_PUBLIC_ORIGIN)"
 [[ "$origin" == "https://$server_name" ]] || problem "EXPLORERS_PUBLIC_ORIGIN must be exactly https://$server_name (no path, no trailing slash)"
 
 instagram_enabled="$(env_value EXPLORERS_INSTAGRAM_LOGIN_ENABLED)"
+instagram_mode="$(env_value INSTAGRAM_LOGIN_MODE)"
 instagram_id="$(env_value INSTAGRAM_APP_ID)"
 instagram_secret="$(env_value INSTAGRAM_APP_SECRET)"
+meta_id="$(env_value META_APP_ID)"
+meta_secret="$(env_value META_APP_SECRET)"
+meta_config_id="$(env_value META_INSTAGRAM_CONFIG_ID)"
 instagram_callback="$(env_value INSTAGRAM_REDIRECT_URI)"
 claim_pilot="$(env_value EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE)"
-if [[ -n "$instagram_enabled$instagram_id$instagram_secret$instagram_callback$claim_pilot" ]]; then
-  for name in EXPLORERS_INSTAGRAM_LOGIN_ENABLED INSTAGRAM_APP_ID INSTAGRAM_APP_SECRET INSTAGRAM_REDIRECT_URI EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE; do
-    (( $(env_count "$name") <= 1 )) || problem "$name is set more than once"
-  done
-  if [[ -n "$instagram_enabled" && "$instagram_enabled" != true && "$instagram_enabled" != false ]]; then
-    problem "EXPLORERS_INSTAGRAM_LOGIN_ENABLED must be true or false"
-  fi
-  if [[ -n "$claim_pilot" && ( ! "$claim_pilot" =~ ^[a-z][a-z0-9-]{2,29}$ || "$claim_pilot" == *--* || "$claim_pilot" == *- ) ]]; then
-    problem "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE must be one canonical Explorers username"
-  fi
-  if [[ "$instagram_enabled" == true || -n "$instagram_id$instagram_secret$claim_pilot" ]]; then
-    [[ "$instagram_id" =~ ^[1-9][0-9]{0,30}$ ]] || problem "INSTAGRAM_APP_ID must be an Instagram app ID"
-    [[ "$instagram_secret" =~ ^[A-Za-z0-9._-]+$ && ${#instagram_secret} -le 512 ]] || problem "INSTAGRAM_APP_SECRET must be one plain value"
-    [[ "$instagram_callback" == "https://$server_name/api/explorers/v1/instagram/callback" ]] || problem "INSTAGRAM_REDIRECT_URI must be the canonical Instagram callback"
-  fi
+for name in EXPLORERS_INSTAGRAM_LOGIN_ENABLED INSTAGRAM_LOGIN_MODE INSTAGRAM_APP_ID INSTAGRAM_APP_SECRET \
+  META_APP_ID META_APP_SECRET META_INSTAGRAM_CONFIG_ID INSTAGRAM_REDIRECT_URI EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE; do
+  (( $(env_count "$name") <= 1 )) || problem "$name is set more than once"
+done
+if [[ -n "$instagram_enabled" && "$instagram_enabled" != true && "$instagram_enabled" != false ]]; then
+  problem "EXPLORERS_INSTAGRAM_LOGIN_ENABLED must be true or false"
+fi
+if [[ -n "$claim_pilot" && ( ! "$claim_pilot" =~ ^[a-z][a-z0-9-]{2,29}$ || "$claim_pilot" == *--* || "$claim_pilot" == *- ) ]]; then
+  problem "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE must be one canonical Explorers username"
+fi
+
+case "${instagram_mode:-standalone}" in
+  standalone)
+    if [[ "$instagram_enabled" == true || -n "$instagram_id$instagram_secret$claim_pilot" ]]; then
+      [[ "$instagram_id" =~ ^[1-9][0-9]{0,30}$ ]] || problem "INSTAGRAM_APP_ID must be an Instagram app ID"
+      [[ "$instagram_secret" =~ ^[A-Za-z0-9._-]+$ && ${#instagram_secret} -le 512 ]] || problem "INSTAGRAM_APP_SECRET must be one plain value"
+    fi ;;
+  unified)
+    [[ "$meta_id" =~ ^[1-9][0-9]{0,30}$ ]] || problem "META_APP_ID must be a Meta app ID"
+    [[ "$meta_secret" =~ ^[A-Za-z0-9._-]+$ && ${#meta_secret} -le 512 ]] || problem "META_APP_SECRET must be one plain value"
+    [[ "$meta_config_id" =~ ^[1-9][0-9]{0,30}$ ]] || problem "META_INSTAGRAM_CONFIG_ID must be a positive numeric configuration ID" ;;
+  *) problem "INSTAGRAM_LOGIN_MODE must be standalone or unified" ;;
+esac
+if [[ "$instagram_mode" == unified || "$instagram_enabled" == true || -n "$instagram_id$instagram_secret$claim_pilot" ]]; then
+  [[ "$instagram_callback" == "https://$server_name/api/explorers/v1/instagram/callback" ]] || problem "INSTAGRAM_REDIRECT_URI must be the canonical Instagram callback"
 fi
 
 hosted_seed="$(env_value EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED)"

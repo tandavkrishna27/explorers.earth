@@ -101,6 +101,20 @@ describe("production canonical compose", () => {
     expect(compose.services.api.environment.GOOGLE_PLACES_API_KEY).toBe("${GOOGLE_PLACES_API_KEY:-}");
   });
 
+  it("selects standalone by default and passes both Instagram credential families only to the API", () => {
+    const configuration = {
+      INSTAGRAM_LOGIN_MODE: "${INSTAGRAM_LOGIN_MODE:-standalone}",
+      EXPLORERS_INSTAGRAM_LOGIN_ENABLED: "${EXPLORERS_INSTAGRAM_LOGIN_ENABLED:-false}",
+      EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE: "${EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE:-}",
+      INSTAGRAM_APP_ID: "${INSTAGRAM_APP_ID:-}", INSTAGRAM_APP_SECRET: "${INSTAGRAM_APP_SECRET:-}",
+      INSTAGRAM_REDIRECT_URI: "${INSTAGRAM_REDIRECT_URI:-}",
+      META_APP_ID: "${META_APP_ID:-}", META_APP_SECRET: "${META_APP_SECRET:-}",
+      META_INSTAGRAM_CONFIG_ID: "${META_INSTAGRAM_CONFIG_ID:-}",
+    };
+    expect(compose.services.api.environment).toMatchObject(configuration);
+    for (const name of Object.keys(configuration)) expect(compose.services.migrate.environment).not.toHaveProperty(name);
+  });
+
   it("names no Strapi variable", () => {
     expect(raw).not.toMatch(/STRAPI/i);
   });

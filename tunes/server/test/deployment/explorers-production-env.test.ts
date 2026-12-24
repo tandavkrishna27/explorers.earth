@@ -46,6 +46,10 @@ const INPUTS: Record<string, string> = {
 };
 // Optional: Games search uses IGDB only when both are set.
 const IGDB = { IGDB_CLIENT_ID: "igdbclientsentinel", IGDB_CLIENT_SECRET: "igdbsecretsentinel0123" };
+const UNIFIED_INSTAGRAM = {
+  INSTAGRAM_LOGIN_MODE: "unified", META_APP_ID: "987654321", META_APP_SECRET: "meta-secretsentinel",
+  META_INSTAGRAM_CONFIG_ID: "123456789",
+};
 const SECRET_VALUES = [
   INPUTS.EXPLORERS_AUTH_SECRET, INPUTS.MUSIC_GATE_ATTESTATION_KEY, INPUTS.GOOGLE_CLIENT_SECRET,
   INPUTS.GOOGLE_BOOKS_API_KEY, INPUTS.TMDB_ACCESS_TOKEN, INPUTS.EXPLORERS_S3_ACCESS_KEY_ID,
@@ -104,10 +108,11 @@ describe("explorers.yml renders production.env from the explorers-production env
   it("takes every value from a step environment variable of the same GitHub name", () => {
     const secrets = ["EXPLORERS_AUTH_SECRET", "MUSIC_GATE_ATTESTATION_KEY", "GOOGLE_CLIENT_SECRET", "GOOGLE_BOOKS_API_KEY",
       "TMDB_ACCESS_TOKEN", "EXPLORERS_S3_ACCESS_KEY_ID", "EXPLORERS_S3_SECRET_ACCESS_KEY", "IGDB_CLIENT_SECRET", "GOOGLE_PLACES_API_KEY",
-      "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"];
+      "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET", "META_APP_ID", "META_APP_SECRET"];
     const variables = ["GOOGLE_CLIENT_ID", "EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION",
       "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID", "EXPLORERS_INSTAGRAM_LOGIN_ENABLED",
-      "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE", "EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED"];
+      "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE", "EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED",
+      "INSTAGRAM_LOGIN_MODE", "META_INSTAGRAM_CONFIG_ID"];
     const expected = Object.fromEntries([
       ...secrets.map((name) => [name, `\${{ secrets.${name} }}`]),
       ...variables.map((name) => [name, `\${{ vars.${name} }}`]),
@@ -179,6 +184,7 @@ describe("deploy/render-production-env.sh", () => {
     expect(result.output).not.toContain(fields.INSTAGRAM_APP_SECRET);
     const value = readFileSync(result.out, "utf8");
     expect(value).toContain("EXPLORERS_INSTAGRAM_LOGIN_ENABLED=true\n");
+    expect(value).toContain("INSTAGRAM_LOGIN_MODE=standalone\n");
     expect(value).toContain(`INSTAGRAM_REDIRECT_URI=https://${SERVER_NAME}/api/explorers/v1/instagram/callback\n`);
     expect(value).toContain(`INSTAGRAM_APP_SECRET=${fields.INSTAGRAM_APP_SECRET}\n`);
     expect(validate(setValue(value, "INSTAGRAM_REDIRECT_URI", "https://other.test/callback")).status).toBe(1);
@@ -186,6 +192,63 @@ describe("deploy/render-production-env.sh", () => {
     expect(invalid.status, invalid.output).toBe(1);
     expect(invalid.output).toContain("INSTAGRAM_APP_SECRET");
     expect(existsSync(invalid.out)).toBe(false);
+  });
+
+  it.each([
+    { connections: "false", claim: "" },
+    { connections: "true", claim: "" },
+    { connections: "false", claim: "explorers-earth-official" },
+  ])("renders Unified Login independently of connections=$connections and claim=$claim", ({ connections, claim }) => {
+    const result = render({ ...INPUTS, ...UNIFIED_INSTAGRAM,
+      EXPLORERS_INSTAGRAM_LOGIN_ENABLED: connections, EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE: claim });
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).not.toContain(UNIFIED_INSTAGRAM.META_APP_SECRET);
+    const value = readFileSync(result.out, "utf8");
+    for (const [name, setting] of Object.entries(UNIFIED_INSTAGRAM)) expect(value).toContain(`${name}=${setting}\n`);
+    expect(value).not.toMatch(/^INSTAGRAM_APP_(ID|SECRET)=/m);
+    expect(value).toContain(`EXPLORERS_INSTAGRAM_LOGIN_ENABLED=${connections}\n`);
+    if (claim) expect(value).toContain(`EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE=${claim}\n`);
+    else expect(value).not.toContain("EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE=");
+    expect(value).toContain(`INSTAGRAM_REDIRECT_URI=https://${SERVER_NAME}/api/explorers/v1/instagram/callback\n`);
+    expect(validate(setValue(value, "INSTAGRAM_REDIRECT_URI", "https://other.test/callback")).status).toBe(1);
+  });
+
+  it.each(["META_APP_ID", "META_APP_SECRET", "META_INSTAGRAM_CONFIG_ID"])(
+    "requires %s in Unified mode even with both features off and a standalone credential pair present", name => {
+      const result = render({ ...INPUTS, ...UNIFIED_INSTAGRAM,
+        INSTAGRAM_APP_ID: "123456789", INSTAGRAM_APP_SECRET: "standalone-secretsentinel", [name]: "" });
+      expect(result.status, result.output).toBe(1);
+      expect(result.output).toContain(name);
+      expect(result.output).not.toContain(UNIFIED_INSTAGRAM.META_APP_SECRET);
+      expect(existsSync(result.out)).toBe(false);
+    },
+  );
+
+  it.each([
+    { name: "INSTAGRAM_LOGIN_MODE", setting: "automatic" },
+    { name: "META_INSTAGRAM_CONFIG_ID", setting: "0" },
+    { name: "META_INSTAGRAM_CONFIG_ID", setting: "12abc" },
+    { name: "META_APP_SECRET", setting: "secret with whitespace" },
+    { name: "META_APP_SECRET", setting: "secret\nEXPLORERS_INSTAGRAM_LOGIN_ENABLED=true" },
+  ])("refuses malformed $name values without exposing them", ({ name, setting }) => {
+    const invalid = render({ ...INPUTS, ...UNIFIED_INSTAGRAM, [name]: setting });
+    expect(invalid.status, invalid.output).toBe(1);
+    expect(invalid.output).toContain(name);
+    if (setting.length > 1) expect(invalid.output).not.toContain(setting);
+    expect(existsSync(invalid.out)).toBe(false);
+  });
+
+  it("writes only the selected credential pair when both are present in the GitHub environment", () => {
+    const legacy = { INSTAGRAM_APP_ID: "123456789", INSTAGRAM_APP_SECRET: "standalone-secretsentinel" };
+    const result = render({ ...INPUTS, ...UNIFIED_INSTAGRAM, ...legacy });
+    expect(result.status, result.output).toBe(0);
+    expect(readFileSync(result.out, "utf8")).not.toContain(legacy.INSTAGRAM_APP_SECRET);
+
+    const standalone = render({ ...INPUTS, ...UNIFIED_INSTAGRAM, ...legacy, INSTAGRAM_LOGIN_MODE: "" });
+    expect(standalone.status, standalone.output).toBe(0);
+    const value = readFileSync(standalone.out, "utf8");
+    expect(value).toContain("INSTAGRAM_LOGIN_MODE=standalone\n");
+    expect(value).not.toMatch(/^META_(APP_ID|APP_SECRET|INSTAGRAM_CONFIG_ID)=/m);
   });
 
   it("renders every name 0600, maps the S3 keys, and prints no value", () => {

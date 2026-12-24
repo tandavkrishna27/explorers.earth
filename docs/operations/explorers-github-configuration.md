@@ -27,27 +27,30 @@ To change a value, update it in GitHub and run the deploy workflow again. If you
 
 ### Instagram Login pilot setup
 
+Set the `INSTAGRAM_LOGIN_MODE` variable in `explorers-production` for the app you
+intend to use. Standalone is the default and uses `INSTAGRAM_APP_ID` and
+`INSTAGRAM_APP_SECRET`. Unified Login uses `INSTAGRAM_LOGIN_MODE=unified`, the
+`META_APP_ID` and `META_APP_SECRET` secrets, and the positive numeric
+`META_INSTAGRAM_CONFIG_ID` variable. Selecting Unified requires all three Meta
+values, even when the two Instagram features are off. The renderer writes only
+the credentials for the selected mode.
+
 Register `https://<production-origin-host>/api/explorers/v1/instagram/callback` in
-the Meta app. The renderer derives this callback from the existing public server
-name. Add both Instagram environment secrets below before the pilot deployment.
-Keep the environment variable `EXPLORERS_INSTAGRAM_LOGIN_ENABLED` unset or
-`false` until feature qualification. An explicitly enabled deployment requires
-the Meta credential pair. This setting only controls ordinary-user Instagram
-connections. Public profile claiming requires a separate rollout gate.
+the selected Meta app or its Unified Login configuration. The renderer derives
+this callback from the existing public server name in either mode. Keep
+`EXPLORERS_INSTAGRAM_LOGIN_ENABLED` unset or `false` until feature qualification.
+This variable controls ordinary-user Instagram connections only.
 
 For the one-profile claim pilot, register
 `https://<production-origin-host>/api/explorers/v1/claim/instagram/callback`
-in the same Meta app. The canonical API derives this callback from its public
+in the same Meta app or Unified Login configuration. The canonical API derives this callback from its public
 origin. Set `EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE` in the same GitHub environment
 only for the approved Explorers username. Keep it empty to leave public claims
 disabled. This is the Explorers username, which can differ from the Instagram
 handle verified by the claim. Ordinary Instagram connections may remain off
 throughout the claim pilot. Setting the variable does not publish a profile.
 
-Verify that the Meta dashboard offers Instagram Login credentials for the
-Instagram app configured here. Unified Login uses a separate configuration
-identifier and a different sign-in flow. Use only the approved professional
-tester account during the pilot. Complete the applicable Meta privacy,
+Use only the approved professional tester account during the pilot. Complete the applicable Meta privacy,
 data-deletion and deauthorization setup before enabling external access.
 [Instagram Login setup](https://developers.facebook.com/documentation/instagram-platform/create-an-instagram-app)
 
@@ -104,7 +107,8 @@ added.
 | `EXPLORERS_AUTH_SECRET` | `EXPLORERS_AUTH_SECRET` | Better Auth signing secret | One plain value, at least 32 characters | `openssl rand -hex 32` | No. New random value |
 | `MUSIC_GATE_ATTESTATION_KEY` | `MUSIC_GATE_ATTESTATION_KEY` | Signs the migration gate's attestation | One plain value, at least 32 characters | `openssl rand -hex 32` | No. New random value |
 | `GOOGLE_CLIENT_SECRET` | `GOOGLE_CLIENT_SECRET` | Secret of the **production** OAuth client | Non-empty, no example value | Google Cloud console → APIs & Services → Credentials, on the production Web client (runbook section 1) | No. New production OAuth client |
-| `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` *(optional)* | Same names | Instagram Login credentials for ordinary Explorers connections and the profile claim pilot | Set both from the same Meta app. ID is numeric and the secret is one plain value. | Meta for Developers → Instagram → API setup with Instagram login → Business login settings | Use the intended Explorers Meta app |
+| `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` *(standalone)* | Same names | Standalone Instagram Login credentials for ordinary connections and the profile claim pilot | Set both from the same Instagram app. ID is positive numeric and the secret is one plain value. | Meta for Developers → Instagram → API setup with Instagram login → Business login settings | Use the intended Explorers Instagram app |
+| `META_APP_ID` and `META_APP_SECRET` *(unified)* | Same names | Meta app credentials for Unified Login | Required in Unified mode. Set both from the app that owns `META_INSTAGRAM_CONFIG_ID`. ID is positive numeric and the secret is one plain value. | The selected app in Meta for Developers | Use the intended Explorers Meta app |
 | `GOOGLE_BOOKS_API_KEY` | `GOOGLE_BOOKS_API_KEY` | Books catalog search, called by the API server | Non-empty | Google Cloud console → Credentials | **Yes: the same value as `VITE_GOOGLE_BOOKS_API_KEY`**. GitHub cannot show a secret, so copy the key from the console. If that key is restricted by HTTP referrer, it will not work from the server. Use a key restricted to the Books API instead |
 | `TMDB_ACCESS_TOKEN` | `TMDB_ACCESS_TOKEN` | Movies catalog search (TMDB API Read Access Token, a bearer token) | Non-empty | themoviedb.org → Settings → API → "API Read Access Token" | **Yes: the same value as `VITE_TMDB_ACCESS_TOKEN`**. Copy it from TMDB |
 | `EXPLORERS_S3_ACCESS_KEY_ID` | `AWS_ACCESS_KEY_ID` | Access key of the media/backup IAM user | Non-empty, one plain value | AWS IAM → the new user → Security credentials → Create access key | No. **New IAM user** (permissions in runbook section 1). Never the repository's `AWS_ACCESS_KEY_ID`: that one is SES's, and the distinct name stops it from being picked up |
@@ -147,6 +151,8 @@ These are not secret, but they are configuration, so they live in the same envir
 | `EXPLORERS_BACKUP_AGE_RECIPIENT` | `EXPLORERS_BACKUP_AGE_RECIPIENT` | Public half of the owner's backup identity | `age1` + 58 lowercase letters/digits. Never the `AGE-SECRET-KEY-…` identity | `age-keygen -o explorers-backup.age` **on your own machine**, then `age-keygen -y explorers-backup.age` | No. Generated by you; keep the identity offline |
 | `EXPLORERS_TRUSTED_PROXY_IP` *(optional)* | `EXPLORERS_TRUSTED_PROXY_IP` | The egress network gateway that host nginx reaches the API from | One IPv4 address, not a CIDR | Leave unset for the first deploy, which then uses `172.18.0.1`, the guess in `deploy/production.env.example`. The deploy warns with the real address; set it and redeploy (runbook step 5.3) | n/a |
 | `IGDB_CLIENT_ID` *(optional)* | `IGDB_CLIENT_ID` | Client ID of the Twitch developer application behind Games search | Letters and digits. Set together with the `IGDB_CLIENT_SECRET` secret, or neither | dev.twitch.tv → Your Console → Applications → the application → Manage | No. The new application, never `VITE_IGDB_CLIENT_ID` |
+| `INSTAGRAM_LOGIN_MODE` *(optional)* | `INSTAGRAM_LOGIN_MODE` | Selects the Instagram provider configuration | `standalone` (default) or `unified` | Choose the mode configured in the selected Meta app | n/a |
+| `META_INSTAGRAM_CONFIG_ID` *(unified)* | `META_INSTAGRAM_CONFIG_ID` | Unified Login configuration ID tied to the Meta app credentials | Required in Unified mode. Positive numeric ID | The selected app's Unified Login configuration | Use the ID for the intended configuration |
 
 ```bash
 E="--env explorers-production"
