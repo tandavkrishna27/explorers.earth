@@ -30,8 +30,14 @@ BEGIN
   IF to_regclass('ops.seed_pilot_source') IS NOT NULL THEN
     UPDATE ops.seed_pilot_source SET paused = true WHERE NOT paused;
   END IF;
+  IF to_regclass('ops.hosted_seed_profile_target') IS NOT NULL THEN
+    UPDATE ops.hosted_seed_profile_target SET enabled = false WHERE enabled;
+  END IF;
   IF to_regclass('public.profile_claim_intents') IS NOT NULL THEN
     DELETE FROM public.profile_claim_intents;
+  END IF;
+  IF to_regclass('public.instagram_oauth_states') IS NOT NULL THEN
+    DELETE FROM public.instagram_oauth_states;
   END IF;
 END
 $quarantine$;

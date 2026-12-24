@@ -17,7 +17,7 @@ readonly compatibility_floor_schema="music-schema-floor-v2"
 readonly schema_epoch_schema="music-schema-epoch-v1"
 readonly journal_schema="music-transaction-v1"
 readonly legacy_marker="containment-no-schema-change"
-readonly production_current_marker="0116_founder_seed_pilot"
+readonly production_current_marker="0117_hosted_seed_profile_pilot"
 readonly -a known_markers=(
   "$legacy_marker"
   "0002_identity_lifecycle"
@@ -134,6 +134,7 @@ readonly -a known_markers=(
   "0113_super_admin_hosted_seed_grants"
   "0114_canonical_seed_publication"
   "0115_profile_claim_intents"
+  "0116_founder_seed_pilot"
   "$production_current_marker"
 )
 current_marker="$production_current_marker"

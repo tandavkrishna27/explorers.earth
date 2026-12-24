@@ -111,6 +111,19 @@ if [[ -n "$instagram_enabled$instagram_id$instagram_secret$instagram_callback$cl
   fi
 fi
 
+hosted_seed="$(env_value EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED)"
+hosted_seed_file="$(env_value HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST)"
+for name in EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST; do
+  (( $(env_count "$name") <= 1 )) || problem "$name is set more than once"
+done
+case "$hosted_seed" in
+  true) [[ "$hosted_seed_file" == /opt/explorers/secrets/ops-seed-mcp ]] ||
+    problem "HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST must be the private hosted seed password file" ;;
+  false|"") [[ -z "$hosted_seed_file" ]] ||
+    problem "HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST is only allowed for an enabled pilot" ;;
+  *) problem "EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED must be true or false" ;;
+esac
+
 for name in EXPLORERS_AUTH_SECRET MUSIC_GATE_ATTESTATION_KEY; do
   value="$(env_value "$name")"
   (( ${#value} >= 32 )) || problem "$name must be at least 32 characters"

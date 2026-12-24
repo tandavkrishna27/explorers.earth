@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0116_founder_seed_pilot",
+    "expectedId": "0117_hosted_seed_profile_pilot",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -119,7 +119,8 @@
       "0113_super_admin_hosted_seed_grants.sql",
       "0114_canonical_seed_publication.sql",
       "0115_profile_claim_intents.sql",
-      "0116_founder_seed_pilot.sql"
+      "0116_founder_seed_pilot.sql",
+      "0117_hosted_seed_profile_pilot.sql"
     ],
     "controlTables": [
       "music_schema_migrations",

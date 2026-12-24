@@ -44,6 +44,30 @@ disabled. This is the Explorers username, which can differ from the Instagram
 handle verified by the claim. Ordinary Instagram connections may remain off
 throughout the claim pilot. Setting the variable does not publish a profile.
 
+Verify that the Meta dashboard offers Instagram Login credentials for the
+Instagram app configured here. Unified Login uses a separate configuration
+identifier and a different sign-in flow. Use only the approved professional
+tester account during the pilot. Complete the applicable Meta privacy,
+data-deletion and deauthorization setup before enabling external access.
+[Instagram Login setup](https://developers.facebook.com/documentation/instagram-platform/create-an-instagram-app)
+
+### Hosted seed proposal pilot
+
+Leave `EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED` unset or `false` for ordinary
+deployments. An approved activation needs the separate `ops_seed_mcp_login`
+credentials in the owner-controlled host file
+`/opt/explorers/secrets/ops-seed-mcp`, readable only by the runtime UID. The
+deployment mounts that file read-only. The same reviewed setup must enroll one
+expiring bearer grant and one designated Instagram target, then unpause hosted
+intake. The application receives only the restricted login. GitHub does not
+receive the database password or the agent bearer.
+
+The HTTPS endpoint is `/api/explorers/v1/seed/mcp`. Its one tool,
+`stage_seed_profile`, stages a private proposal and returns a retryable receipt.
+Founder publication is a separate action. In UAT, confirm the expected tool,
+test replay using the same request key, pause the intake, then revoke the bearer
+and confirm the old credential stops working.
+
 ---
 
 ## 0. Create the environment once

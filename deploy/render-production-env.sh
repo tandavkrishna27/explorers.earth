@@ -92,6 +92,7 @@ single_line INSTAGRAM_APP_ID
 single_line INSTAGRAM_APP_SECRET
 single_line EXPLORERS_INSTAGRAM_LOGIN_ENABLED
 single_line EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE
+single_line EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED
 if [[ -n "${IGDB_CLIENT_ID-}" && -z "${IGDB_CLIENT_SECRET-}" ]]; then
   echo "::error::Environment secret IGDB_CLIENT_SECRET is not set in explorers-production; IGDB needs both IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, or neither." >&2; missing=1
 elif [[ -z "${IGDB_CLIENT_ID-}" && -n "${IGDB_CLIENT_SECRET-}" ]]; then
@@ -146,6 +147,12 @@ rm -f "$out"
   fi
   if [[ -n "${EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE-}" ]]; then
     printf 'EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE=%s\n' "$EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE"
+  fi
+  if [[ "${EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED-}" == true ]]; then
+    printf 'EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED=true\n'
+    printf 'HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST=/opt/explorers/secrets/ops-seed-mcp\n'
+  elif [[ -n "${EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED-}" ]]; then
+    printf 'EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED=%s\n' "$EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED"
   fi
 } > "$out"
 chmod 0600 "$out"

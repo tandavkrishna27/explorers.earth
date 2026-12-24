@@ -49,6 +49,7 @@ const functions = {
   "ops.lookup_hosted_seed_mcp_grant(bytea)": ["ops_seed_mcp"],
   "ops.reserve_hosted_seed_mcp_call(bytea,uuid,text,text)": ["ops_seed_mcp"],
   "ops.audit_hosted_seed_mcp_call(uuid,text,text)": ["ops_seed_mcp"],
+  "ops.stage_hosted_seed_profile(uuid,bytea,uuid,jsonb)": ["ops_seed_mcp"],
 } as const;
 
 // Requester credentials are isolated from all private workspace roles.

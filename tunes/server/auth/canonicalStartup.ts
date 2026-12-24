@@ -5,6 +5,7 @@ import { resolveMusicDatabaseConnection } from "../config/music-database-config"
 import { verifyMusicRuntimeDatabaseConnection } from "../db/music-runtime-role";
 import { checkMusicDatabaseReadiness } from "../db/readiness";
 import { startRequesterSupport } from "../config/requesterSupport";
+import { startHostedSeedProfilePilot } from "../config/hostedSeedProfilePilot";
 import { createCanonicalApp } from "./canonicalApp";
 import { resolveExplorersAuthConfig } from "./betterAuth";
 import { resolveInstagramClaimPilot, resolveInstagramLoginProvider } from "./instagramLoginConfig";
@@ -70,15 +71,18 @@ export async function startCanonicalServer(
   /** Declared outside the try so the catch can close a listener the try opened. */
   let listening: Server | undefined;
   let requesterSupport: Awaited<ReturnType<typeof startRequesterSupport>>;
+  let seedPilot: Awaited<ReturnType<typeof startHostedSeedProfilePilot>>;
   try {
     const readiness = await checkMusicDatabaseReadiness(pool);
     if (!readiness.ready) throw new Error("Canonical identity schema is not ready");
     requesterSupport = await startRequesterSupport(environment);
+    seedPilot = await startHostedSeedProfilePilot(environment);
     const pilot = maintenanceAdmission.paused ? null : resolveInstagramClaimPilot(environment, config.baseURL);
     const claimIntents = pilot && createProfileClaimIntents(pool);
     const claimAuthority = pilot && createProfileClaimAuthority(pool, pilot.pilotHandle);
     const { app } = createCanonicalApp(pool, config, {
       appEnrichmentChoices, requesterSupport, instagramProvider: instagramProvider ?? undefined,
+      hostedSeedMcp: seedPilot ? { enabled: true, access: seedPilot.access, stageProfile: seedPilot.stageProfile } : undefined,
       profileClaimIdentity: claimIntents ?? undefined,
       profileClaimActions: pilot && claimIntents && claimAuthority
         ? createProfileClaimFlow(claimIntents, claimAuthority, pilot.provider) : undefined,
@@ -118,6 +122,7 @@ export async function startCanonicalServer(
         await Promise.all([maintenance,stopAnalyticsMaintenance()]);
         await new Promise<void>((resolve, reject) => httpServer.close((error) => error ? reject(error) : resolve()));
         await requesterSupport?.pool.end();
+        await seedPilot?.close();
         if (ownsPool) await pool.end();
       },
     };
@@ -129,6 +134,7 @@ export async function startCanonicalServer(
     // and /health/live (the Dockerfile healthcheck) answered 200 forever.
     if (listening) await new Promise<void>((resolve) => listening!.close(() => resolve()));
     await requesterSupport?.pool.end().catch(() => undefined);
+    await seedPilot?.close().catch(() => undefined);
     if (ownsPool) await pool.end().catch(() => undefined);
     throw error;
   }

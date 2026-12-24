@@ -107,7 +107,7 @@ describe("explorers.yml renders production.env from the explorers-production env
       "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"];
     const variables = ["GOOGLE_CLIENT_ID", "EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION",
       "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID", "EXPLORERS_INSTAGRAM_LOGIN_ENABLED",
-      "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE"];
+      "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE", "EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED"];
     const expected = Object.fromEntries([
       ...secrets.map((name) => [name, `\${{ secrets.${name} }}`]),
       ...variables.map((name) => [name, `\${{ vars.${name} }}`]),
@@ -159,6 +159,17 @@ describe("deploy/render-production-env.sh", () => {
     const missing = render({ ...INPUTS, ...pilot });
     expect(missing.status, missing.output).toBe(1);
     expect(existsSync(missing.out)).toBe(false);
+  });
+
+  it("uses the fixed host password path only for the enabled hosted pilot", () => {
+    expect(validFile()).not.toContain("HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST=");
+    const enabled = render({ ...INPUTS, EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED: "true" });
+    expect(enabled.status, enabled.output).toBe(0);
+    const value = readFileSync(enabled.out, "utf8");
+    const pathKey = "HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST";
+    expect(value).toContain(`${pathKey}=/opt/explorers/secrets/ops-seed-mcp\n`);
+    expect(validate(setValue(value, pathKey, "/opt/explorers/secrets/db-runtime")).status).toBe(1);
+    expect(validate(setValue(value, "EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED", "false")).status).toBe(1);
   });
 
   it("renders the gated Instagram configuration with the canonical callback and redacts the secret", () => {

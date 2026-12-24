@@ -1,7 +1,18 @@
--- Review draft only. Install the exact command through the reviewed admin role
--- inventory before use, and keep the hosted route disabled until qualified.
 -- An operator can enroll one public Instagram target against one hosted grant.
 -- The resulting proposal is private and independent of the founder publication source.
+CREATE OR REPLACE FUNCTION ops.hosted_seed_mcp_scope(p_operation text) RETURNS text
+  LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE
+    WHEN p_operation IN ('tools/list', 'unknown') THEN 'transport'
+    WHEN p_operation IN ('get_profile_schema', 'get_category_schema', 'search_accounts',
+      'check_username', 'find_duplicates', 'validate_seed', 'get_seed_status', 'get_seed_run',
+      'list_seed_opportunities') THEN 'seed:read'
+    WHEN p_operation IN ('create_seed_profile', 'update_seed_profile', 'create_list',
+      'add_recommendations', 'update_recommendation', 'create_guide', 'attach_source', 'stage_seed_profile') THEN 'seed:write'
+    WHEN p_operation = 'submit_for_review' THEN 'seed:submit'
+  END
+$$;
+
 CREATE TABLE ops.hosted_seed_profile_target (
   singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
   client_id uuid NOT NULL UNIQUE REFERENCES ops.hosted_seed_mcp_grants(client_id),

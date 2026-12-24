@@ -1,5 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { createAdminContext } from "../../admin/context";
+import { seedPilotEndpoints } from "../../admin/seedPilot";
 import { workspaceDatabase } from "./workspaceDatabase";
 
 describe("Founder-only seed publication pilot", () => {
@@ -25,6 +27,13 @@ describe("Founder-only seed publication pilot", () => {
       [caller.founder, caller.session, caller.token, caller.environment, randomUUID(), mode, JSON.stringify(body)];
     const run = async (mode: Mode, body: unknown) =>
       (await command.query(sql, params(mode, body))).rows[0].result;
+    const now = new Date();
+    const context = createAdminContext(reader, {
+      grantId: founder, grantVersion: "1", sessionId: session, sessionGeneration: "1", tokenDigest: token,
+      environment: "production", now, verifiedAt: now, signal: new AbortController().signal, requestId: randomUUID(),
+    });
+    const invoke = (mode: Mode, body: unknown) => seedPilotEndpoints(command)
+      .find(endpoint => endpoint.path === "/seed-pilot/" + mode)!.handler(context, body, {});
     let requestKey = randomUUID();
     const publish = {requestKey, operation:"publish"};
     await expect(guest.query(sql,params("preview",publish))).rejects.toMatchObject({code:"42501"});
@@ -53,12 +62,15 @@ describe("Founder-only seed publication pilot", () => {
     await db.query("UPDATE ops.seed_pilot_source SET bio='Reviewed profile'");
     expect(await run("commit",confirm)).toEqual({error:"conflict"});
     requestKey = randomUUID();
-    const reviewed = await run("preview",{requestKey,operation:"publish"});
+    const reviewed = await invoke("preview",{requestKey,operation:"publish"}) as { previewId:string };
     confirm = {...confirm,requestKey,previewId:reviewed.previewId};
-    const [first,retry] = await Promise.all([run("commit",confirm),run("commit",confirm)]);
+    const [first,retry] = await Promise.all([
+      invoke("commit",confirm) as Promise<{accountId:string;draftId:string;publicationId:string}>,
+      run("commit",confirm),
+    ]);
     expect(first).toMatchObject({operation:"publish",username:"pilot-walks",accountId:expect.any(String),publicationId:expect.any(String)});
     expect(retry).toEqual(first);
-    expect(await run("receipt",{requestKey})).toEqual(first);
+    expect(await invoke("receipt",{requestKey})).toEqual(first);
     expect((await guest.query(`SELECT account_id,instagram_handle
       FROM public.guest_seed_claim_targets WHERE handle_key='pilot-walks'`)).rows)
       .toEqual([{account_id:first.accountId,instagram_handle:"pilot.walks"}]);

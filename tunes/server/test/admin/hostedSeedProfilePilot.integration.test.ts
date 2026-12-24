@@ -1,9 +1,12 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import express from "express";
+import request from "supertest";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { provisionAdminRoles } from "../../db/adminRoles";
 import { migrateMusicDatabase } from "../../db/migrate";
+import { createHostedSeedProfilePilot } from "../../mcp/hostedSeedGrantStore";
+import { hostedSeedMcpPath, setupHostedSeedMcpRoute } from "../../routes/hostedSeedMcpRoute";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 
 const digest = () => createHash("sha256").update(randomBytes(32)).digest();
@@ -14,12 +17,13 @@ const profile = {
 };
 const forbidden = { error: "forbidden" };
 
-describe.sequential("hosted profile intake draft on disposable PostgreSQL", () => {
+describe.sequential("hosted profile intake on disposable PostgreSQL", () => {
   const database = "hosted_profile_pilot_" + randomUUID().replaceAll("-", "");
   const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
   const cluster = new pg.Pool({ connectionString: target.href, max: 1 });
   const clientId = randomUUID(), otherClientId = randomUUID();
-  const credentialDigest = digest(), otherDigest = digest();
+  const credential = randomBytes(32).toString("base64url");
+  const credentialDigest = createHash("sha256").update(credential).digest(), otherDigest = digest();
   let owner: pg.Pool;
   let runtime: pg.Pool;
   let createdLogin = false;
@@ -34,7 +38,6 @@ describe.sequential("hosted profile intake draft on disposable PostgreSQL", () =
     await owner.query("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC");
     const connection = await owner.connect();
     try { await provisionAdminRoles(connection); } finally { connection.release(); }
-    await owner.query(readFileSync(new URL("../../../deployment/hosted-seed-profile-pilot-draft.sql", import.meta.url), "utf8"));
     const password = randomBytes(32).toString("base64url");
     await owner.query(`CREATE ROLE ops_seed_mcp_login LOGIN INHERIT PASSWORD '${password}'`);
     createdLogin = true;
@@ -62,12 +65,10 @@ describe.sequential("hosted profile intake draft on disposable PostgreSQL", () =
     return row.result;
   }
 
-  it("grants neither the command nor table access by default and remains paused after an explicit execute grant", async () => {
-    await expect(stage()).rejects.toMatchObject({ code: "42501" });
+  it("keeps the explicit command grant scoped to the hosted login and starts paused", async () => {
     expect((await owner.query(`SELECT has_function_privilege('music_runtime', $1, 'EXECUTE') AS runtime,
       has_function_privilege('ops_command', $1, 'EXECUTE') AS founder`, [command])).rows)
       .toEqual([{ runtime: false, founder: false }]);
-    await owner.query(`GRANT EXECUTE ON FUNCTION ${command} TO ops_seed_mcp`);
     await expect(stage()).resolves.toEqual(forbidden);
     for (const statement of ["SELECT * FROM ops.hosted_seed_profile_submission", "UPDATE ops.hosted_seed_profile_target SET enabled=true",
       "SELECT * FROM ops.admin_sessions", "SELECT * FROM public.creator_accounts"]) {
@@ -117,7 +118,29 @@ describe.sequential("hosted profile intake draft on disposable PostgreSQL", () =
 
   it("commits one private proposal and replays its exact receipt across concurrent callers", async () => {
     const key = randomUUID();
-    const [first, replay] = await Promise.all([stage(key), stage(key)]);
+    const pilot = createHostedSeedProfilePilot(target.href);
+    const app = express();
+    const origin = "https://seed.example.test";
+    setupHostedSeedMcpRoute(app, { enabled: true, origin,
+      isTrustedProxy: peer => peer === "127.0.0.1" || peer === "::ffff:127.0.0.1", ...pilot });
+    const rpc = (method: string, params: unknown) => request(app).post(hostedSeedMcpPath).set({
+      Host: "seed.example.test", "X-Forwarded-Proto": "https", Authorization: `Bearer ${credential}`,
+      Accept: "application/json, text/event-stream", "Content-Type": "application/json",
+    }).send({ jsonrpc: "2.0", id: 1, method, params });
+    let first;
+    let replay;
+    try {
+      const listed = await rpc("tools/list", {}).expect(200);
+      expect(listed.body.result.tools.map(({ name }: { name: string }) => name)).toEqual(["stage_seed_profile"]);
+      const [response, direct] = await Promise.all([
+        rpc("tools/call", { name: "stage_seed_profile", arguments: { requestKey: key, profile } }).expect(200),
+        stage(key),
+      ]);
+      first = JSON.parse(response.body.result.content[0].text);
+      replay = direct;
+    } finally {
+      await pilot.close();
+    }
     expect(first).toEqual({ submissionId: expect.any(String), status: "staged" });
     expect(replay).toEqual(first);
     await expect(stage(key, { ...profile, displayName: "Changed display name" })).resolves.toEqual({ error: "conflict" });

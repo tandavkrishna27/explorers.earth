@@ -20,7 +20,7 @@ name: explorers-canonical
 # migration chain this image bundles (EXPECTED_MUSIC_MIGRATION_ID in
 # tunes/shared/music-migration-contract.ts): the gate refuses any other value, and
 # production-compose.test.ts fails until the two agree.
-x-migration-marker: &migration-marker 0116_founder_seed_pilot
+x-migration-marker: &migration-marker 0117_hosted_seed_profile_pilot
 
 x-logging: &logging
   driver: json-file
@@ -101,6 +101,7 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
       EXPLORERS_INSTAGRAM_LOGIN_ENABLED: ${EXPLORERS_INSTAGRAM_LOGIN_ENABLED:-false}
       EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE: ${EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE:-}
+      EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED: ${EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED:-false}
       INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
       INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
       INSTAGRAM_REDIRECT_URI: ${INSTAGRAM_REDIRECT_URI:-}
@@ -131,6 +132,12 @@ services:
       - "127.0.0.1:5000:5000"
     volumes:
       - ${DB_RUNTIME_PASSWORD_FILE_HOST:?DB_RUNTIME_PASSWORD_FILE_HOST is required}:/run/secrets/db-runtime:ro
+      - type: bind
+        source: ${HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST:-/dev/null}
+        target: /run/secrets/ops-seed-mcp
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - internal
       - egress

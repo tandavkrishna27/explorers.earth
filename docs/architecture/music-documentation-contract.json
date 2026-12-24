@@ -145,7 +145,8 @@
     "0113_super_admin_hosted_seed_grants",
     "0114_canonical_seed_publication",
     "0115_profile_claim_intents",
-    "0116_founder_seed_pilot"
+    "0116_founder_seed_pilot",
+    "0117_hosted_seed_profile_pilot"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",
