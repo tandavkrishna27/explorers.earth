@@ -35,6 +35,15 @@ Keep the environment variable `EXPLORERS_INSTAGRAM_LOGIN_ENABLED` unset or
 the Meta credential pair. This setting only controls ordinary-user Instagram
 connections. Public profile claiming requires a separate rollout gate.
 
+For the one-profile claim pilot, register
+`https://<production-origin-host>/api/explorers/v1/claim/instagram/callback`
+in the same Meta app. The canonical API derives this callback from its public
+origin. Set `EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE` in the same GitHub environment
+only for the approved Explorers username. Keep it empty to leave public claims
+disabled. This is the Explorers username, which can differ from the Instagram
+handle verified by the claim. Ordinary Instagram connections may remain off
+throughout the claim pilot. Setting the variable does not publish a profile.
+
 ---
 
 ## 0. Create the environment once
@@ -70,7 +79,7 @@ added.
 | `EXPLORERS_AUTH_SECRET` | `EXPLORERS_AUTH_SECRET` | Better Auth signing secret | One plain value, at least 32 characters | `openssl rand -hex 32` | No. New random value |
 | `MUSIC_GATE_ATTESTATION_KEY` | `MUSIC_GATE_ATTESTATION_KEY` | Signs the migration gate's attestation | One plain value, at least 32 characters | `openssl rand -hex 32` | No. New random value |
 | `GOOGLE_CLIENT_SECRET` | `GOOGLE_CLIENT_SECRET` | Secret of the **production** OAuth client | Non-empty, no example value | Google Cloud console → APIs & Services → Credentials, on the production Web client (runbook section 1) | No. New production OAuth client |
-| `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` *(optional)* | Same names | Instagram Login credentials for ordinary Explorers connections | Set both from the same Meta app. ID is numeric and the secret is one plain value. | Meta for Developers → Instagram → API setup with Instagram login → Business login settings | Use the intended Explorers Meta app |
+| `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` *(optional)* | Same names | Instagram Login credentials for ordinary Explorers connections and the profile claim pilot | Set both from the same Meta app. ID is numeric and the secret is one plain value. | Meta for Developers → Instagram → API setup with Instagram login → Business login settings | Use the intended Explorers Meta app |
 | `GOOGLE_BOOKS_API_KEY` | `GOOGLE_BOOKS_API_KEY` | Books catalog search, called by the API server | Non-empty | Google Cloud console → Credentials | **Yes: the same value as `VITE_GOOGLE_BOOKS_API_KEY`**. GitHub cannot show a secret, so copy the key from the console. If that key is restricted by HTTP referrer, it will not work from the server. Use a key restricted to the Books API instead |
 | `TMDB_ACCESS_TOKEN` | `TMDB_ACCESS_TOKEN` | Movies catalog search (TMDB API Read Access Token, a bearer token) | Non-empty | themoviedb.org → Settings → API → "API Read Access Token" | **Yes: the same value as `VITE_TMDB_ACCESS_TOKEN`**. Copy it from TMDB |
 | `EXPLORERS_S3_ACCESS_KEY_ID` | `AWS_ACCESS_KEY_ID` | Access key of the media/backup IAM user | Non-empty, one plain value | AWS IAM → the new user → Security credentials → Create access key | No. **New IAM user** (permissions in runbook section 1). Never the repository's `AWS_ACCESS_KEY_ID`: that one is SES's, and the distinct name stops it from being picked up |

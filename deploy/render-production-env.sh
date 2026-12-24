@@ -91,6 +91,7 @@ single_line GOOGLE_PLACES_API_KEY
 single_line INSTAGRAM_APP_ID
 single_line INSTAGRAM_APP_SECRET
 single_line EXPLORERS_INSTAGRAM_LOGIN_ENABLED
+single_line EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE
 if [[ -n "${IGDB_CLIENT_ID-}" && -z "${IGDB_CLIENT_SECRET-}" ]]; then
   echo "::error::Environment secret IGDB_CLIENT_SECRET is not set in explorers-production; IGDB needs both IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, or neither." >&2; missing=1
 elif [[ -z "${IGDB_CLIENT_ID-}" && -n "${IGDB_CLIENT_SECRET-}" ]]; then
@@ -142,6 +143,9 @@ rm -f "$out"
     printf 'INSTAGRAM_APP_ID=%s\n' "${INSTAGRAM_APP_ID-}"
     printf 'INSTAGRAM_APP_SECRET=%s\n' "${INSTAGRAM_APP_SECRET-}"
     printf 'INSTAGRAM_REDIRECT_URI=https://%s/api/explorers/v1/instagram/callback\n' "$EXPLORERS_SERVER_NAME"
+  fi
+  if [[ -n "${EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE-}" ]]; then
+    printf 'EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE=%s\n' "$EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE"
   fi
 } > "$out"
 chmod 0600 "$out"

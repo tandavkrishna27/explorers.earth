@@ -34,9 +34,12 @@ describe("SEED4–7 private rehearsal",()=>{
  });
  it("hands a live canonical seed to exactly one authenticated first owner and freezes the seed",async()=>{
    const {db,guest,ctx}=state();
-   const admin=seedAdmin(db,true,await canonicalSeedPilot(db));
+   const admin=seedAdmin(db,true,canonicalSeedMaterializer);
    const exec=createSeedExecutor(db);
-   await exec(id,"create_seed_profile",input());
+   const edition=input();
+   await exec(id,"create_seed_profile",{...edition,content:{
+     lists:edition.content.lists.filter(list=>list.category==="places"),guides:edition.content.guides,
+   }});
    await exec(id,"submit_for_review",meta(1));
    const {username,draftId}=await selected();
    for(const action of ["approve","publish"] as const){
@@ -71,7 +74,8 @@ describe("SEED4–7 private rehearsal",()=>{
    await ensureInitialAccount(guest,existing.session.userId);
    await expect(authority.confirm(existing.intentId,existing.session)).rejects.toThrow("Claim is unavailable");
    const revoked=await prepareClaim("333");
-   await db.query("UPDATE user_security_state SET blocked_at=now() WHERE user_id=$1",[revoked.session.userId]);
+   await db.query(`INSERT INTO user_security_state(user_id,blocked_at) VALUES($1,now())
+     ON CONFLICT(user_id) DO UPDATE SET blocked_at=excluded.blocked_at`,[revoked.session.userId]);
    await expect(authority.confirm(revoked.intentId,revoked.session)).rejects.toThrow("Claim is unavailable");
    const candidates=await Promise.all([prepareClaim("444"),prepareClaim("444")]);
    const outcomes=await Promise.allSettled(candidates.map(({intentId,session})=>authority.confirm(intentId,session)));

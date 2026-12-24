@@ -106,7 +106,8 @@ describe("explorers.yml renders production.env from the explorers-production env
       "TMDB_ACCESS_TOKEN", "EXPLORERS_S3_ACCESS_KEY_ID", "EXPLORERS_S3_SECRET_ACCESS_KEY", "IGDB_CLIENT_SECRET", "GOOGLE_PLACES_API_KEY",
       "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"];
     const variables = ["GOOGLE_CLIENT_ID", "EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION",
-      "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID", "EXPLORERS_INSTAGRAM_LOGIN_ENABLED"];
+      "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID", "EXPLORERS_INSTAGRAM_LOGIN_ENABLED",
+      "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE"];
     const expected = Object.fromEntries([
       ...secrets.map((name) => [name, `\${{ secrets.${name} }}`]),
       ...variables.map((name) => [name, `\${{ vars.${name} }}`]),
@@ -145,6 +146,21 @@ describe("explorers.yml renders production.env from the explorers-production env
 });
 
 describe("deploy/render-production-env.sh", () => {
+  it("renders the claim pilot independently and requires the Meta credential pair only when configured", () => {
+    const pilot = { EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE: "explorers-earth-official" };
+    const credentials = { INSTAGRAM_APP_ID: "123456789", INSTAGRAM_APP_SECRET: "instagram-secretsentinel" };
+    const enabled = render({ ...INPUTS, ...pilot, ...credentials });
+    expect(enabled.status, enabled.output).toBe(0);
+    expect(enabled.output).not.toContain(credentials.INSTAGRAM_APP_SECRET);
+    const value = readFileSync(enabled.out, "utf8");
+    expect(value).toContain("EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE=explorers-earth-official\n");
+    expect(value).toContain("EXPLORERS_INSTAGRAM_LOGIN_ENABLED=false\n");
+    expect(validate(setValue(value, "EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE", "@account")).status).toBe(1);
+    const missing = render({ ...INPUTS, ...pilot });
+    expect(missing.status, missing.output).toBe(1);
+    expect(existsSync(missing.out)).toBe(false);
+  });
+
   it("renders the gated Instagram configuration with the canonical callback and redacts the secret", () => {
     const fields = { INSTAGRAM_APP_ID: "123456789", INSTAGRAM_APP_SECRET: "instagram-secretsentinel" };
     const result = render({ ...INPUTS, ...fields, EXPLORERS_INSTAGRAM_LOGIN_ENABLED: "true" });
