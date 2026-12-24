@@ -99,6 +99,7 @@ const expectedRuntimeTables = [
   "playlists",
   "product_entity_details",
   "product_recommendation_context",
+  "profile_claim_intents",
   "profile_feed_items",
   "profile_media",
   "recommendation_app_screenshots",
