@@ -12,6 +12,8 @@ import useAuthStore from '../../../store/store';
 import type {CollectionObservation} from '../../../lib/explorersApiClient';
 import {useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation, type GuidePlanCoverAttempt} from '../api/guidesClient';
+import {mediaContentUrl} from '../api/guidesViewModel';
+import GuideTripWorkspaceCover from '../GuideTripWorkspaceCover';
 import PlanDetails from "./PlanDetails";
 import GuideRouteDetailsEditor from "./GuideRouteDetailsEditor";
 import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
@@ -35,6 +37,7 @@ import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListB
 type Tab = 'plan' | 'map' | 'trips' | 'share' | 'manage';
 type OriginTrip = {tripId:string;title:string;startDate:string|null;endDate:string|null;sourceGuideId:string|null;cancelled:boolean;endedEarly?:boolean;archived?:boolean;completed?:boolean};
 const WIDE = '(min-width: 768px)';
+const coverAction = 'inline-flex min-h-11 items-center rounded-lg border border-white/35 bg-slate-950/90 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60';
 /** md and up: the My lists column. Below md the panel lives in a bottom sheet instead. */
 function useWide() {
  const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(WIDE).matches;
@@ -153,10 +156,13 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    row?.scrollIntoView?.({block:'center'});
   });
  };
- const place = g.details.place as {name?: string};
+ const place = g.details.place;
+ const destinations = 'isMultiCity' in place
+  ? [place.starting,...place.intermediateCities,place.ending].map(stop=>stop.Place_Name.trim()).filter(Boolean).join(' → ')
+  : 'name' in place ? place.name : null;
  const {stops} = guideContent(days.map(day => day.ownerListItems?day.items.filter(item=>item.kind!=='listItem'):day.items))!;
  const stopLabel = t("dashboard.wp3a.itemCount.guides", {count: stops, defaultValue: stops === 1 ? "1 stop" : "{{count}} stops"});
- const meta = [place?.name || null, themedPlan ? null : days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
+ const meta = [destinations, themedPlan ? t('guides.themeLabel',{defaultValue:'Theme Guide'}) : days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
  const isVersionedPlan = plan.observation.collectionRevision!==undefined||g.sections.some(day=>day.blocks.version==='guide-section-blocks/v3');
  const add = (sectionId: string) => (item: GuideEditorItemInput) => void plan.addItem(sectionId, item);
  const closeFirstTheme=(saved=false)=>{
@@ -218,6 +224,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const [copyingGuide,setCopyingGuide]=useState(false);
  const [coverBusy,setCoverBusy]=useState(false);
  const [coverRetry,setCoverRetry]=useState<GuidePlanCoverAttempt>();
+ const [failedCoverId,setFailedCoverId]=useState<string>();
+ const coverId=g.coverMediaId;
  const coverInput=useRef<HTMLInputElement>(null);
  const saveCover=async(file?:File)=>{
   if(coverBusy||plan.incomplete)return;
@@ -277,12 +285,13 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    {plan.incomplete && <p role="status">{t("dashboard.guides.incomplete", {defaultValue:"The Guide changed while loading. Reload to continue editing."})}</p>}
    <BackToOrigin />
    {sample.isSample && <div className="mt-2"><SampleListBanner part="badge" collection={guide} listId={collectionId} /></div>}
-   <header className="mt-2 flex flex-wrap items-start gap-3">
-    <div className="min-w-0 basis-full sm:flex-1">
-     <h1 className="line-clamp-2 text-2xl font-semibold text-dashboard" title={guide.Title}>{guide.Title}</h1>
-     <p className="text-sm text-dashboard-muted">{meta} <span>· {stopLabel}</span></p>
-     {!readOnly&&!sample.isSample&&<div className="mt-2"><GuideRouteDetailsEditor details={g.details} saveDetails={plan.saveDetails}/></div>}
-    </div>
+   <div className="mt-2">
+    <GuideTripWorkspaceCover title={guide.Title}
+     media={coverId&&coverId!==failedCoverId?<img alt="" src={mediaContentUrl(coverId)} className="h-full w-full object-cover"
+       onError={()=>setFailedCoverId(coverId)}/>:undefined}
+     metadata={<>{meta}<span> · {stopLabel}</span></>}
+     byline={guide.Description?.trim()?<p className="line-clamp-3 whitespace-pre-line wrap-break-word text-sm text-slate-100">{guide.Description}</p>:undefined}
+     actions={<>
     {!sample.isSample&&<>
      <input ref={coverInput} type="file" accept="image/*" className="sr-only" aria-label={t("guides.coverFile",{defaultValue:"Choose Guide cover image"})}
       onChange={event=>{
@@ -291,21 +300,25 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
        if(file)void saveCover(file);
       }}/>
      <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>coverInput.current?.click()}
-      className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2" aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
+      className={coverAction} aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
       {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.changeCover",{defaultValue:"Change cover"})}
      </button>
      {coverRetry&&<button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>void saveCover()}
-      className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2">
+      className={coverAction}>
       {t("guides.retryCover",{defaultValue:"Retry cover"})}
      </button>}
     </>}
-    {!wide && tab === 'plan' && !readOnly && !emptyTheme && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
+    {!readOnly&&!sample.isSample&&<div className="[&>button]:min-h-11 [&>button]:border-white/35 [&>button]:bg-slate-950/90 [&>button]:font-medium [&>button]:text-white [&>button:hover]:bg-slate-800 [&>button:focus-visible]:outline-2 [&>button:focus-visible]:outline-offset-2 [&>button:focus-visible]:outline-white">
+     <GuideRouteDetailsEditor details={g.details} saveDetails={plan.saveDetails}/>
+    </div>}
+    <PublishPill kind="guide" value={guide.Visibility ? 'public' : 'draft'} privateComingSoon disabled={sample.publishDisabled || plan.incomplete} disabledReason={sample.publishReason} onChange={setStatus} />
+    {!wide && tab === 'plan' && !readOnly && !emptyTheme && <button type="button" onClick={() => setSheet(true)} className={coverAction+" md:hidden"}>
      {t('dashboard.wp9.myLists', {defaultValue: 'My lists'})}</button>}
     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
-     <a className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2"
+     <a className={coverAction}
       href={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>{t("trips.fromGuide","Create trip")}</a>}
     {import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&!sample.isSample&&
-     <button type="button" disabled={copyingGuide} className="min-h-[44px] rounded-lg border border-dashboard px-3"
+     <button type="button" disabled={copyingGuide} className={coverAction}
        onClick={async()=>{
         setCopyingGuide(true);
         try{
@@ -324,8 +337,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
          setCopyingGuide(false);
         }
        }}>{t("guides.copyAction",{defaultValue:"Make a copy"})}</button>}
-    <PublishPill kind="guide" value={guide.Visibility ? 'public' : 'draft'} privateComingSoon disabled={sample.publishDisabled || plan.incomplete} disabledReason={sample.publishReason} onChange={setStatus} />
-   </header>
+     </>} />
+   </div>
    {sample.isSample && <div className="mt-3"><SampleListBanner part="bar" collection={guide} listId={collectionId} listTitle={guide.Title}
     itemsLabel={t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})}
     onChanged={() => {refresh(); reread();}} onDeleted={() => navigate('/recommendations/guides')} /></div>}

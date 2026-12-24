@@ -1,4 +1,4 @@
-import {cleanup, render, screen, waitFor, within} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
@@ -23,7 +23,7 @@ const ownerFixture={accountId:'a1',generation:1,observedAt:0,collectionId:'g1',r
 const ownerOverride=vi.hoisted(()=>({observation:undefined as unknown}));
 const mapFixture=vi.hoisted(()=>({usable:true}));
 vi.mock('../../hooks/useGuidesOwner',()=>({invalidateGuides:vi.fn(),useGuidesOwner:()=>({loading:false,error:undefined,refresh:vi.fn(),
- guide:{documentId:'g1',Title:'Goa in two days',Visibility:false},observation:ownerOverride.observation??ownerFixture})}));
+ guide:{documentId:'g1',Title:'Goa in two days',Description:'A quiet weekend on the coast.',Visibility:false},observation:ownerOverride.observation??ownerFixture})}));
 vi.mock('../../../../components/GoogleMapsProvider',()=>({GoogleMapsProvider:({children}:{children:React.ReactNode})=>children}));
 vi.mock('../../../PublicHome/components/useMapsUsable',()=>({useMapsUsable:()=>mapFixture.usable}));
 vi.mock('@vis.gl/react-google-maps',()=>({
@@ -66,11 +66,33 @@ describe('GuideEditorPage', () => {
   at('/recommendations/guides/g1');
   expect(screen.getByRole('heading', {level: 1, name: 'Goa in two days'})).toBeTruthy();
   expect(screen.getByText('Goa · 2 days')).toBeTruthy();
+  expect(screen.getByText('A quiet weekend on the coast.')).toBeVisible();
+  expect(document.querySelector('img[src*="/api/explorers/v1/media/"]')).toBeNull();
   expect(screen.getByRole('button', {name: 'Status: draft'})).toBeTruthy();
   await userEvent.click(screen.getByRole('tab', {name: 'Share'}));
   expect(screen.getByText('share-tab')).toBeVisible();
   await userEvent.click(screen.getByRole('tab', {name: 'Plan'}));
   expect(screen.getByRole('region', {name: 'Day 1'})).toBeVisible();
+ });
+ it('shows the saved owner cover and ordered route, with controls available after image failure',async()=>{
+  const coverId='4295fbdf-9129-4e97-8b49-b985b11b2de3';
+  const stop=(name:string)=>({Place_Id:name.toLowerCase(),Place_Name:name,Place_Address:'',Geometry:null});
+  const place={starting:stop('Goa'),intermediateCities:[{...stop('Gokarna'),id:'on-route',hasDate:false}],ending:stop('Kochi'),isMultiCity:true};
+  ownerOverride.observation={...ownerFixture,aggregate:{...ownerFixture.aggregate,coverMediaId:coverId,
+   details:{...ownerFixture.aggregate.details,place,multiCity:true}}};
+  at('/recommendations/guides/g1');
+  expect(screen.getByText('Goa → Gokarna → Kochi · 2 days')).toBeVisible();
+  const image=document.querySelector('img[src="/api/explorers/v1/media/'+coverId+'/content"]');
+  expect(image).toBeInTheDocument();
+  expect(image).toHaveAttribute('alt','');
+  fireEvent.error(image!);
+  expect(image).not.toBeInTheDocument();
+  const cover=screen.getByRole('heading',{name:'Goa in two days'}).closest('header')!;
+  const actions=within(cover);
+  expect(actions.getByRole('button',{name:'Change cover image'})).toBeEnabled();
+  expect(actions.getByRole('button',{name:'Status: draft'})).toBeVisible();
+  await userEvent.click(actions.getByRole('button',{name:'Edit Guide details'}));
+  expect(screen.getByRole('dialog',{name:'Edit Guide details'})).toBeVisible();
  });
  it('adds the first Theme item without calendar days and retains the draft after a failed save',async()=>{
   vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
