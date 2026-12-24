@@ -21,6 +21,15 @@ const withoutItemLinks=(blocks:Section['blocks'],localId:string)=>({
  transport:{segments:blocks.transport.segments.filter(segment=>segment.fromLocalId!==localId&&segment.toLocalId!==localId)},
  budget:{...blocks.budget,entries:blocks.budget.entries.filter(entry=>entry.localId!==localId)},
 });
+function editPlaceItems<Item extends Section['blocks']['items'][number]>(items:Item[],localId:string,draft:GuideDayPlace){
+ const index=items.findIndex(item=>item.localId===localId);
+ const original=items[index];
+ if(!original||original.kind!=='place'||original.place.placeId!==draft.placeId)return null;
+ const {name,formattedAddress,geometry}=draft;
+ const updated=[...items];
+ updated[index]={...original,place:{...original.place,name,formattedAddress,geometry}};
+ return updated;
+}
 /** The day commands restore a title and items only; anything else on the day would be lost by an Undo. */
 const onlyTitleAndItems = (section: Section) => {
  const b = section.blocks;
@@ -214,15 +223,23 @@ export function useGuidePlan(initial: GuideObservation) {
  const setTimeLabel = (sectionId: string, localId: string, timeLabel: GuideTimeLabel | null) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId?{...item,timeLabel}:item)}}}];}) :
   send((id, revision, key) => explorersApiClient.setMyGuideTimeLabel(id, sectionId, localId, {revision, timeLabel}, key));
  const setPlace = (sectionId:string,localId:string,place:GuideDayPlace) => {
-  if(!isV3(sections().find(row=>row.id===sectionId)))return Promise.resolve(false);
+  const target=sections().find(section=>section.id===sectionId);
+  if(!target)return Promise.resolve(false);
+  if(!isV3(target)){
+   return send((id,revision,key)=>{
+    const row=sections().find(item=>item.id===sectionId);
+    const items=row?.blocks.version==='guide-section-blocks/v2'?editPlaceItems(row.blocks.items,localId,place):null;
+    if(!row||!items)throw new ExplorersApiError(409,'CONFLICT','This place changed. Review the latest Guide.');
+    return explorersApiClient.writeMyGuideSection(id,sectionId,{
+     revision,title:row.title,description:row.description,blocks:{...row.blocks,version:'guide-section-blocks/v2',items},
+    },key);
+   },undefined,false);
+  }
   return sendPlan(live=>{
    const row=live.find(item=>item.id===sectionId);
    if(!row||row.blocks.version!=='guide-section-blocks/v3')return [];
-   const index=row.blocks.items.findIndex(item=>item.localId===localId&&item.kind==='place');
-   const original=row.blocks.items[index];
-   if(!original||original.kind!=='place')return [];
-   const items=[...row.blocks.items];
-   items[index]={...original,place:{...place,localId}};
+   const items=editPlaceItems(row.blocks.items,localId,place);
+   if(!items)return [];
    return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items}}}];
   },false);
  };

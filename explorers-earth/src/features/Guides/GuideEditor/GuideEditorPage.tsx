@@ -370,7 +370,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={requestRemoval} onEditNote={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
-        onEditPlace={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
+        onEditPlace={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
         onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}

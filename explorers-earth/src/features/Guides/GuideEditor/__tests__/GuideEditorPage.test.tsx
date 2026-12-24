@@ -255,6 +255,54 @@ describe('GuideEditorPage', () => {
   expect(write).toHaveBeenCalledExactlyOnceWith('g1','d1','legacy-note',{revision:4,text:'Edited note'},'legacy-note-key');
   expect(writePlan).not.toHaveBeenCalled();
  });
+ it('edits the selected legacy Place through the section writer and keeps photos, attribution, and repeat visits',async()=>{
+  const place={localId:'early-visit',placeId:'same-provider-place',name:'Morning lookout',formattedAddress:'Old track',
+   geometry:{location:{lat:15,lng:74}},types:['park'],tips:'Bring binoculars',
+   photos:[{mediaId:'4295fbdf-9129-4e97-8b49-b985b11b2de3',fileName:'lookout.jpg',width:400,height:300,aspectRatio:'4:3'}],
+   priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'google' as const,verified:true};
+  const selected={kind:'place' as const,localId:place.localId,timeLabel:'07:30',place};
+  const repeat={...selected,localId:'late-visit',timeLabel:'17:30',place:{...place,localId:'late-visit',name:'Evening lookout'}};
+  const blocks={...guideEmptySectionBlocks,items:[selected,repeat],
+   transport:{segments:[{fromLocalId:selected.localId,toLocalId:repeat.localId,mode:'walk' as const,distanceKm:2,estimatedMinutes:20}]}};
+  const day={...section('d1',0),title:'Coastal stops',description:'Independent visits',blocks};
+  const before={...ownerFixture,aggregate:{...ownerFixture.aggregate,sections:[day]}} as unknown as GuideObservation;
+  const nextPlace={...place,name:'Clifftop lookout',formattedAddress:'New track',geometry:{location:{lat:16,lng:75}}};
+  const nextBlocks={...blocks,items:[{...selected,place:nextPlace},repeat]};
+  const after:GuideObservation={...before,revision:5,aggregate:{...before.aggregate,revision:5,sections:[{...day,blocks:nextBlocks}]}};
+  ownerOverride.observation=before;
+  vi.spyOn(GuidesClient,'prepareIntent').mockReturnValue({collectionId:'g1',revision:4,commandKey:'legacy-place-key'});
+  vi.spyOn(GuidesClient,'run').mockImplementation(async(intent,call)=>{
+   await call(intent.collectionId,intent.revision,intent.commandKey);
+   return after;
+  });
+  const write=vi.spyOn(explorersApiClient,'writeMyGuideSection').mockResolvedValue({...after.aggregate,id:'g1'} as never);
+  const writePlan=vi.spyOn(GuidesClient,'writePlan');
+  const user=userEvent.setup();
+  at('/recommendations/guides/g1');
+  const trigger=screen.getByRole('button',{name:'Actions for Morning lookout'});
+  const open=async()=>{
+   await user.click(trigger);
+   await user.click(screen.getByRole('menuitem',{name:'Edit place'}));
+   expect(screen.getByLabelText('Place name')).toHaveFocus();
+  };
+  await open();
+  await user.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(write).not.toHaveBeenCalled();
+  await waitFor(()=>expect(trigger).toHaveFocus());
+  await open();
+  for(const [label,value] of [['Place name','Clifftop lookout'],['Address (optional)','New track'],['Coordinates (optional)','16, 75']]){
+   const field=screen.getByLabelText(label);
+   await user.clear(field);
+   await user.type(field,value);
+  }
+  await user.click(screen.getByRole('button',{name:'Save place'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Actions for Clifftop lookout'})).toHaveFocus());
+  expect(screen.getByRole('button',{name:'Actions for Evening lookout'})).toBeVisible();
+  expect(write).toHaveBeenCalledExactlyOnceWith('g1','d1',{
+   revision:4,title:day.title,description:day.description,blocks:nextBlocks,
+  },'legacy-place-key');
+  expect(writePlan).not.toHaveBeenCalled();
+ });
  it('keeps a failed Place edit open and returns to the same visit after cancel or a saved retry',async()=>{
   const place={localId:'visit-1',placeId:'g-place',name:'Original lookout',formattedAddress:null,geometry:null,types:[],tips:null,photos:[],
    priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'google',verified:true};
