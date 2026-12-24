@@ -2,7 +2,7 @@ import { reviewDestination } from "../../../tunes/shared/admin/seedWorkspace";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Globe2, LockKeyhole } from 'lucide-react';
 import { acceptSession, AdminError, apiRoot, authority, deadline, forgetSession, lockKey, post, request, type Session } from './api';
-import { SessionContext } from './session';
+import { seedPilotPath, SessionContext } from './session';
 
 type Screen = 'checking' | 'locked' | 'denied' | 'unavailable' | 'signed-out';
 const safePath = /^\/super-admin\/(?:(?:accounts|users|inbox|audit)(?:\/[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})?|content|analytics|operations|settings)$/;
@@ -12,6 +12,8 @@ function Entry({ screen, retry }: { screen: Screen; retry: () => void }) {
   const unavailable = screen === 'unavailable' || screen === 'locked';
   const denied = screen === 'denied';
   const path = location.pathname.replace(/\/$/, '');
+  const returnPath = reviewDestination(path + location.search) ? path + location.search
+    : (safePath.test(path) || path === '/super-admin' + seedPilotPath) ? path : '/super-admin';
   return <main className="entry">
     <section className="entry-card stack">
       <div className="brand"><Globe2 size={25} />explorers.earth</div>
@@ -25,7 +27,7 @@ function Entry({ screen, retry }: { screen: Screen; retry: () => void }) {
       </div>
       {unavailable ? <button className="primary" onClick={retry}>Retry</button> :
         <form method="post" action={apiRoot + '/auth/start'}>
-          <input type="hidden" name="returnPath" value={reviewDestination(path + location.search) ? path + location.search : safePath.test(path) ? path : '/super-admin'} />
+          <input type="hidden" name="returnPath" value={returnPath} />
           <button className="primary" type="submit">{denied ? 'Try another account' : 'Continue with Google'}</button>
         </form>}
       <a className="row" href="/"><ArrowLeft size={16} />Return to Explorers</a>
