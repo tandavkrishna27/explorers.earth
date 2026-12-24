@@ -292,6 +292,34 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   }
 
   const sectionWrite = /\/guide\/sections\/[^/]+$/;
+  const readLegacyGuide=async()=>{
+    const response=await owner.request.get(base+"/collections/"+guide.id+"/guide");
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).guide;
+  };
+  const beforePlaceEdit=await readLegacyGuide();
+  const cafeVisit=beforePlaceEdit.sections[0].blocks.items.find((item:{kind:string;place?:{name:string}})=>item.kind==="place"&&item.place?.name==="Corner Café");
+  expect(cafeVisit).toBeDefined();
+  const cafeAction=page.getByRole("button",{name:"Actions for Corner Café",exact:true});
+  const cafeForm=page.getByRole("region",{name:"Edit place",exact:true});
+  const openCafe=async()=>{
+    await cafeAction.click();
+    await page.getByRole("menuitem",{name:"Edit place",exact:true}).click();
+    await expect(cafeForm.getByLabel("Place name")).toHaveFocus();
+  };
+  await openCafe();
+  await cafeForm.getByLabel("Address (optional)").fill("Unsaved entrance");
+  await cafeForm.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(cafeAction).toBeFocused();
+  expect((await readLegacyGuide()).revision).toBe(beforePlaceEdit.revision);
+  await openCafe();
+  await cafeForm.getByLabel("Address (optional)").fill("Library courtyard entrance");
+  await save(cafeForm.getByRole("button",{name:"Save place",exact:true}),"PATCH",sectionWrite);
+  await expect(cafeAction).toBeFocused();
+  const editedLegacy=await readLegacyGuide();
+  expect(editedLegacy.sections[0].blocks.items).toEqual(beforePlaceEdit.sections[0].blocks.items.map((item:{localId:string;place?:unknown})=>
+    item.localId===cafeVisit.localId?{...item,place:{...cafeVisit.place,formattedAddress:"Library courtyard entrance"}}:item));
+
   const tips = await openSection("Tips");
   await tips.getByLabel("Corner Café visit tip").fill("Ask for the house-roasted coffee.");
   // The visit tip and the Guide-wide advice use separate writes.
