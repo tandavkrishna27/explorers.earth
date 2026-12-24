@@ -1,23 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import Button from "../../components/ui/Button";
+import type { ClaimState, ClaimTarget } from "./claimApi";
 
-type ClaimTarget = {
-  displayName: string;
-  username: string;
-  photoUrl: string | null;
-  expectedInstagramHandle: string | null;
-};
-
-const blockedMessages = {
+const blockedMessages: Record<Extract<ClaimState, { kind: "blocked" }>["reason"], string> = {
   alreadyClaimed: "This Explorers profile has already been claimed.",
   ambiguous: "More than one Explorers profile uses this Instagram handle.",
   existingProfile: "You already manage an Explorers profile. You can request help with this profile.",
 };
-
-type ClaimState =
-  | { kind: "signedOut" }
-  | { kind: "signedIn"; connectedInstagramHandle: string | null }
-  | { kind: "blocked"; reason: keyof typeof blockedMessages };
 
 type Action = "signIn" | "connect" | "confirm" | "help";
 type ClaimAction = (signal: AbortSignal) => void | Promise<void>;
@@ -75,7 +64,7 @@ export default function ProfileClaimScreen({
   } else if (!expected) {
     instruction = "This Explorers profile is missing an Instagram handle. Request help to continue.";
   } else if (state.kind === "signedOut") {
-    instruction = "Sign in to Explorers, then connect the Instagram account shown above.";
+    instruction = "Sign in to Explorers with Google, then connect the Instagram account shown above.";
     primaryAction = { kind: "signIn", label: "Sign in or create an account", run: onSignIn };
   } else if (matches) {
     instruction = "This Instagram account matches the profile. Confirm to claim it.";
@@ -123,7 +112,7 @@ export default function ProfileClaimScreen({
       <h1 id={heading} className="text-2xl font-semibold">Claim profile</h1>
       <div className="mt-5 flex items-center gap-4 rounded-xl border border-dashboard p-4">
         {target.photoUrl && (
-          <img src={target.photoUrl} alt={`Profile photo of ${target.displayName}`} width={64} height={64} className="size-16 shrink-0 rounded-full object-cover" />
+          <img src={target.photoUrl} referrerPolicy="no-referrer" alt={`Profile photo of ${target.displayName}`} width={64} height={64} className="size-16 shrink-0 rounded-full object-cover" />
         )}
         <div className="min-w-0 break-words">
           <p className="font-semibold">{target.displayName}</p>
