@@ -89,6 +89,24 @@ fi
 origin="$(env_value EXPLORERS_PUBLIC_ORIGIN)"
 [[ "$origin" == "https://$server_name" ]] || problem "EXPLORERS_PUBLIC_ORIGIN must be exactly https://$server_name (no path, no trailing slash)"
 
+instagram_enabled="$(env_value EXPLORERS_INSTAGRAM_LOGIN_ENABLED)"
+instagram_id="$(env_value INSTAGRAM_APP_ID)"
+instagram_secret="$(env_value INSTAGRAM_APP_SECRET)"
+instagram_callback="$(env_value INSTAGRAM_REDIRECT_URI)"
+if [[ -n "$instagram_enabled$instagram_id$instagram_secret$instagram_callback" ]]; then
+  for name in EXPLORERS_INSTAGRAM_LOGIN_ENABLED INSTAGRAM_APP_ID INSTAGRAM_APP_SECRET INSTAGRAM_REDIRECT_URI; do
+    (( $(env_count "$name") <= 1 )) || problem "$name is set more than once"
+  done
+  if [[ -n "$instagram_enabled" && "$instagram_enabled" != true && "$instagram_enabled" != false ]]; then
+    problem "EXPLORERS_INSTAGRAM_LOGIN_ENABLED must be true or false"
+  fi
+  if [[ "$instagram_enabled" == true || -n "$instagram_id$instagram_secret" ]]; then
+    [[ "$instagram_id" =~ ^[1-9][0-9]{0,30}$ ]] || problem "INSTAGRAM_APP_ID must be an Instagram app ID"
+    [[ "$instagram_secret" =~ ^[A-Za-z0-9._-]+$ && ${#instagram_secret} -le 512 ]] || problem "INSTAGRAM_APP_SECRET must be one plain value"
+    [[ "$instagram_callback" == "https://$server_name/api/explorers/v1/instagram/callback" ]] || problem "INSTAGRAM_REDIRECT_URI must be the canonical Instagram callback"
+  fi
+fi
+
 for name in EXPLORERS_AUTH_SECRET MUSIC_GATE_ATTESTATION_KEY; do
   value="$(env_value "$name")"
   (( ${#value} >= 32 )) || problem "$name must be at least 32 characters"

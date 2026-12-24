@@ -99,6 +99,10 @@ services:
       EXPLORERS_AUTH_SECRET: ${EXPLORERS_AUTH_SECRET:?EXPLORERS_AUTH_SECRET is required}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
+      EXPLORERS_INSTAGRAM_LOGIN_ENABLED: ${EXPLORERS_INSTAGRAM_LOGIN_ENABLED:-false}
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      INSTAGRAM_REDIRECT_URI: ${INSTAGRAM_REDIRECT_URI:-}
       # The peer address host nginx reaches the published port from. Unset means
       # trust nobody, and every visitor then shares one rate-limit bucket.
       EXPLORERS_TRUSTED_PROXY_IP: ${EXPLORERS_TRUSTED_PROXY_IP:?EXPLORERS_TRUSTED_PROXY_IP is required}

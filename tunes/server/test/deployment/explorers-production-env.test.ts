@@ -103,9 +103,10 @@ describe("explorers.yml renders production.env from the explorers-production env
 
   it("takes every value from a step environment variable of the same GitHub name", () => {
     const secrets = ["EXPLORERS_AUTH_SECRET", "MUSIC_GATE_ATTESTATION_KEY", "GOOGLE_CLIENT_SECRET", "GOOGLE_BOOKS_API_KEY",
-      "TMDB_ACCESS_TOKEN", "EXPLORERS_S3_ACCESS_KEY_ID", "EXPLORERS_S3_SECRET_ACCESS_KEY", "IGDB_CLIENT_SECRET", "GOOGLE_PLACES_API_KEY"];
+      "TMDB_ACCESS_TOKEN", "EXPLORERS_S3_ACCESS_KEY_ID", "EXPLORERS_S3_SECRET_ACCESS_KEY", "IGDB_CLIENT_SECRET", "GOOGLE_PLACES_API_KEY",
+      "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"];
     const variables = ["GOOGLE_CLIENT_ID", "EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION",
-      "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID"];
+      "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID", "EXPLORERS_INSTAGRAM_LOGIN_ENABLED"];
     const expected = Object.fromEntries([
       ...secrets.map((name) => [name, `\${{ secrets.${name} }}`]),
       ...variables.map((name) => [name, `\${{ vars.${name} }}`]),
@@ -144,6 +145,22 @@ describe("explorers.yml renders production.env from the explorers-production env
 });
 
 describe("deploy/render-production-env.sh", () => {
+  it("renders the gated Instagram configuration with the canonical callback and redacts the secret", () => {
+    const fields = { INSTAGRAM_APP_ID: "123456789", INSTAGRAM_APP_SECRET: "instagram-secretsentinel" };
+    const result = render({ ...INPUTS, ...fields, EXPLORERS_INSTAGRAM_LOGIN_ENABLED: "true" });
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).not.toContain(fields.INSTAGRAM_APP_SECRET);
+    const value = readFileSync(result.out, "utf8");
+    expect(value).toContain("EXPLORERS_INSTAGRAM_LOGIN_ENABLED=true\n");
+    expect(value).toContain(`INSTAGRAM_REDIRECT_URI=https://${SERVER_NAME}/api/explorers/v1/instagram/callback\n`);
+    expect(value).toContain(`INSTAGRAM_APP_SECRET=${fields.INSTAGRAM_APP_SECRET}\n`);
+    expect(validate(setValue(value, "INSTAGRAM_REDIRECT_URI", "https://other.test/callback")).status).toBe(1);
+    const invalid = render({ ...INPUTS, INSTAGRAM_APP_ID: fields.INSTAGRAM_APP_ID, EXPLORERS_INSTAGRAM_LOGIN_ENABLED: "true" });
+    expect(invalid.status, invalid.output).toBe(1);
+    expect(invalid.output).toContain("INSTAGRAM_APP_SECRET");
+    expect(existsSync(invalid.out)).toBe(false);
+  });
+
   it("renders every name 0600, maps the S3 keys, and prints no value", () => {
     // A decoy in the runner environment: the renderer must never read the SES keys.
     const result = render({ ...INPUTS, AWS_ACCESS_KEY_ID: "SESDECOYKEY", AWS_SECRET_ACCESS_KEY: "SESDECOYSECRET" });

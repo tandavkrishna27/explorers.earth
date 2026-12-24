@@ -88,6 +88,9 @@ done
 single_line IGDB_CLIENT_ID
 single_line IGDB_CLIENT_SECRET
 single_line GOOGLE_PLACES_API_KEY
+single_line INSTAGRAM_APP_ID
+single_line INSTAGRAM_APP_SECRET
+single_line EXPLORERS_INSTAGRAM_LOGIN_ENABLED
 if [[ -n "${IGDB_CLIENT_ID-}" && -z "${IGDB_CLIENT_SECRET-}" ]]; then
   echo "::error::Environment secret IGDB_CLIENT_SECRET is not set in explorers-production; IGDB needs both IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, or neither." >&2; missing=1
 elif [[ -z "${IGDB_CLIENT_ID-}" && -n "${IGDB_CLIENT_SECRET-}" ]]; then
@@ -134,6 +137,12 @@ rm -f "$out"
   printf 'IGDB_CLIENT_ID=%s\n' "${IGDB_CLIENT_ID-}"
   printf 'IGDB_CLIENT_SECRET=%s\n' "${IGDB_CLIENT_SECRET-}"
   printf 'GOOGLE_PLACES_API_KEY=%s\n' "${GOOGLE_PLACES_API_KEY-}"
+  if [[ -n "${INSTAGRAM_APP_ID-}${INSTAGRAM_APP_SECRET-}${EXPLORERS_INSTAGRAM_LOGIN_ENABLED-}" ]]; then
+    printf 'EXPLORERS_INSTAGRAM_LOGIN_ENABLED=%s\n' "${EXPLORERS_INSTAGRAM_LOGIN_ENABLED:-false}"
+    printf 'INSTAGRAM_APP_ID=%s\n' "${INSTAGRAM_APP_ID-}"
+    printf 'INSTAGRAM_APP_SECRET=%s\n' "${INSTAGRAM_APP_SECRET-}"
+    printf 'INSTAGRAM_REDIRECT_URI=https://%s/api/explorers/v1/instagram/callback\n' "$EXPLORERS_SERVER_NAME"
+  fi
 } > "$out"
 chmod 0600 "$out"
 
