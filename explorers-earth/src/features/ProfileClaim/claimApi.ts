@@ -77,3 +77,21 @@ export async function confirmProfileClaim(signal: AbortSignal) {
   const response = await claimRequest(`${CLAIM_API_PATH}/confirm`, "POST", signal);
   if (response.status !== 204) throw new Error("Could not confirm claim");
 }
+
+export async function readProfileClaimAvailability(handle: string, signal: AbortSignal) {
+  const response = await fetch(`${CLAIM_API_PATH}/availability/${encodeURIComponent(handle)}`, {
+    method: "GET", credentials: "omit", cache: "no-store", redirect: "error", signal,
+  });
+  return response.status === 204;
+}
+
+export async function startProfileClaim(handle: string, signal: AbortSignal) {
+  const response = await fetch(`${CLAIM_API_PATH}/start`, {
+    method: "POST", credentials: "include", cache: "no-store", redirect: "error", signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ handle }),
+  });
+  if (response.status === 404) return false;
+  if (response.status !== 204) throw new Error("Could not start claim");
+  return true;
+}

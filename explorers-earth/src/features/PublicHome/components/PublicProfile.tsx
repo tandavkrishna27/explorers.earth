@@ -9,6 +9,9 @@ import {
 } from "../../Profile/constants/recommendationsPresentation";
 import { RECOMMENDATION_CATEGORY_IDS } from "../../Profile/types/themeTypes";
 import PublicProfileFooter from "./PublicProfileFooter";
+import PublicProfileClaimAction from "../../ProfileClaim/PublicProfileClaimAction";
+import { isCanonicalRuntime } from "../../../lib/publicRuntimeConfig";
+import { handleRuleViolations } from "../../../../../tunes/shared/explorersReservedHandles";
 import { PublicProfileHeroBackdrop, PublicProfileIdentity, PublicProfileWallpaper } from "./PublicProfileChromePrimitives";
 import { useTranslation } from "react-i18next";
 import { memo, useEffect, useState, useMemo, type KeyboardEvent } from "react";
@@ -116,6 +119,10 @@ const PublicProfile = memo(() => {
 
   const { data, loading, error, refetch } = usePublicProfileShell(username);
 
+  const claimHandle = isCanonicalRuntime() && !loading && !error
+    && username && data?.username === username && handleRuleViolations(username).length === 0
+    ? username
+    : undefined;
   const accountData = data as any;
   const hasUsableData = Boolean(accountData);
   const themeSettings = useMemo(
@@ -647,6 +654,13 @@ const PublicProfile = memo(() => {
               data-testid="public-profile-header-metadata"
             >
               <PublicProfileIdentity account={accountData} interactive onAvatarClick={handleImageClick} primaryColor={headerPrimaryColor} secondaryColor={headerSecondaryColor} />
+              {claimHandle && (
+                <PublicProfileClaimAction
+                  key={`${claimHandle}:${data?.documentId ?? ""}`}
+                  handle={claimHandle}
+                  color={headerPrimaryColor}
+                />
+              )}
 
               {/* Social Links */}
               <div

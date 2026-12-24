@@ -1,16 +1,23 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { state, recommendationProps, seoProps, openViewer, mediaViewerProps, trackClick } = vi.hoisted(() => ({
   state: {
     account: null as Record<string, any> | null,
+    canonicalRuntime: false,
   },
   recommendationProps: [] as Array<Record<string, any>>,
   seoProps: [] as Array<Record<string, any>>,
   openViewer: vi.fn(),
   mediaViewerProps: [] as Array<Record<string, any>>,
   trackClick: vi.fn(),
+}));
+
+vi.mock("../../../../lib/publicRuntimeConfig", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../../../../lib/publicRuntimeConfig")>(),
+  isCanonicalRuntime: () => state.canonicalRuntime,
+  getPublicRuntimeConfig: () => ({ origin: "https://explorers.example" }),
 }));
 
 vi.mock("@apollo/client", async (importOriginal) => {
@@ -140,7 +147,10 @@ const makeAccount = (overrides: Record<string, unknown> = {}) => ({
 
 const renderProfile = (path = "/alice") => {
   const router = createMemoryRouter(
-    [{ path: "/:username", element: <PublicProfile /> }],
+    [
+      { path: "/:username", element: <PublicProfile /> },
+      { path: "/claim/continue", element: <h1>Continue claim</h1> },
+    ],
     { initialEntries: [path] },
   );
   const result = render(<RouterProvider router={router} />);
@@ -625,6 +635,119 @@ describe("PublicProfile recommendation presentation", () => {
     const panel = screen.getByRole("tabpanel");
     expect(panel).toHaveAttribute("id", "public-profile-gallery-panel");
     expect(panel).toHaveAttribute("aria-labelledby", gallery.id);
+    expect(router.state.location.pathname).toBe("/alice");
+  });
+});
+
+describe("public profile claim entry", () => {
+  const availability = "/api/explorers/v1/claim/availability/alice";
+  const start = "/api/explorers/v1/claim/start";
+
+  beforeEach(() => {
+    state.canonicalRuntime = true;
+    state.account = makeAccount({ username: "alice" });
+  });
+
+  afterEach(() => {
+    state.canonicalRuntime = false;
+    vi.unstubAllGlobals();
+  });
+
+  it("starts a claim only after an explicit click on the verified public profile", async () => {
+    const fetchClaim = vi.fn(async (_path: string, _init: RequestInit) => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchClaim);
+    renderProfile();
+
+    const action = await screen.findByRole("button", { name: "Claim profile" });
+    expect(screen.getByTestId("public-profile-header-metadata")).toHaveTextContent("Unclaimed");
+    expect(fetchClaim).toHaveBeenCalledExactlyOnceWith(availability, expect.objectContaining({
+      method: "GET", cache: "no-store", credentials: "omit", redirect: "error",
+    }));
+    fireEvent.click(action);
+    expect(await screen.findByRole("heading", { name: "Continue claim" })).toBeInTheDocument();
+    expect(fetchClaim).toHaveBeenLastCalledWith(start, expect.objectContaining({
+      method: "POST", credentials: "include", redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ handle: "alice" }),
+    }));
+  });
+
+  it.each([404, 200])("keeps the public profile usable when availability returns %s", async status => {
+    const fetchClaim = vi.fn(async () => new Response(null, { status }));
+    vi.stubGlobal("fetch", fetchClaim);
+    await act(async () => { renderProfile(); });
+
+    expect(screen.getByRole("heading", { name: "Alice" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Claim profile" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Unclaimed")).not.toBeInTheDocument();
+    expect(fetchClaim).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { route: "alice", shell: "other-profile", canonical: true },
+    { route: "ali.ce", shell: "ali.ce", canonical: true },
+    { route: "alice", shell: "alice", canonical: false },
+  ])("skips requests with unmatched or unsupported profile identities %j", async ({ route, shell, canonical }) => {
+    const fetchClaim = vi.fn();
+    vi.stubGlobal("fetch", fetchClaim);
+    state.canonicalRuntime = canonical;
+    state.account = makeAccount({ username: shell });
+    await act(async () => { renderProfile(`/${route}`); });
+    expect(fetchClaim).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Claim profile" })).not.toBeInTheDocument();
+  });
+
+  it("ignores an availability response that arrives after a profile change", async () => {
+    let resolveAvailability!: (response: Response) => void;
+    const lateAvailability = new Promise<Response>(resolve => { resolveAvailability = resolve; });
+    const fetchClaim = vi.fn((path: string, _init: RequestInit) => (
+      path === availability ? lateAvailability : Promise.resolve(new Response(null, { status: 404 }))
+    ));
+    vi.stubGlobal("fetch", fetchClaim);
+    const { router } = renderProfile();
+
+    state.account = makeAccount({ username: "other-profile", Account_Name: "Other profile" });
+    await act(async () => { await router.navigate("/other-profile"); });
+    expect(fetchClaim.mock.calls[0][1].signal?.aborted).toBe(true);
+    expect(fetchClaim.mock.calls[1][0]).toBe("/api/explorers/v1/claim/availability/other-profile");
+
+    await act(async () => { resolveAvailability(new Response(null, { status: 204 })); });
+    expect(screen.getByRole("heading", { name: "Other profile" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Claim profile" })).not.toBeInTheDocument();
+  });
+
+  it("does not navigate after an intent request outlives the active profile", async () => {
+    let resolveStart!: (response: Response) => void;
+    const lateStart = new Promise<Response>(resolve => { resolveStart = resolve; });
+    const fetchClaim = vi.fn((path: string, _init: RequestInit) => {
+      if (path === start) return lateStart;
+      return Promise.resolve(new Response(null, { status: path === availability ? 204 : 404 }));
+    });
+    vi.stubGlobal("fetch", fetchClaim);
+    const { router } = renderProfile();
+    const action = await screen.findByRole("button", { name: "Claim profile" });
+    fireEvent.click(action);
+    fireEvent.click(action);
+    expect(fetchClaim.mock.calls.filter(([path]) => path === start)).toHaveLength(1);
+
+    state.account = makeAccount({ username: "other-profile", Account_Name: "Other profile" });
+    await act(async () => { await router.navigate("/other-profile"); });
+    expect(fetchClaim.mock.calls.find(([path]) => path === start)?.[1].signal?.aborted).toBe(true);
+    await act(async () => { resolveStart(new Response(null, { status: 204 })); });
+
+    expect(router.state.location.pathname).toBe("/other-profile");
+    expect(screen.queryByText("Unclaimed")).not.toBeInTheDocument();
+  });
+
+  it("clears claim availability when the server rejects an eligible profile at start", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (path: string) => new Response(null, {
+      status: path === availability ? 204 : 404,
+    })));
+    const { router } = renderProfile();
+    fireEvent.click(await screen.findByRole("button", { name: "Claim profile" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("This profile claim is no longer available.");
+    expect(screen.queryByText("Unclaimed")).not.toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/alice");
   });
 });
