@@ -10,7 +10,7 @@ import { adminTables } from "../../../deployment/admin-schema.mjs";
 const target = validateIntegrationDatabaseTarget(process.env.DATABASE_URL_TEST ?? "");
 const cluster = new pg.Pool({connectionString: target.href, max: 1});
 afterAll(() => cluster.end());
-const head = "0112_instagram_connections";
+const head = "0115_profile_claim_intents";
 const migrations = loadMusicMigrations();
 const prior = migrations.filter(m => m.id < "0072");
 const options = (list: typeof migrations) => ({ migrations: list, testOnlyExpectedIds: list.map(m => m.id) });
@@ -38,7 +38,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect(tables.filter(name => /outreach|invites|recommendation_mentions|delivery_attempts/.test(name))).toEqual([]);
     expect((await pool.query("SELECT count(*)::int AS n FROM ops.admin_grants")).rows[0].n).toBe(0);
     const publicTables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(row=>row.tablename);
-    expect(manifest.tables).toHaveLength(109);
+    expect(manifest.tables).toHaveLength(110);
     expect(publicTables).toEqual(expect.arrayContaining(manifest.tables.map(t=>t.name)));
   }), 120000);
   it("upgrades an actual 0071 journal, preserves history and blocks stale binaries and drift", () => isolated(async pool => {
@@ -141,7 +141,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     await expect(verifyMusicDatabase(pool, options(reviews))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(visibility))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(workspace))).rejects.toThrow(/future migration/);
-    expect(upgraded.appliedIds).toEqual(["0108_super_admin_support_delivery","0109_super_admin_activation_funnel","0110_super_admin_inbox_operations","0111_super_admin_profile_corrections", "0112_instagram_connections"]);
+    expect(upgraded.appliedIds).toEqual(["0108_super_admin_support_delivery","0109_super_admin_activation_funnel","0110_super_admin_inbox_operations","0111_super_admin_profile_corrections", "0112_instagram_connections", "0113_super_admin_hosted_seed_grants", "0114_canonical_seed_publication", "0115_profile_claim_intents"]);
     await expect(verifyMusicDatabase(pool, options(beforeDeliveryWave))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(beforeNextWave))).rejects.toThrow(/future migration/);
     await expect(verifyMusicDatabase(pool, options(metrics))).rejects.toThrow(/future migration/);
