@@ -2,6 +2,7 @@ import {readFile} from "node:fs/promises";
 import jsQR from "jsqr";
 import {base,test,expect,command} from "./fixtures";
 import {itinerary,visit} from "./guide-seed";
+import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
 
 test("[T01] atomic Guide creation and day boundaries on a phone",async({session})=>{
   const context=await session("owner");
@@ -39,6 +40,67 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
     expect(plan.ok()).toBeTruthy();
     expect((await plan.json()).plan.sectionCount).toBe(days);
   }
+
+  const catalog=await context.request.get(base+"/experience-catalog?intent=recommend&q=Hampta");
+  expect(catalog.ok()).toBeTruthy();
+  const catalogItems:{title:string;targetId:string}[]=(await catalog.json()).items;
+  const initialExperience=catalogItems.find(item=>item.title==="Hampta Pass");
+  const replacement=catalogItems.find(item=>item.title==="Hampta course");
+  expect(initialExperience).toBeDefined();
+  expect(replacement).toBeDefined();
+  const blocks={...guideEmptySectionBlocks,version:"guide-section-blocks/v3"};
+  const note={kind:"note",localId:"guide-day-two-note",text:"Pack water",timeLabel:null};
+  const seeded=await command(context.request,"post","/guides",{title:"Typed Experience Guide",description:null,
+    details:{guideType:"itinerary",multiCity:false,numberOfDays:2,estimatedBudget:null,budgetCurrency:null,budgetType:null,bestTimeToVisit:[],
+      categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null},
+    sections:[{title:"Morning route",description:null,blocks},{title:"Other ideas",description:null,blocks:{...blocks,items:[note]}}]});
+  expect(seeded.ok(),await seeded.text()).toBeTruthy();
+  const {collectionId}=await seeded.json();
+  const apiPath=base+"/collections/"+collectionId+"/guide/plan";
+  const isPlanWrite=(request:{method():string;url():string})=>request.method()==="PATCH"&&new URL(request.url()).pathname===apiPath;
+  const readPlan=async()=>{
+    const response=await context.request.get(apiPath);
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).plan;
+  };
+  await page.goto("/recommendations/guides/"+collectionId);
+  await expect(page.getByRole("heading",{level:1,name:"Typed Experience Guide"})).toBeVisible();
+  await page.getByTestId("bottom-add-bar").getByRole("button",{name:"Add to Day 1",exact:true}).click();
+  await page.getByRole("combobox",{name:"Add to Day 1",exact:true}).fill("Hampta");
+  const addedResponse=page.waitForResponse(response=>isPlanWrite(response.request()));
+  await page.getByRole("option",{name:/Hampta Pass/}).click();
+  expect((await addedResponse).ok()).toBeTruthy();
+  const firstAction=page.getByRole("button",{name:"Actions for Hampta Pass",exact:true});
+  await expect(firstAction).toBeVisible();
+  const added=await readPlan(),initial=added.sections[0].blocks.items[0];
+  expect(initial).toMatchObject({kind:"experience",targetId:initialExperience?.targetId,snapshot:{title:"Hampta Pass"}});
+  const chooseReplacement=async()=>{
+    await firstAction.click();
+    await page.getByRole("menuitem",{name:"Edit Experience",exact:true}).click();
+    const search=page.getByRole("combobox",{name:"Search Experiences",exact:true});
+    await expect(search).toBeFocused();
+    await search.fill("Hampta");
+    await page.getByRole("option",{name:/Hampta course/}).click();
+    await expect(page.getByText("Selected: Hampta course",{exact:true})).toBeVisible();
+  };
+  let replacements=0;
+  page.on("request",request=>{if(isPlanWrite(request))replacements+=1;});
+  await chooseReplacement();
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(firstAction).toBeFocused();
+  expect(replacements).toBe(0);
+  expect((await readPlan()).collectionRevision).toBe(added.collectionRevision);
+  await chooseReplacement();
+  const replacedResponse=page.waitForResponse(response=>isPlanWrite(response.request()));
+  await page.getByRole("button",{name:"Save Experience",exact:true}).click();
+  expect((await replacedResponse).ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Actions for Hampta course",exact:true})).toBeVisible();
+  expect(replacements).toBe(1);
+  const saved=await readPlan();
+  expect(saved.sections[0].blocks.items[0]).toMatchObject({kind:"experience",targetId:replacement?.targetId,snapshot:{title:"Hampta course"}});
+  expect(saved.sections[0].blocks.items[0].localId).not.toBe(initial.localId);
+  expect(saved.sections[1]).toEqual(added.sections[1]);
 });
 
 
