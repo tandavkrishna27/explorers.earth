@@ -11,6 +11,7 @@ type ClaimPage = {
 };
 
 export interface ProfileClaimActions {
+  available(handle: string): Promise<boolean>;
   start(context: ClaimContext, handle: string): Promise<boolean>;
   read(context: ClaimContext): Promise<ClaimPage | null>;
   startInstagram(context: ClaimContext & { session: ClaimSession }): Promise<string>;
@@ -19,6 +20,7 @@ export interface ProfileClaimActions {
 }
 
 const claimApi = "/api/explorers/v1/claim";
+const handlePattern = /^[a-z][a-z0-9-]{2,29}$/;
 export const claimInstagramCallbackPath = claimApi + "/instagram/callback";
 
 function privateResponse(response: Response) {
@@ -36,11 +38,22 @@ export function setupExplorersProfileClaimRoutes(
   const intentFrom = (request: Request) => readClaimIntent(request.cookies?.[cookie.name], config.secret);
   const trustedWrite = (request: Request) => request.get("origin") === config.baseURL;
 
+  app.get(claimApi + "/availability/:handle", async (request, response) => {
+    privateResponse(response);
+    const handle = request.params.handle;
+    if (typeof handle !== "string" || !handlePattern.test(handle)) return response.status(404).end();
+    try {
+      return response.status(await claims.available(handle) ? 204 : 404).end();
+    } catch {
+      return response.status(503).end();
+    }
+  });
+
   app.post(claimApi + "/start", async (request, response) => {
     privateResponse(response);
     if (!trustedWrite(request)) return response.status(403).end();
     const handle: unknown = request.body?.handle;
-    if (typeof handle !== "string" || !/^[a-z][a-z0-9-]{2,29}$/.test(handle)) return response.status(422).end();
+    if (typeof handle !== "string" || !handlePattern.test(handle)) return response.status(422).end();
     try {
       const { intentId, value } = createClaimIntent(config.secret);
       if (!(await claims.start({ intentId, session: await findSession(request) }, handle))) return response.status(404).end();

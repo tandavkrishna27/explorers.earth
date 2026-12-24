@@ -54,7 +54,7 @@ describe("durable profile claim intent", () => {
     await intents.begin(second, target, current);
     expect(await intents.read(first, current)).toBeNull();
     expect(await intents.read(second, current)).toEqual(target);
-    await pool.query("INSERT INTO user_security_state(user_id,blocked_at) VALUES ($1,now())", [userId]);
+    await pool.query("UPDATE user_security_state SET blocked_at=now() WHERE user_id=$1", [userId]);
     await intents.begin(blocked, target, null);
     await expect(intents.bindGoogleSession({ intentId: blocked, ...current })).rejects.toThrow("Claim session is unavailable");
     expect(await intents.canStart(blocked)).toBe(true);

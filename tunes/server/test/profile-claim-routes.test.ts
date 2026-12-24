@@ -18,6 +18,7 @@ function fixture() {
   const app = express();
   app.use(express.json(), cookieParser());
   const actions = {
+    available: vi.fn(async () => true),
     start: vi.fn(async () => true),
     read: vi.fn(async () => ({ ...page, target: { ...page.target, accountId: "internal" }, internalReceipt: "private" })),
     startInstagram: vi.fn(async () => "https://www.instagram.com/oauth/authorize"),
@@ -34,6 +35,15 @@ function fixture() {
 }
 
 describe("public claim route boundaries", () => {
+  it("exposes only an eligibility status, without opening an intent", async () => {
+    const { app, actions } = fixture();
+    await request(app).get(api + "/availability/explorers-official").expect(204).expect("Cache-Control", "no-store");
+    actions.available.mockResolvedValueOnce(false);
+    await request(app).get(api + "/availability/explorers-official").expect(404);
+    await request(app).get(api + "/availability/bad%20handle").expect(404);
+    expect(actions.available).toHaveBeenCalledTimes(2);
+    expect(actions.start).not.toHaveBeenCalled();
+  });
   it("issues an opaque intent only after a same-origin request has an eligible target", async () => {
     const { app, actions, open } = fixture();
     await request(app).post(api + "/start").send({ handle: page.target.username }).expect(403);

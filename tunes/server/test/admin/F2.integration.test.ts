@@ -34,7 +34,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect((await migrateMusicDatabase(pool)).appliedIds).toEqual([]);
     const tables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='ops'")).rows.map(row=>row.tablename).sort();
     expect(tables).toEqual(adminTables(head));
-    expect(tables).toHaveLength(47);
+    expect(tables).toHaveLength(50);
     expect(tables.filter(name => /outreach|invites|recommendation_mentions|delivery_attempts/.test(name))).toEqual([]);
     expect((await pool.query("SELECT count(*)::int AS n FROM ops.admin_grants")).rows[0].n).toBe(0);
     const publicTables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(row=>row.tablename);
