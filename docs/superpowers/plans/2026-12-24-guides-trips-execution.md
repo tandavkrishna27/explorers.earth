@@ -36,9 +36,9 @@ Use one lead with up to three active workers. One worker owns the Guide dashboar
 
 ## Product decisions and first dispatch
 
-- [ ] **Trip lifecycle outcome and guest retention.** Confirm which outcome permits archive, who records it, which confirmed guests retain a redacted Timeline entry, what happens to pending invitations or requests, and the restored audience. The proposed default closes admission and revokes outstanding invitations on archive, retains the historical entry for confirmed guests, and restores the Trip as Draft with old links and invitations still revoked. Ask explicitly before implementing this default. Verify that authoritative check-in data is available before adding any before-departure End early exception.
-- [ ] **Guide Save post-auth destination.** Confirm the existing Task 5 choice of returning to the same public reader, or approve the current return to Saved. Continue no-write-on-cancel and wrong-account checks regardless of that decision.
-- [ ] **Start together after freezing the candidate baseline.** Guide worker starts typed Experience authoring and the legacy mutation inventory. Trip worker owns the Trip Summary destination writer and editor, using the verified public projection. Verification worker starts the role, auth and browser case matrix. The lead prepares the lifecycle decision while those are active. The next dispatch is based on reviewed evidence and path ownership.
+- [x] **Trip lifecycle outcome and guest retention.** Approved archive outcomes are cancellation, End early after departure, or owner-recorded completion after the scheduled local end. Archive closes requests and revokes outstanding invitations and links. Guests with a recorded confirmation keep redacted Timeline history. Restore opens a private draft with admissions closed. The approved delete guard protects historical commitments, check-ins and bookings. Phase 1 uses the departure-time boundary for End early while authoritative Trip check-in data remains a future dependency.
+- [x] **Guide Save post-auth destination.** Approved return to the same eligible public Guide, with the selected day and section. Confirm explicitly in the reader before saving. Cancel keeps Saved unchanged. Successful confirmation stays on the Guide and offers a link to Saved.
+- [x] **Start together after freezing the candidate baseline.** Guide, Trip and acceptance work began from the recorded local baseline in separate worktrees. The execution status records the integration and verification evidence.
 
 ## Critical path and acceptance
 
