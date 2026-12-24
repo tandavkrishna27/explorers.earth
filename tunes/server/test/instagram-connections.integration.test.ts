@@ -50,7 +50,13 @@ describe("ordinary Instagram connection persistence", () => {
 
   afterAll(async () => {
     await runtime?.end();
-    await fixture?.end();
+    if (fixture) {
+      try {
+        await fixture.query(`DROP ROLE IF EXISTS ${loginRole}`);
+      } finally {
+        await fixture.end();
+      }
+    }
   });
 
   it("stores only a bounded digest and restricts a callback to the exact ordinary session", async () => {

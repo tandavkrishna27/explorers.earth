@@ -73,6 +73,8 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({ table: "canonical_music_numeric_retirements", name: "canonical_music_numeric_retirement_immutable", enabled: "O", type: 27 }),
   Object.freeze({ table: "users", name: "users_music_numeric_id_immutable", enabled: "O", type: 19 }),
   Object.freeze({ table: "auth_session", name: "auth_session_version_before_insert", enabled: "O", type: 7 }),
+  Object.freeze({ table: "instagram_connections", name: "instagram_connection_owner_key_immutable", enabled: "O", type: 19, function: "reject_instagram_owner_key_change" }),
+  Object.freeze({ table: "instagram_oauth_states", name: "instagram_oauth_state_owner_key_immutable", enabled: "O", type: 19, function: "reject_instagram_owner_key_change" }),
   Object.freeze({ table: "collection_media", name: "collection_media_ready_guard", enabled: "O", type: 21 }),
   Object.freeze({ table: "entities", name: "entity_recommendation_kind_guard", enabled: "O", type: 17 }),
   Object.freeze({table:'entities',name:'entities_book_details_kind_guard',enabled:'O',type:17}),
