@@ -91,12 +91,17 @@ done
 single_line IGDB_CLIENT_ID
 single_line IGDB_CLIENT_SECRET
 single_line GOOGLE_PLACES_API_KEY
-single_line INSTAGRAM_APP_ID
-single_line INSTAGRAM_APP_SECRET
 single_line INSTAGRAM_LOGIN_MODE
-single_line META_APP_ID
-single_line META_APP_SECRET
-single_line META_INSTAGRAM_CONFIG_ID
+instagram_mode="${INSTAGRAM_LOGIN_MODE:-standalone}"
+case "$instagram_mode" in
+  standalone)
+    single_line INSTAGRAM_APP_ID
+    single_line INSTAGRAM_APP_SECRET ;;
+  unified)
+    single_line META_APP_ID
+    single_line META_APP_SECRET
+    single_line META_INSTAGRAM_CONFIG_ID ;;
+esac
 single_line EXPLORERS_INSTAGRAM_LOGIN_ENABLED
 single_line EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE
 single_line EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED
@@ -148,7 +153,6 @@ rm -f "$out"
   printf 'GOOGLE_PLACES_API_KEY=%s\n' "${GOOGLE_PLACES_API_KEY-}"
   if [[ -n "${INSTAGRAM_LOGIN_MODE-}${INSTAGRAM_APP_ID-}${INSTAGRAM_APP_SECRET-}${EXPLORERS_INSTAGRAM_LOGIN_ENABLED-}${EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE-}" ]]; then
     printf 'EXPLORERS_INSTAGRAM_LOGIN_ENABLED=%s\n' "${EXPLORERS_INSTAGRAM_LOGIN_ENABLED:-false}"
-    instagram_mode="${INSTAGRAM_LOGIN_MODE:-standalone}"
     printf 'INSTAGRAM_LOGIN_MODE=%s\n' "$instagram_mode"
     case "$instagram_mode" in
       standalone)
