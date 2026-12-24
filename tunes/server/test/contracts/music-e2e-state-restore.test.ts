@@ -246,6 +246,7 @@ describe("Music E2E transactional state restore", () => {
       "0117_trip_related_lists",
       "0118_guide_legacy_mapped_stop_trigger",
       "0119_trip_source_related_lists",
+      "0120_guide_owner_list_items",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       {"table":"trips","name":"phase1_guard_ended_trip","enabled":"O","type":19},

@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0119_trip_source_related_lists",
+    "expectedId": "0120_guide_owner_list_items",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -122,7 +122,8 @@
       "0116_guide_final_stop_invariant.sql",
       "0117_trip_related_lists.sql",
       "0118_guide_legacy_mapped_stop_trigger.sql",
-      "0119_trip_source_related_lists.sql"
+      "0119_trip_source_related_lists.sql",
+      "0120_guide_owner_list_items.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
