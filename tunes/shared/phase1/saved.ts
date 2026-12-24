@@ -6,9 +6,12 @@ const note = z.string().max(2000).refine(value => !value.includes("\0")).nullabl
 
 export const saveInput = z.strictObject({
   kind: z.enum(["target","entity","collection","recommendation","saved"]).optional(),
+  scope: z.literal("public-guide").optional(),
   recommendationId: id.optional(), collectionId: id.optional(), dishId: id.optional(),
   note: note.optional()
 }).refine(value => {
+  if (value.scope === "public-guide")
+    return value.kind === "collection" && !value.recommendationId && !value.collectionId && !value.dishId && value.note === undefined;
   if (value.kind === "recommendation") return !value.recommendationId;
   if (value.kind === "saved" || value.kind === "collection")
     return !value.recommendationId && !value.collectionId && !value.dishId &&

@@ -11,7 +11,7 @@ type AuthSession = { user?: { id?: string; email?: string; name?: string }; sess
 
 async function jsonOrNull(response: Response) { return response.json().catch(() => null); }
 
-async function readViewer() {
+export async function readViewer() {
   const response = await fetch("/api/explorers/v1/viewer", { credentials: "include", cache: "no-store" });
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new Error("Viewer service is unavailable");

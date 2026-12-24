@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useId, useRef, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
 import useAuthStore from "../../store/store";
+import {readViewer} from "../../lib/authClient";
 import {useSessionBootstrap} from "../../lib/sessionBootstrap";
 import {guideSaveIntent, guideSaveResumeSchema, type GuideReaderSection} from "../Authentication/returnIntent";
 import {request} from "../Phase1/shareEntry";
@@ -9,7 +10,7 @@ import {control, useSlow} from "./SaveAction";
 
 type Props = {id:string; handle:string; slug:string; day:string; section:GuideReaderSection; label:string};
 type Phase = "ready" | "checking" | "check-failed" | "confirm" | "signing-in" | "sign-in-failed" |
-  "saving" | "retry" | "saved" | "unavailable";
+  "saving" | "retry" | "saved" | "unavailable" | "session-changed";
 
 function unavailable(error:unknown){
   const status=(error as {status?:number}|null)?.status;
@@ -74,7 +75,7 @@ function Action({id,handle,slug,day,section,label,generation}:Props&{generation:
     return()=>controller.abort();
   },[phase,resume,current,stillPublic]);
   useEffect(()=>{
-    if(!resume||phase==="saving"||phase==="saved"||phase==="unavailable")return;
+    if(!resume||phase==="saving"||phase==="saved"||phase==="unavailable"||phase==="session-changed")return;
     const expire=()=>{setResume(null);setPhase("ready");};
     const timer=setTimeout(expire,Math.max(0,resume.expiresAt-Date.now()));
     return()=>clearTimeout(timer);
@@ -103,16 +104,34 @@ function Action({id,handle,slug,day,section,label,generation}:Props&{generation:
     if(resume&&resume.expiresAt<=Date.now()){cancel();return;}
     writing.current=true;
     setPhase("saving");
+    const {user,accountId}=useAuthStore.getState();
     const controller=new AbortController();
     saveCheck.current=controller;
+    let submitted=false;
     try{
       if(!await stillPublic(controller.signal)){if(current())setPhase("unavailable");return;}
       if(!current()||controller.signal.aborted)return;
+      const viewer=await readViewer();
+      if(!current()||controller.signal.aborted)return;
+      const active=useAuthStore.getState();
+      if(!user||!viewer?.intent||viewer.loginId!==user.id||viewer.publisherId!==accountId||
+        active.user?.id!==user.id||active.accountId!==accountId||
+        (viewer.state!=="viewer"&&viewer.state!=="publisher")){
+        setPhase("session-changed");
+        return;
+      }
       if(resume&&resume.expiresAt<=Date.now()){cancel();return;}
       attempt.current??=crypto.randomUUID();
-      await request("viewer/saved/"+encodeURIComponent(id),{kind:"collection"},undefined,"PUT",attempt.current);
+      submitted=true;
+      await request("viewer/saved/"+encodeURIComponent(id),{kind:"collection",scope:"public-guide"},undefined,"PUT",
+        attempt.current,{viewerIntent:viewer.intent});
       if(current()){setResume(null);setPhase("saved");}
-    }catch(error){if(current()&&!controller.signal.aborted)setPhase(unavailable(error)?"unavailable":"retry");}
+    }catch(error){
+      if(!current()||controller.signal.aborted)return;
+      const status=(error as {status?:number}|null)?.status;
+      if(submitted&&(status===401||status===403))setPhase("session-changed");
+      else setPhase(unavailable(error)?"unavailable":"retry");
+    }
     finally{writing.current=false;saveCheck.current=undefined;}
   }
 
@@ -121,6 +140,7 @@ function Action({id,handle,slug,day,section,label,generation}:Props&{generation:
     <span role="status">Guide saved.</span> <Link className={control} to="/recommendations/saved">View saved</Link>
   </span>;
   if(phase==="unavailable")return <span role="alert">This Guide is no longer available to save.</span>;
+  if(phase==="session-changed")return <span role="alert">Your sign-in changed. Reopen this Guide before saving.</span>;
   if(resume)return <section aria-labelledby={headingId} className="grid gap-2 rounded-xl border border-current p-3">
     <h2 id={headingId} ref={prompt} tabIndex={-1}>Save this Guide?</h2>
     {phase==="checking"&&<p role="status">Checking if this Guide can be saved…</p>}

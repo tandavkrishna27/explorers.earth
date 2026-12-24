@@ -13,11 +13,11 @@ export function consumeFragment(path:string){
   return secret;
 }
 
-export async function request(path:string,body?:unknown,proof?:string,method="POST",requestKey?:string){
+export async function request(path:string,body?:unknown,proof?:string,method="POST",requestKey?:string,options?:{viewerIntent?:string}){
   const response = await fetch("/api/explorers/v1/"+path,{
     method:body===undefined?"GET":method, cache:"no-store", credentials:"include",referrerPolicy:body===undefined?"no-referrer":"same-origin",
     signal:AbortSignal.timeout(15000),
-    headers:{...(proof && {"X-View-Proof":proof}),...(body!==undefined && {
+    headers:{...(proof && {"X-View-Proof":proof}),...(options?.viewerIntent&&{"X-Viewer-Intent":options.viewerIntent}),...(body!==undefined && {
       "Content-Type":"application/json","Idempotency-Key":requestKey??crypto.randomUUID(),
     })},
     body:JSON.stringify(body),

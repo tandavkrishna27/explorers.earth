@@ -16,7 +16,7 @@ type CommandRoute<B extends z.ZodObject, P extends z.ZodObject, T> = {
   config: Pick<ExplorersAuthConfig, "baseURL">;
   body: B;
   params: P;
-  sessionPrecondition?: (actor: CommandActor, header: string | undefined) => boolean;
+  sessionPrecondition?: (actor: CommandActor, header: string | undefined, body: z.output<B>) => boolean;
   execute: (input: { actor: CommandActor; requestId: string; body: z.output<B>; params: z.output<P> }) => Promise<T>;
 };
 
@@ -61,7 +61,7 @@ export function phase1Command<B extends z.ZodObject, P extends z.ZodObject, T>(
       const session = await route.auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
       if (!session?.user?.id || !session.session?.id) throw new CommandError("UNAUTHENTICATED");
       const actor = await commandActor(route.pool, session.user.id, session.session.id);
-      if (route.sessionPrecondition && !route.sessionPrecondition(actor, req.get("X-Viewer-Intent"))) {
+      if (route.sessionPrecondition && !route.sessionPrecondition(actor, req.get("X-Viewer-Intent"), body)) {
         throw new CommandError("FORBIDDEN");
       }
       res.json(await route.execute({ actor, requestId: key.data, params, body }));

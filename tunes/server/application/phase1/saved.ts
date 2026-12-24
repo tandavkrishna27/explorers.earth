@@ -1,5 +1,6 @@
 import type {Pool,PoolClient} from "pg";
 import {saveInput,removeInput,type SaveInput,type RemoveInput,type SavedItem} from "../../../shared/phase1/saved";
+import {resolveViewer} from "../../middleware/viewer";
 import {commandActor,CommandError,runCommand,type CommandActor} from "./command";
 
 type Path={recommendationId?:string;collectionId?:string};
@@ -126,12 +127,38 @@ async function selection(tx:PoolClient,actor:CommandActor,id:string,input:SaveIn
 
 const readResult=async (_tx:unknown,receipt:{resultRef:string})=>({savedId:receipt.resultRef});
 
+async function publicGuideSelection(tx:PoolClient,actor:CommandActor,id:string){
+  const {rows:[guide]}=await tx.query<{accountId:string;target:string}>(`
+    WITH requested AS MATERIALIZED (
+      SELECT phase1_policy('collection',$1,$2,$3,NULL) p
+      WHERE EXISTS(SELECT FROM phase1_subject_state WHERE mode='enforce')
+    )
+    SELECT c.account_id AS "accountId", (p->>'targetId')::uuid AS target
+    FROM requested JOIN collections c ON c.id=(p->>'parentId')::uuid
+    WHERE c.id=$1 AND c.category='guides' AND c.trip_copy IS NULL
+      AND p->>'kind'='collection' AND p->>'publiclyVisible'='true'`,[id,actor.userId,actor.sessionId]);
+  if(!guide?.target)throw new CommandError("NOT_FOUND");
+  return guide;
+}
+
 export async function saveTarget(actor:CommandActor,id:string,input:SaveInput,pool:Pool,requestId:string) {
   if(!saveInput.safeParse(input).success) throw new CommandError("INVALID_INPUT");
   let selected:Awaited<ReturnType<typeof selection>>;
+  let plannedGuideOwner:string|undefined;
   return runCommand({pool,actor,operation:"saved.put",scopeId:id,requestId,payload:input,expectedVersions:{},
-    async authorize(tx) {
-      if(input.kind!=="saved") selected=await selection(tx,actor,id,input);
+    async authorize(tx,restartWith) {
+      if(input.scope==="public-guide"){
+        const guide=await publicGuideSelection(tx,actor,id);
+        // Audience changes use this owner and category lock. Re-read after
+        // waiting so the write and a concurrent narrowing see a definite order.
+        if(plannedGuideOwner!==guide.accountId){
+          plannedGuideOwner=guide.accountId;
+          restartWith({accounts:[guide.accountId],categories:[{accountId:guide.accountId,category:"guides"}]});
+        }
+        const {viewer}=await resolveViewer(tx,actor.userId,actor.sessionId);
+        if(viewer.state!=="viewer"&&viewer.state!=="publisher")throw new CommandError("FORBIDDEN");
+        selected={target:guide.target,recommendationId:undefined};
+      }else if(input.kind!=="saved") selected=await selection(tx,actor,id,input);
       else if(!(await tx.query("SELECT FROM saved WHERE id=$1 AND user_id=$2 FOR UPDATE",[id,actor.userId])).rowCount)
         throw new CommandError("NOT_FOUND");
     },readResult

@@ -6,7 +6,7 @@ import "../../../i18n";
 import useAuthStore from "../../../store/store";
 import { SharePanel } from "../SharePanel";
 import { InvitationDecision } from "../InvitationDecision";
-import { captureFragment } from "../shareEntry";
+import { captureFragment, request } from "../shareEntry";
 vi.mock("qrcode.react",()=>({QRCodeSVG:({value}:{value:string})=><svg data-testid="restricted-qr" data-value={value}/> }));
 
 const id = "4566ea88-6ad4-474c-a743-e02d3197f138";
@@ -44,6 +44,20 @@ it("strips fragments before rendering and uses only the exchanged proof to read"
   expect(api.mock.calls[1][1].cache).toBe("no-store");
   await act(async () => useAuthStore.getState().logout());
   expect(screen.queryByText("Best of Bali")).toBeNull();
+});
+
+it("sends the verified session binding only as a viewer-intent header for Guide Save",async()=>{
+  api.mockResolvedValueOnce(Response.json({savedId:id}));
+  const intent="v".repeat(43);
+  const input={kind:"collection",scope:"public-guide"};
+  await request("viewer/saved/"+id,input,undefined,"PUT",id,{viewerIntent:intent});
+  const [url,init]=api.mock.calls[0];
+  expect(url).toBe("/api/explorers/v1/viewer/saved/"+id);
+  expect(JSON.parse(init.body)).toEqual(input);
+  const headers=new Headers(init.headers);
+  expect(headers.get("X-Viewer-Intent")).toBe(intent);
+  expect(headers.get("Idempotency-Key")).toBe(id);
+  expect(headers.has("X-View-Proof")).toBe(false);
 });
 it("never accepts on preview or reveals details for a wrong account", async () => {
   api.mockResolvedValueOnce(Response.json({reference:"opaque"}))
