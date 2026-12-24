@@ -43,6 +43,27 @@ export const emptyGuideDetails={
      locationEntityId:null,
     };
 
+/** Resolve the exact owner recommendation and optional list membership into an authored snapshot. */
+export async function resolveOwnedGuideListItem(client:PoolClient,accountId:string,input:{recommendationId:string;collectionId:string|null},
+ localId:string,timeLabel:GuideTimeLabel|null):Promise<Extract<GuideDayItem,{kind:'listItem'}>> {
+ const {rows:[row]}=await client.query(`SELECT r.id,r.category,e.title,o.display_values,
+    pe.latitude,pe.longitude,c.id AS collection_id,c.title AS collection_title
+   FROM recommendations r JOIN entities e ON e.id=r.entity_id
+   LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
+   LEFT JOIN place_entity_details pe ON pe.entity_id=e.id
+   LEFT JOIN LATERAL (SELECT c.id,c.title FROM collection_items i JOIN collections c ON c.id=i.collection_id
+     WHERE i.recommendation_id=r.id AND i.account_id=r.account_id AND ($3::uuid IS NULL OR c.id=$3) AND c.archived_at IS NULL
+     ORDER BY c.display_order LIMIT 1) c ON true
+   WHERE r.id=$1 AND r.account_id=$2 AND r.archived_at IS NULL`,[input.recommendationId,accountId,input.collectionId]);
+ if(!row||(input.collectionId!==null&&!row.collection_id))throw new RecommendationFailure(404,'Resource unavailable');
+ const overrides=parseContent(displayOverridesReadSchema,row.display_values??{});
+ const {latitude,longitude}=row;
+ return {kind:'listItem',localId,timeLabel,
+  ref:{recommendationId:row.id,collectionId:row.collection_id??null,category:row.category},
+  snapshot:{title:String(overrides.title??row.title).slice(0,500),collectionTitle:row.collection_title??null,
+   geometry:latitude!=null&&longitude!=null?{location:{lat:Number(latitude),lng:Number(longitude)}}:null}};
+}
+
 export class GuideService {
  constructor(private readonly db:Pool,private readonly guideStandaloneExpenses=false) {}
 
@@ -210,27 +231,6 @@ export class GuideService {
  }
  private localId(value:string){return parseContent(guideItemLocalIdSchema,value);}
 
- /** A list item is resolved from the owner's own data; the client sends only the reference. */
- private async listItem(client:PoolClient,accountId:string,input:{recommendationId:string;collectionId:string|null},timeLabel:GuideTimeLabel|null):Promise<GuideDayItem>{
-  const row=(await client.query(`SELECT r.id,r.category,e.title,o.display_values,
-    to_jsonb(pe) - 'entity_id' AS place,
-    c.id AS collection_id,c.title AS collection_title
-   FROM recommendations r JOIN entities e ON e.id=r.entity_id
-   LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
-   LEFT JOIN place_entity_details pe ON pe.entity_id=e.id
-   LEFT JOIN LATERAL (SELECT c.id,c.title FROM collection_items i JOIN collections c ON c.id=i.collection_id
-     WHERE i.recommendation_id=r.id AND i.account_id=r.account_id AND ($3::uuid IS NULL OR c.id=$3) AND c.archived_at IS NULL
-     ORDER BY c.display_order LIMIT 1) c ON true
-   WHERE r.id=$1 AND r.account_id=$2 AND r.archived_at IS NULL`,[input.recommendationId,accountId,input.collectionId])).rows[0];
-  if(!row||(input.collectionId!==null&&!row.collection_id))throw new RecommendationFailure(404,'Resource unavailable');
-  const overrides=parseContent(displayOverridesReadSchema,row.display_values??{});
-  const lat=row.place?.latitude,lng=row.place?.longitude;
-  return {kind:'listItem',localId:randomUUID(),timeLabel,
-   ref:{recommendationId:row.id,collectionId:row.collection_id??null,category:row.category},
-   snapshot:{title:String(overrides.title??row.title).slice(0,500),collectionTitle:row.collection_title??null,
-    geometry:lat!=null&&lng!=null?{location:{lat:Number(lat),lng:Number(lng)}}:null}};
- }
-
  addDay(actor:Actor,id:string,input:unknown,_c:RequestContext){return this.command(actor,id,[],addGuideDaySchema,input,(c,cmd)=>addGuideDay(c,id,actor.accountId,cmd.revision,{at:cmd.at,title:cmd.title}));}
  moveDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],moveGuideDaySchema,input,(c,cmd)=>moveGuideDay(c,id,actor.accountId,cmd.revision,sectionId,cmd.toIndex));}
  duplicateDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>duplicateGuideDay(c,id,actor.accountId,cmd.revision,sectionId));}
@@ -242,7 +242,7 @@ export class GuideService {
    const localId=randomUUID();
    const item:GuideDayItem=source.kind==='place'?{kind:'place',localId,timeLabel:source.timeLabel,place:{...source.place,localId}}
     :source.kind==='note'?{kind:'note',localId,timeLabel:source.timeLabel,text:source.text}
-    :await this.listItem(c,actor.accountId,source.ref,source.timeLabel);
+    :await resolveOwnedGuideListItem(c,actor.accountId,source.ref,localId,source.timeLabel);
    await addGuideDayItem(c,id,actor.accountId,cmd.revision,sectionId,item,cmd.at);
   });
  }
