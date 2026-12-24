@@ -488,6 +488,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect.poll(()=>coverImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
   await february.getByRole("button",{name:"Edit schedule"}).click();
   await february.getByLabel("Group departure area (optional)").fill("North Bali");
+  await february.getByLabel("Departure time (optional)").fill("06:00");
   const originSave=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId
     &&response.request().method()==="PATCH");
   await february.getByRole("button",{name:"Save schedule"}).click();
@@ -510,8 +511,14 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(editDestinations).toBeFocused();
   expect((await tripPlan(feb)).tripRevision).toBe(originPlan.tripRevision);
   await editDestinations.click();
+  const longUbud="Ubud Highlands and the Terraced Rice Fields of Central Bali";
+  const longSidemen="SidemenValleyRiversideTrailAndTraditionalWeavingWorkshop";
+  const longAmed="Amed Fishing Villages and the Eastern Coral Coast";
+  const orderedDestinations=[longUbud,longSidemen,longAmed].join(" → ");
+  await destinationsDialog.getByLabel("Destination 1",{exact:true}).fill(longUbud);
+  await destinationsDialog.getByLabel("Destination 2",{exact:true}).fill(longAmed);
   await destinationsDialog.getByRole("button",{name:"Add destination",exact:true}).click();
-  await destinationsDialog.getByLabel("Destination 3",{exact:true}).fill("Sidemen");
+  await destinationsDialog.getByLabel("Destination 3",{exact:true}).fill(longSidemen);
   await destinationsDialog.getByRole("button",{name:"Move destination 3 up",exact:true}).click();
   const destinationSave=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId+"/destinations"
     &&response.request().method()==="PATCH");
@@ -520,7 +527,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(destinationResponse.ok(),await destinationResponse.text()).toBe(true);
   await expect(destinationsDialog).toHaveCount(0);
   await february.reload();
-  await expect(destinationsRegion.getByText("Ubud → Sidemen → Amed",{exact:true})).toBeVisible();
+  await expect(destinationsRegion.getByText(orderedDestinations,{exact:true})).toBeVisible();
   await expect(february.getByText("Group departure from North Bali",{exact:true})).toBeVisible();
   expect((await tripPlan(feb)).sections).toEqual(originPlan.sections);
   const januarySummary=await (await owner.request.get(base+"/trips/targets/"+jan.targetId)).json();
@@ -565,19 +572,77 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   const coverTarget="/targets/"+feb.targetId+"/access";
   const coverOwner=await (await owner.request.get(base+"/trips/targets/"+feb.targetId)).json();
   await expect(february.getByRole("link",{name:"Hosted by @"+accounts.owner.handle})).toHaveAccessibleDescription("Phase One");
-  const publishedCover=await command(owner.request,"patch",coverTarget,{expectedRevision:coverOwner.accessRevision,audience:"public"});
+  const tripTarget="/trips/targets/"+feb.targetId;
+  const enabledParticipation=await command(owner.request,"patch",tripTarget+"/participation",{
+    expectedRevision:coverOwner.revision,expectedAccessRevision:coverOwner.accessRevision,mode:"instant",capacity:6,
+  });
+  expect(enabledParticipation.ok(),await enabledParticipation.text()).toBe(true);
+  const publishedCover=await command(owner.request,"patch",coverTarget,{
+    expectedRevision:(await enabledParticipation.json()).accessRevision,audience:"public",
+  });
   expect(publishedCover.ok(),await publishedCover.text()).toBe(true);
   const publicCoverPage=await guest.newPage();
-  await publicCoverPage.goto("/"+accounts.owner.handle+"/guides/trips/"+feb.targetId);
+  await publicCoverPage.setViewportSize({width:320,height:844});
   const publicImage=publicCoverPage.getByRole("img",{name:"Trip cover image"});
-  await expect(publicImage).toBeVisible();
-  await expect(publicCoverPage.getByRole("link",{name:"Hosted by @"+accounts.owner.handle})).toHaveAccessibleDescription("Phase One");
-  await expect(publicCoverPage.getByRole("main").getByText("Group departure from North Bali",{exact:true})).toBeVisible();
-  await expect(publicCoverPage.getByRole("main").getByText("Ubud → Sidemen → Amed · 2 Days",{exact:true})).toBeVisible();
-  await expect(publicCoverPage.getByRole("region",{name:"Related lists"}).getByRole("link",{name:new RegExp(readingTitle)}))
-    .toHaveAttribute("href","/"+accounts.owner.handle+"/books/"+readingSlug);
-  await expect(publicCoverPage.getByRole("main").getByText(inheritedTitle,{exact:true})).toHaveCount(0);
-  await expect.poll(()=>publicImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
+  const cover=publicCoverPage.locator('header[aria-label="Trip cover"]');
+  const hostLink=cover.getByRole("link",{name:"Hosted by @"+accounts.owner.handle});
+  const metadata=cover.getByText(orderedDestinations+" · 2 Days",{exact:true});
+
+  async function readOwnerProfile(){
+    const response=await owner.request.get(base+"/me");
+    expect(response.ok()).toBe(true);
+    return (await response.json()).account;
+  }
+  async function setOwnerDisplayName(displayName:string){
+    const {id,revision}=await readOwnerProfile();
+    const response=await owner.request.patch(base+"/account",{
+      headers:{Origin:origin,"Idempotency-Key":crypto.randomUUID(),"X-Expected-Profile":id},
+      data:{expectedRevision:revision,displayName},
+    });
+    expect(response.ok(),await response.text()).toBe(true);
+  }
+  const originalHostName=(await readOwnerProfile()).displayName;
+  const longHostName="Phase One Eastern Bali Coast and Highland Community Expedition Organizers";
+  await setOwnerDisplayName(longHostName);
+  try {
+    const readerResponse=publicCoverPage.waitForResponse(response=>new URL(response.url()).pathname===base+"/public/trips/"+feb.targetId);
+    await publicCoverPage.goto("/"+accounts.owner.handle+"/guides/trips/"+feb.targetId);
+    expect((await readerResponse).status(),"Public Trip summary at 320 CSS pixels").toBe(200);
+    await expect(publicImage).toBeVisible();
+    await expect(publicCoverPage.getByRole("main").getByText("Group departure from North Bali",{exact:true})).toBeVisible();
+    await expect(publicCoverPage.getByRole("region",{name:"Related lists"}).getByRole("link",{name:new RegExp(readingTitle)}))
+      .toHaveAttribute("href","/"+accounts.owner.handle+"/books/"+readingSlug);
+    await expect(publicCoverPage.getByRole("main").getByText(inheritedTitle,{exact:true})).toHaveCount(0);
+    await expect.poll(()=>publicImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
+    await expect(cover.getByRole("heading",{name:"February Bali surf copy",exact:true})).toBeVisible();
+    await expect(hostLink).toHaveAccessibleDescription(longHostName);
+    await expect(hostLink).toHaveAttribute("href","/"+accounts.owner.handle);
+    await expect(metadata).toBeVisible();
+    const hostName=cover.getByText(longHostName,{exact:true});
+    await expect(hostName).toBeVisible();
+    const join=cover.getByRole("button",{name:"Sign in to join",exact:true});
+    await expect(join).toBeEnabled();
+    await join.click({trial:true});
+    const widths=await publicCoverPage.evaluate(()=>({
+      viewport:window.innerWidth,document:document.documentElement.scrollWidth,body:document.body.scrollWidth,
+    }));
+    expect(widths).toEqual({viewport:320,document:320,body:320});
+    for(const text of [metadata,hostName]){
+      const visibleLines=await text.evaluate(element=>{
+        const range=document.createRange();
+        range.selectNodeContents(element);
+        const cover=element.closest("header")!.getBoundingClientRect();
+        return [...range.getClientRects()].filter(line=>line.width>0).map(line=>({
+          fits:line.left>=cover.left&&line.right<=cover.right,
+        }));
+      });
+      expect(visibleLines.length).toBeGreaterThan(1);
+      expect(visibleLines.every(line=>line.fits)).toBe(true);
+    }
+  } finally {
+    await setOwnerDisplayName(originalHostName);
+  }
+  await publicCoverPage.close();
   const imagePath=base+"/media/"+coverMediaId+"/content";
   const publicBytes=await guest.request.get(imagePath);
   expect(publicBytes.status()).toBe(200);
@@ -589,7 +654,6 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   });
   expect(revokedCover.ok(),await revokedCover.text()).toBe(true);
   expect((await guest.request.get(imagePath,{headers:{"If-None-Match":etag}})).status()).toBe(404);
-  await publicCoverPage.close();
   await february.reload();
   await expect(coverImage).toBeVisible();
   await february.getByRole("button",{name:"Remove Trip cover"}).click();
@@ -615,7 +679,12 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(related.getByRole("link",{name:readingTitle,exact:true})).toHaveCount(0);
   await february.reload();
   await expect(related.getByRole("link",{name:inheritedTitle,exact:true})).toBeVisible();
+  const siblingSummary=january.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/targets/"+jan.targetId);
   await january.goto(tripsPath+"/"+jan.tripId);
+  const siblingResponse=await siblingSummary;
+  expect(siblingResponse.status(),"January organizer summary").toBe(200);
+  expect(await siblingResponse.json()).toMatchObject({coverMediaId:sourceCoverId});
+  await expect(january.getByRole("heading",{name:"January Bali surf copy",exact:true})).toBeVisible();
   await expect(january.getByRole("img",{name:"Trip cover image"})).toHaveAttribute("src",sourceCoverPath);
   await lessonPage.reload();
   await expect(attendance.getByRole("status")).toHaveText("You’re going.");
