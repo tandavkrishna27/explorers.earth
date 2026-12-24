@@ -718,7 +718,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
     await page.getByRole("button",{name:"Save audience",exact:true}).click();
     await expect(page.getByRole("button",{name:"Save audience",exact:true})).toHaveCount(0);
   };
-  const decodeQr=async(png:Buffer)=>{
+  const decodeQr=async(png:Buffer,label:string)=>{
     const image=await page.evaluate(async bytes=>{
       const img=new Image();
       img.src="data:image/png;base64,"+bytes;
@@ -732,7 +732,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
       return {rgba:Array.from(context.getImageData(0,0,canvas.width,canvas.height).data),width:canvas.width,height:canvas.height};
     },png.toString("base64"));
     const decoded=jsQR(new Uint8ClampedArray(image.rgba),image.width,image.height);
-    expect(decoded).not.toBeNull();
+    expect(decoded,`${label} QR raster ${image.width-32}×${image.height-32}`).not.toBeNull();
     return decoded!.data;
   };
   const expectCopied=async(expected:string)=>{
@@ -751,7 +751,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
     await expectCopied(url);
     const pending=page.waitForEvent("download");
     await downloadQr.click();
-    const decoded=await decodeQr(await readFile(await (await pending).path()));
+    const decoded=await decodeQr(await readFile(await (await pending).path()),"Link-only Trip");
     expect(decoded===url).toBe(true);
     return decoded;
   };
@@ -761,7 +761,17 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   const publicUrl=origin+"/"+accounts.owner.handle+"/guides/trips/"+receipt.targetId;
   await expect(publicLink).toHaveAttribute("href",publicUrl);
   await expectCopied(publicUrl);
-  const publicQr=await decodeQr(await publicLink.locator("xpath=..").locator("svg").screenshot());
+  const publicSymbol=publicLink.locator("xpath=..").locator("svg");
+  await expect(publicSymbol).toHaveCount(1);
+  // Keep the scanner's framing clear of the small viewport's fixed dashboard navigation.
+  await publicSymbol.evaluate(symbol=>symbol.scrollIntoView({block:"center",inline:"nearest",behavior:"instant"}));
+  const symbolFraming=await publicSymbol.evaluate(symbol=>{
+    const {left,top,width,height}=symbol.getBoundingClientRect();
+    const corners=[[left+2,top+2],[left+width-2,top+2],[left+2,top+height-2],[left+width-2,top+height-2]];
+    return {size:[width,height],viewBox:symbol.getAttribute("viewBox"),paths:symbol.querySelectorAll("path").length,
+      visibleCorners:corners.map(([x,y])=>symbol.contains(document.elementFromPoint(x,y)))};
+  });
+  const publicQr=await decodeQr(await publicSymbol.screenshot(),`Public Trip (${JSON.stringify(symbolFraming)})`);
   expect(publicQr).toBe(publicUrl);
   await guestPage.goto(publicQr);
   await expect(guestPage.getByRole("heading",{name:title,exact:true})).toBeVisible();
