@@ -1539,6 +1539,12 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   expect((await mail()).pending.map(invite=>invite.role)).toContain("participant");
 
   const page=await owner.newPage();
+  const lifecycleWrites:string[]=[];
+  page.on("request",request=>{
+    if(new URL(request.url()).pathname===base+targetPath+"/lifecycle"&&request.method()==="POST"){
+      lifecycleWrites.push(request.postDataJSON().action);
+    }
+  });
   await page.goto(ownerPath+"?tab=manage");
   const manage=page.getByRole("region",{name:"Trip management"});
   await manage.getByRole("button",{name:"Cancel trip",exact:true}).click();
@@ -1553,9 +1559,14 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
     &&response.request().postDataJSON().action===action);
   const archiveButton=manage.getByRole("button",{name:"Archive Trip",exact:true});
   const restoreButton=manage.getByRole("button",{name:"Restore Trip",exact:true});
+  const archiveDialog=page.getByRole("dialog",{name:"Archive Trip"});
+  await archiveButton.click();
+  await archiveDialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(archiveDialog).toHaveCount(0);
+  expect(lifecycleWrites).toEqual([]);
   await archiveButton.click();
   const archived=lifecycle("archive");
-  await page.getByRole("button",{name:"Confirm Archive Trip",exact:true}).click();
+  await archiveDialog.getByRole("button",{name:"Confirm Archive Trip",exact:true}).click();
   expect((await archived).status()).toBe(200);
   await expect(restoreButton).toBeVisible();
   await page.reload();
@@ -1563,6 +1574,7 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   expect(await summary()).toMatchObject({archived:true,cancelled:true,published:false,openForParticipation:false});
   expect((await guest.request.get(publicSummaryPath)).status()).toBe(404);
   expect((await guest.request.get(publicSummaryPath+"/plan")).status()).toBe(404);
+  expect((await attendee.request.get(base+tripPath+"/plan")).status()).toBe(404);
   expect((await proofRequest()).status()).toBe(404);
   expect((await mail()).pending).toEqual([]);
 
@@ -1582,15 +1594,18 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   await assertRedactedHistory();
   await restoreButton.click();
   const restored=lifecycle("restore");
-  await page.getByRole("button",{name:"Confirm Restore Trip",exact:true}).click();
+  await page.getByRole("dialog",{name:"Restore Trip"}).getByRole("button",{name:"Confirm Restore Trip",exact:true}).click();
   expect((await restored).status()).toBe(200);
   await expect(archiveButton).toBeVisible();
+  expect(lifecycleWrites).toEqual(["archive","restore"]);
   expect(await summary()).toMatchObject({archived:false,cancelled:true,audience:"private",published:false,openForParticipation:false});
   await assertRedactedHistory();
   expect((await guest.request.get(publicSummaryPath)).status()).toBe(404);
+  expect((await attendee.request.get(base+tripPath+"/plan")).status()).toBe(404);
 
   await changeAudience("link");
   expect((await proofRequest()).status()).toBe(404);
+  expect(await summary()).toMatchObject({openForParticipation:false});
   expect((await mail()).pending).toEqual([]);
   const revokedPage=await guest.newPage();
   await revokedPage.goto(priorLink);
