@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { isReservedHandle } from "../../../tunes/shared/explorersReservedHandles";
 import { EarthLoader } from "../components/EarthLoader";
 import { authClient } from "../lib/authClient";
 import { clearReturnIntent, takeReturnIntent } from "../features/Authentication/returnIntent";
@@ -35,8 +36,9 @@ export default function GoogleAuthRedirect() {
       const resumeUrl = intent ? new URL(intent.route, window.location.origin) : undefined;
       const routeParts = resumeUrl?.pathname.split("/").filter(Boolean) ?? [];
       const resumeExploreDate = resumeUrl?.pathname === "/explore" && resumeUrl.searchParams.get("date") === intent?.target;
-      const resumePublicTrip = routeParts.length === 3 && routeParts[1] === "trips"
-        && decodeURIComponent(routeParts[2]) === intent?.target;
+      const resumePublicTrip = routeParts.length === 4 && routeParts[1] === "guides" && routeParts[2] === "trips"
+        && !isReservedHandle(decodeURIComponent(routeParts[0]))
+        && decodeURIComponent(routeParts[3]) === intent?.target;
       const resumeParticipation = isAuthenticated && intent && (intent.action === "join" || intent.action === "request")
         && intent.target && intent.scheduleRevision && (resumeExploreDate || resumePublicTrip);
       navigate(isAuthenticated ? intent?.route ?? "/home"

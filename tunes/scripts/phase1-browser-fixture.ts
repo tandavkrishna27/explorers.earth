@@ -14,7 +14,7 @@ import { loadReviewedCuratedTaxonomy } from './curated-taxonomy-reviewed-import'
 import { parseBrowserSuite } from './lifecycle-browser-guards';
 import { cleanupFixtureMusicTokenSecret, prepareFixtureMusicTokenSecret } from './music-fixture-secret';
 import { startOwnedUatDatabase, stopOwnedUatDatabase } from './music-uat-database';
-import { assertDiscovery, assertEnvironment, assertInventory, expectedInventory, parseSelection, readReport, selectCases, title } from './phase1-browser-guards';
+import { assertDiscovery, assertEnvironment, assertInventory, expectedInventory, parseSelection, readReport, selectCases, title, tripSignInCase } from './phase1-browser-guards';
 import { startObserver } from './phase1-observer';
 import { checkout, sourceState, childEnvironment, confineSockets, frontend, isolated, port, root, runNode } from './phase1-process';
 
@@ -85,15 +85,16 @@ async function run(args:string[]) {
       rmSync(report);
       assertDiscovery(expected,discovered);
 
+      const tripSignIn=expected.some(tripSignInCase);
       const vite=spawn(process.execPath,['node_modules/vite/bin/vite.js','--config','e2e/phase1/vite.config.ts'],{
         cwd:frontend,windowsHide:true,stdio:'inherit',env:{...child,NODE_ENV:'development',
           VITE_PHASE1_SAVED:ids.some(id=>["R06","R07","R08","G03","G07","X01","X18","X22","T05"].includes(id))?"true":"false",
           VITE_PHASE1_CONNECTIONS:ids.some(id=>["R04","R05","R07"].includes(id))?"true":"false",
           VITE_PHASE1_EXPLORE:ids.some(id=>["X01","X02","X03","X04","X05","X06","X07","X08","X09","X11","X12","X14","X16","X17","X18","X19","X20","X21","X22","X23","X25","X26","X27","D01","D03","D05"].includes(id))?"true":"false",
-          VITE_PHASE1_TRIPS:ids.some(id=>["T05","T06","T07","T08","T09"].includes(id))?"true":"false",
+          VITE_PHASE1_TRIPS:tripSignIn||ids.some(id=>["T05","T06","T07","T08","T09"].includes(id))?"true":"false",
           VITE_PHASE1_GUIDE_STANDALONE_EXPENSES:ids.some(id=>["T04","T06"].includes(id))?"true":"false",
           VITE_PHASE1_GUIDE_WRITER:["T01","T02","T03","T04","T05","T06","T07","T08","T09"].some(id=>ids.includes(id))?"true":"false",
-          VITE_PHASE1_TIMELINE:["E07","T06","T08","T09","X08","X16","X17","X21","X22","X23"].some(id=>ids.includes(id))?"true":"false",
+          VITE_PHASE1_TIMELINE:tripSignIn||["E07","T06","T08","T09","X08","X16","X17","X21","X22","X23"].some(id=>ids.includes(id))?"true":"false",
           VITE_PHASE1_HOST:ids.some(id=>["E03","E04","E05","E06","E07","T06","T09","X08","X16","X17","X21","X22","X23"].includes(id))?"true":"false",
           VITE_PHASE1_RECOMMEND:ids.some(id=>["E01","E02","E03","E04","E05","E06","E07"].includes(id))?"true":"false",
           VITE_PHASE1_CATALOG_PREVIEW:ids.some(id=>["E03","E06"].includes(id))?"true":"false",

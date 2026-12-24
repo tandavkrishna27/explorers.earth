@@ -45,7 +45,7 @@ function TimelineList({ targetId }: { targetId: string | null }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const epoch = useRef(0);
-  const endpoint = "viewer/timeline?limit=20" + (targetId ? "&targetId=" + encodeURIComponent(targetId) : "");
+  const endpoint = targetId ? "viewer/timeline?targetId=" + encodeURIComponent(targetId) : "viewer/timeline?limit=20";
 
   useEffect(() => {
     const current = ++epoch.current;

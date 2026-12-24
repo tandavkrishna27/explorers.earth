@@ -69,6 +69,92 @@ test('[A01] ' + dashboard, async ({session, accounts, snapshot}) => {
   await signOut(page);
 });
 
+test('[A01] cancel and retry sign-in for the same public Trip', async ({session, accounts}) => {
+  const owner = await session('owner');
+  const visitor = await session('guest');
+  const title = 'Coastal Trip departure';
+  const created = await command(owner.request, 'post', '/trips', {title, source:{kind:'blank'}});
+  expect(created.status()).toBe(200);
+  const trip = await created.json();
+  const departure = {date:'2035-01-10', time:'06:00', zone:'Asia/Makassar'};
+  const scheduled = await command(owner.request, 'patch', '/trips/' + trip.tripId, {
+    title, expectedTripRevision:trip.tripRevision, expectedCollectionRevision:trip.collectionRevision,
+    schedule:{startDate:departure.date, endDate:departure.date, timeZone:departure.zone, departure},
+  });
+  expect(scheduled.status()).toBe(200);
+  const summaryPath = '/trips/targets/' + trip.targetId;
+  async function summary() {
+    const response = await owner.request.get(base + summaryPath);
+    expect(response.status()).toBe(200);
+    return response.json();
+  }
+  const published = await command(owner.request, 'patch', '/targets/' + trip.targetId + '/access', {
+    expectedRevision:(await summary()).accessRevision, audience:'public',
+  });
+  expect(published.status()).toBe(200);
+  const {revision, accessRevision} = await summary();
+  const configured = await command(owner.request, 'patch', summaryPath + '/participation', {
+    expectedRevision:revision, expectedAccessRevision:accessRevision, mode:'instant', capacity:2,
+  });
+  expect(configured.status()).toBe(200);
+  const plan = await owner.request.get(base + '/trips/' + trip.tripId + '/plan');
+  expect(plan.status()).toBe(200);
+  const [{id:dayId}] = (await plan.json()).sections;
+  const path = '/' + accounts.owner.handle + '/guides/trips/' + trip.targetId + '?day=' + dayId;
+  const publicSummary = await visitor.request.get(base + '/public/trips/' + trip.targetId);
+  expect(publicSummary.status()).toBe(200);
+  expect(await publicSummary.json()).toMatchObject({title, mode:'instant', openForParticipation:true});
+
+  const page = await visitor.newPage();
+  const participationPath = base + '/participation/' + trip.targetId;
+  const decisionPosts: unknown[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === participationPath + '/decision')
+      decisionPosts.push(request.postDataJSON());
+  });
+  async function roster() {
+    const response = await owner.request.get(participationPath + '/roster');
+    expect(response.status()).toBe(200);
+    return (await response.json()).items;
+  }
+  const signInToJoin = page.getByRole('button', {name:'Sign in to join', exact:true});
+  await page.goto(path);
+  await expect(page.getByRole('heading', {name:title, exact:true})).toBeVisible();
+  await signIn(page, signInToJoin, accounts.callbackCode, '/login?error=oauth_failed', true);
+  expect((await page.request.get(base + '/viewer')).status()).toBe(401);
+  expect(await roster()).toEqual([]);
+
+  await page.goto(path);
+  await signIn(page, signInToJoin, accounts.callbackCode, path);
+  const participation = page.getByRole('region', {name:'Participation'});
+  const confirm = participation.getByRole('button', {name:'Confirm join'});
+  await expect(confirm).toBeVisible();
+  expect(await roster()).toEqual([]);
+  expect(decisionPosts).toEqual([]);
+  await participation.getByRole('button', {name:'Back', exact:true}).click();
+  await expect(confirm).toHaveCount(0);
+  expect(await roster()).toEqual([]);
+  expect(decisionPosts).toEqual([]);
+
+  await participation.getByRole('button', {name:'Join', exact:true}).click();
+  await confirm.click();
+  await expect(participation.getByRole('status')).toHaveText('You’re going.');
+  expect(decisionPosts).toEqual([expect.objectContaining({action:'join'})]);
+  expect(await roster()).toEqual([expect.objectContaining({status:'confirmed'})]);
+  const timelineResponse = page.waitForResponse(origin + base + '/viewer/timeline?targetId=' + trip.targetId);
+  await participation.getByRole('link', {name:'View in Timeline'}).click();
+  await expect(page).toHaveURL('/timeline?target=' + trip.targetId);
+  const focusedTimeline = await timelineResponse;
+  expect(focusedTimeline.status()).toBe(200);
+  expect((await focusedTimeline.json()).items).toEqual([expect.objectContaining({targetId:trip.targetId,status:'confirmed'})]);
+  const entry = page.getByRole('listitem').filter({has:page.getByRole('heading', {name:title, exact:true})});
+  await expect(entry).toContainText('You’re going');
+  await page.goBack();
+  await expect(page).toHaveURL(path);
+  await expect(participation.getByRole('status')).toHaveText('You’re going.');
+  expect(decisionPosts).toHaveLength(1);
+});
+
 test('[A01] ' + history, async ({session, accounts, snapshot}) => {
   const ctx = await session('owner');
   const title = 'Private jade notebook';

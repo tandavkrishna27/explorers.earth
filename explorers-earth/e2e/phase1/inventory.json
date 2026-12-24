@@ -51,6 +51,7 @@
   {"id":"G01","stage":"M1","spec":"evidence.spec.ts","variant":"protected routes","project":"chromium","fixture":"guest-other-owner"},
   {"id":"A01","stage":"M2","spec":"journeys-auth.spec.ts","variant":"profile return, visitor menu and sign out","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A01","stage":"M2","spec":"journeys-auth.spec.ts","variant":"dashboard return and cancelled sign-in","project":"chromium","fixture":"guest-viewer-other-owner"},
+  {"id":"A01","stage":"M2","spec":"journeys-auth.spec.ts","variant":"cancel and retry sign-in for the same public Trip","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A01","stage":"M2","spec":"journeys-auth.spec.ts","variant":"owner history and account change after logout","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A02","stage":"M2","spec":"journeys-auth.spec.ts","variant":"Personal publication and type changes","project":"chromium","fixture":"guest-viewer-other-owner"},
   {"id":"A02","stage":"M2","spec":"journeys-auth.spec.ts","variant":"Creator publication and type changes","project":"chromium","fixture":"guest-viewer-other-owner"},

@@ -7,6 +7,8 @@ type Selection = { id: string } | { stage: string } | { all: true };
 export type Case = { id:string; stage:string; priority:string; suite:string; prerequisite:string; human_uat:string; status:string };
 export type Entry = { id:string; stage:string; spec:string; variant:string; project:string; fixture:string };
 type Result = Entry & { status:string; retry:number; routes?:string[] };
+export const tripSignInCase = (entry:Entry) =>
+  entry.id==='A01' && entry.variant==='cancel and retry sign-in for the same public Trip';
 
 export function assertEnvironment(env: NodeJS.ProcessEnv) {
   const upper = Object.fromEntries(Object.entries(env).map(([k,v]) => [k.toUpperCase(),v]));

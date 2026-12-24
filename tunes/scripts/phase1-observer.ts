@@ -10,7 +10,7 @@ import { resolveExplorersAuthConfig } from '../server/auth/betterAuth';
 import { ensureInitialAccount } from '../server/auth/initialAccount';
 import { LocalObjectStorage } from '../server/services/objectStorage';
 import { cleanup, responseTracker, type Disposal } from './phase1-process';
-import { title, type Entry } from './phase1-browser-guards';
+import { title, tripSignInCase, type Entry } from './phase1-browser-guards';
 import { assertProviderCode } from './lifecycle-browser-guards';
 
 type App = ReturnType<typeof createCanonicalApp>;
@@ -164,13 +164,14 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const explore=["X01","X02","X03","X04","X05","X06","X07","X08","X09","X11","X12","X14","X16","X17","X18","X19","X20","X21","X22","X23","X25","X26","X27","D01","D03","D05"].includes(entry.id);
     const saved=["R06","R07","R08","G03","G07","X01","X18","X22","T05"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
-    const accessRehearsal=subjects||['T01','T03','T04','T06','T07','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
+    const tripSignIn=tripSignInCase(entry);
+    const accessRehearsal=tripSignIn||subjects||['T01','T03','T04','T06','T07','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
     if(subjects){
       await db.query("UPDATE public.phase1_subject_state SET mode='mirror'");
       await db.query("UPDATE public.phase1_subject_state SET mode='enforce'");
     }
-    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:["E07","T06","T07","T08","T09","X08","X16","X17","X21","X22","X23"].includes(entry.id),guideStandaloneExpenses:["T04","T06"].includes(entry.id),guidePlanWriter:["T01","T02","T03","T04","T05","T06","T07","T08","T09"].includes(entry.id),trips:["T05","T06","T07","T08","T09"].includes(entry.id),explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
+    composed=createCanonicalApp(runtime,config,{mediaStorage:new LocalObjectStorage(media),accessRehearsal,sharing,claims,experienceCatalog,experienceRecommend,hosting,participation:tripSignIn||["E07","T06","T07","T08","T09","X08","X16","X17","X21","X22","X23"].includes(entry.id),guideStandaloneExpenses:["T04","T06"].includes(entry.id),guidePlanWriter:["T01","T02","T03","T04","T05","T06","T07","T08","T09"].includes(entry.id),trips:tripSignIn||["T05","T06","T07","T08","T09"].includes(entry.id),explore,logisticsKeys:hosting?{version:1,keys:new Map([[1,randomBytes(32)]])}:undefined,saved,connections:["R04","R05","R07"].includes(entry.id)});
     if(experienceCatalog){
       // Synthetic records exist only in this isolated browser database.
       for(const [title,form] of [['Hampta Pass','shared'],['Hampta course','original']]){

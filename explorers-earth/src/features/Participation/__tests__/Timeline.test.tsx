@@ -70,7 +70,19 @@ it("marks only the notification read and rechecks the destination", async () => 
   expect(await screen.findByText("This date is unavailable.")).toBeVisible();
   expect(fetchMock.mock.calls.filter(([, args]) => args.method === "POST").map(([url]) => url))
     .toEqual([alertsPath + "/" + id + "/read"]);
-  expect(fetchMock.mock.calls.some(([url]) => url === timelinePath + "?limit=20&targetId=" + id)).toBe(true);
+  expect(fetchMock.mock.calls.some(([url]) => url === timelinePath + "?targetId=" + id)).toBe(true);
+});
+
+it("requests a focused Trip without pagination and shows its confirmed status",async()=>{
+  fetchMock.mockImplementation((url:string)=>{
+    if(url.startsWith(alertsPath))return reply({items:[],nextCursor:null});
+    if(url!==timelinePath+"?targetId="+id)return reply({},422);
+    return reply({items:[{...date,title:"Bali departure",status:"confirmed",roles:["attendee"]}],nextCursor:null});
+  });
+  render(<MemoryRouter initialEntries={["/timeline?target="+id]}><Timeline/></MemoryRouter>);
+  expect(await screen.findByRole("heading",{name:"Bali departure"})).toBeVisible();
+  expect(screen.getByText("You’re going")).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Load more"})).not.toBeInTheDocument();
 });
 
 it("immediately clears previously authorized dates and alerts on account change", async () => {

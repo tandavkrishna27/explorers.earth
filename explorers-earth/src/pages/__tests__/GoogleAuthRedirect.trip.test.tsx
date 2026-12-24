@@ -10,41 +10,68 @@ vi.mock("../../components/EarthLoader",()=>({EarthLoader:()=>null}));
 function Arrival(){const location=useLocation();return <><p>{location.pathname}</p><p data-testid="arrival-search">{location.search}</p>
   {location.state?.participation&&<p data-testid="participation">{JSON.stringify(location.state.participation)}</p>}
   {location.state?.save&&<p data-testid="save-intent">{location.state.save}</p>}</>;}
-function mount(){return render(<MemoryRouter initialEntries={["/google-auth/callback"]}><Routes>
+function mount(callback="/google-auth/callback"){return render(<MemoryRouter initialEntries={[callback]}><Routes>
   <Route path="/google-auth/callback" element={<GoogleAuthRedirect/>}/>
-  <Route path="/home" element={<Arrival/>}/><Route path="/:username/trips/:targetId" element={<Arrival/>}/>
+  <Route path="/home" element={<Arrival/>}/><Route path="/login" element={<Arrival/>}/>
+  <Route path="/:username/guides/trips/:targetId" element={<Arrival/>}/>
+  <Route path="/recommendations/guides/trips/:tripId" element={<Arrival/>}/>
   <Route path="/recommendations/guides/trips" element={<Arrival/>}/>
   <Route path="/recommendations/saved" element={<Arrival/>}/>
 </Routes></MemoryRouter>);}
 const target="30bcfce7-8fb4-40a4-b40d-94ae39012bf9";
+const tripPath="/coastal-host/guides/trips/"+target;
 beforeEach(()=>{sessionStorage.clear();useAuthStore.setState({status:"viewer",isAuthenticated:true,generation:8});});
 afterEach(()=>{sessionStorage.clear();vi.restoreAllMocks();});
 
 describe("Trip participation OAuth return",()=>{
   it.each(["join","request"] as const)("returns a %s intent to the exact Trip without a write",async action=>{
-    rememberReturnIntent({route:"/alpha/trips/"+target,action,target,scheduleRevision:7});
+    rememberReturnIntent({route:tripPath,action,target,scheduleRevision:7});
     mount();
-    await waitFor(()=>expect(screen.getByText("/alpha/trips/"+target)).toBeInTheDocument());
+    await waitFor(()=>expect(screen.getByText(tripPath)).toBeInTheDocument());
     expect(JSON.parse(screen.getByTestId("participation").textContent??"null")).toEqual({
       targetId:target,action,scheduleRevision:7,
     });
     expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
   });
 
-  it("does not resume a participation action onto an unrelated route",async()=>{
-    rememberReturnIntent({route:"/home",action:"join",target,scheduleRevision:7});
+  it.each([
+    "/home",
+    "/recommendations/guides/trips/"+target,
+    "/coastal-host/guides/trips/00000000-0000-4000-8000-000000000001",
+  ])("does not resume a participation action on %s",async route=>{
+    rememberReturnIntent({route,action:"join",target,scheduleRevision:7});
     mount();
-    await waitFor(()=>expect(screen.getByText("/home")).toBeInTheDocument());
+    await waitFor(()=>expect(screen.getByText(route)).toBeInTheDocument());
     expect(screen.queryByTestId("participation")).toBeNull();
   });
 
   it("preserves validated Trip day and section state through Google reauthorization",async()=>{
-    const route="/alpha/trips/"+target+"?day=00000000-0000-4000-8000-000000000001&section=transport";
+    const route=tripPath+"?day=00000000-0000-4000-8000-000000000001&section=transport";
     rememberReturnIntent({route,action:"join",target,scheduleRevision:7});
     mount();
-    await waitFor(()=>expect(screen.getByText("/alpha/trips/"+target)).toBeInTheDocument());
+    await waitFor(()=>expect(screen.getByText(tripPath)).toBeInTheDocument());
     expect(screen.getByTestId("arrival-search")).toHaveTextContent("day=00000000-0000-4000-8000-000000000001&section=transport");
     expect(screen.getByTestId("participation")).toBeInTheDocument();
+  });
+
+  it("discards a cancelled Trip join before a fresh sign-in",async()=>{
+    rememberReturnIntent({route:tripPath,action:"join",target,scheduleRevision:7});
+    mount("/google-auth/callback?error=access_denied");
+    expect(await screen.findByText("/login")).toBeVisible();
+    expect(screen.getByTestId("arrival-search")).toHaveTextContent("error=oauth_failed");
+    expect(screen.queryByTestId("participation")).toBeNull();
+    expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
+  });
+
+  it("discards a Trip join intent at exactly ten minutes",async()=>{
+    const now=Date.now();
+    const clock=vi.spyOn(Date,"now").mockReturnValue(now);
+    rememberReturnIntent({route:tripPath,action:"join",target,scheduleRevision:7});
+    clock.mockReturnValue(now+10*60_000);
+    mount();
+    expect(await screen.findByText("/home")).toBeVisible();
+    expect(screen.queryByTestId("participation")).toBeNull();
+    expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
   });
 
   it("returns a public Guide Create Trip entry to its same source without creating a Trip",async()=>{
