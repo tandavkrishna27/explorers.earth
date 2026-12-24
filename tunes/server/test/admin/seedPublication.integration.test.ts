@@ -7,6 +7,8 @@ import {createAdminContext} from "../../admin/context";
 import {seedAdmin} from "../../admin/seeding";
 import {seedRunReceiptLimit} from "../../../shared/admin/seedWorkspace";
 import {readSeedGuest,claimFixture} from "../../application/seedPublication";
+import {ExplorersAccountRepository} from "../../repositories/explorersAccountRepository";
+import {canonicalSeedPilot} from "../uat/canonicalSeedPilot";
 export const source={platform:"instagram",handle:"travel.ana",url:"https://instagram.com/travel.ana"};
 const meta=(expectedRevision=0)=>({externalKey:"instagram:travel.ana",requestKey:randomUUID(),runId:randomUUID(),expectedRevision});
 export const input=()=>({...meta(),identity:source,payload:{name:"Travel Ana",accountType:"creator",username:"ana-travel",sources:[{field:"name",url:source.url}]},content:editionFixture()});
@@ -24,6 +26,58 @@ describe("SEED4–7 private rehearsal",()=>{
    await db.query("UPDATE ops.seed_settings SET paused=false");
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read','seed:write','seed:submit'],now()+interval '1 hour')",[id]);
  });
+ it("locks the prepared fixture account before waiting for a self-serve rename and respects the committed hold",async()=>{
+   const {db,ctx}=state();
+   const admin=seedAdmin(db,true,await canonicalSeedPilot(db));
+   const exec=createSeedExecutor(db);
+   await exec(id,"create_seed_profile",input());
+   await exec(id,"submit_for_review",meta(1));
+   const row=await selected();
+   const {draftId}=row;
+   const approve={action:"approve",draftId,revision:1,digest:row.digest,confirmation:row.username,
+     rightsConfirmed:true,requestKey:randomUUID()};
+   await admin.review(ctx(),approve);
+   const {rows:[owner]}=await db.query("INSERT INTO public.creator_accounts(handle) VALUES($1) RETURNING id",[row.username]);
+
+   // The rename locks the old username first, then waits for its new username.
+   const holder=await db.connect();
+   let rename:Promise<unknown>|undefined,publish:Promise<unknown>|undefined;
+   const waitForHandleLock=async(blocker:number)=>{
+     const deadline=Date.now()+3_000;
+     do {
+       await holder.query("SELECT pg_stat_clear_snapshot()");
+       const {rows:[waiter]}=await holder.query(`
+         SELECT pid FROM pg_stat_activity WHERE datname=current_database()
+           AND wait_event_type='Lock' AND wait_event='advisory' AND $1=ANY(pg_blocking_pids(pid))`,[blocker]);
+       if(waiter)return waiter.pid as number;
+       await new Promise(resolve=>setTimeout(resolve,10));
+     }while(Date.now()<deadline);
+     throw Error("Expected a transaction to wait for the username lock");
+   };
+   try{
+     await holder.query("BEGIN");
+     const {rows:[{pid}]}=await holder.query("SELECT pg_backend_pid() AS pid");
+     const next="z-travel";
+     await holder.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",[`explorers-handle:${next}`]);
+     rename=new ExplorersAccountRepository(db).update(owner.id,{handle:next},1).catch((error:unknown)=>error);
+     const renamer=await waitForHandleLock(pid);
+     publish=admin.review(ctx(),{...approve,action:"publish",rightsConfirmed:undefined,requestKey:randomUUID()})
+       .catch((error:unknown)=>error);
+     await waitForHandleLock(renamer);
+     expect((await holder.query(`
+       SELECT a.id FROM ops.fixture_seed_accounts f JOIN public.creator_accounts a ON a.id=f.account_id
+       WHERE f.draft_id=$1 FOR UPDATE OF a SKIP LOCKED`,[draftId])).rowCount).toBe(0);
+   }finally{
+     await holder.query("ROLLBACK");
+     holder.release();
+     await Promise.allSettled([rename,publish]);
+   }
+   expect(await rename).toMatchObject({handle:"z-travel"});
+   expect(await publish).toMatchObject({status:409});
+   expect((await db.query("SELECT account_id FROM public.account_handle_holds WHERE handle_key=$1",[row.username])).rows)
+     .toEqual([{account_id:owner.id}]);
+   expect((await db.query("SELECT FROM ops.seed_publications WHERE draft_id=$1",[draftId])).rowCount).toBe(0);
+ },15_000);
  it("bounds run receipt details and resolves retained editions within the exact client and run",async()=>{
    const {db,reader,fixture,ctx}=state(),exec=createSeedExecutor(db),admin=seedAdmin(db,true);
    const first=input(),runId=first.runId;

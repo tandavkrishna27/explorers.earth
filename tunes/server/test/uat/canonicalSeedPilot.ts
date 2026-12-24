@@ -25,6 +25,13 @@ export async function canonicalSeedPilot(pool:Pool):Promise<SeedAccountPilot>{
         INSERT INTO ops.fixture_seed_accounts(draft_id,account_id) SELECT $1,id FROM private_account
       `,[draftId]);
     },
+    async lockPromotionAccount(db,{draftId}){
+      const account=await db.query(`
+        SELECT FROM ops.fixture_seed_accounts f JOIN public.creator_accounts a ON a.id=f.account_id
+        WHERE f.draft_id=$1 FOR UPDATE OF a
+      `,[draftId]);
+      if(!account.rowCount)throw Error("conflict");
+    },
     async promote(db,{draftId,username},{profile,identity}){
       const {rows:[account]}=await db.query<{id:string;revision:string}>(`
         UPDATE public.creator_accounts a SET handle=$2,display_name=$3,account_type=$4,bio_plain=$5,

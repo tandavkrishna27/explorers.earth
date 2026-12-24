@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
 import {handleRuleViolations} from "../../shared/explorersReservedHandles";
 import type {SeedRow} from "../../shared/admin/seedWorkspace";
+import {lockExplorersHandles} from "../repositories/explorersAccountRepository";
 import {seedProfileSchema} from "./seedDrafts";
 import {validateContent} from "./seedContent";
 import {matchSubject} from "./seedIdentity";
@@ -74,18 +75,24 @@ export type ApprovedEdition = {draftId:string;clientId:string;revision:number;us
 
 export type SeedAccountPilot = {
   prepare(db:PoolClient,edition:ApprovedEdition):Promise<void>;
+  lockPromotionAccount(db:PoolClient,edition:ApprovedEdition):Promise<void>;
   promote(db:PoolClient,edition:ApprovedEdition,full:Awaited<ReturnType<typeof checkEdition>>):Promise<{id:string;revision:string}>;
   withdraw(db:PoolClient,draftId:string):Promise<void>;
 };
 
 export async function publishApproved(db:PoolClient,edition:ApprovedEdition,pilot?:SeedAccountPilot){
   const {draftId,clientId,revision,username}=edition;
+  // First promotion can update a private fixture account that has no publication yet.
+  if(pilot)await pilot.lockPromotionAccount(db,edition);
+  const mapped=!pilot && (await db.query(`
+    SELECT FROM ops.seed_publications mapping JOIN public.creator_accounts account ON account.id=mapping.account_id
+    WHERE mapping.draft_id=$1 FOR UPDATE OF account`,[draftId])).rowCount;
+  await lockExplorersHandles(db,username);
+  // A competing handle change may have committed a hold while we waited.
   const full=await checkEdition(db,draftId,revision);
   const {profile}=full;
   const accountType={personal:"Personal",creator:"Creator",business:"Business"}[profile.accountType as "personal"|"creator"|"business"];
   const values=[draftId,username,profile.name,accountType,profile.bio??null];
-  const {rows:[mapped]}=await db.query<{account_id:string}>(
-    "SELECT account_id FROM ops.seed_publications WHERE draft_id=$1",[draftId]);
   const account=pilot ? await pilot.promote(db,edition,full) : (mapped ? await db.query<{id:string;revision:string}>(`
     UPDATE public.creator_accounts account SET display_name=$3,account_type=$4,bio_plain=$5,
       revision=account.revision+1,updated_at=clock_timestamp()
