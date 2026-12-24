@@ -68,6 +68,7 @@ const versions = new Map([
   ["0109_super_admin_activation_funnel", [supportDelivery, "c8ed0e8b458d80d9175245fdb32248d7e747e6487706156cf87e062b647d0ec9"]],
   ["0110_super_admin_inbox_operations", [inboxOperations, "3c7dcf3f48d2a29f23ad9c1780691687c435d37607f0525dac8505df973b1d82"]],
   ["0111_super_admin_profile_corrections", [inboxOperations, "73647d30211242c807c71b252eb50d6e0ca2a3c71a04fa0be5402098e428d373"]],
+  ["0112_instagram_connections", [inboxOperations, "73647d30211242c807c71b252eb50d6e0ca2a3c71a04fa0be5402098e428d373"]],
 ]);
 
 export function adminTables(marker) {
