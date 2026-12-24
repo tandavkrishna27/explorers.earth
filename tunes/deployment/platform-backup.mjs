@@ -716,31 +716,33 @@ export const ROLE_INHERITANCE = Object.freeze({
   ops_command: "NOINHERIT",
   ops_support: "NOINHERIT",
   ops_retention: "NOINHERIT",
+  ops_seed_mcp: "NOINHERIT",
 });
 export const PERMITTED_GLOBAL_ROLES = Object.freeze(Object.keys(ROLE_INHERITANCE));
-const PRIVATE_ROLES = PERMITTED_GLOBAL_ROLES.filter(role => role.startsWith("ops_"));
+
+function recoveryRolesFor(marker) {
+  const rank = Number(marker.slice(0, 4));
+  return PERMITTED_GLOBAL_ROLES.filter(role => !role.startsWith("ops_") || rank >= (role === "ops_seed_mcp" ? 113 : 72));
+}
 
 export function matchesRecoveryRoles(marker, roles) {
   if (!Array.isArray(roles) || new Set(roles).size !== roles.length || !roles.includes("music_runtime")) return false;
-  const rank = Number(marker.slice(0, 4));
-  if (rank < 72) return roles.every(role => PERMITTED_GLOBAL_ROLES.includes(role) && !PRIVATE_ROLES.includes(role))
-    && (rank < 56 || roles.length === PERMITTED_GLOBAL_ROLES.length - PRIVATE_ROLES.length);
-  return roles.length === PERMITTED_GLOBAL_ROLES.length && PERMITTED_GLOBAL_ROLES.every(role => roles.includes(role));
+  const available = recoveryRolesFor(marker);
+  return roles.every(role => available.includes(role))
+    && (Number(marker.slice(0, 4)) < 56 || roles.length === available.length);
 }
 
 export function capturedRoles(globals, marker) {
   const declared = [...globals.matchAll(/^CREATE ROLE ([a-z_][a-z0-9_]*);\r?$/gm)].map(match => match[1]);
   // Roles are cluster-global. A sibling database can already have the private
-  // capabilities when the archived database is still at the public-only head.
-  const legacy = Number(marker.slice(0, 4)) < 72;
-  const roles = PERMITTED_GLOBAL_ROLES.filter(role => declared.includes(role) && !(legacy && PRIVATE_ROLES.includes(role)));
+  // capabilities when the archived database is at an earlier head.
+  const roles = recoveryRolesFor(marker).filter(role => declared.includes(role));
   if (!matchesRecoveryRoles(marker, roles)) refuse("required restore roles are absent from the globals capture");
-  if (legacy) return roles;
 
   // Validate pg_dumpall's PG15 role attributes without ever executing the file.
   // A clean-room restore must not hide privilege escalation in the source.
   const grants = globals.split(/\r?\n/).filter(line => line.startsWith("GRANT "));
-  for (const role of PRIVATE_ROLES) {
+  for (const role of roles.filter(name => name.startsWith("ops_"))) {
     const login = `${role}_login`;
     for (const name of [role, login]) {
       if (name === login && !declared.includes(name)) continue;

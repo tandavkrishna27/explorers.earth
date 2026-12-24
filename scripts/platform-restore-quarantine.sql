@@ -23,5 +23,9 @@ BEGIN
   DELETE FROM ops.auth_attempts;
   UPDATE ops.actions SET receipt_state = 'expired', preview_ciphertext = NULL,
     completed_at = greatest(created_at, clock_timestamp()) WHERE receipt_state = 'previewed';
+  IF to_regclass('ops.hosted_seed_mcp_grants') IS NOT NULL THEN
+    UPDATE ops.hosted_seed_mcp_settings SET paused = true;
+    UPDATE ops.hosted_seed_mcp_grants SET revoked_at = greatest(issued_at, clock_timestamp()) WHERE revoked_at IS NULL;
+  END IF;
 END
 $quarantine$;
