@@ -194,8 +194,8 @@ describe("Music E2E transactional state restore", () => {
       { table: "canonical_music_numeric_retirements", name: "canonical_music_numeric_retirement_immutable", enabled: "O", type: 27 },
       { table: "users", name: "users_music_numeric_id_immutable", enabled: "O", type: 19 },
       { table: "auth_session", name: "auth_session_version_before_insert", enabled: "O", type: 7 },
-      { table: "instagram_connections", name: "instagram_connection_owner_key_immutable", enabled: "O", type: 19, function: "reject_instagram_owner_key_change" },
-      { table: "instagram_oauth_states", name: "instagram_oauth_state_owner_key_immutable", enabled: "O", type: 19, function: "reject_instagram_owner_key_change" },
+      { table: "instagram_connections", name: "instagram_connection_owner_key_immutable", enabled: "O", type: 19 },
+      { table: "instagram_oauth_states", name: "instagram_oauth_state_owner_key_immutable", enabled: "O", type: 19 },
       { table: "collection_media", name: "collection_media_ready_guard", enabled: "O", type: 21 },
       { table: "entities", name: "entity_recommendation_kind_guard", enabled: "O", type: 17 },
       { table: "media_assets", name: "media_asset_reference_guard", enabled: "O", type: 17 },
@@ -336,6 +336,8 @@ describe("Music E2E transactional state restore", () => {
     const guards = native.filter(entry => !entry.function);
     expect(guards).toHaveLength(22);
     for (const { name } of guards) expect(sql).not.toContain(`DISABLE TRIGGER ${name};`);
+    expect(sql).not.toContain("DISABLE TRIGGER instagram_connection_owner_key_immutable;");
+    expect(sql).not.toContain("DISABLE TRIGGER instagram_oauth_state_owner_key_immutable;");
     const disabled = [...sql.matchAll(/DISABLE TRIGGER ([a-z_]+);/g)].map(match => match[1]).sort();
     expect(disabled).toEqual([...allRevisions.map(entry => entry.name), "users_music_identity_insert",
       "music_identity_tombstone_insert", "canonical_music_numeric_retirement_insert",
