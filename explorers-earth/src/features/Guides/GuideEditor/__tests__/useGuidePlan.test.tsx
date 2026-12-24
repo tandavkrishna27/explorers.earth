@@ -113,6 +113,21 @@ describe('useGuidePlan', () => {
   expect(run).not.toHaveBeenCalled();
   expect(toast.error).toHaveBeenCalledWith(expect.any(String),expect.objectContaining({action:expect.objectContaining({label:'Retry'})}));
  });
+ it('adds a My Lists selection through the v3 revisioned resolver and displays its saved snapshot',async()=>{
+  const blocks={...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const};
+  const before=planObs(4,[{id:'d1',title:'One',description:null,blocks}]);
+  const ref={recommendationId:'saved-entry',collectionId:'my-list'};
+  const item={kind:'listItem' as const,localId:'new-entry',timeLabel:'06:30' as const,
+   ref:{...ref,category:'books' as const},snapshot:{title:'Server title',collectionTitle:'My list',geometry:null}};
+  writePlan.mockResolvedValueOnce(planObs(5,[{id:'d1',title:'One',description:null,blocks:{...blocks,items:[item]}}]));
+  const {result}=renderHook(()=>useGuidePlan(before));
+  await act(async()=>{await result.current.addItem('d1',{kind:'listItem',timeLabel:'06:30',ref},0);});
+  expect(writePlan).toHaveBeenCalledWith(expect.objectContaining({collectionRevision:4}),[
+   {type:'addOwnedListItem',sectionId:'d1',...ref,timeLabel:'06:30',at:0},
+  ]);
+  expect(result.current.guide.sections[0].blocks.items).toEqual([item]);
+  expect(api.addMyGuideDayItem).not.toHaveBeenCalled();
+ });
  it('moves v3 entries with their budget row and keeps source and destination blocks valid',async()=>{
   const item={kind:'experience' as const,localId:'exp',timeLabel:null,targetId:'target',snapshot:{title:'Walk'}};
   const first={...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const,items:[item],budget:{entries:[{localId:'exp',budgetAmount:'25',budgetCurrency:'USD'}],standalone:[]}};

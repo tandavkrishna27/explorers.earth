@@ -108,7 +108,8 @@ function projectSection(row: any, refs:EntryVisibility[], settings:{transport:bo
  const data = blocks.data;
  const isV3=data.version===GUIDE_SECTION_BLOCK_V3;
  const permitted=new Map(refs.filter(ref=>ref.visible).map(ref=>[ref.local_id,ref.target_key]));
- const items=data.items.filter(item=>!("targetId" in item)||permitted.get(item.localId)===item.targetId);
+ const items=data.items.filter(item=>!(isV3&&item.kind==="listItem")&&
+  (!("targetId" in item)||permitted.get(item.localId)===item.targetId));
  // Remove private cost keys entirely after schema normalization. Null placeholders
  // still expose internal planning fields to public JSON consumers.
  const sanitizeTip=(entry:GuideDayPlace)=>{
@@ -119,6 +120,7 @@ function projectSection(row: any, refs:EntryVisibility[], settings:{transport:bo
  const visibleIds=new Set([...items,...stays,...data.activities.activities,...data.packingList.items,...data.preTasks.items].map(item=>item.localId));
  const transport={segments:settings.transport?data.transport.segments.filter(segment=>visibleIds.has(segment.fromLocalId)&&visibleIds.has(segment.toLocalId)):[]};
  const publicItems=items.map(item=>item.kind==='place'?{...item,place:sanitizeTip(item.place)}:item);
+ const timeline=legacyTimelineFromItems(items.filter(item=>item.kind==='place'));
  const activities=settings.tips?data.activities.activities:data.activities.activities.map(sanitizeTip);
  return {
   documentId: row.id,
@@ -126,7 +128,7 @@ function projectSection(row: any, refs:EntryVisibility[], settings:{transport:bo
   // 0-based in storage, 1-based in the UI, resolved in exactly one place.
   Sequence: row.display_order + 1,
   Description: row.description,
-  Timeline: legacyTimelineFromItems(publicItems.filter(item=>item.kind==='place'||item.kind==='note'||item.kind==='listItem')),
+  Timeline: {morning:timeline.morning.map(sanitizeTip),afternoon:timeline.afternoon.map(sanitizeTip),evening:timeline.evening.map(sanitizeTip)},
   Transport: transport,
   Stay: {accommodations:stays},
   Recommendation_Activity: {activities},

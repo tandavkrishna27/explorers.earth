@@ -1,13 +1,13 @@
 import type {Pool,PoolClient} from "pg";
 import type {z} from "zod";
 import type {createPlan,updatePlan} from "../../../shared/phase1/planWriter";
-import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,guideCollectionDetailsSchema,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
+import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,guideCollectionDetailsSchema,guideReadableBlocksSchema,type GuideDayItem} from "../../../shared/explorersGuideContract";
 import {attachGuideCover,countGuideSections,createGuideSection,prepareGuideSectionBudget,syncSectionPhotos,updateGuideSection,writeGuideDetails} from "../../repositories/guideRepository";
 import {RecommendationFailure} from "../../repositories/explorersRecommendationRepository";
 import {authorize} from "./access";
 import {tripExportPlan,tripPlan} from "./tripCopy";
 import {TripCopyNeedsReview} from "./tripPlanCopy";
-import {emptyGuideDetails} from "../guides";
+import {emptyGuideDetails,resolveOwnedGuideListItem} from "../guides";
 import {readHosted} from "../../publicProfile/publicHostingProjection";
 import {readCatalogExperienceTitle} from "./catalog";
 import {violatesGuidePublication} from "./guidePublication";
@@ -61,9 +61,21 @@ function translate(error:unknown):never{
 
 type Section=Create["sections"][number];
 type CopiedRef={localId:string;sourceListId:string|null;sourceRecommendationId:string|null;sourceRequired:boolean};
+type OwnedListItem=Extract<GuideDayItem,{kind:"listItem"}>;
+
+function ownedListItems(blocks:unknown):OwnedListItem[]{
+  const parsed=guideReadableBlocksSchema.safeParse(blocks);
+  return parsed.success&&parsed.data.version==="guide-section-blocks/v3"
+    ?parsed.data.items.filter((item):item is OwnedListItem=>item.kind==="listItem"):[];
+}
+
+function sameOwnedListItem(a:OwnedListItem,b:OwnedListItem){
+  return a.localId===b.localId&&commandDigest({ref:a.ref,snapshot:a.snapshot},{}).equals(commandDigest({ref:b.ref,snapshot:b.snapshot},{}));
+}
 
 
-async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,section:Section,existingId?:string,copiedRefs:readonly CopiedRef[]=[],allowStandaloneExpenses=true){
+async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,section:Section,existingId?:string,
+  copiedRefs:readonly CopiedRef[]=[],allowStandaloneExpenses=true,ownedItems:readonly OwnedListItem[]=[]){
   const {client}=tx;
   if(section.blocks.version===GUIDE_SECTION_BLOCK_VERSION){
     const revision=await legacyRevision(client,accountId);
@@ -91,6 +103,12 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
   const prior=new Map(current?.rows.map(row=>[row.local_id,row]));
   const selected=[];
   for(const entry of blocks.items){
+    if(entry.kind==="listItem"){
+      const trusted=ownedItems.find(item=>sameOwnedListItem(item,entry));
+      if(!trusted)throw new CommandError("INVALID_INPUT");
+      entry.snapshot=trusted.snapshot;
+      continue;
+    }
     if(!("targetId" in entry)) continue;
     const saved=prior.get(entry.localId);
     if(saved&&saved.target_key!==entry.targetId) throw new CommandError("INVALID_INPUT");
@@ -211,19 +229,50 @@ export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,
 
 export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,expected:number,legacyExpected:number,changes:Change[],allowStandaloneExpenses=false){
   const {client}=tx;
-  if(changes.some(change=>change.type==="sections")&&changes.length!==1)throw new CommandError("INVALID_INPUT");
+  if(changes.some(change=>change.type==="sections"||change.type==="addOwnedListItem")&&changes.length!==1)throw new CommandError("INVALID_INPUT");
   const sectionChanges=changes.filter(change=>change.type==="section");
   if(new Set(sectionChanges.map(change=>change.sectionId)).size!==sectionChanges.length)throw new CommandError("INVALID_INPUT");
   if(await collectionRevision(client,accountId,collectionId)!==expected||await legacyRevision(client,accountId)!==legacyExpected)
     throw new CommandError("CONFLICT");
+  const priorBySection=new Map<string,OwnedListItem[]>();
+  if(sectionChanges.length){
+    const {rows}=await client.query<{id:string;blocks:unknown}>(
+      "SELECT id,blocks FROM guide_sections WHERE collection_id=$1 AND account_id=$2 AND id=ANY($3::uuid[]) AND archived_at IS NULL",
+      [collectionId,accountId,sectionChanges.map(change=>change.sectionId)]);
+    for(const row of rows)priorBySection.set(row.id,ownedListItems(row.blocks));
+  }
+  // A cross-day move removes the matching owned item from its original day in this command.
+  const moves=sectionChanges.flatMap(({sectionId,section})=>{
+    const retained=new Set(section.blocks.items.map(item=>item.localId));
+    return (priorBySection.get(sectionId)??[]).filter(item=>!retained.has(item.localId));
+  });
   for(const change of changes){
     if(change.type==="details"){
       await writeGuideDetails(client,collectionId,accountId,await legacyRevision(client,accountId),change.details,true,true);
     }else if(change.type==="title"){
       await client.query("UPDATE collections SET title=$2,description=$3 WHERE id=$1",[collectionId,change.title,change.description]);
+    }else if(change.type==="addOwnedListItem"){
+      const {rows:[row]}=await client.query<{title:string;description:string|null;blocks:unknown}>(
+        "SELECT s.title,s.description,s.blocks FROM guide_sections s JOIN collections c ON c.id=s.collection_id "+
+        "WHERE s.id=$1 AND s.collection_id=$2 AND s.account_id=$3 AND s.archived_at IS NULL AND c.trip_copy IS NULL FOR UPDATE OF s",
+        [change.sectionId,collectionId,accountId]);
+      if(!row)throw new CommandError("NOT_FOUND");
+      const parsed=guideReadableBlocksSchema.safeParse(row.blocks);
+      if(!parsed.success||parsed.data.version!=="guide-section-blocks/v3")throw new CommandError("INVALID_INPUT");
+      const item=await resolveOwnedGuideListItem(client,accountId,change,tx.actionId,change.timeLabel);
+      const items=[...parsed.data.items];
+      items.splice(Math.min(change.at??items.length,items.length),0,item);
+      await storeSection(tx,actor,accountId,collectionId,{...row,blocks:{...parsed.data,items}},change.sectionId,[],allowStandaloneExpenses,
+        [...ownedListItems(parsed.data),item]);
     }else if(change.type==="section"){
       const {section,sectionId}=change;
-      await storeSection(tx,actor,accountId,collectionId,section,sectionId,[],allowStandaloneExpenses);
+      const retained=[...(priorBySection.get(sectionId)??[])];
+      for(const item of ownedListItems(section.blocks)){
+        if(retained.some(previous=>sameOwnedListItem(previous,item)))continue;
+        const at=moves.findIndex(previous=>sameOwnedListItem(previous,item));
+        if(at>=0)retained.push(...moves.splice(at,1));
+      }
+      await storeSection(tx,actor,accountId,collectionId,section,sectionId,[],allowStandaloneExpenses,retained);
     }else{
       const existing=(await client.query<{id:string;blocks:unknown}>(
         "SELECT id,blocks FROM guide_sections WHERE collection_id=$1 AND account_id=$2 AND archived_at IS NULL ORDER BY display_order,id FOR UPDATE",
@@ -258,8 +307,9 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
               sourceRecommendationId:binding.source_recommendation_id,sourceRequired:binding.source_required}];
           });
         }
+        const previous=existing.find(row=>row.id===(section.id??section.copyFromId));
         ordered.push(await storeSection(tx,actor,accountId,collectionId,
-          {title:section.title,description:section.description,blocks:section.blocks},section.id,copiedRefs,allowStandaloneExpenses));
+          {title:section.title,description:section.description,blocks:section.blocks},section.id,copiedRefs,allowStandaloneExpenses,ownedListItems(previous?.blocks)));
       }
       await client.query("DELETE FROM guide_sections WHERE collection_id=$1 AND account_id=$2 AND NOT(id=ANY($3::uuid[]))",
         [collectionId,accountId,ordered]);
@@ -285,7 +335,7 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
 export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:string,input:Update,requestId:string,allowStandaloneExpenses=false){
   const accountId=await guideAccount(pool,actor,collectionId);
   const replacesSections=input.changes.some(change=>change.type==="sections");
-  const affectedSectionIds=[...new Set(input.changes.flatMap(change=>change.type==="section"?[change.sectionId]:
+  const affectedSectionIds=[...new Set(input.changes.flatMap(change=>change.type==="section"||change.type==="addOwnedListItem"?[change.sectionId]:
     change.type==="sections"?change.sections.flatMap(section=>section.id?[section.id]:[]):[]))];
   try {
     return await runCommand({

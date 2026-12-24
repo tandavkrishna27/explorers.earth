@@ -26,6 +26,7 @@ export type GuideObservation = Readonly<{
 }>;
 export type GuidePlanIntent=Readonly<{collectionId:string;collectionRevision:number;legacyRevision:number;commandKey:string}>;
 type GuidePlanChange={type:"details";details:GuideCollectionDetails}|{type:"section";sectionId:string;section:Pick<GuidePlanSection,"title"|"description"|"blocks">}|{type:"title";title:string;description:string|null}|
+ {type:"addOwnedListItem";sectionId:string;recommendationId:string;collectionId:string|null;timeLabel:GuidePlanSection["blocks"]["items"][number]["timeLabel"];at?:number}|
  {type:"sections";sections:{id?:string;copyFromId?:string;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
 export type GuideSectionDraft = {title: string; description: string | null; blocks: GuideSectionBlocks};
 

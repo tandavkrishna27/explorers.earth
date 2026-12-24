@@ -20,6 +20,14 @@ describe('DayList', () => {
   expect(within(first).queryByRole('heading', {level: 4})).toBeNull();
   expect(within(screen.getByRole('region', {name: 'Day 2'})).getByRole('heading', {level: 4, name: 'Morning'})).toBeTruthy();
  });
+ it('labels only versioned My Lists day entries as owner only',()=>{
+  const item:GuideDayItem={kind:'listItem',localId:'private-pick',timeLabel:null,
+   ref:{recommendationId:'saved-entry',collectionId:'my-list',category:'books'},
+   snapshot:{title:'Personal pick',collectionTitle:'Personal list',geometry:null}};
+  render(<DayList days={[{...day('d1',[item,note('a')]),ownerListItems:true},day('d2',[item])]} startDate={null} {...actions()}/>);
+  expect(within(screen.getByRole('region',{name:'Day 1'})).getAllByText('Owner only')).toHaveLength(1);
+  expect(within(screen.getByRole('region',{name:'Day 2'})).queryByText('Owner only')).toBeNull();
+ });
  it('moves an item to another day from its menu (GD-27 phone/keyboard path)', async () => {
   const a = actions();
   render(<DayList days={days} startDate={null} {...a} />);

@@ -40,6 +40,13 @@ describe('SmartAddBox (GD-18)', () => {
   expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({kind: 'place', timeLabel: null,
    place: expect.objectContaining({placeId: 'G1', name: 'Fort (Google)', geometry: {location: {lat: 15.5, lng: 73.8}}, source: 'google', verified: true})}));
  });
+ it('labels the private saved result before it is added to a versioned day',async()=>{
+  searchMyLists.mockResolvedValue([thalassa]);
+  render(<SmartAddBox dayName="Day 1" onAdd={vi.fn()} onClose={vi.fn()} ownerListItems/>);
+  await userEvent.type(screen.getByRole('combobox'),'Thal');
+  expect(await screen.findByRole('option',{name:/Thalassa.*Owner only/})).toBeTruthy();
+  expect(screen.queryByRole('option',{name:/Add as a note.*Owner only/})).toBeNull();
+ });
  it('offers a no-results manual place form with current location and no write on cancel',async()=>{
   searchGooglePlaces.mockResolvedValueOnce([]);
   Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(_success:PositionCallback,failure:PositionErrorCallback)=>failure({code:1,message:'denied'} as GeolocationPositionError)}});

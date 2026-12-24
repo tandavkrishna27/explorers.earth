@@ -12,11 +12,11 @@ type Props = {
  /** Called once when the panel mounts, i.e. when it is opened; lists already given skip it. */
  loadLists?: (signal: AbortSignal) => Promise<PanelList[]>;
  loadItems?: (list: PanelList, signal: AbortSignal) => Promise<PanelItem[]>;
- lists?: PanelList[]; selectedDayName: string; onAdd: (item: GuideDayItemInput) => void; map: React.ReactNode; mapLabel?:string;
+ lists?: PanelList[]; selectedDayName: string; onAdd: (item: GuideDayItemInput) => void; map: React.ReactNode; mapLabel?:string; ownerOnly?:boolean;
 };
 
 /** Desktop: sticky right panel ~250px. Phone: the page renders it inside a bottom sheet. The page supplies the (lazy-loaded) map. */
-export default function MyListsPanel({lists: given, loadLists, loadItems, selectedDayName, onAdd, map, mapLabel}: Props) {
+export default function MyListsPanel({lists: given, loadLists, loadItems, selectedDayName, onAdd, map, mapLabel, ownerOnly}: Props) {
  const {t} = useTranslation();
  const [tab, setTab] = useState<'lists' | 'map'>('lists');
  const [lists, setLists] = useState<PanelList[] | null>(given ?? null);
@@ -55,6 +55,7 @@ export default function MyListsPanel({lists: given, loadLists, loadItems, select
    {tab === 'map' ? map : lists === null ? <p aria-busy="true" className="p-2 text-sm text-gray-400">{t('dashboard.wp9.loadingLists', {defaultValue: 'Loading your lists…'})}</p>
     : lists.length === 0 ? <p className="p-2 text-sm text-gray-400">{t('dashboard.wp9.noLists', {defaultValue: 'No lists yet.'})}</p> : (
     <>
+     {ownerOnly&&<p className="mb-2 text-xs text-gray-300">{t('dashboard.guides.ownerOnlyListItems',{defaultValue:'Items added from My lists are visible only to you.'})}</p>}
      <label className="block text-xs text-gray-400">{t('dashboard.wp9.list', {defaultValue: 'List'})}
       <select value={listId} onChange={(e) => setListId(e.target.value)} className="mt-1 min-h-[44px] w-full rounded-lg border border-white/10 bg-slate-800 px-2 py-2 text-sm text-white">
        {lists.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}

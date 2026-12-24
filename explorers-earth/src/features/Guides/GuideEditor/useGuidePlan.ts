@@ -160,6 +160,9 @@ export function useGuidePlan(initial: GuideObservation) {
  };
  const addItem = (sectionId: string, item: GuideEditorItemInput, at?: number) => {
   if(isV3(sections().find(row=>row.id===sectionId))){
+   if(item.kind==='listItem')return sendPlan(live=>live.some(day=>day.id===sectionId&&isV3(day))?[{
+    type:'addOwnedListItem',sectionId,...item.ref,timeLabel:item.timeLabel??null,...(at===undefined?{}:{at}),
+   }]:[]);
    const localId=crypto.randomUUID();
    const candidate={...item,localId,timeLabel:item.timeLabel??null};
    const entry=item.kind==='place'?{...candidate,place:{...item.place,localId}}:candidate;

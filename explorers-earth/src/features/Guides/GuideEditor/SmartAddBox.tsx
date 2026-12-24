@@ -10,7 +10,7 @@ import {formatDestinationCoordinates,parseDestinationCoordinates,requestCurrentC
 import type {GuideEditorItemInput, GuideExperienceChoice} from './dayItems';
 
 type ManualPlace = Extract<GuideDayItemInput,{kind:'place'}>['place'];
-type Props = {dayName: string; onAdd: (item: GuideEditorItemInput) => void; onClose: () => void; allowTypedExperiences?:boolean;
+type Props = {dayName: string; onAdd: (item: GuideEditorItemInput) => void; onClose: () => void; allowTypedExperiences?:boolean; ownerListItems?:boolean;
  initialPlace?:ManualPlace; onUpdatePlace?:(place:ManualPlace)=>void;
  experienceEdit?:{current:GuideExperienceChoice;hasLinks:boolean;save:(choice:GuideExperienceChoice)=>Promise<boolean>}};
 type Option = {id: string; group: 'experiences'|'lists' | 'google' | 'note'; label: React.ReactNode; item: GuideEditorItemInput};
@@ -25,7 +25,7 @@ const placeItem = (p: GooglePick): GuideDayItemInput => ({kind: 'place', timeLab
  * GD-18/25: in place at the end of a day; saved items → Google → note; stays open for the next item; Esc closes.
  * Enter adds the typed text as a note unless an option was chosen with the arrow keys (aria-activedescendant).
  */
-export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences=false,initialPlace,onUpdatePlace,experienceEdit}:Props) {
+export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences=false,ownerListItems,initialPlace,onUpdatePlace,experienceEdit}:Props) {
  const {t} = useTranslation();
  const [query, setQuery] = useState('');
  const [hits, setHits] = useState<MyListHit[]>([]);
@@ -87,7 +87,8 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
   ...(catalogMatches?.items??[]).filter(item=>item.targetId!==experienceEdit?.current.targetId)
    .map((item):Option=>({id:`${listId}-e-${item.targetId}`,group:'experiences',label:<><span className="min-w-0 truncate">{item.title}</span><span className="shrink-0 text-xs text-gray-400">Experience</span></>,item:{kind:'experience',timeLabel:null,targetId:item.targetId,snapshot:{title:item.title}}})),
   ...(!editingExperience?hits.map((hit): Option => ({id: `${listId}-l-${hit.recommendationId}`, group: 'lists',
-   label: <><span className="min-w-0 truncate">{hit.title}</span><span className="shrink-0 text-xs text-gray-400">{hit.subtitle}</span></>,
+   label: <><span className="min-w-0 truncate">{hit.title}</span><span className="shrink-0 text-xs text-gray-400">{hit.subtitle}
+    {ownerListItems&&<> · {t('dashboard.guides.ownerOnly',{defaultValue:'Owner only'})}</>}</span></>,
    item: {kind: 'listItem', timeLabel: null, ref: {recommendationId: hit.recommendationId, collectionId: hit.collectionId}}})):[]),
   ...(!editingExperience?google.map((p): Option => ({id: `${listId}-g-${p.placeId}`, group: 'google',
    label: <span className="flex flex-col"><span className="text-sm">{p.name}</span>{p.formattedAddress && <span className="text-xs text-gray-400">{p.formattedAddress}</span>}</span>,

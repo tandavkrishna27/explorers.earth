@@ -8,7 +8,7 @@ import {DRAG_TYPE} from './DayStrip';
 import {NEW_ITEM_DRAG_TYPE} from './MyListsPanel';
 import {dayChipLabel, groupByTimeLabel, itemSourceText, itemTitle, timeLabelText, type ReadableGuideItem} from './dayItems';
 
-export type PlanDay = {id: string; title: string; items: ReadableGuideItem[]};
+export type PlanDay = {id: string; title: string; items: ReadableGuideItem[]; ownerListItems?: boolean};
 type Origin = {fromIndex: number};
 export type DayListActions = {
  onMoveItem: (fromSectionId: string, localId: string, toSectionId: string, toIndex: number, origin: Origin) => void;
@@ -133,7 +133,9 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, .
    {readOnly
     ? item.timeLabel !== null && <span className="text-xs text-gray-300">🕒 {timeLabelText(item.timeLabel)}</span>
     : <TimeLabelChip value={item.timeLabel} onChange={(label) => a.onSetTimeLabel(day.id, item.localId, label)} />}
-   <span className="hidden rounded bg-white/10 px-2 py-0.5 text-xs text-gray-300 sm:inline">{itemSourceText(item)}</span>
+   {item.kind==='listItem'&&day.ownerListItems
+    ? <span className="shrink-0 rounded bg-white/10 px-2 py-0.5 text-xs text-gray-300">{t('dashboard.guides.ownerOnly',{defaultValue:'Owner only'})}</span>
+    : <span className="hidden rounded bg-white/10 px-2 py-0.5 text-xs text-gray-300 sm:inline">{itemSourceText(item)}</span>}
    {!readOnly && <span className="relative" onKeyDown={event => {
     if (menu === "closed" || event.key !== "Escape") return;
     event.preventDefault();

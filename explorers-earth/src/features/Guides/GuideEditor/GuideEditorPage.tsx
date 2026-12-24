@@ -128,7 +128,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const wide = useWide();
  const [sheet, setSheet] = useState(false);
  useEffect(() => {if (!g.sections.some((s) => s.id === selected)) setSelected(g.sections[0]?.id ?? '');}, [g.sections, selected]);
- const days = useMemo(() => g.sections.map((s) => ({id: s.id, title: s.title, items: s.blocks.items})), [g.sections]);
+ const days = useMemo(() => g.sections.map((s) => ({id: s.id, title: s.title, items: s.blocks.items,
+  ownerListItems:s.blocks.version==='guide-section-blocks/v3'})), [g.sections]);
  const index = Math.max(0, days.findIndex((d) => d.id === selected));
  const dayName = (i: number) => dayChipLabel(i, g.details.startDate, i18n.language);
  const mapLabel=useCallback((i:number)=>g.details.guideType==='collection'
@@ -144,7 +145,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   });
  };
  const place = g.details.place as {name?: string};
- const {stops} = guideContent(days.map(day => day.items))!;
+ const {stops} = guideContent(days.map(day => day.ownerListItems?day.items.filter(item=>item.kind!=='listItem'):day.items))!;
  const stopLabel = t("dashboard.wp3a.itemCount.guides", {count: stops, defaultValue: stops === 1 ? "1 stop" : "{{count}} stops"});
  const meta = [place?.name || null, days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
  const isVersionedPlan = g.sections.some(day=>String(day.blocks.version)==='guide-section-blocks/v3');
@@ -179,6 +180,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const adapter = useMemo(() => guideListAdapter({guide, list, stopCount: stops, username, refresh, onWritten: reread}), [guide, list, stops, username, refresh, reread]);
  // Mounted only when visible (desktop column or open phone sheet), so the lists load on open.
  const panel = <MyListsPanel loadLists={loadMyListNames} loadItems={loadMyListItems} selectedDayName={dayName(index)} onAdd={add(selected)}
+  ownerOnly={days[index]?.ownerListItems}
   mapLabel={t('dashboard.guides.mappedStops',{defaultValue:'Mapped stops'})}
   map={<div className="space-y-2 p-2">
    <button type="button" className="min-h-11 underline" onClick={()=>{setTab('map');setSheet(false);requestAnimationFrame(()=>mapTab.current?.focus());}}>
@@ -307,7 +309,9 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
           onUpdatePlace={place=>void plan.setPlace(id,editing.localId,place)} onClose={()=>setEditingEntry(null)} />;
          if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} onAdd={add(id)} onClose={closeExperience}
           experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>plan.replaceExperience(id,editing.localId,choice)}} />;
-         return adding===id?<SmartAddBox dayName={name} onAdd={add(id)} allowTypedExperiences={day?.blocks.version==='guide-section-blocks/v3'} onClose={()=>setAdding(null)} />:null;
+         const versioned=day?.blocks.version==='guide-section-blocks/v3';
+         return adding===id?<SmartAddBox dayName={name} onAdd={add(id)} allowTypedExperiences={versioned} ownerListItems={versioned}
+          onClose={()=>setAdding(null)} />:null;
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={requestRemoval} onEditNote={(...a) => void plan.setNoteText(...a)}

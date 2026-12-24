@@ -101,9 +101,18 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     .filter(ref=>ref.visible).map(ref=>ref.section_id+"/"+ref.local_id));
   const sections=[];
   for(const row of rows){
-    const blocks=guideReadableBlocksSchema.safeParse(row.blocks);
-    if(!blocks.success) throw new CommandError("CONFLICT");
-    for(const item of blocks.data.items){
+    const parsed=guideReadableBlocksSchema.safeParse(row.blocks);
+    if(!parsed.success) throw new CommandError("CONFLICT");
+    const blocks=parsed.data;
+    if(blocks.version==="guide-section-blocks/v3"){
+      const privateIds=new Set(blocks.items.filter(item=>item.kind==="listItem").map(item=>item.localId));
+      blocks.items=blocks.items.filter(item=>item.kind!=="listItem");
+      blocks.transport.segments=blocks.transport.segments.filter(segment=>
+        !privateIds.has(segment.fromLocalId)&&!privateIds.has(segment.toLocalId));
+      blocks.budget.entries=blocks.budget.entries.filter(entry=>!privateIds.has(entry.localId));
+      if(privateIds.size)blocks.mapDetails=null;
+    }
+    for(const item of blocks.items){
       if(item.kind==="listItem"){
         const {collectionId,recommendationId,category}=item.ref;
         const targetId=collectionId
@@ -128,7 +137,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
         resolved.set(key,{...selected,source});
       }
     }
-    sections.push({...row,blocks:blocks.data});
+    sections.push({...row,blocks});
   }
   const original=await readGuideDetails(client,guide.id,guide.account_id);
   const {guideType,multiCity,estimatedBudget,budgetCurrency,budgetType,budgetTier,bestTimeToVisit,categories,tags,place}=original??{};

@@ -30,13 +30,16 @@ import {personEntityDtoSchema,resolveManualPersonSchema} from '../../../tunes/sh
 import {placeEntityDtoSchema,resolveManualPlaceSchema} from '../../../tunes/shared/explorersPlaceContract';
 import {guideAggregateDtoSchema, guidePlanPageSchema,attachGuideCoverSchema,createGuideSectionSchema,reorderGuideSectionsSchema,
  writeGuideDetailsSchema,writeGuideSectionSchema,guideRevisionSchema,addGuideDaySchema,moveGuideDaySchema,addGuideDayItemSchema,
- moveGuideDayItemSchema,setGuideTimeLabelSchema,setGuideNoteTextSchema,guideItemLocalIdSchema,guideReadableBlocksSchema} from '../../../tunes/shared/explorersGuideContract';
+ moveGuideDayItemSchema,setGuideTimeLabelSchema,setGuideNoteTextSchema,guideItemLocalIdSchema,guideReadableBlocksSchema,
+ guideTimeLabelSchema,GUIDE_DAY_ITEM_LIMIT} from '../../../tunes/shared/explorersGuideContract';
 
 const guidePlanWriteInputSchema=z.strictObject({expectedRevision:z.number().int().positive(),expectedLegacyRevision:z.number().int().nonnegative(),
  changes:z.array(z.discriminatedUnion('type',[
   z.strictObject({type:z.literal('details'),details:z.unknown()}),
   z.strictObject({type:z.literal('section'),sectionId:contentIdSchema,section:z.strictObject({title:z.string().trim().max(200),
    description:z.string().trim().max(5000).nullable(),blocks:guideReadableBlocksSchema})}),
+  z.strictObject({type:z.literal('addOwnedListItem'),sectionId:contentIdSchema,recommendationId:contentIdSchema,collectionId:contentIdSchema.nullable(),
+   timeLabel:guideTimeLabelSchema.nullable().default(null),at:z.number().int().nonnegative().max(GUIDE_DAY_ITEM_LIMIT).optional()}),
   z.strictObject({type:z.literal('title'),title:z.string().trim().min(1).max(200),description:z.string().trim().max(5000).nullable()}),
   z.strictObject({type:z.literal('sections'),sections:z.array(z.strictObject({id:contentIdSchema.optional(),copyFromId:contentIdSchema.optional(),
    title:z.string().trim().max(200),description:z.string().trim().max(5000).nullable(),blocks:guideReadableBlocksSchema})
