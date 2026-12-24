@@ -174,9 +174,9 @@ describe("PublicTrip place details",()=>{
     render(tree("/guide/trips/target?day=day&section=tips"));
     const cover=await screen.findByRole("banner",{name:"Trip cover"});
     expect(within(cover).getByRole("region",{name:"Participation"})).toBeTruthy();
-    expect(state.participation).toHaveBeenLastCalledWith(expect.objectContaining({
+    await waitFor(()=>expect(state.participation).toHaveBeenLastCalledWith(expect.objectContaining({
       publicAction:"join",tripReturn:expect.objectContaining({returnTo:"/guide/trips/target?day=day",scheduleRevision:1}),
-    }));
+    })));
   });
 
   it.each([{cancelled:true},{endedEarly:true}])("hides participation after lifecycle closure %#",async closure=>{
@@ -353,7 +353,7 @@ describe("PublicTrip place details",()=>{
     render(tree());
     const cover=await screen.findByRole("banner",{name:"Trip cover"});
     expect(cover.className).toContain("bg-[var(--category-card,#111827)]");
-    const days=screen.getByRole("navigation",{name:"Trip itinerary days"});
+    const days=await screen.findByRole("navigation",{name:"Trip itinerary days"});
     const day=within(days).getByRole("button",{name:"Day one"});
     expect(day.className).toContain("border-[var(--category-control-border,#374151)]");
     expect(day.className).toContain("aria-pressed:bg-[var(--category-accent,#374151)]");
