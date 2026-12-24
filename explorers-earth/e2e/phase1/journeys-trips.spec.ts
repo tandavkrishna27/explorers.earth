@@ -5,6 +5,7 @@ import {readFile} from "node:fs/promises";
 import jsQR from "jsqr";
 import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
 import type {TripReceipt} from "../../../tunes/shared/phase1/trips";
+import {signIn} from "./google";
 
 test("[T05] create private Trips from blank, Guides and Saved",async({accounts,session})=>{
   const curator=await session("owner");
@@ -249,6 +250,107 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
   expect((await savedRoute.json()).plan.details).toMatchObject({multiCity:true,place:{
     starting:{Place_Name:"Goa"},intermediateCities:[expect.objectContaining({Place_Name:"Mysuru"})],ending:{Place_Name:"Kochi"},
   }});
+});
+
+test("[T05] return to the same public Guide before saving",async({accounts,session})=>{
+  const owner=await session("owner");
+  const guest=await session("guest");
+  const title="Bali coast and forest Guide";
+  const place={kind:"place",localId:"coastal-lookout",timeLabel:null,place:{
+    localId:"coastal-lookout",placeId:"coastal-lookout",name:"Coastal lookout",formattedAddress:null,
+    geometry:{location:{lat:-8.65,lng:115.20}},types:[],tips:null,photos:[],priceLevel:null,priceRange:null,
+    customBudget:null,budgetAmount:null,budgetCurrency:null,source:"manual",verified:false,
+  }};
+  const created=await command(owner.request,"post","/guides",{title,description:null,details:{
+    guideType:"itinerary",numberOfDays:2,multiCity:false,estimatedBudget:null,budgetCurrency:null,budgetType:null,
+    bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null,
+  },sections:[
+    {title:"Coastal lookout",description:null,blocks:{...guideEmptySectionBlocks,items:[place]}},
+    {title:"Forest morning",description:null,blocks:{...guideEmptySectionBlocks,items:[{
+      ...place,localId:"forest-trail",timeLabel:"morning",place:{...place.place,localId:"forest-trail",
+        placeId:"forest-trail",name:"Forest trail",tips:"Visit before the midday heat."},
+    }]}},
+  ]});
+  expect(created.ok(),await created.text()).toBe(true);
+  const {collectionId,collectionRevision}=await created.json();
+  const published=await command(owner.request,"patch","/collections/"+collectionId,{
+    expectedRevision:collectionRevision,visibility:"public",publicationState:"published",
+  });
+  expect(published.ok(),await published.text()).toBe(true);
+  const {slug}=(await published.json()).collection;
+  const path="/"+accounts.owner.handle+"/guides/"+slug+"?day=day-2&section=tips";
+  const savedPath=base+"/viewer/saved";
+  const savedWrites:{path:string;kind:string}[]=[];
+  const page=await guest.newPage();
+  page.on("request",request=>{
+    const {pathname}=new URL(request.url());
+    if(request.method()==="PUT"&&pathname.startsWith(savedPath+"/")){
+      savedWrites.push({path:pathname,kind:request.postDataJSON().kind});
+    }
+  });
+  const readerContext=async()=>{
+    await expect(page).toHaveURL(path);
+    await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+    await expect(page.getByRole("button",{name:"Tips",exact:true})).toHaveAttribute("aria-pressed","true");
+    await expect(page.getByRole("navigation",{name:"Guide itinerary days"})
+      .getByRole("button",{name:"Day 2",exact:true})).toHaveAttribute("aria-pressed","true");
+  };
+  const library=async()=>{
+    const response=await page.request.get(savedPath);
+    expect(response.status()).toBe(200);
+    return (await response.json()).items;
+  };
+  const save=page.getByRole("button",{name:"Save Guide",exact:true});
+  const confirm=page.getByRole("button",{name:"Confirm save",exact:true});
+
+  await page.goto(path);
+  await readerContext();
+  await signIn(page,save,accounts.callbackCode,"/login?error=oauth_failed",true);
+  expect((await page.request.get(savedPath)).status()).toBe(401);
+  expect(savedWrites).toEqual([]);
+
+  await page.goto(path);
+  await signIn(page,save,accounts.callbackCode,path);
+  await readerContext();
+  await expect(page.getByRole("heading",{name:"Save this Guide?",exact:true})).toBeVisible();
+  await expect(confirm).toBeVisible();
+  expect(await library()).toEqual([]);
+  expect(savedWrites).toEqual([]);
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(confirm).toHaveCount(0);
+  await expect(save).toBeFocused();
+  await readerContext();
+  expect(await library()).toEqual([]);
+  expect(savedWrites).toEqual([]);
+
+  await page.goto("/home");
+  const signOut=page.waitForResponse(origin+"/api/auth/sign-out");
+  await page.getByRole("button",{name:"Sign out",exact:true}).click();
+  expect((await signOut).status()).toBe(200);
+  await expect(page).toHaveURL("/login");
+  expect((await page.request.get(savedPath)).status()).toBe(401);
+
+  await page.goto(path);
+  await expect(confirm).toHaveCount(0);
+  await signIn(page,save,accounts.secondCode,path);
+  await readerContext();
+  await expect(confirm).toBeVisible();
+  expect(await library()).toEqual([]);
+  expect(savedWrites).toEqual([]);
+  const saved=page.waitForResponse(response=>new URL(response.url()).pathname===savedPath+"/"+collectionId
+    &&response.request().method()==="PUT");
+  await confirm.click();
+  expect((await saved).status()).toBe(200);
+  expect(savedWrites).toEqual([{path:savedPath+"/"+collectionId,kind:"collection"}]);
+  await readerContext();
+  await expect(page.getByText("Guide saved.",{exact:true})).toBeVisible();
+  await page.getByRole("link",{name:"View saved",exact:true}).click();
+  await expect(page).toHaveURL("/recommendations/saved");
+  await expect(page.getByRole("heading",{name:title,exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("heading",{name:title,exact:true})).toHaveCount(1);
+  expect(await library()).toEqual([expect.objectContaining({collectionId,title})]);
+  expect(savedWrites).toHaveLength(1);
 });
 
 test("[T06] keep January and February Trip copies independent", async ({ accounts, session }) => {
@@ -1371,4 +1473,126 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await ownerPage.getByRole("button", { name: "Confirm End Trip early" }).click();
   expect((await endedEarly).ok()).toBe(true);
   await expect(ownerPage.getByText("This trip ended early. Confirmed places and trip history are retained.", { exact: true })).toBeVisible();
+});
+
+test("[T09] archive and restore a Trip with confirmed guest history",async({accounts,mail,session})=>{
+  const owner=await session("owner");
+  const attendee=await session("other");
+  const guest=await session("guest");
+  const title="North coast private history fixture";
+  const date="2035-04-06";
+  const zone="Asia/Makassar";
+  const created=await command(owner.request,"post","/trips",{title,source:{kind:"blank"}});
+  expect(created.ok(),await created.text()).toBe(true);
+  const trip:TripReceipt=await created.json();
+  const tripPath="/trips/"+trip.tripId;
+  const targetPath="/trips/targets/"+trip.targetId;
+  const accessPath="/targets/"+trip.targetId+"/access";
+  const ownerPath="/recommendations/guides/trips/"+trip.tripId;
+  const readerPath="/"+accounts.owner.handle+"/guides/trips/"+trip.targetId;
+  const publicSummaryPath=base+"/public/trips/"+trip.targetId;
+  const scheduled=await command(owner.request,"patch",tripPath,{
+    title,expectedTripRevision:trip.tripRevision,expectedCollectionRevision:trip.collectionRevision,
+    schedule:{startDate:date,endDate:date,timeZone:zone,departure:{date,time:"06:00",zone}},
+  });
+  expect(scheduled.ok(),await scheduled.text()).toBe(true);
+  async function summary(){
+    const response=await owner.request.get(base+targetPath);
+    expect(response.ok()).toBe(true);
+    return response.json();
+  }
+  async function changeAudience(audience:"public"|"link"){
+    const {accessRevision}=await summary();
+    const response=await command(owner.request,"patch",accessPath,{expectedRevision:accessRevision,audience});
+    expect(response.ok(),await response.text()).toBe(true);
+  }
+  await changeAudience("public");
+  const {revision,accessRevision}=await summary();
+  const enabled=await command(owner.request,"patch",targetPath+"/participation",{
+    expectedRevision:revision,expectedAccessRevision:accessRevision,mode:"instant",capacity:3,
+  });
+  expect(enabled.ok(),await enabled.text()).toBe(true);
+  const friendPage=await attendee.newPage();
+  await friendPage.goto(readerPath);
+  const participation=friendPage.getByRole("region",{name:"Participation"});
+  await participation.getByRole("button",{name:"Join",exact:true}).click();
+  await participation.getByRole("button",{name:"Confirm join",exact:true}).click();
+  await expect(participation.getByRole("status")).toHaveText("You’re going.");
+  const timeline="/timeline?target="+trip.targetId;
+  await participation.getByRole("link",{name:"View in Timeline"}).click();
+  await expect(friendPage).toHaveURL(timeline);
+  await expect(friendPage.getByRole("heading",{name:title,exact:true})).toBeVisible();
+
+  await changeAudience("link");
+  const sharePage=await owner.newPage();
+  await sharePage.goto(ownerPath+"?tab=share");
+  await sharePage.getByRole("button",{name:"Get link",exact:true}).click();
+  const priorLink=await sharePage.getByRole("textbox",{name:"Restricted link"}).inputValue();
+  const url=new URL(priorLink);
+  expect(url.origin+url.pathname).toBe(origin+"/recommendations/access/"+trip.targetId);
+  const proofRequest=()=>command(guest.request,"post","/links/exchange",{targetId:trip.targetId,token:url.hash.slice(1)});
+  expect((await proofRequest()).status()).toBe(200);
+  const invitation=await command(owner.request,"post","/targets/"+trip.targetId+"/invitations",{
+    expectedRevision:(await summary()).accessRevision,email:"archive-pending@example.invalid",role:"participant",
+  });
+  expect(invitation.ok(),await invitation.text()).toBe(true);
+  expect((await mail()).pending.map(invite=>invite.role)).toContain("participant");
+
+  const page=await owner.newPage();
+  await page.goto(ownerPath+"?tab=manage");
+  const manage=page.getByRole("region",{name:"Trip management"});
+  await manage.getByRole("button",{name:"Cancel trip",exact:true}).click();
+  const cancelResponse=page.waitForResponse(response=>new URL(response.url()).pathname===base+targetPath+"/cancel"
+    &&response.request().method()==="POST");
+  await manage.getByRole("button",{name:"Confirm cancellation",exact:true}).click();
+  expect((await cancelResponse).ok()).toBe(true);
+  await expect(manage.getByText("This trip was cancelled.",{exact:true})).toBeVisible();
+
+  const lifecycle=(action:"archive"|"restore")=>page.waitForResponse(response=>
+    new URL(response.url()).pathname===base+targetPath+"/lifecycle"&&response.request().method()==="POST"
+    &&response.request().postDataJSON().action===action);
+  const archiveButton=manage.getByRole("button",{name:"Archive Trip",exact:true});
+  const restoreButton=manage.getByRole("button",{name:"Restore Trip",exact:true});
+  await archiveButton.click();
+  const archived=lifecycle("archive");
+  await page.getByRole("button",{name:"Confirm Archive Trip",exact:true}).click();
+  expect((await archived).status()).toBe(200);
+  await expect(restoreButton).toBeVisible();
+  await page.reload();
+  await expect(restoreButton).toBeVisible();
+  expect(await summary()).toMatchObject({archived:true,cancelled:true,published:false,openForParticipation:false});
+  expect((await guest.request.get(publicSummaryPath)).status()).toBe(404);
+  expect((await guest.request.get(publicSummaryPath+"/plan")).status()).toBe(404);
+  expect((await proofRequest()).status()).toBe(404);
+  expect((await mail()).pending).toEqual([]);
+
+  async function assertRedactedHistory(){
+    const response=await attendee.request.get(base+"/viewer/timeline?targetId="+trip.targetId);
+    expect(response.ok()).toBe(true);
+    const {items}=await response.json();
+    expect(items).toEqual([expect.objectContaining({targetId:trip.targetId,title:"Cancelled Trip",status:"cancelled",
+      startsAt:null,endsAt:null,timeZone:null})]);
+    await friendPage.reload();
+    const entry=friendPage.getByRole("listitem").filter({has:friendPage.getByRole("heading",{name:"Cancelled Trip",exact:true})});
+    await expect(entry).toContainText("Cancelled");
+    await expect(entry).not.toContainText(title);
+    await expect(entry.locator("time")).toHaveCount(0);
+    await expect(entry.getByRole("button",{name:"Meeting details"})).toHaveCount(0);
+  }
+  await assertRedactedHistory();
+  await restoreButton.click();
+  const restored=lifecycle("restore");
+  await page.getByRole("button",{name:"Confirm Restore Trip",exact:true}).click();
+  expect((await restored).status()).toBe(200);
+  await expect(archiveButton).toBeVisible();
+  expect(await summary()).toMatchObject({archived:false,cancelled:true,audience:"private",published:false,openForParticipation:false});
+  await assertRedactedHistory();
+  expect((await guest.request.get(publicSummaryPath)).status()).toBe(404);
+
+  await changeAudience("link");
+  expect((await proofRequest()).status()).toBe(404);
+  expect((await mail()).pending).toEqual([]);
+  const revokedPage=await guest.newPage();
+  await revokedPage.goto(priorLink);
+  await expect(revokedPage.getByRole("alert")).toHaveText("Access unavailable. Check your account or request a new link.");
 });

@@ -165,6 +165,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
     const saved=["R06","R07","R08","G03","G07","X01","X18","X22","T05"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
     const tripSignIn=tripSignInCase(entry);
+    const guideSaveReturn=entry.id==='T05'&&entry.variant==='return to the same public Guide before saving';
     const accessRehearsal=tripSignIn||subjects||['T01','T03','T04','T06','T07','T08','X01'].includes(entry.id)||entry.id==='A03'||entry.id==='G05'||!!sharing||!!claims;
     if (accessRehearsal) await db.query("UPDATE public.phase1_policy_state SET mode='enforce'");
     if(subjects){
@@ -444,10 +445,10 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
         const changed=await db.query("UPDATE invitations SET issued_at=now()-interval '336 hours', expires_at=now()");
         if (changed.rowCount!==2) throw Error('Expected one pending and one accepted invitation');
       };
-    } else if (entry.id==='A01' || entry.id==='A02' || entry.id==='R06' || entry.id==='X22' || entry.id==='X23') {
-      const visitor=await freshGoogleLogin(db,composed);
+    } else if (entry.id==='A01' || entry.id==='A02' || entry.id==='R06' || entry.id==='X22' || entry.id==='X23' || guideSaveReturn) {
+      const visitor=await freshGoogleLogin(db,composed,guideSaveReturn);
       read=visitor.read;
-      return {owner,other,callbackCode:visitor.code,visitorId:visitor.subject,...hostedTargets};
+      return {owner,other,callbackCode:visitor.code,visitorId:visitor.subject,...(visitor.secondCode&&{secondCode:visitor.secondCode}),...hostedTargets};
     }
     if (!sharing) read=()=>snapshot(db,owner.accountId,entry.id);
     return {owner,other,...hostedTargets};
