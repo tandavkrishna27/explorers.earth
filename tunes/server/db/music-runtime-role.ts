@@ -46,6 +46,7 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_capture_trip_source_related_lists()",
   "phase1_guard_ended_trip()",
   "phase1_trip_overview_valid(jsonb)",
   "phase1_trip_meeting_valid(jsonb)",
@@ -360,6 +361,7 @@ const expectedRuntimeSequences = [
   "youtube_tokens_id_seq",
 ] as const;
 const expectedRuntimeFunctions = [
+  "phase1_capture_trip_source_related_lists()",
   "phase1_guard_ended_trip()",
   "phase1_trip_overview_valid(jsonb)",
   "phase1_trip_meeting_valid(jsonb)",
@@ -1289,7 +1291,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership',
         'phase1_guard_ended_trip','phase1_trip_cover_asset_guard','phase1_capture_trip_source_cover',
-        'phase1_legacy_guide_mapped_stop_details','phase1_legacy_guide_mapped_stop_section')
+        'phase1_legacy_guide_mapped_stop_details','phase1_legacy_guide_mapped_stop_section','phase1_capture_trip_source_related_lists')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
     "account_lifecycle_operations.phase1_purge_attendance",
@@ -1358,6 +1360,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "resource_access.phase1_protect_commitment_visibility",
     "saved.phase1_detach_saved",
     "trips.phase1_capture_trip_source_cover",
+    "trips.phase1_capture_trip_source_related_lists",
     "trips.phase1_guard_ended_trip",
     "trips.phase1_sync_trip_pool",
     "trips.phase1_trip_identity",

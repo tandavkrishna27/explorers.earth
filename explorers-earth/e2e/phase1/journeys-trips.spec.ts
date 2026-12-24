@@ -265,6 +265,21 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(created.ok(), await created.text()).toBe(true);
   const { collectionId, affectedSectionIds } = await created.json();
   const sourcePath = "/recommendations/guides/" + collectionId;
+  const inheritedTitle="Guide surf reading";
+  const inherited=await command(owner.request,"post","/collections",{category:"books",title:inheritedTitle,slug:"guide-surf-reading",
+    visibility:"public",publicationState:"published"});
+  expect(inherited.status(),await inherited.text()).toBe(201);
+  const {collection:inheritedList}=await inherited.json();
+  async function categoryRevision(id:string){
+    const detail=await owner.request.get(base+"/collections/"+id+"/editable?status=active");
+    expect(detail.ok(),await detail.text()).toBe(true);
+    return Number((await detail.json()).collection.categoryRevision);
+  }
+  const guideLink=await command(owner.request,"post","/collections/"+collectionId+"/links",{
+    linkedCollectionId:inheritedList.id,expectedHostRevision:await categoryRevision(collectionId),
+    expectedLinkedRevision:await categoryRevision(inheritedList.id),role:null,
+  });
+  expect(guideLink.status(),await guideLink.text()).toBe(201);
 
   async function copy(page: typeof january, title: string, month: string): Promise<TripReceipt> {
     await page.getByLabel("Trip title").fill(title);
@@ -303,6 +318,10 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(new Set([jan.itineraryId, feb.itineraryId, collectionId]).size).toBe(3);
   const januaryBefore = await tripPlan(jan);
   const februaryBefore = await tripPlan(feb);
+  for(const copyPlan of [januaryBefore,februaryBefore]){
+    expect(copyPlan.relatedListBindings).toMatchObject([{collection:{id:inheritedList.id,title:inheritedTitle,publicPath:null}}]);
+  }
+  expect(januaryBefore.relatedListBindings[0].linkId).not.toBe(februaryBefore.relatedListBindings[0].linkId);
   expect(januaryBefore.sourceGuideId).toBe(collectionId);
   expect(februaryBefore.sourceGuideId).toBe(collectionId);
   expect(januaryBefore.sourceRevision).toBe(februaryBefore.sourceRevision);
@@ -526,7 +545,8 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(addedListResponse.ok(),await addedListResponse.text()).toBe(true);
   await february.reload();
   await expect(related.getByRole("link",{name:readingTitle,exact:true})).toBeVisible();
-  expect((await tripPlan(jan)).relatedListBindings).toEqual([]);
+  await expect(related.getByRole("link",{name:inheritedTitle,exact:true})).toBeVisible();
+  expect((await tripPlan(jan)).relatedListBindings).toEqual(januaryBefore.relatedListBindings);
   await february.getByRole("tab",{name:"Trip"}).click();
 
   const saveCover=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId+"/cover"
@@ -556,6 +576,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(publicCoverPage.getByRole("main").getByText("Ubud → Sidemen → Amed · 2 Days",{exact:true})).toBeVisible();
   await expect(publicCoverPage.getByRole("region",{name:"Related lists"}).getByRole("link",{name:new RegExp(readingTitle)}))
     .toHaveAttribute("href","/"+accounts.owner.handle+"/books/"+readingSlug);
+  await expect(publicCoverPage.getByRole("main").getByText(inheritedTitle,{exact:true})).toHaveCount(0);
   await expect.poll(()=>publicImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
   const imagePath=base+"/media/"+coverMediaId+"/content";
   const publicBytes=await guest.request.get(imagePath);
@@ -593,7 +614,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await removeList.getByRole("button",{name:"Remove link",exact:true}).click();
   await expect(related.getByRole("link",{name:readingTitle,exact:true})).toHaveCount(0);
   await february.reload();
-  await expect(related.getByText("No related lists yet.")).toBeVisible();
+  await expect(related.getByRole("link",{name:inheritedTitle,exact:true})).toBeVisible();
   await january.goto(tripsPath+"/"+jan.tripId);
   await expect(january.getByRole("img",{name:"Trip cover image"})).toHaveAttribute("src",sourceCoverPath);
   await lessonPage.reload();
