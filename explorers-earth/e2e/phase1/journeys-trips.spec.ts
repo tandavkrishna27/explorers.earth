@@ -514,14 +514,14 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(reading.status(),await reading.text()).toBe(201);
   await february.getByRole("tab",{name:"Plan"}).click();
   const related=february.getByRole("region",{name:"Related lists"});
-  const picker=february.getByRole("dialog",{name:"Attach a list"});
+  const relatedPicker=february.getByRole("dialog",{name:"Attach a list"});
   await related.getByRole("button",{name:"Add related list"}).click();
-  await picker.getByRole("button",{name:"Cancel"}).click();
+  await relatedPicker.getByRole("button",{name:"Cancel"}).click();
   await expect(related.getByRole("button",{name:"Add related list"})).toBeFocused();
   await related.getByRole("button",{name:"Add related list"}).click();
   const addedList=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId+"/related-lists"
     &&response.request().method()==="PATCH");
-  await picker.getByRole("option",{name:readingTitle,exact:true}).click();
+  await relatedPicker.getByRole("option",{name:readingTitle,exact:true}).click();
   const addedListResponse=await addedList;
   expect(addedListResponse.ok(),await addedListResponse.text()).toBe(true);
   await february.reload();
