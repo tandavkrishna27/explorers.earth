@@ -1,3 +1,4 @@
+import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {MemoryRouter,Route,Routes} from "react-router-dom";
@@ -9,6 +10,15 @@ const {request}=vi.hoisted(()=>({request:vi.fn()}));
 vi.mock("../../Phase1/shareEntry",()=>({request}));
 vi.mock("../../navigation/CategoryNavigationProvider",()=>({useCategoryNavigation:()=>({})}));
 vi.mock("../GuideEditor/GooglePlaceResults",()=>({useGooglePlaceResults:()=>[]}));
+
+function renderTrip(tab = "") {
+  const queryClient = new QueryClient();
+  return render(<QueryClientProvider client={queryClient}>
+    <MemoryRouter initialEntries={["/recommendations/guides/trips/trip"+tab]}>
+      <Routes><Route path="/recommendations/guides/trips/:tripId" element={<TripsPage/>}/></Routes>
+    </MemoryRouter>
+  </QueryClientProvider>);
+}
 
 afterEach(()=>{
   vi.unstubAllEnvs();
@@ -29,9 +39,7 @@ it("edits the group departure area through the owner schedule without changing i
     throw new Error("Unexpected request: "+path);
   });
   const user=userEvent.setup();
-  render(<MemoryRouter initialEntries={["/recommendations/guides/trips/trip"]}>
-    <Routes><Route path="/recommendations/guides/trips/:tripId" element={<TripsPage/>}/></Routes>
-  </MemoryRouter>);
+  renderTrip();
   expect(await screen.findByText("Group departure from North Bali")).toBeVisible();
   await user.click(screen.getByRole("button",{name:"Edit schedule"}));
   const area=screen.getByLabelText("Group departure area (optional)");
@@ -86,9 +94,7 @@ it.each([
     throw new Error("Unexpected request: "+path);
   });
   const user=userEvent.setup();
-  render(<MemoryRouter initialEntries={["/recommendations/guides/trips/trip?tab=plan"]}>
-    <Routes><Route path="/recommendations/guides/trips/:tripId" element={<TripsPage/>}/></Routes>
-  </MemoryRouter>);
+  renderTrip("?tab=plan");
   let opener:HTMLElement;
   if(via==="menu"){
     await user.click(await screen.findByText("Day options",{exact:true}));
