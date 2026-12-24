@@ -64,7 +64,10 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      expect(privateAccount.rows).toEqual([{id:expect.any(String),handle:null,public_profile:false}]);
      const accountId=privateAccount.rows[0].id;
      const shellPath="/api/explorers/v1/profiles/"+username;
+     const listPath=shellPath+"/recommendations/places/my-places";
+     const guidePath=shellPath+"/recommendations/guides/weekend";
      expect(await page.evaluate(async path=>(await fetch(path)).status,shellPath)).toBe(404);
+     for(const path of [listPath,guidePath])expect(await page.evaluate(async path=>(await fetch(path)).status,path)).toBe(404);
      await button("Publish in test").click();
      expect(await readSeedGuest(db,username)).toBeNull();
      await page.getByLabel("Confirmation").fill(username);
@@ -93,10 +96,11 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      const route=(path:string)=>pilot.origin+path;
      const openProfile=()=>guest.goto(route("/"+username));
      await openProfile();
-     const publicShell=()=>guest.evaluate(async path=>{
+     const guestRead=(path:string)=>guest.evaluate(async path=>{
        const response=await fetch(path);
        return {status:response.status,text:await response.text()};
-     },shellPath);
+     },path);
+     const publicShell=()=>guestRead(shellPath);
      const expectPublicShell=async(name:string)=>{
        const response=await publicShell();
        expect(response.status).toBe(200);
@@ -107,7 +111,22 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
        expect(response.text).not.toContain(accountId);
        expect(response.text).not.toContain(draftId);
      };
+     const expectCanonicalContent=async(note:string)=>{
+       const places=await guestRead(listPath);
+       expect(places.status,places.text).toBe(200);
+       expect(JSON.parse(places.text)).toMatchObject({recommendationLists:[{List_Name:list.title,slug:list.slug,
+         recommended_places:[{Place_Details:{Place_Name:"Demo"},user_recommendation_note:`<p>${note}</p>`}]}]});
+       const guides=await guestRead(guidePath);
+       expect(guides.status,guides.text).toBe(200);
+       expect(JSON.parse(guides.text)).toMatchObject({guides:[{Title:guide.title,slug:guide.slug,Number_Of_Days:1,
+         guide_sections:[{Title:"Day 1",Sequence:1,Timeline:{morning:[{name:"Station",verified:false}]}}]}]});
+       for(const response of [places,guides]){
+         expect(response.text).not.toContain(accountId);
+         expect(response.text).not.toContain(draftId);
+       }
+     };
      await expectPublicShell(payload.name);
+     await expectCanonicalContent("Go early");
      expect((await openProfile())?.status()).toBe(200);
      await guest.getByText("Unclaimed · Added by Explorers").waitFor();
      expect(await guest.content()).not.toContain(draftId);
@@ -191,6 +210,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      await button("Confirm withdrawal").click();
      await page.getByText("Withdrawn revision 5",{exact:true}).waitFor();
      expect((await publicShell()).status).toBe(404);
+     for(const path of [listPath,guidePath])expect((await guestRead(path)).status).toBe(404);
      expect((await db.query("SELECT id,handle,public_profile FROM creator_accounts WHERE id=$1",[accountId])).rows)
        .toEqual([{id:accountId,handle:username,public_profile:false}]);
 
@@ -275,6 +295,7 @@ describe.skipIf(!existsSync("../explorers-earth/dist/super-admin/index.html"))("
      expect(restored).toMatchObject({accountId:original.accountId,path:original.path,source:original.source});
      expect(restored.publicationId).not.toBe(original.publicationId);
      await expectPublicShell(revisedName);
+     await expectCanonicalContent("Revised-only note");
      expect((await db.query("SELECT FROM account_memberships WHERE account_id=$1",[accountId])).rowCount).toBe(0);
      const frozenReviewUrl=page.url();
      await page.getByRole("link",{name:"Manage account",exact:true}).click();

@@ -1,14 +1,17 @@
 import type {Pool} from "pg";
 import {rehearsal,type SeedAccountPilot} from "../../application/seedPublication";
+import {publishCanonicalSeedContent} from "./canonicalSeedContent";
 
 const accountTypes:Record<string,string>={personal:"Personal",creator:"Creator",business:"Business"};
 
 export async function canonicalSeedPilot(pool:Pool):Promise<SeedAccountPilot>{
   await rehearsal(pool,async db=>{
     await db.query(`
-      CREATE TABLE ops.fixture_seed_accounts(
+      CREATE TABLE IF NOT EXISTS ops.fixture_seed_accounts(
         draft_id uuid PRIMARY KEY REFERENCES ops.seed_drafts(id),
-        account_id uuid NOT NULL UNIQUE REFERENCES public.creator_accounts(id)
+        account_id uuid NOT NULL UNIQUE REFERENCES public.creator_accounts(id),
+        collection_ids uuid[] NOT NULL DEFAULT '{}',
+        recommendation_ids uuid[] NOT NULL DEFAULT '{}'
       );
       REVOKE ALL ON ops.fixture_seed_accounts FROM PUBLIC;
     `);
@@ -32,7 +35,7 @@ export async function canonicalSeedPilot(pool:Pool):Promise<SeedAccountPilot>{
       `,[draftId]);
       if(!account.rowCount)throw Error("conflict");
     },
-    async promote(db,{draftId,username},{profile,identity}){
+    async promote(db,{draftId,username},{profile,identity,content}){
       const {rows:[account]}=await db.query<{id:string;revision:string}>(`
         UPDATE public.creator_accounts a SET handle=$2,display_name=$3,account_type=$4,bio_plain=$5,
           onboarding_status='complete',public_profile=true,revision=a.revision+1,updated_at=clock_timestamp()
@@ -51,6 +54,7 @@ export async function canonicalSeedPilot(pool:Pool):Promise<SeedAccountPilot>{
         INSERT INTO public.account_presentation(account_id,social_links) VALUES($1,$2::jsonb)
         ON CONFLICT(account_id) DO UPDATE SET social_links=excluded.social_links
       `,[account.id,JSON.stringify([{platform:identity.platform,url:identity.url,visible:true}])]);
+      await publishCanonicalSeedContent(db,account.id,content);
       if(!(await db.query("SELECT FROM public.guest_creator_accounts WHERE id=$1",[account.id])).rowCount){
         throw Error("conflict");
       }

@@ -9,6 +9,8 @@ import {seedRunReceiptLimit} from "../../../shared/admin/seedWorkspace";
 import {readSeedGuest,claimFixture} from "../../application/seedPublication";
 import {ExplorersAccountRepository} from "../../repositories/explorersAccountRepository";
 import {canonicalSeedPilot} from "../uat/canonicalSeedPilot";
+import {PostgresPublicProfileGateway} from "../../publicProfile/postgresPublicProfileGateway";
+import {PublicProfileService} from "../../publicProfile/publicProfileService";
 export const source={platform:"instagram",handle:"travel.ana",url:"https://instagram.com/travel.ana"};
 const meta=(expectedRevision=0)=>({externalKey:"instagram:travel.ana",requestKey:randomUUID(),runId:randomUUID(),expectedRevision});
 export const input=()=>({...meta(),identity:source,payload:{name:"Travel Ana",accountType:"creator",username:"ana-travel",sources:[{field:"name",url:source.url}]},content:editionFixture()});
@@ -25,6 +27,73 @@ describe("SEED4–7 private rehearsal",()=>{
    await db.query("TRUNCATE ops.seed_clients CASCADE");
    await db.query("UPDATE ops.seed_settings SET paused=false");
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read','seed:write','seed:submit'],now()+interval '1 hour')",[id]);
+ });
+ it("publishes and replaces canonical content at the same guest paths, preserving the approved edition until the next publication",async()=>{
+   const {db,guest,ctx}=state();
+   const admin=seedAdmin(db,true,await canonicalSeedPilot(db));
+   const exec=createSeedExecutor(db);
+   const profiles=new PublicProfileService(new PostgresPublicProfileGateway(guest),{ttlMs:0});
+   const first=input();
+   const [places]=first.content.lists;
+   const [guide]=first.content.guides;
+   const [item]=places.items;
+   const ratedItem={...item,note:"Early & quiet",rating:{value:8,scale:10,kind:"explicit_creator_rating",evidence:item.evidence}};
+   const content={lists:[{...places,items:[ratedItem]}],guides:[guide]};
+   await exec(id,"create_seed_profile",{...first,content});
+   await exec(id,"submit_for_review",meta(1));
+   const {username,draftId}=await selected();
+   const review=async(action:"approve"|"publish"|"withdraw")=>{
+     const {revision,digest}=await admin.detail(ctx(),draftId);
+     return admin.review(ctx(),{action,draftId,revision,digest,confirmation:username,requestKey:randomUUID(),
+       ...(action==="approve"?{rightsConfirmed:true}:{})});
+   };
+   const readPlaces=()=>profiles.detail(username,"places",places.slug,12);
+   const readGuide=()=>profiles.detail(username,"guides",guide.slug,12);
+   await review("approve");
+   expect(await readPlaces()).toBeUndefined();
+   expect(await readGuide()).toBeUndefined();
+   await review("publish");
+   const {accountId}=(await readSeedGuest(db,username))!;
+   const projected=await readPlaces();
+   expect(projected).toMatchObject({recommendationLists:[{List_Name:places.title,recommended_places:[{
+     Place_Details:{Place_Name:"Demo",Rating:null},user_rating:8,user_recommendation_note:"<p>Early &amp; quiet</p>",
+   }]}]});
+   expect(await readGuide()).toMatchObject({guides:[{Title:guide.title,guide_sections:[{
+     Title:"Day 1",Sequence:1,Timeline:{morning:[{name:"Station",geometry:{location:{lat:0,lng:0}},verified:false}]},
+   }]}]});
+   const readBlocks=async()=> (await db.query(`SELECT gs.blocks, c.id AS collection_id
+     FROM guide_sections gs JOIN collections c ON c.id=gs.collection_id AND c.account_id=gs.account_id
+     WHERE c.account_id=$1`,[accountId])).rows;
+   const [{blocks}]=await readBlocks();
+   const {rows:[target]}=await db.query(`SELECT collection_id AS "collectionId",recommendation_id AS "recommendationId"
+     FROM collection_items WHERE account_id=$1`,[accountId]);
+   expect(blocks.items).toEqual([
+     expect.objectContaining({kind:"listItem",ref:{...target,category:"places"},snapshot:{title:"Demo",collectionTitle:places.title,geometry:null}}),
+     expect.objectContaining({kind:"note",text:"Take the morning train."}),
+     expect.objectContaining({kind:"place",place:expect.objectContaining({name:"Station"})}),
+   ]);
+
+   const revised={...content,lists:[{...content.lists[0],items:[{...item,note:"Revised note"}]}]};
+   await exec(id,"update_seed_profile",{...first,...meta(1),content:revised});
+   await exec(id,"submit_for_review",meta(2));
+   expect(await readPlaces()).toEqual(projected);
+   await review("withdraw");
+   expect(await readPlaces()).toBeUndefined();
+   expect(await readGuide()).toBeUndefined();
+   expect(await readBlocks()).toHaveLength(1);
+
+   await review("approve");
+   await review("publish");
+   expect((await readSeedGuest(db,username))?.accountId).toBe(accountId);
+   expect(await readPlaces()).toMatchObject({recommendationLists:[{List_Name:places.title,recommended_places:[{
+     user_rating:null,user_recommendation_note:"<p>Revised note</p>",
+   }]}]});
+   expect(await readGuide()).toMatchObject({guides:[{Title:guide.title}]});
+   expect(await readBlocks()).toHaveLength(1);
+   const counts=await db.query(`SELECT
+     (SELECT count(*)::int FROM collections WHERE account_id=$1) AS lists,
+     (SELECT count(*)::int FROM recommendations WHERE account_id=$1) AS recommendations`,[accountId]);
+   expect(counts.rows).toEqual([{lists:2,recommendations:1}]);
  });
  it("locks the prepared fixture account before waiting for a self-serve rename and respects the committed hold",async()=>{
    const {db,ctx}=state();
