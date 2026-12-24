@@ -1,11 +1,11 @@
 import {searchTripRecommendations} from "../repositories/phase1ExploreRepository";
 import {readTrip} from "../application/phase1/tripCopy";
-import {configureTripParticipation,editTripDay,endTripEarly,searchTripLinks,setTripCover,tripSummary,updateTrip} from "../application/phase1/trips";
+import {configureTripParticipation,editTripDay,endTripEarly,searchTripLinks,setTripCover,setTripDestinations,tripSummary,updateTrip} from "../application/phase1/trips";
 import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripBlocksInput,tripEndEarlyInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
+import {tripBlocksInput,tripDestinationsInput,tripEndEarlyInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
 import {createTrip,listTrips,presentTripPlan,publicTripPlan,tripGuideSource,tripSavedSources} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
@@ -28,6 +28,10 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
       mediaId:z.uuid().toLowerCase().nullable(),
     }),
     execute:({actor,params,body,requestId})=>setTripCover(pool,actor,params.id,body,requestId)
+  }));
+  app.patch("/api/explorers/v1/trips/:id/destinations",limit,phase1Command({
+    pool,auth,config,enabled,params,body:tripDestinationsInput,
+    execute:({actor,params,body,requestId})=>setTripDestinations(pool,actor,params.id,body,requestId)
   }));
   app.get("/api/explorers/v1/trips/sources/:id",readLimit,async(req,res)=>{
     const requestId=requestIdFor(req);

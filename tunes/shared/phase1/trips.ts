@@ -47,6 +47,16 @@ export const tripReceipt=z.strictObject({
 export type TripInput=z.infer<typeof tripInput>;
 export type TripReceipt=z.infer<typeof tripReceipt>;
 
+export const maxTripDestinations=52;
+const destinationName=z.string().trim().min(1,"Enter a destination name.").max(500)
+  .regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/u,"Use one line for a destination name.")
+  .refine(name=>!/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)\s*,\s*[-+]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(name),"Enter a destination name in place of coordinates.");
+export const tripDestinationsInput=z.strictObject({
+  expectedTripRevision:revision,expectedCollectionRevision:revision,
+  destinations:z.array(destinationName).max(maxTripDestinations),
+});
+export type TripDestinationsInput=z.output<typeof tripDestinationsInput>;
+
 const safeWebUrl=z.string().trim().max(2048).url().refine(value=>new URL(value).protocol==="https:","Use an HTTPS link");
 export const tripOverviewSchema=z.strictObject({
   summary:z.string().trim().max(3000),

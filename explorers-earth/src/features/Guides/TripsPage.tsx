@@ -26,6 +26,7 @@ import TripMeetingPlacePicker from "./TripMeetingPlacePicker";
 import TripPublicShare from "./TripPublicShare";
 import TripCoverImage from "./TripCoverImage";
 import TripCoverEditor from "./TripCoverEditor";
+import TripDestinationsEditor from "./TripDestinationsEditor";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
@@ -298,6 +299,14 @@ export default function TripsPage(){
       {plan.startsAt&&plan.timeZone&&<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone} offset={plan.departureOffset??undefined}/>}
       {plan.groupOrigin&&<p>Group departure from {plan.groupOrigin}</p>}
       {plan.canManage&&<TripSchedule key={"schedule:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
+      {plan.canManage&&ownerSummary?.owner&&<TripDestinationsEditor key={plan.tripId} tripId={plan.tripId}
+        tripRevision={plan.tripRevision} collectionRevision={plan.collectionRevision} destinations={ownerSummary.destinationLabels??[]}
+        readOnly={ownerSummary.cancelled||ownerSummary.endedEarly} onSaved={(receipt,destinations)=>{
+          setOwnerSummary(current=>current?.targetId===receipt.targetId&&current.revision<=receipt.tripRevision
+            ?{...current,revision:receipt.tripRevision,destinationLabels:destinations}:current);
+          setPlan(current=>current?.tripId===receipt.tripId&&current.tripRevision<receipt.tripRevision
+            ?{...current,tripRevision:receipt.tripRevision,collectionRevision:receipt.collectionRevision}:current);
+        }}/>}
       {plan.canManage&&ownerSummary?.owner&&<TripOverviewEditor key={"overview:"+plan.tripId+":"+ownerSummary.revision} trip={plan}
         overview={ownerSummary.overview??emptyTripOverview} meeting={ownerSummary.meeting??emptyTripMeeting} onSaved={async()=>{
           const [freshPlan,freshSummary]=await Promise.all([request("trips/"+plan.tripId+"/plan"),request("trips/targets/"+plan.targetId)]);

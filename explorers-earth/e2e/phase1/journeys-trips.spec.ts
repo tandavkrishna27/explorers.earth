@@ -477,6 +477,32 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(originPlan.sections).toEqual(februaryAfterDuplicate.sections);
   expect((await tripPlan(jan)).groupOrigin).toBeNull();
 
+  const destinationsRegion=february.getByRole("region",{name:"Itinerary destinations"});
+  const editDestinations=destinationsRegion.getByRole("button",{name:"Edit itinerary destinations"});
+  const destinationsDialog=february.getByRole("dialog",{name:"Edit itinerary destinations"});
+  await expect(destinationsRegion.getByText("Ubud → Amed",{exact:true})).toBeVisible();
+  await editDestinations.click();
+  await destinationsDialog.getByLabel("Destination 1",{exact:true}).fill("Temporary destination");
+  await destinationsDialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(editDestinations).toBeFocused();
+  expect((await tripPlan(feb)).tripRevision).toBe(originPlan.tripRevision);
+  await editDestinations.click();
+  await destinationsDialog.getByRole("button",{name:"Add destination",exact:true}).click();
+  await destinationsDialog.getByLabel("Destination 3",{exact:true}).fill("Sidemen");
+  await destinationsDialog.getByRole("button",{name:"Move destination 3 up",exact:true}).click();
+  const destinationSave=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId+"/destinations"
+    &&response.request().method()==="PATCH");
+  await destinationsDialog.getByRole("button",{name:"Save destinations",exact:true}).click();
+  const destinationResponse=await destinationSave;
+  expect(destinationResponse.ok(),await destinationResponse.text()).toBe(true);
+  await expect(destinationsDialog).toHaveCount(0);
+  await february.reload();
+  await expect(destinationsRegion.getByText("Ubud → Sidemen → Amed",{exact:true})).toBeVisible();
+  await expect(february.getByText("Group departure from North Bali",{exact:true})).toBeVisible();
+  expect((await tripPlan(feb)).sections).toEqual(originPlan.sections);
+  const januarySummary=await (await owner.request.get(base+"/trips/targets/"+jan.targetId)).json();
+  expect(januarySummary.destinationLabels).toEqual(["Ubud","Amed"]);
+
   const saveCover=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId+"/cover"
     &&response.request().method()==="PATCH");
   await february.getByLabel("Choose Trip cover image").setInputFiles({
@@ -499,7 +525,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   const publicImage=publicCoverPage.getByRole("img",{name:"Trip cover image"});
   await expect(publicImage).toBeVisible();
   await expect(publicCoverPage.getByRole("main").getByText("Group departure from North Bali",{exact:true})).toBeVisible();
-  await expect(publicCoverPage.getByRole("main").getByText("Ubud → Amed · 2 Days",{exact:true})).toBeVisible();
+  await expect(publicCoverPage.getByRole("main").getByText("Ubud → Sidemen → Amed · 2 Days",{exact:true})).toBeVisible();
   await expect.poll(()=>publicImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
   const imagePath=base+"/media/"+coverMediaId+"/content";
   const publicBytes=await guest.request.get(imagePath);

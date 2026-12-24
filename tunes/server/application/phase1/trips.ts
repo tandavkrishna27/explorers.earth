@@ -1,6 +1,6 @@
 import {guideEmptySectionBlocks,guideReadableBlocksSchema,type GuidePlanSection} from "../../../shared/explorersGuideContract";
 import type {Pool} from "pg";
-import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput,type TripEndEarlyInput,type TripReplaceLinkInput} from "../../../shared/phase1/trips";
+import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput,type TripEndEarlyInput,type TripReplaceLinkInput,type TripDestinationsInput} from "../../../shared/phase1/trips";
 import {CommandError,runCommand,type CommandActor} from "./command";
 import {readTrip} from "./tripCopy";
 import {resolveSchedule} from "./schedule";
@@ -50,6 +50,36 @@ export async function tripSummary(pool:Pick<Pool,"query">,target:string,actor?:P
     [target,actor?.userId??null,actor?.sessionId??null,!actor]);
   if(!row?.trip)throw new CommandError("NOT_FOUND");
   return row.trip;
+}
+
+export async function setTripDestinations(pool:Pool,actor:CommandActor,tripId:string,input:TripDestinationsInput,requestId:string){
+  async function owned(client:Pick<Pool,"query">){
+    const trip=await readTrip(client,actor,tripId);
+    if(trip.canManage!==true)throw new CommandError("NOT_FOUND");
+    return trip;
+  }
+  try{
+    return await runCommand({
+      pool,actor,requestId,scopeId:tripId,operation:"trip.destinations.edit",payload:input,
+      expectedVersions:{trip:input.expectedTripRevision,collection:input.expectedCollectionRevision},
+      async authorize(client){await owned(client);},
+      async readResult({client},receipt){
+        const {itineraryId,targetId,tripRevision,collectionRevision}=await owned(client);
+        // The destination write advances both revisions together and a same-route save advances neither.
+        const savedCollectionRevision=input.expectedCollectionRevision+Number(receipt.revision!==input.expectedTripRevision);
+        if(tripRevision!==receipt.revision||collectionRevision!==savedCollectionRevision)throw new CommandError("CONFLICT");
+        return tripReceipt.parse({tripId,itineraryId,targetId,tripRevision,collectionRevision});
+      },
+    },{logins:[actor.userId]},async({client,actionId})=>{
+      const {rows:[result]}=await client.query("SELECT public.phase1_set_trip_destinations($1,$2,$3,$4,$5,$6,$7::jsonb)::float8 AS revision",
+        [actor.sessionId,actor.userId,actionId,tripId,input.expectedTripRevision,input.expectedCollectionRevision,JSON.stringify(input.destinations)]);
+      if(!result?.revision)throw new CommandError("NOT_FOUND");
+      return {resultRef:tripId,revision:result.revision};
+    });
+  }catch(error){
+    if((error as {code?:string}).code==="23514")throw new CommandError("INVALID_INPUT");
+    throw error;
+  }
 }
 
 type TripCoverInput={expectedTripRevision:number;expectedCollectionRevision:number;mediaId:string|null};
