@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {expect,it} from "vitest";
+import {expect,it,vi} from "vitest";
 import type {Pool} from "pg";
 import {guideEmptySectionBlocks} from "../../../shared/explorersGuideContract";
 import {emptyGuideDetails} from "../../application/guides";
@@ -57,7 +57,25 @@ it("keeps whole-itinerary bindings independent and only returns freshly public r
   await expect(db.runtime.query("SELECT list_target_id FROM trip_related_lists")).rejects.toMatchObject({code:"42501"});
 
   const privateKey=randomUUID();
-  const {body:privateReceipt}=await write(privateAdd,initial,privateKey).expect(200);
+  const initialPage=new URLSearchParams({afterOrder:String(initial.nextOrder),tripRevision:String(initial.tripRevision),
+    collectionRevision:String(initial.collectionRevision)});
+  const runtimeQuery=db.runtime.query;
+  let outcome:Awaited<ReturnType<typeof write>>|undefined;
+  const pauseRead=vi.spyOn(db.runtime,"query").mockImplementation(((query:string,...args:unknown[])=>{
+    const result=Reflect.apply(runtimeQuery,db.runtime,[query,...args]);
+    if(typeof query!=="string"||!query.includes("phase1_read_trip(")||!Array.isArray(args[0])||args[0][1]!==trip.tripId)return result;
+    // Commit the related-list write immediately after the plan statement returned its snapshot.
+    return Promise.resolve(result).then(async snapshot=>{
+      outcome=await write(privateAdd,initial,privateKey).expect(200);
+      return snapshot;
+    });
+  }) as typeof runtimeQuery);
+  try{
+    const {body:pageBeforeAdd}=await get(path+"/plan?"+initialPage,host).expect(200);
+    expect(pageBeforeAdd).toMatchObject({tripRevision:initial.tripRevision,collectionRevision:initial.collectionRevision,relatedListBindings:[]});
+  }finally{pauseRead.mockRestore();}
+  expect(outcome).toBeDefined();
+  const privateReceipt=outcome!.body;
   expect(privateReceipt).toMatchObject({tripRevision:initial.tripRevision+1,collectionRevision:initial.collectionRevision+1});
   expect((await write(privateAdd,initial,privateKey).expect(200)).body).toEqual(privateReceipt);
   expect((await write(privateAdd,privateReceipt).expect(200)).body).toEqual(privateReceipt);
@@ -127,4 +145,17 @@ it("allows an invited Trip editor to see only public related lists and leaves mu
   await patch(path+"/related-lists",a).send({...versions(editor),action:"add",collectionId:privateId}).expect(404);
   await patch(path+"/related-lists",a).send({...versions(editor),action:"remove",linkId:owned.relatedListBindings[0].linkId}).expect(404);
   expect((await get(path+"/plan",host).expect(200)).body.relatedListBindings).toEqual(owned.relatedListBindings);
+
+  try{
+    for(const mode of ["off","mirror"]){
+      await sql.query("UPDATE phase1_policy_state SET mode=$1",[mode]);
+      const {body:legacyOwner}=await get(path+"/plan",host).expect(200);
+      expect(legacyOwner).toMatchObject({canManage:true,sections:owned.sections,tripRevision:owned.tripRevision,collectionRevision:owned.collectionRevision});
+      expect(legacyOwner).not.toHaveProperty("relatedListBindings");
+      expect(legacyOwner).not.toHaveProperty("relatedLists");
+      expect(JSON.stringify(legacyOwner)).not.toContain(privateId);
+      await get(path+"/plan",a).expect(404);
+      await patch(path+"/related-lists",host).send({...versions(legacyOwner),action:"remove",linkId:owned.relatedListBindings[1].linkId}).expect(404);
+    }
+  }finally{await sql.query("UPDATE phase1_policy_state SET mode='enforce'");}
 });

@@ -153,10 +153,14 @@ export async function listTrips(pool:Pick<Pool,"query">,actor:CommandActor){
 export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId:string,page?:TripPlanContinuation){
   const {rows:[row]}=await pool.query("SELECT public.phase1_read_trip($1,$2,$3) AS trip",
     [actor.sessionId,tripId,page?.afterOrder??null]);
-  if(!row?.trip)throw new CommandError("NOT_FOUND");
-  if(page&&(row.trip.tripRevision!==page.tripRevision||row.trip.collectionRevision!==page.collectionRevision))
+  return checkedTripPage(row?.trip,page);
+}
+
+function checkedTripPage<T extends {tripRevision:number;collectionRevision:number}>(trip:T|null|undefined,page?:TripPlanContinuation):T{
+  if(!trip)throw new CommandError("NOT_FOUND");
+  if(page&&(trip.tripRevision!==page.tripRevision||trip.collectionRevision!==page.collectionRevision))
     throw new CommandError("CONFLICT");
-  return row.trip;
+  return trip;
 }
 
 type TripReferenceBinding={targetId:string|null;sourceRequired:boolean;collectionId:string|null;recommendationId:string|null;category:string|null};
@@ -193,7 +197,14 @@ async function itineraryHostedDates(pool:Pick<Pool,"query">,sections:TripDateSec
 }
 
 export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor,id:string,page?:TripPlanContinuation){
-  const trip=await readTrip(pool,actor,id,page);
+  const {rows:[row]}=await pool.query(`WITH base AS MATERIALIZED (SELECT public.phase1_read_trip($1,$2,$3) AS trip)
+    SELECT CASE WHEN related.data IS NOT NULL THEN base.trip||related.data
+      WHEN base.trip->>'canManage'='true' THEN base.trip END AS trip
+    FROM base CROSS JOIN LATERAL (
+      SELECT public.phase1_trip_related_lists((base.trip->>'targetId')::uuid,$4,$1,false) AS data OFFSET 0
+    ) related`,[actor.sessionId,id,page?.afterOrder??null,actor.userId]);
+  // An authorized owner can still load the existing plan when rollout policy omits related lists.
+  const trip=checkedTripPage(row?.trip,page);
   trip.sourceCredit=trip.sourceGuideId?await publicGuideCredit(pool,trip.sourceGuideId):null;
   trip.hostedDates=await itineraryHostedDates(pool,trip.sections);
   for(const day of trip.sections){
@@ -212,10 +223,7 @@ export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor
     }
     day.blocks=blocks.data;
   }
-  const {rows:[row]}=await pool.query("SELECT public.phase1_trip_related_lists($1,$2,$3,false) AS related",
-    [trip.targetId,actor.userId,actor.sessionId]);
-  if(!row?.related)throw new CommandError("NOT_FOUND");
-  return {...trip,...row.related};
+  return trip;
 }
 
 async function publicDirectTripReference(db:Pick<Pool,"query">,targetId:string){
