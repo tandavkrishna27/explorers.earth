@@ -39,6 +39,36 @@ REVOKE ALL ON FUNCTION public.phase1_record_trip_confirmation() FROM PUBLIC,musi
 CREATE TRIGGER phase1_record_trip_confirmation BEFORE INSERT OR UPDATE ON public.participations
  FOR EACH ROW EXECUTE FUNCTION public.phase1_record_trip_confirmation();
 
+-- Retained confirmations on an archived Trip are history, while active Trips and
+-- hosted Experiences still require organizers to resolve commitments before hiding.
+CREATE OR REPLACE FUNCTION public.phase1_protect_commitment_visibility() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF OLD.audience IN ('invited','public') AND OLD.published_at IS NOT NULL
+    AND (NEW.audience IN ('private','link') OR NEW.published_at IS NULL)
+    AND (EXISTS(
+      SELECT FROM public.trips tr JOIN public.content_targets ct ON ct.id=OLD.target_id
+      WHERE (tr.target_id=ct.id OR tr.account_id=ct.profile_id) AND tr.first_archived_at IS NULL
+       AND (EXISTS(SELECT FROM public.participations att WHERE att.target_id=tr.target_id
+              AND att.state IN ('confirmed','requested'))
+         OR EXISTS(SELECT FROM public.invitations i WHERE i.participant_target_id=tr.target_id
+              AND i.state='pending' AND i.expires_at>clock_timestamp()))
+    ) OR EXISTS(
+      SELECT FROM public.content_targets ct
+      JOIN public.experience_runs r ON (r.target_id=ct.id OR r.offering_target=ct.id OR r.account_id=ct.profile_id
+        OR EXISTS(SELECT FROM public.experience_sessions s WHERE s.run_id=r.id AND s.target_id=ct.id))
+      JOIN public.participation_targets p ON p.target_id=r.target_id OR EXISTS(
+        SELECT FROM public.experience_sessions s WHERE s.run_id=r.id AND s.target_id=p.target_id
+          AND (ct.session_id IS NULL OR s.id=ct.session_id))
+      WHERE ct.id=OLD.target_id AND (
+        EXISTS(SELECT FROM public.participations att WHERE att.target_id=p.target_id AND att.state IN ('confirmed','requested'))
+        OR EXISTS(SELECT FROM public.invitations i WHERE i.participant_target_id=p.target_id
+                   AND i.state='pending' AND i.expires_at>clock_timestamp()))
+    ))
+ THEN RAISE EXCEPTION 'Resolve participation before hiding dates' USING ERRCODE='P4090'; END IF;
+ RETURN NEW;
+END $$;
+
 CREATE FUNCTION public.phase1_trip_lifecycle(t uuid,uid text,sid text,action uuid,expected bigint,
  expected_access bigint,transition text,confirmation text)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -98,12 +128,14 @@ BEGIN
   UPDATE public.access_grants SET revoked_at=stamp WHERE target_id=t AND revoked_at IS NULL;
   UPDATE public.invitations SET state='revoked',token_digest=NULL,address_ciphertext=NULL,pending_actor=NULL
    WHERE target_id=t AND state='pending';
-  UPDATE public.resource_access SET audience='private',published_at=NULL,managed=true,revision=revision+1 WHERE target_id=t;
  END IF;
  UPDATE public.trips SET completed_at=CASE WHEN transition='complete' THEN stamp ELSE completed_at END,
   archived_at=CASE transition WHEN 'archive' THEN stamp WHEN 'restore' THEN NULL ELSE archived_at END,
   first_archived_at=CASE WHEN transition='archive' THEN coalesce(first_archived_at,stamp) ELSE first_archived_at END
   WHERE id=tr.id RETURNING revision INTO expected;
+ IF transition IN ('archive','restore') THEN
+  UPDATE public.resource_access SET audience='private',published_at=NULL,managed=true,revision=revision+1 WHERE target_id=t;
+ END IF;
  RETURN expected;
 END $$;
 REVOKE ALL ON FUNCTION public.phase1_trip_lifecycle(uuid,text,text,uuid,bigint,bigint,text,text) FROM PUBLIC,music_runtime;
