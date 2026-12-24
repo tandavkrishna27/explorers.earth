@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0116_guide_final_stop_invariant" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0117_trip_related_lists" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -115,6 +115,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0113_trip_source_cover",
   "0114_trip_cover_itinerary_metadata",
   "0115_trip_destinations",
+  "0116_guide_final_stop_invariant",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -235,6 +236,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0113_trip_source_cover",
   "0114_trip_cover_itinerary_metadata",
   "0115_trip_destinations",
+  "0116_guide_final_stop_invariant",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

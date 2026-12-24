@@ -2,6 +2,7 @@ import {z} from "zod";
 
 import {planSection} from "./planWriter";
 import {localTime} from "./runs";
+import type {ListLinkCategory} from "../explorersListLinkContract";
 
 const id=z.uuid();
 const revision=z.int().positive();
@@ -56,6 +57,19 @@ export const tripDestinationsInput=z.strictObject({
   destinations:z.array(destinationName).max(maxTripDestinations),
 });
 export type TripDestinationsInput=z.output<typeof tripDestinationsInput>;
+
+const tripRelatedListRevisions={expectedTripRevision:revision,expectedCollectionRevision:revision};
+export const tripRelatedListBody=z.strictObject({...tripRelatedListRevisions,
+  action:z.enum(["add","remove"]),collectionId:id.optional(),linkId:id.optional(),
+});
+export const tripRelatedListInput=z.discriminatedUnion("action",[
+  z.strictObject({...tripRelatedListRevisions,action:z.literal("add"),collectionId:id}),
+  z.strictObject({...tripRelatedListRevisions,action:z.literal("remove"),linkId:id}),
+]);
+export type TripRelatedListInput=z.output<typeof tripRelatedListInput>;
+export type PublicTripRelatedList={title:string;handle:string;category:ListLinkCategory;slug:string};
+export type TripRelatedListBinding={linkId:string;collection:{id:string;title:string;category:ListLinkCategory;
+  publicPath:{handle:string;slug:string}|null;ownerPath:boolean}|null};
 
 const safeWebUrl=z.string().trim().max(2048).url().refine(value=>new URL(value).protocol==="https:","Use an HTTPS link");
 export const tripOverviewSchema=z.strictObject({

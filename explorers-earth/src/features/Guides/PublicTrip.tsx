@@ -17,9 +17,10 @@ import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 import {publicJourneyDestinations,publicJourneyDuration,publicTripDepartureRange} from "../shared/publicJourneyCoverMetadata";
 import {revealHorizontally} from "../shared/revealHorizontally";
-import type {TripOverview,TripMeeting} from "../../../../tunes/shared/phase1/trips";
+import type {TripOverview,TripMeeting,PublicTripRelatedList} from "../../../../tunes/shared/phase1/trips";
 import type {PublicJourneyHost as CreditedHost} from "../../../../tunes/shared/phase1/journeyHosts";
 import TripCoverImage from "./TripCoverImage";
+import {publicTripRelatedListPath} from "./tripRelatedListPath";
 
 export type TripSummary={
   title:string;handle:string;targetId:string;revision:number;accessRevision:number;owner:boolean;
@@ -43,6 +44,7 @@ type PublicDay={id:string;title:string;displayOrder:number;description:string|nu
   packingList:string[];preTasks:string[];
 };
 type PublicPlan={sections:PublicDay[];nextOrder:number|null;tripRevision:number;collectionRevision:number;
+  relatedLists?:PublicTripRelatedList[];
   publicSections?:{transport:boolean;stay:boolean;tips:boolean};
   sourceCredit?:{title:string;author:string;slug:string;handle:string}|null};
 
@@ -155,6 +157,15 @@ function PublicItinerary({targetId}:{targetId:string}){
     {plan?.sourceCredit&&<Link className="underline" to={"/"+encodeURIComponent(plan.sourceCredit.handle)+"/guides/"+encodeURIComponent(plan.sourceCredit.slug)}>
       Based on {plan.sourceCredit.title} by {plan.sourceCredit.author}
     </Link>}
+    {selectedSection==="journey"&&!!plan?.relatedLists?.length&&<section aria-label="Related lists" className="grid gap-2">
+      <h3 className="font-semibold">Related lists</h3>
+      <ul className="grid gap-2 sm:grid-cols-2">{plan.relatedLists.map(list=>{
+        const path=publicTripRelatedListPath(list);
+        return <li key={path}><Link to={path} className="block min-h-11 rounded-xl border border-[var(--category-control-border,#374151)] bg-[var(--category-card,#111827)] p-3 focus-visible:outline">
+          <span className="block underline">{list.title}</span><span className="text-sm text-[var(--category-muted,#9CA3AF)]">@{list.handle}</span>
+        </Link></li>;
+      })}</ul>
+    </section>}
     {!plan&&!error&&<p role="status">Loading itinerary…</p>}
     {error&&<p role="alert">Couldn’t load the itinerary. Refresh the Trip to try again.</p>}
     <ol className="grid gap-3">{days.map(day=>{

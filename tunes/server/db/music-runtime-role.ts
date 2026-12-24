@@ -25,6 +25,7 @@ const subjectReadOnly = [
   "live_endorsements","phase1_subject_state","recommendation_subjects","subject_entities"];
 const phase1StagedTables = [
   "trips",
+  "trip_related_lists",
   "phase1_commitment_write_fences",
   "phase1_subject_quarantine",
   "access_grants",
@@ -108,6 +109,8 @@ const phase1RuntimeFunctions = [
   "phase1_end_trip_early(uuid,text,text,uuid,bigint,bigint)",
   "phase1_set_trip_cover(text,text,uuid,uuid,bigint,bigint,uuid)",
   "phase1_set_trip_destinations(text,text,uuid,uuid,bigint,bigint,jsonb)",
+  "phase1_change_trip_related_list(text,text,uuid,uuid,bigint,bigint,text,uuid)",
+  "phase1_trip_related_lists(uuid,text,text,boolean)",
   "phase1_trip_cover_attachment(uuid,boolean)",
   "phase1_ended_early_targets(text,text,uuid[])",
   "phase1_edit_trip_day(text,text,uuid,uuid,uuid,bigint,bigint,text,text)",
@@ -312,6 +315,7 @@ const expectedRuntimeTables = [
   "taxonomy_term_translations",
   "taxonomy_terms",
   "team_members",
+  "trip_related_lists",
   "trips",
   "user_activity",
   "user_profiles",
@@ -509,6 +513,8 @@ const expectedRuntimeFunctions = [
   "phase1_end_trip_early(uuid,text,text,uuid,bigint,bigint)",
   "phase1_set_trip_cover(text,text,uuid,uuid,bigint,bigint,uuid)",
   "phase1_set_trip_destinations(text,text,uuid,uuid,bigint,bigint,jsonb)",
+  "phase1_change_trip_related_list(text,text,uuid,uuid,bigint,bigint,text,uuid)",
+  "phase1_trip_related_lists(uuid,text,text,boolean)",
   "phase1_trip_cover_attachment(uuid,boolean)",
   "phase1_ended_early_targets(text,text,uuid[])",
   "phase1_edit_trip_day(text,text,uuid,uuid,uuid,bigint,bigint,text,text)",

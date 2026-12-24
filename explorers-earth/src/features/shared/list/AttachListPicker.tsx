@@ -9,7 +9,7 @@ type Props = {
   lists: readonly PickableList[];
   isAttachable: (list: { id: string }) => boolean;
   onPick: (list: PickableList) => void;
-  onCreateNew: (category: CategoryKey) => void;
+  onCreateNew?: (category: CategoryKey) => void;
 };
 
 const ORDER: readonly CategoryKey[] = ["places", "guides", "movies", "books", "games", "apps", "products", "people"];
@@ -58,7 +58,7 @@ export function AttachListPicker({ open, onOpenChange, lists, isAttachable, onPi
           ))}
           {groups.length === 0 && <p className="px-2 py-4 text-sm text-gray-400">{t("dashboard.wp10.noLists", "No other lists to attach yet.")}</p>}
         </div>
-        <div className="flex flex-wrap items-center gap-2 border-t border-dashboard-border pt-3">
+        {onCreateNew&&<div className="flex flex-wrap items-center gap-2 border-t border-dashboard-border pt-3">
           <select aria-label={t("dashboard.wp10.newListCategory", "Category for the new list")} value={newCategory} onChange={(e) => setNewCategory(e.target.value as CategoryKey)}
             className="min-h-11 rounded-lg border border-dashboard-border bg-dashboard-muted px-2 text-sm text-dashboard">
             {CATEGORY_KEYS.map((key) => <option key={key} value={key}>{categoryLabel(key)}</option>)}
@@ -66,7 +66,7 @@ export function AttachListPicker({ open, onOpenChange, lists, isAttachable, onPi
           <button type="button" onClick={() => onCreateNew(newCategory)} className="min-h-11 flex-1 rounded-lg border border-dashed border-white/30 px-3 text-sm text-dashboard">
             {t("dashboard.wp10.createNew", "Create a new list")}
           </button>
-        </div>
+        </div>}
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import {guideEmptySectionBlocks,guideReadableBlocksSchema,type GuidePlanSection} from "../../../shared/explorersGuideContract";
 import type {Pool} from "pg";
-import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput,type TripEndEarlyInput,type TripReplaceLinkInput,type TripDestinationsInput} from "../../../shared/phase1/trips";
+import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput,type TripEndEarlyInput,type TripReplaceLinkInput,type TripDestinationsInput,type TripRelatedListInput} from "../../../shared/phase1/trips";
 import {CommandError,runCommand,type CommandActor} from "./command";
 import {readTrip} from "./tripCopy";
 import {resolveSchedule} from "./schedule";
@@ -78,6 +78,36 @@ export async function setTripDestinations(pool:Pool,actor:CommandActor,tripId:st
     },{logins:[actor.userId]},async({client,actionId})=>{
       const {rows:[result]}=await client.query("SELECT public.phase1_set_trip_destinations($1,$2,$3,$4,$5,$6,$7::jsonb)::float8 AS revision",
         [actor.sessionId,actor.userId,actionId,tripId,input.expectedTripRevision,input.expectedCollectionRevision,JSON.stringify(input.destinations)]);
+      if(!result?.revision)throw new CommandError("NOT_FOUND");
+      return {resultRef:tripId,revision:result.revision};
+    });
+  }catch(error){
+    if((error as {code?:string}).code==="23514")throw new CommandError("INVALID_INPUT");
+    throw error;
+  }
+}
+
+export async function changeTripRelatedList(pool:Pool,actor:CommandActor,tripId:string,input:TripRelatedListInput,requestId:string){
+  async function owned(client:Pick<Pool,"query">){
+    const trip=await readTrip(client,actor,tripId);
+    if(trip.canManage!==true)throw new CommandError("NOT_FOUND");
+    return trip;
+  }
+  try{
+    return await runCommand({
+      pool,actor,requestId,scopeId:tripId,operation:"trip.related-list.edit",payload:input,
+      expectedVersions:{trip:input.expectedTripRevision,collection:input.expectedCollectionRevision},
+      async authorize(client){await owned(client);},
+      async readResult({client},receipt){
+        const {itineraryId,targetId,tripRevision,collectionRevision}=await owned(client);
+        const savedCollectionRevision=input.expectedCollectionRevision+Number(receipt.revision!==input.expectedTripRevision);
+        if(tripRevision!==receipt.revision||collectionRevision!==savedCollectionRevision)throw new CommandError("CONFLICT");
+        return tripReceipt.parse({tripId,itineraryId,targetId,tripRevision,collectionRevision});
+      },
+    },{logins:[actor.userId]},async({client,actionId})=>{
+      const listOrLink=input.action==="add"?input.collectionId:input.linkId;
+      const {rows:[result]}=await client.query("SELECT public.phase1_change_trip_related_list($1,$2,$3,$4,$5,$6,$7,$8)::float8 AS revision",
+        [actor.sessionId,actor.userId,actionId,tripId,input.expectedTripRevision,input.expectedCollectionRevision,input.action,listOrLink]);
       if(!result?.revision)throw new CommandError("NOT_FOUND");
       return {resultRef:tripId,revision:result.revision};
     });

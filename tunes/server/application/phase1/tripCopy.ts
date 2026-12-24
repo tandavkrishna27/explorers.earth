@@ -212,7 +212,10 @@ export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor
     }
     day.blocks=blocks.data;
   }
-  return trip;
+  const {rows:[row]}=await pool.query("SELECT public.phase1_trip_related_lists($1,$2,$3,false) AS related",
+    [trip.targetId,actor.userId,actor.sessionId]);
+  if(!row?.related)throw new CommandError("NOT_FOUND");
+  return {...trip,...row.related};
 }
 
 async function publicDirectTripReference(db:Pick<Pool,"query">,targetId:string){
@@ -228,14 +231,19 @@ async function publicTripLink(db:Pick<Pool,"query">,binding:TripReferenceBinding
 }
 
 export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,afterOrder?:number){
-  const {rows:[row]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
-  if(!row?.plan)throw new CommandError("NOT_FOUND");
-  const settings=row.plan.publicSections as {transport:boolean;stay:boolean;tips:boolean};
+  const readPlan=async()=>{
+    const {rows:[row]}=await pool.query(`SELECT public.phase1_public_trip_plan($1,$2)||
+      public.phase1_trip_related_lists($1,NULL,NULL,true) AS plan`,[targetId,afterOrder??null]);
+    if(!row?.plan)throw new CommandError("NOT_FOUND");
+    return row.plan;
+  };
+  const plan=await readPlan();
+  const settings=plan.publicSections as {transport:boolean;stay:boolean;tips:boolean};
   const sections=[];
-  const hostedDates=await itineraryHostedDates(pool,row.plan.sections);
+  const hostedDates=await itineraryHostedDates(pool,plan.sections);
   const hostedByEntry=new Map(hostedDates.map(hosted=>[hosted.sectionId+":"+hosted.localId,hosted]));
   const linked: {binding:TripReferenceBinding|undefined;targetId:string}[]=[];
-  for(const day of row.plan.sections){
+  for(const day of plan.sections){
     const parsed=guideReadableBlocksSchema.safeParse(day.blocks);
     if(!parsed.success)throw new CommandError("CONFLICT");
     const blocks=parsed.data;
@@ -247,7 +255,7 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
         if(!await publicTripLink(pool,binding,item.targetId))continue;
         linked.push({binding,targetId:item.targetId});
         const hosted=item.kind==="experience"?hostedByEntry.get(day.id+":"+item.localId):undefined;
-        const conflict=hosted?tripDateConflict(row.plan,hosted,day.displayOrder):null;
+        const conflict=hosted?tripDateConflict(plan,hosted,day.displayOrder):null;
         items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,
           snapshot:hosted?{title:hosted.title}:item.snapshot,
           ...(hosted?.handle&&{path:"/"+encodeURIComponent(hosted.handle)+"/experiences/hosted/"+hosted.targetId}),
@@ -274,14 +282,12 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
       // Trip planning costs are organizer-only. Never include any budget surface publicly.
       packingList:blocks.packingList.items.map(item=>item.label),preTasks:blocks.preTasks.items.map(item=>item.label)});
   }
-  const {rows:[current]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
-  if(!current?.plan)throw new CommandError("NOT_FOUND");
-  if(JSON.stringify(current.plan.publicSections)!==JSON.stringify(settings))throw new CommandError("CONFLICT");
-  if(JSON.stringify(current.plan)!==JSON.stringify(row.plan))throw new CommandError("CONFLICT");
+  const current=await readPlan();
+  if(JSON.stringify(current)!==JSON.stringify(plan))throw new CommandError("CONFLICT");
   for(const item of linked)if(!await publicTripLink(pool,item.binding,item.targetId))throw new CommandError("CONFLICT");
-  const sourceCredit=row.plan.sourceGuideId?await publicGuideCredit(pool,row.plan.sourceGuideId):null;
-  return {sections,nextOrder:row.plan.nextOrder,sectionCount:row.plan.sectionCount,sourceCredit,publicSections:settings,
-    tripRevision:row.plan.tripRevision,collectionRevision:row.plan.collectionRevision};
+  const sourceCredit=plan.sourceGuideId?await publicGuideCredit(pool,plan.sourceGuideId):null;
+  return {sections,nextOrder:plan.nextOrder,sectionCount:plan.sectionCount,sourceCredit,publicSections:settings,
+    tripRevision:plan.tripRevision,collectionRevision:plan.collectionRevision,relatedLists:plan.relatedLists};
 }
 
 export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:string,revision:number,planRevision:number){

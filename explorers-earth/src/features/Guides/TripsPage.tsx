@@ -12,7 +12,7 @@ import {useTranslation} from "react-i18next";
 import {request} from "../Phase1/shareEntry";
 import {explorersApiClient} from "../../lib/explorersApiClient";
 
-import {tripDateConflict,type TripHostedDate} from "../../../../tunes/shared/phase1/trips";
+import {tripDateConflict,type TripHostedDate,type PublicTripRelatedList,type TripRelatedListBinding} from "../../../../tunes/shared/phase1/trips";
 import {browserTimeZone,tripTimeZoneOptions} from "./tripTimeZones";
 import {GuideTripDashboardActions} from "./GuideTripDashboardActions";
 import {useCategoryNavigation} from "../navigation/CategoryNavigationProvider";
@@ -28,11 +28,13 @@ import TripCoverImage from "./TripCoverImage";
 import TripCoverEditor from "./TripCoverEditor";
 import TripDestinationsEditor from "./TripDestinationsEditor";
 import {PublicJourneyHost} from "../shared/PublicJourneyHost";
+import TripRelatedListsEditor from "./TripRelatedListsEditor";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
 type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;groupOrigin?:string|null;
   publicSections:{transport:boolean;stay:boolean;tips:boolean};
+  relatedLists?:PublicTripRelatedList[];relatedListBindings?:TripRelatedListBinding[];
   overview?:TripOverview;
   sourceCredit?:{title:string;author:string;slug:string;handle:string}|null;
   hostedDates?: (TripHostedDate & {sectionId:string;localId:string})[];
@@ -213,6 +215,7 @@ export default function TripsPage(){
       setPlan(current=>current?.tripId===trip.tripId&&current.tripRevision===trip.tripRevision&&
         current.collectionRevision===trip.collectionRevision&&current.nextOrder===trip.nextOrder
         ?{...current,nextOrder:next.nextOrder,hostedDates:[...(current.hostedDates??[]),...(next.hostedDates??[])],
+          relatedLists:next.relatedLists,relatedListBindings:next.relatedListBindings,
           sections:[...current.sections,...next.sections]}:current);
     }catch(error){
       if((error as {status?:number}).status===409){
@@ -329,6 +332,18 @@ export default function TripsPage(){
           const next=new URLSearchParams(query);next.set("tab","plan");next.set("stop",localId);next.set("stopDay",dayId);setQuery(next,{replace:true});
         }}/>}
       <section hidden={plan.canManage&&workspaceTab!=="plan"} aria-label="Plan">
+      <TripRelatedListsEditor key={plan.tripId} tripId={plan.tripId} tripTitle={plan.title} tripRevision={plan.tripRevision}
+        collectionRevision={plan.collectionRevision} canEdit={Boolean(plan.canManage&&ownerSummary?.owner&&!ownerSummary.cancelled&&!ownerSummary.endedEarly)}
+        lists={plan.relatedLists??[]} bindings={plan.relatedListBindings} onSaved={async receipt=>{
+          const fresh:TripPlan=await request("trips/"+plan.tripId+"/plan");
+          setPlan(current=>{
+            if(!current||current.tripId!==fresh.tripId||current.tripRevision>fresh.tripRevision||current.collectionRevision>fresh.collectionRevision)return current;
+            if(current.tripRevision!==plan.tripRevision||current.collectionRevision!==plan.collectionRevision||
+              fresh.tripRevision!==receipt.tripRevision||fresh.collectionRevision!==receipt.collectionRevision)return fresh;
+            return {...current,tripRevision:fresh.tripRevision,collectionRevision:fresh.collectionRevision,
+              relatedLists:fresh.relatedLists,relatedListBindings:fresh.relatedListBindings};
+          });
+        }}/>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-medium">{t("trips.itinerary","Itinerary")}</h2>
         {plan.sectionCount<60&&<button className="min-h-11 underline" type="button" disabled={busy}

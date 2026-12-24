@@ -42,6 +42,17 @@ function tree(entry="/guide/trips/target"){return <PublicCategoryThemeProvider s
 beforeEach(()=>{state.request.mockReset();state.modal.mockReset();state.participation.mockReset();state.request.mockImplementation((path:string)=>
   Promise.resolve(path==="public/trips/target"?trip:plan));});
 describe("PublicTrip place details",()=>{
+  it("opens only projected related lists and drops a revoked link on fresh continuation",async()=>{
+    const relatedLists=[{title:"Coastal reading",handle:"guide",category:"books",slug:"coastal-reading"}];
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:
+      path.includes("afterOrder")?{...plan,sections:[],relatedLists:[]}:{...plan,nextOrder:0,relatedLists}));
+    render(tree());
+    const related=await screen.findByRole("region",{name:"Related lists"});
+    expect(within(related).getByRole("link",{name:/Coastal reading/})).toHaveAttribute("href","/guide/books/coastal-reading");
+    fireEvent.click(screen.getByRole("button",{name:"Load more days"}));
+    await waitFor(()=>expect(screen.queryByRole("region",{name:"Related lists"})).not.toBeInTheDocument());
+  });
+
   it("renders the projected cover through the media route and falls back if it becomes unavailable",async()=>{
     const mediaId="00000000-0000-4000-8000-000000000001";
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,coverMediaId:mediaId}:plan));

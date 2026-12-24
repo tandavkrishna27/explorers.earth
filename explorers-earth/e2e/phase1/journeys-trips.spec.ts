@@ -507,6 +507,28 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   const januarySummary=await (await owner.request.get(base+"/trips/targets/"+jan.targetId)).json();
   expect(januarySummary.destinationLabels).toEqual(["Ubud","Amed"]);
 
+  const readingTitle="Bali Trip reading list";
+  const readingSlug="bali-trip-reading";
+  const reading=await command(owner.request,"post","/collections",{category:"books",title:readingTitle,slug:readingSlug,
+    visibility:"public",publicationState:"published"});
+  expect(reading.status(),await reading.text()).toBe(201);
+  await february.getByRole("tab",{name:"Plan"}).click();
+  const related=february.getByRole("region",{name:"Related lists"});
+  const picker=february.getByRole("dialog",{name:"Attach a list"});
+  await related.getByRole("button",{name:"Add related list"}).click();
+  await picker.getByRole("button",{name:"Cancel"}).click();
+  await expect(related.getByRole("button",{name:"Add related list"})).toBeFocused();
+  await related.getByRole("button",{name:"Add related list"}).click();
+  const addedList=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId+"/related-lists"
+    &&response.request().method()==="PATCH");
+  await picker.getByRole("option",{name:readingTitle,exact:true}).click();
+  const addedListResponse=await addedList;
+  expect(addedListResponse.ok(),await addedListResponse.text()).toBe(true);
+  await february.reload();
+  await expect(related.getByRole("link",{name:readingTitle,exact:true})).toBeVisible();
+  expect((await tripPlan(jan)).relatedListBindings).toEqual([]);
+  await february.getByRole("tab",{name:"Trip"}).click();
+
   const saveCover=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId+"/cover"
     &&response.request().method()==="PATCH");
   await february.getByLabel("Choose Trip cover image").setInputFiles({
@@ -532,6 +554,8 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(publicCoverPage.getByRole("link",{name:"Hosted by @"+accounts.owner.handle})).toHaveAccessibleDescription("Phase One");
   await expect(publicCoverPage.getByRole("main").getByText("Group departure from North Bali",{exact:true})).toBeVisible();
   await expect(publicCoverPage.getByRole("main").getByText("Ubud → Sidemen → Amed · 2 Days",{exact:true})).toBeVisible();
+  await expect(publicCoverPage.getByRole("region",{name:"Related lists"}).getByRole("link",{name:new RegExp(readingTitle)}))
+    .toHaveAttribute("href","/"+accounts.owner.handle+"/books/"+readingSlug);
   await expect.poll(()=>publicImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
   const imagePath=base+"/media/"+coverMediaId+"/content";
   const publicBytes=await guest.request.get(imagePath);
@@ -560,6 +584,16 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(coverImage).toHaveCount(0);
   await february.reload();
   await expect(february.getByRole("button",{name:"Add Trip cover"})).toBeVisible();
+  await february.getByRole("tab",{name:"Plan"}).click();
+  await related.getByRole("button",{name:"Remove related list "+readingTitle}).click();
+  const removeList=february.getByRole("dialog",{name:"Remove related list"});
+  await removeList.getByRole("button",{name:"Cancel"}).click();
+  await expect(related.getByRole("link",{name:readingTitle,exact:true})).toBeVisible();
+  await related.getByRole("button",{name:"Remove related list "+readingTitle}).click();
+  await removeList.getByRole("button",{name:"Remove link",exact:true}).click();
+  await expect(related.getByRole("link",{name:readingTitle,exact:true})).toHaveCount(0);
+  await february.reload();
+  await expect(related.getByText("No related lists yet.")).toBeVisible();
   await january.goto(tripsPath+"/"+jan.tripId);
   await expect(january.getByRole("img",{name:"Trip cover image"})).toHaveAttribute("src",sourceCoverPath);
   await lessonPage.reload();

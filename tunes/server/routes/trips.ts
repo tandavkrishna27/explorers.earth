@@ -1,11 +1,11 @@
 import {searchTripRecommendations} from "../repositories/phase1ExploreRepository";
 import {readTrip} from "../application/phase1/tripCopy";
-import {configureTripParticipation,editTripDay,endTripEarly,searchTripLinks,setTripCover,setTripDestinations,tripSummary,updateTrip} from "../application/phase1/trips";
+import {changeTripRelatedList,configureTripParticipation,editTripDay,endTripEarly,searchTripLinks,setTripCover,setTripDestinations,tripSummary,updateTrip} from "../application/phase1/trips";
 import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripBlocksInput,tripDestinationsInput,tripEndEarlyInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
+import {tripBlocksInput,tripDestinationsInput,tripEndEarlyInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripRelatedListBody,tripRelatedListInput,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
 import {createTrip,listTrips,presentTripPlan,publicTripPlan,tripGuideSource,tripSavedSources} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
@@ -32,6 +32,14 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
   app.patch("/api/explorers/v1/trips/:id/destinations",limit,phase1Command({
     pool,auth,config,enabled,params,body:tripDestinationsInput,
     execute:({actor,params,body,requestId})=>setTripDestinations(pool,actor,params.id,body,requestId)
+  }));
+  app.patch("/api/explorers/v1/trips/:id/related-lists",limit,phase1Command({
+    pool,auth,config,enabled,params,body:tripRelatedListBody,
+    execute:({actor,params,body,requestId})=>{
+      const input=tripRelatedListInput.safeParse(body);
+      if(!input.success)throw new CommandError("INVALID_INPUT");
+      return changeTripRelatedList(pool,actor,params.id,input.data,requestId);
+    }
   }));
   app.get("/api/explorers/v1/trips/sources/:id",readLimit,async(req,res)=>{
     const requestId=requestIdFor(req);
