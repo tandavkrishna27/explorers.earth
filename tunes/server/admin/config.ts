@@ -45,6 +45,9 @@ export function parseConfig(value:unknown):AdminConfig{
   if(c.capabilities.includes("profileCorrections")&&
     (c.keys.environment!=="production"||!c.capabilities.includes("records")||!c.capabilities.includes("audit")))
     throw Error("Profile corrections unavailable");
+  if(c.capabilities.includes("seedPilot")&&
+    (c.keys.environment!=="production"||!c.capabilities.includes("records")||!c.capabilities.includes("audit")))
+    throw Error("Seed pilot unavailable");
   if(c.capabilities.includes("support")){
     const sk=c.supportKeys;
     if(!sk||sk.environment!==c.keys.environment||!sk.encryption[sk.encryptionVersion])throw Error("Support keys unavailable");

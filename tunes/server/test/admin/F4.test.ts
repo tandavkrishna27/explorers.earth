@@ -43,11 +43,13 @@ describe("F4 private entry", () => {
   });
 
   it("allows only registered local admin destinations", () => {
-    for (const path of ["/super-admin", "/super-admin/settings", "/super-admin/inbox/" + randomUUID()]) {
+    for (const path of ["/super-admin", "/super-admin/settings", "/super-admin/seeding/pilot",
+      "/super-admin/inbox/" + randomUUID()]) {
       expect(safeReturnPath(path)).toBe(path);
     }
     for (const path of ["//host", "/me", "/super-admin/../me", "/super-admin/%2e%2e/me",
-      "/super-admin/accounts?goto=/me", "/super-admin/settings#x", "/super-admin/unknown", "/super-admin//",
+      "/super-admin/accounts?goto=/me", "/super-admin/settings#x", "/super-admin/seeding/pilot?return=/me",
+      "/super-admin/unknown", "/super-admin//",
       "/super-admin\\@host", "/super-admin\n", "/super-adming", "https://explorers.earth/super-admin"]) {
       expect(() => safeReturnPath(path)).toThrow();
     }
