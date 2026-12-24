@@ -280,12 +280,13 @@ test("[T05] return to the same public Guide before saving",async({accounts,sessi
   const {slug}=(await published.json()).collection;
   const path="/"+accounts.owner.handle+"/guides/"+slug+"?day=day-2&section=tips";
   const savedPath=base+"/viewer/saved";
-  const savedWrites:{path:string;kind:string}[]=[];
+  const savedWrites:{path:string;kind:string;scope?:string;hasViewerIntent:boolean}[]=[];
   const page=await guest.newPage();
   page.on("request",request=>{
     const {pathname}=new URL(request.url());
     if(request.method()==="PUT"&&pathname.startsWith(savedPath+"/")){
-      savedWrites.push({path:pathname,kind:request.postDataJSON().kind});
+      const {kind,scope}=request.postDataJSON();
+      savedWrites.push({path:pathname,kind,scope,hasViewerIntent:Boolean(request.headers()["x-viewer-intent"])});
     }
   });
   const readerContext=async()=>{
@@ -341,7 +342,7 @@ test("[T05] return to the same public Guide before saving",async({accounts,sessi
     &&response.request().method()==="PUT");
   await confirm.click();
   expect((await saved).status()).toBe(200);
-  expect(savedWrites).toEqual([{path:savedPath+"/"+collectionId,kind:"collection"}]);
+  expect(savedWrites).toEqual([{path:savedPath+"/"+collectionId,kind:"collection",scope:"public-guide",hasViewerIntent:true}]);
   await readerContext();
   await expect(page.getByText("Guide saved.",{exact:true})).toBeVisible();
   await page.getByRole("link",{name:"View saved",exact:true}).click();
