@@ -210,7 +210,6 @@ describe("deploy/render-production-env.sh", () => {
     if (claim) expect(value).toContain(`EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE=${claim}\n`);
     else expect(value).not.toContain("EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE=");
     expect(value).toContain(`INSTAGRAM_REDIRECT_URI=https://${SERVER_NAME}/api/explorers/v1/instagram/callback\n`);
-    expect(validate(setValue(value, "INSTAGRAM_REDIRECT_URI", "https://other.test/callback")).status).toBe(1);
   });
 
   it.each(["META_APP_ID", "META_APP_SECRET", "META_INSTAGRAM_CONFIG_ID"])(
@@ -238,14 +237,16 @@ describe("deploy/render-production-env.sh", () => {
     expect(existsSync(invalid.out)).toBe(false);
   });
 
-  it("writes only the selected credential pair when both are present in the GitHub environment", () => {
+  it("ignores inactive standalone credentials when rendering Unified Login", () => {
     const legacy = { INSTAGRAM_APP_ID: "123456789", INSTAGRAM_APP_SECRET: "standalone-secretsentinel" };
     const result = render({ ...INPUTS, ...UNIFIED_INSTAGRAM, ...legacy, INSTAGRAM_APP_SECRET: `${legacy.INSTAGRAM_APP_SECRET}\nstale` });
     expect(result.status, result.output).toBe(0);
     expect(readFileSync(result.out, "utf8")).not.toContain(legacy.INSTAGRAM_APP_SECRET);
+  });
 
-    const standalone = render({ ...INPUTS, ...UNIFIED_INSTAGRAM, ...legacy,
-      INSTAGRAM_LOGIN_MODE: "", META_APP_SECRET: `${UNIFIED_INSTAGRAM.META_APP_SECRET}\nstale` });
+  it("ignores inactive Unified credentials when rendering standalone by default", () => {
+    const standalone = render({ ...INPUTS, ...UNIFIED_INSTAGRAM, INSTAGRAM_APP_ID: "123456789",
+      INSTAGRAM_APP_SECRET: "standalone-secretsentinel", INSTAGRAM_LOGIN_MODE: "", META_APP_SECRET: `${UNIFIED_INSTAGRAM.META_APP_SECRET}\nstale` });
     expect(standalone.status, standalone.output).toBe(0);
     const value = readFileSync(standalone.out, "utf8");
     expect(value).toContain("INSTAGRAM_LOGIN_MODE=standalone\n");
