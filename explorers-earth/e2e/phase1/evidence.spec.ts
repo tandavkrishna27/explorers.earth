@@ -313,7 +313,7 @@ test('[G04] remove disposable Guide item, link, day and collection with recovery
   const panel=page;
   await relatedLists.getByRole('button',{name:'Attach',exact:true}).click();
   const attached=page.waitForResponse(linkMutation);
-  await page.getByRole('option',{name:child.title,exact:true}).click();
+  await page.getByRole('dialog',{name:'Attach a list'}).getByRole('option',{name:child.title,exact:true}).click();
   expect((await attached).status()).toBe(201);
   await expect(relatedLists.getByRole('button',{name:'Detach '+child.title,exact:true})).toBeVisible();
 

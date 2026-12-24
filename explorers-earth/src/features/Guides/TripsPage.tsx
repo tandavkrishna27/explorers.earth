@@ -349,7 +349,7 @@ export default function TripsPage(){
         {plan.sectionCount<60&&<button className="min-h-11 underline" type="button" disabled={busy}
           onClick={()=>void changeDay(plan,plan.tripId,"add")}>Add day</button>}
       </div>
-      <ol className="space-y-3">{plan.sections.map(day=>{
+      <ol aria-label={t("trips.itineraryDays","Itinerary days")} className="space-y-3">{plan.sections.map(day=>{
         const dayTitle=day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1});
         const canReorder=plan.canManage&&plan.sectionCount>1&&!busy;
         const acceptsDrop=()=>canReorder&&draggedDay.current?.planKey===planKey&&draggedDay.current.dayId!==day.id;

@@ -341,7 +341,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await swapDialog.getByLabel("Destination day").selectOption({ label: "Day 1 · 2035-01-10" });
   await swapDialog.getByRole("button", { name: "Swap days", exact: true }).click();
   await expect(swapDialog).toHaveCount(0);
-  await expect(january.getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
+  await expect(january.getByRole("list", { name: "Itinerary days" }).getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
   await expect(differentDay).toHaveCount(0);
 
   const surfHandle = surfDay.getByRole("button", { name: "Reorder Surf day" });
@@ -359,7 +359,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await surfHandle.dragTo(reefHeading);
   await expect(moveDialog.getByText("Surf day → Day 1 · 2035-01-10")).toBeVisible();
   await moveDialog.getByRole("button", { name: "Move day", exact: true }).click();
-  await expect(january.getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
+  await expect(january.getByRole("list", { name: "Itinerary days" }).getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
   await expect(differentDay).toHaveCount(0);
 
   await surfDay.getByText("Edit itinerary details", { exact: true }).click();
@@ -384,7 +384,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(sourceSaved.ok(), await sourceSaved.text()).toBe(true);
 
   await january.reload();
-  await expect(january.getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
+  await expect(january.getByRole("list", { name: "Itinerary days" }).getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
   await expect(january.getByText(privateNote, { exact: true })).toHaveCount(0);
   await january.getByRole("tab", { name: "Trip" }).click();
   await january.getByRole("button", { name: "Edit schedule" }).click();
@@ -399,7 +399,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await february.reload();
   await expect(february.getByRole("tab", { name: "Trip" })).toHaveAttribute("aria-selected", "true");
   await february.getByRole("tab", { name: "Plan" }).click();
-  await expect(february.getByRole("heading", { level: 3 }).first()).toHaveText("Reef scouting");
+  await expect(february.getByRole("list", { name: "Itinerary days" }).getByRole("heading", { level: 3 }).first()).toHaveText("Reef scouting");
   await expect(february.getByText(lessonTitle + " falls outside the Trip dates.", { exact: true })).toBeVisible();
   expect((await tripPlan(feb)).sections).toEqual(februaryBefore.sections);
   expect((await tripPlan(jan)).sourceRevision).toBe(januaryBefore.sourceRevision);
@@ -698,7 +698,7 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
   const expected = days.map(day => day.title);
   expected[0] = "Bali stage 1 revised";
   expected[24] = "Bali stage 25 revised";
-  await expect(page.getByRole("heading", { level: 3 })).toHaveText(expected);
+  await expect(page.getByRole("list", { name: "Itinerary days" }).getByRole("heading", { level: 3 })).toHaveText(expected);
 
   const listed = await owner.request.get(base + "/trips");
   expect(listed.ok()).toBe(true);

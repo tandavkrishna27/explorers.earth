@@ -141,6 +141,6 @@ it.each([
     "trips/trip/days/day-"+from+"/order",{expectedRevision:8,expectedPlanRevision:13,change,...(change!=="duplicate"&&{toOrder:to})},
     undefined,"POST",expect.any(String),
   ]]);
-  expect(within(screen.getByRole("region",{name:"Plan"})).getAllByRole("heading",{level:3}).map(heading=>heading.textContent))
+  expect(within(screen.getByRole("list",{name:"Itinerary days"})).getAllByRole("heading",{level:3}).map(heading=>heading.textContent))
     .toEqual(expected.map(source=>days[source].title));
 });
