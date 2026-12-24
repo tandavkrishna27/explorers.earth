@@ -31,7 +31,7 @@ import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 import TripRelatedListsEditor from "./TripRelatedListsEditor";
 import TripLifecycleControls from "./TripLifecycleControls";
 import GuideTripWorkspaceCover from "./GuideTripWorkspaceCover";
-import {TripCard,TripEditorDialog,TripField,tripAction,tripCoverAction,tripField} from "./TripWorkspacePresentation";
+import {TripCard,TripEditorDialog,TripField,tripAction,tripCoverAction,tripField,tripPanel} from "./TripWorkspacePresentation";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
@@ -293,8 +293,10 @@ export default function TripsPage(){
   const dates=plan?.startDate&&plan.endDate?[...new Set([plan.startDate,plan.endDate])].join(" – "):null;
   const syncWorkspace=async(targetId:string,id:string)=>{
     const [freshPlan,freshSummary]=await Promise.all([request("trips/"+id+"/plan"),request("trips/targets/"+targetId)]);
-    setPlan(current=>current?.tripId===id&&current.tripRevision<=freshPlan.tripRevision?freshPlan:current);
-    setOwnerSummary(current=>!current||current.targetId===targetId&&current.revision<=freshSummary.revision?freshSummary:current);
+    setPlan(current=>current?.tripId===id&&current.tripRevision<=freshPlan.tripRevision&&
+      current.collectionRevision<=freshPlan.collectionRevision?freshPlan:current);
+    setOwnerSummary(current=>!current||current.targetId===targetId&&current.revision<=freshSummary.revision&&
+      current.accessRevision<=freshSummary.accessRevision?freshSummary:current);
   };
   return <main className={"mx-auto space-y-5 p-4 pb-28 text-dashboard sm:p-5 md:pb-24 "+(tripId?"max-w-[74rem]":"max-w-3xl")}>
     {tripId&&<Link to="/recommendations/guides" className={tripAction}>{t("trips.back","Guides and Trips")}</Link>}
@@ -399,6 +401,7 @@ export default function TripsPage(){
         </button>}
       </section>
       {plan.canManage&&["share","manage","guests"].includes(workspaceTab)&&<TripAccess key={plan.targetId+":"+workspaceTab} targetId={plan.targetId} timed={!!plan.startsAt} categoryVisible={categoryVisible}
+        summary={ownerSummary} onSummary={setOwnerSummary}
         activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"}
         onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}
         onDeleted={()=>navigate(path,{replace:true})}/>}
@@ -1027,23 +1030,17 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   </TripEditorDialog>;
 }
 
-function TripAccess({targetId,timed,categoryVisible,onChanged,onDeleted,activeTab:tab="manage"}:{targetId:string;timed:boolean;
-  categoryVisible:boolean;onChanged:()=>void;onDeleted:()=>void;activeTab?:"people"|"share"|"manage"}){
+function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,onDeleted,activeTab:tab="manage"}:{targetId:string;timed:boolean;
+  categoryVisible:boolean;summary?:TripSummary;onSummary:(summary:TripSummary)=>void;
+  onChanged:()=>void;onDeleted:()=>void;activeTab?:"people"|"share"|"manage"}){
   const [confirmCancel,setConfirmCancel]=useState(false);
   const [confirmEndEarly,setConfirmEndEarly]=useState(false);
-  const [summary,setSummary]=useState<TripSummary>();
-  const [revision,refresh]=useState(0);
   const [error,setError]=useState(false);
   const [busy,setBusy]=useState(false);
-  useEffect(()=>{
-    let current=true;
-    request("trips/targets/"+targetId).then(value=>{if(current)setSummary(value);},()=>{if(current)setError(true);});
-    return ()=>{current=false;};
-  },[targetId,timed,revision]);
   const departed=!!summary?.startsAt&&Date.parse(summary.startsAt)<=Date.now();
   const hasOutcome=summary?.cancelled||summary?.endedEarly||summary?.completed;
   const closed=hasOutcome||summary?.archived;
-  return <section className="grid gap-4 rounded-2xl border border-dashboard-border bg-dashboard-card p-4 sm:p-5" aria-label="Trip management">
+  return <section className={"grid gap-4 p-4 sm:p-5 "+tripPanel} aria-label="Trip management">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-xl font-semibold">{tab==="people"?"Guests":tab==="share"?"Share Trip":"Manage Trip"}</h2>
       {tab==="share"&&summary&&<span className="rounded-full border border-dashboard-border px-3 py-1 text-sm">
@@ -1058,8 +1055,8 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,onDeleted,activeTa
     {tab==="manage"&&summary&&<TripLifecycleControls summary={summary}
       onSaved={action=>{
         if(action==="delete"){onDeleted();return;}
-        refresh(value=>value+1);onChanged();
-      }} onConflict={()=>{refresh(value=>value+1);onChanged();}}/>}
+        onChanged();
+      }} onConflict={onChanged}/>}
     {tab==="manage"&&summary&&!closed&&<div className="grid gap-3">
       {departed&&<div className="grid gap-2">
         {confirmEndEarly&&<p>End this Trip early? New participation will close, confirmed places and history will stay intact, and guests will be notified.</p>}
@@ -1067,7 +1064,7 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,onDeleted,activeTa
           if(!confirmEndEarly){setConfirmEndEarly(true);return;}
           setBusy(true);setError(false);
           try{
-            setSummary(await request("trips/targets/"+targetId+"/end-early",{
+            onSummary(await request("trips/targets/"+targetId+"/end-early",{
               expectedRevision:summary.revision,expectedAccessRevision:summary.accessRevision,confirm:true,
             }));
             setConfirmEndEarly(false);onChanged();
@@ -1083,7 +1080,7 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,onDeleted,activeTa
         setBusy(true);
         setError(false);
         try{
-          setSummary(await request("trips/targets/"+targetId+"/cancel",{
+          onSummary(await request("trips/targets/"+targetId+"/cancel",{
             expectedRevision:summary.revision,expectedAccessRevision:summary.accessRevision,confirm:true,
           }));
           setConfirmCancel(false);
@@ -1099,13 +1096,13 @@ function TripAccess({targetId,timed,categoryVisible,onChanged,onDeleted,activeTa
         readOnly={closed||summary.restored}/>
       {!closed&&<div className="flex items-center justify-between gap-2 border-t border-dashboard-border pt-4">
         <span className="text-sm">Participation settings</span>
-        <TripParticipationSettings key={summary.revision} summary={summary} onSaved={value=>{setSummary(value);onChanged();}}/>
+        <TripParticipationSettings key={summary.revision} summary={summary} onSaved={value=>{onSummary(value);onChanged();}}/>
       </div>}
     </>:<p>Set a departure time and time zone to enable participation.</p>)}
     {tab==="share"&&summary?.archived&&<p>Restore this Trip to create new share links or invitations.</p>}
     {tab==="share"&&summary?.owner&&!summary.archived&&<SharePanel key={summary.accessRevision} data={{
       targetId,revision:summary.accessRevision,audience:summary.audience,published:summary.published,
-    }} reload={()=>{refresh(value=>value+1);onChanged();}} allowPublic subject="trip">
+    }} reload={onChanged} allowPublic subject="trip">
       {summary.audience==="public"&&summary.published&&categoryVisible&&summary.handle&&<TripPublicShare url={window.location.origin+"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId}/>}
     </SharePanel>}
   </section>;

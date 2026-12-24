@@ -1438,8 +1438,15 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await ownerPage.getByRole("button", { name: "Confirm cancellation", exact: true }).click();
   expect((await cancelled).ok()).toBe(true);
   await expect(ownerPage.getByRole("region", { name: "Trip management" }).getByRole("status")).toHaveText("This trip was cancelled.");
+  await friendPage.bringToFront();
+  const cancelledReader=friendPage.waitForResponse(response=>
+    new URL(response.url()).pathname===base+"/public/trips/"+new URL(publicTripPath!,origin).pathname.split("/").pop());
   await friendPage.reload();
+  const cancelledReadback=await cancelledReader;
+  expect(cancelledReadback.status(),"Cancelled Trip public summary").toBe(200);
+  expect(await cancelledReadback.json()).toMatchObject({cancelled:true});
   await expect(friendPage.getByText("This trip was cancelled.", { exact: true })).toBeVisible();
+  await lessonPage.bringToFront();
   await lessonPage.reload();
   await expect(lessonPage.getByRole("region", { name: "Participation" }).getByRole("status")).toHaveText("You’re going.");
 

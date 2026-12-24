@@ -1,5 +1,6 @@
 import {useRef,useState} from "react";
 import {createPortal} from "react-dom";
+import {Trash2} from "lucide-react";
 import {explorersApiClient} from "../../lib/explorersApiClient";
 import {request} from "../Phase1/shareEntry";
 import DialogPanel from "../../components/ui/DialogPanel";
@@ -56,7 +57,8 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
         {busy?"Saving cover…":"Cover"}
       </button>
       {coverMediaId&&<button type="button" disabled={busy} className={tripCoverAction}
-        onClick={()=>{setError("");setRemoveOpen(true);}}>Remove Trip cover</button>}
+        aria-label="Remove Trip cover" title="Remove Trip cover"
+        onClick={()=>{setError("");setRemoveOpen(true);}}><Trash2 size={16} aria-hidden="true"/></button>}
     </div>
     {!removeOpen&&error&&<p role="alert">{error} {retry&&<button type="button" className="underline" onClick={()=>void save(retry)}>Retry</button>}</p>}
     {removeOpen&&createPortal(<>
