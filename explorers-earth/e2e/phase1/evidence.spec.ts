@@ -301,37 +301,45 @@ test('[G04] remove disposable Guide item, link, day and collection with recovery
   const page=await ctx.newPage();
   await page.goto(guide.path);
   const manage=()=>page.getByRole('tab',{name:'Manage',exact:true});
-  await manage().click();
-  await expect(page.getByRole('button',{name:'Attach',exact:true})).toBeVisible();
+  const plan=()=>page.getByRole('tab',{name:'Plan',exact:true});
+  const relatedLists=page.getByRole('region',{name:'Related lists',exact:true});
+  await plan().click();
+  await expect(relatedLists.getByRole('button',{name:'Attach',exact:true})).toBeVisible();
+  const linkMutation=(response:{request():{method():string};url():string})=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/links`;
+  const editable=async(id:string)=>(await (await ctx.request.get(`${base}/collections/${id}/editable?status=active`)).json()).collection;
+  await relatedLists.getByRole('button',{name:'Attach',exact:true}).click();
+  await page.getByRole('dialog',{name:'Attach a list'}).getByRole('button',{name:'Cancel',exact:true}).click();
+  expect((await editable(guide.id)).linkedLists).toHaveLength(0);
   const panel=page;
-  await panel.getByRole('button',{name:'Attach',exact:true}).click();
-  const attached=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/links`);
+  await relatedLists.getByRole('button',{name:'Attach',exact:true}).click();
+  const attached=page.waitForResponse(linkMutation);
   await page.getByRole('option',{name:child.title,exact:true}).click();
   expect((await attached).status()).toBe(201);
-  await expect(panel.getByRole('button',{name:'Detach '+child.title,exact:true})).toBeVisible();
+  await expect(relatedLists.getByRole('button',{name:'Detach '+child.title,exact:true})).toBeVisible();
 
   // Cancel the permanent-delete confirmation and prove the collection and link remain intact.
+  await manage().click();
   await panel.getByRole('button',{name:'Delete permanently'}).click();
   await panel.getByRole('button',{name:'Cancel',exact:true}).click();
-  let editable=async(id:string)=>(await (await ctx.request.get(`${base}/collections/${id}/editable?status=active`)).json()).collection;
   let current=await editable(guide.id);
   expect(current.linkedLists.map((row:{collection:{id:string}})=>row.collection.id)).toContain(child.id);
   expect((await editable(child.id)).id).toBe(child.id);
 
   // A link detaches reversibly with Undo; the linked collection remains independently readable.
+  await plan().click();
   const detach=async()=>{
     const pending=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname.includes('/links/'));
-    await panel.getByRole('button',{name:'Detach '+child.title,exact:true}).click();
+    await relatedLists.getByRole('button',{name:'Detach '+child.title,exact:true}).click();
     expect((await pending).status()).toBe(200);
   };
   await detach();
   current=await editable(guide.id);
   expect(current.linkedLists).toHaveLength(0);
   expect((await editable(child.id)).id).toBe(child.id);
-  const linkUndo=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/links`);
+  const linkUndo=page.waitForResponse(linkMutation);
   await page.getByRole('button',{name:'Undo',exact:true}).last().click({force:true});
   expect((await linkUndo).status()).toBe(201);
-  await expect(panel.getByRole('button',{name:'Detach '+child.title,exact:true})).toBeVisible();
+  await expect(relatedLists.getByRole('button',{name:'Detach '+child.title,exact:true})).toBeVisible();
   await detach();
 
   // Remove and recover an item, then remove it finally; its sibling note and day identity survive.
