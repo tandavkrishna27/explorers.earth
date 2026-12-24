@@ -1525,7 +1525,9 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
 }
 
 function sameRuntimeInventory(actual: string[], expected: readonly string[]): boolean {
-  return actual.length === expected.length && actual.every((value, index) => value === expected[index]);
+  if (actual.length !== expected.length) return false;
+  const expectedOrder = [...expected].sort();
+  return [...actual].sort().every((value, index) => value === expectedOrder[index]);
 }
 
 function validateInput(input: MusicRuntimeLoginInput): void {
