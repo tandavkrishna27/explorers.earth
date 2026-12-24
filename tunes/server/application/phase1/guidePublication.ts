@@ -22,3 +22,11 @@ export async function guidePublication(db:Db,collectionId:string):Promise<GuideS
   const canPublish=row?.guide_type!=="itinerary"||stopCount>0;
   return {dayCount:row?.day_count??0,stopCount,canPublish,reason:canPublish?null:"MAPPED_STOP_REQUIRED"};
 }
+
+/** Return null if the current editor no longer owns an active session for this Guide. */
+export async function violatesGuidePublication(db:Db,collectionId:string,userId:string,sessionId:string|null):Promise<boolean|null>{
+  const {rows:[row]}=await db.query<{required:boolean|null}>(
+    "SELECT public.phase1_guide_mapped_stop_required($1,$2,$3) AS required",[collectionId,userId,sessionId]);
+  if(row.required===null)return null;
+  return row.required&&!(await guidePublication(db,collectionId)).canPublish;
+}

@@ -10,7 +10,7 @@ import {TripCopyNeedsReview} from "./tripPlanCopy";
 import {emptyGuideDetails} from "../guides";
 import {readHosted} from "../../publicProfile/publicHostingProjection";
 import {readCatalogExperienceTitle} from "./catalog";
-import {guidePublication} from "./guidePublication";
+import {violatesGuidePublication} from "./guidePublication";
 import {CommandError,commandDigest,runCommand,type CommandActor,type CommandTx} from "./command";
 
 type Create=z.output<typeof createPlan>;
@@ -274,13 +274,9 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
       }
     }
   }
-  const {rows:[policy]}=await client.query<{policy:{published?:boolean;audience?:string}|null}>(
-    "SELECT public.phase1_policy('collection',$1,$2,$3,NULL) AS policy",
-    [collectionId,actor.userId,actor.sessionId]);
-  if(policy?.policy?.published&&(policy.policy.audience==="public"||policy.policy.audience==="link")){
-    const publication=await guidePublication(client,collectionId);
-    if(!publication.canPublish)throw new CommandError("MAPPED_STOP_REQUIRED");
-  }
+  const invalidPublication=await violatesGuidePublication(client,collectionId,actor.userId,actor.sessionId);
+  if(invalidPublication===null)throw new CommandError("NOT_FOUND");
+  if(invalidPublication)throw new CommandError("MAPPED_STOP_REQUIRED");
   const {rows:[result]}=await client.query("UPDATE collections SET revision=revision+1,updated_at=now() WHERE id=$1 RETURNING revision::float8",[collectionId]);
   return result.revision as number;
 }

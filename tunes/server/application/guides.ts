@@ -19,6 +19,7 @@ import {OWNER_PAGE_BYTES} from './ownerContent';
 import type {Actor} from './actor';
 import {authorizeOperation} from './authorization';
 import {parseContent} from './recommendations';
+import {violatesGuidePublication} from './phase1/guidePublication';
 
 /**
  * Ticket 5.3. The guide aggregate's application boundary.
@@ -126,12 +127,8 @@ export class GuideService {
  }
 
  async setDetails(actor:Actor,collectionId:string,input:unknown,_context:RequestContext) {
-  return this.authorized(actor,'collections:write',async()=>{
-   parseContent(contentIdSchema,collectionId);
-   const command=parseContent(writeGuideDetailsSchema,input);
-   await this.transaction((client)=>writeGuideDetails(client,collectionId,actor.accountId,command.revision,command.details,true));
-   return this.getAggregate(actor,collectionId);
-  });
+  return this.command(actor,collectionId,[],writeGuideDetailsSchema,input,
+   (client,command)=>writeGuideDetails(client,collectionId,actor.accountId,command.revision,command.details,true),true);
  }
 
  async addSection(actor:Actor,collectionId:string,input:unknown,_context:RequestContext) {
@@ -155,22 +152,14 @@ export class GuideService {
   * another editor wrote. An empty block is guideEmptySectionBlocks, never an absent key.
   */
  async setSection(actor:Actor,collectionId:string,sectionId:string,input:unknown,_context:RequestContext) {
-  return this.authorized(actor,'collections:write',async()=>{
-   parseContent(contentIdSchema,collectionId);parseContent(contentIdSchema,sectionId);
-   const command=parseContent(writeGuideSectionSchema,input);
-   await this.transaction((client)=>updateGuideSection(client,collectionId,actor.accountId,command.revision,sectionId,
-    {title:command.title,description:command.description,blocks:command.blocks},this.guideStandaloneExpenses));
-   return this.getAggregate(actor,collectionId);
-  });
+  return this.command(actor,collectionId,[sectionId],writeGuideSectionSchema,input,
+   (client,command)=>updateGuideSection(client,collectionId,actor.accountId,command.revision,sectionId,
+    {title:command.title,description:command.description,blocks:command.blocks},this.guideStandaloneExpenses),true);
  }
 
  async removeSection(actor:Actor,collectionId:string,sectionId:string,input:unknown,_context:RequestContext) {
-  return this.authorized(actor,'collections:write',async()=>{
-   parseContent(contentIdSchema,collectionId);parseContent(contentIdSchema,sectionId);
-   const {revision}=parseContent(guideRevisionSchema,input);
-   await this.transaction((client)=>deleteGuideSection(client,collectionId,actor.accountId,revision,sectionId));
-   return this.getAggregate(actor,collectionId);
-  });
+  return this.command(actor,collectionId,[sectionId],guideRevisionSchema,input,
+   (client,command)=>deleteGuideSection(client,collectionId,actor.accountId,command.revision,sectionId),true);
  }
 
  async reorderSections(actor:Actor,collectionId:string,input:unknown,_context:RequestContext) {
@@ -203,11 +192,19 @@ export class GuideService {
  }
 
  private command<S extends z.ZodTypeAny>(actor:Actor,collectionId:string,ids:string[],schema:S,input:unknown,
-  work:(client:PoolClient,command:z.infer<S>)=>Promise<unknown>) {
+  work:(client:PoolClient,command:z.infer<S>)=>Promise<unknown>,checkPublication=false) {
   return this.authorized(actor,'collections:write',async()=>{
    parseContent(contentIdSchema,collectionId);for(const id of ids)parseContent(contentIdSchema,id);
    const command=parseContent(schema,input);
-   await this.transaction((client)=>work(client,command));
+   await this.transaction(async client=>{
+    await work(client,command);
+    if(!checkPublication)return;
+    // The repository has already checked the revision and locked the collection.
+    const sessionId=actor.credential.kind==='web-session'?actor.credential.sessionId:null;
+    const invalidPublication=await violatesGuidePublication(client,collectionId,actor.userId,sessionId);
+    if(invalidPublication===null)throw new RecommendationFailure(404,'Resource unavailable');
+    if(invalidPublication)throw new RecommendationFailure(422,'Add at least one mapped stop before publishing this itinerary.','MAPPED_STOP_REQUIRED');
+   });
    return this.getAggregate(actor,collectionId);
   });
  }
@@ -237,8 +234,8 @@ export class GuideService {
  addDay(actor:Actor,id:string,input:unknown,_c:RequestContext){return this.command(actor,id,[],addGuideDaySchema,input,(c,cmd)=>addGuideDay(c,id,actor.accountId,cmd.revision,{at:cmd.at,title:cmd.title}));}
  moveDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],moveGuideDaySchema,input,(c,cmd)=>moveGuideDay(c,id,actor.accountId,cmd.revision,sectionId,cmd.toIndex));}
  duplicateDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>duplicateGuideDay(c,id,actor.accountId,cmd.revision,sectionId));}
- clearDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>clearGuideDay(c,id,actor.accountId,cmd.revision,sectionId));}
- deleteDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>deleteGuideDay(c,id,actor.accountId,cmd.revision,sectionId));}
+ clearDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>clearGuideDay(c,id,actor.accountId,cmd.revision,sectionId),true);}
+ deleteDay(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>deleteGuideDay(c,id,actor.accountId,cmd.revision,sectionId),true);}
  addDayItem(actor:Actor,id:string,sectionId:string,input:unknown,_c:RequestContext){
   return this.command(actor,id,[sectionId],addGuideDayItemSchema,input,async(c,cmd)=>{
    const source=cmd.item;
@@ -260,7 +257,7 @@ export class GuideService {
   return this.command(actor,id,[sectionId],setGuideNoteTextSchema,input,(c,cmd)=>setGuideDayNoteText(c,id,actor.accountId,cmd.revision,sectionId,this.localId(localId),cmd.text));
  }
  removeDayItem(actor:Actor,id:string,sectionId:string,localId:string,input:unknown,_c:RequestContext){
-  return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>removeGuideDayItem(c,id,actor.accountId,cmd.revision,sectionId,this.localId(localId)));
+  return this.command(actor,id,[sectionId],guideRevisionSchema,input,(c,cmd)=>removeGuideDayItem(c,id,actor.accountId,cmd.revision,sectionId,this.localId(localId)),true);
  }
 }
 
