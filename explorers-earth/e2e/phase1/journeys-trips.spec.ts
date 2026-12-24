@@ -1,5 +1,7 @@
 import {base,origin,test,expect,command} from "./fixtures";
 import type {Request} from "@playwright/test";
+import {readFile} from "node:fs/promises";
+import jsQR from "jsqr";
 import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
 import type {TripReceipt} from "../../../tunes/shared/phase1/trips";
 
@@ -673,7 +675,7 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
   expect((await guest.request.get(base + "/public/trips/" + trip.targetId + "/plan")).status()).toBe(404);
 });
 
-test("[T08] create and time a private Trip departure",async({session})=>{
+test("[T08] create and time a private Trip departure",async({accounts,session})=>{
   const owner=await session("owner");
   const page=await owner.newPage();
   await page.setViewportSize({width:390,height:844});
@@ -699,18 +701,98 @@ test("[T08] create and time a private Trip departure",async({session})=>{
   await page.reload();
   await expect(page.getByRole("heading",{name:"Bali sunrise with friends"})).toBeVisible();
   await page.getByRole("tab",{name:"Share"}).click();
-  await page.getByLabel("Audience",{exact:true}).selectOption("link");
-  await page.getByRole("button",{name:"Save audience"}).click();
-  await page.getByRole("button",{name:"Get link"}).click();
-  const url=await page.getByRole("textbox",{name:"Restricted link"}).inputValue();
+
+  const title="Bali sunrise with friends";
+  const copyLink=page.getByRole("button",{name:"Copy link",exact:true});
+  const downloadQr=page.getByRole("button",{name:"Download QR",exact:true});
+  const getLink=page.getByRole("button",{name:"Get link",exact:true});
+  const restrictedLink=page.getByRole("textbox",{name:"Restricted link"});
+  const publicLink=page.getByRole("link",{name:"Open public Trip"});
+  let namedInvitationPosts=0;
+  page.on("request",request=>{
+    if(request.method()==="POST"&&new URL(request.url()).pathname.endsWith("/invitations"))namedInvitationPosts++;
+  });
+  await owner.grantPermissions(["clipboard-read","clipboard-write"],{origin});
+  const changeAudience=async(audience:"public"|"link"|"invited")=>{
+    await page.getByLabel("Audience",{exact:true}).selectOption(audience);
+    await page.getByRole("button",{name:"Save audience",exact:true}).click();
+    await expect(page.getByRole("button",{name:"Save audience",exact:true})).toHaveCount(0);
+  };
+  const decodeQr=async(png:Buffer)=>{
+    const image=await page.evaluate(async bytes=>{
+      const img=new Image();
+      img.src="data:image/png;base64,"+bytes;
+      await img.decode();
+      const canvas=document.createElement("canvas");
+      canvas.width=img.width+32;canvas.height=img.height+32;
+      const context=canvas.getContext("2d")!;
+      context.fillStyle="#fff";
+      context.fillRect(0,0,canvas.width,canvas.height);
+      context.drawImage(img,16,16);
+      return {rgba:Array.from(context.getImageData(0,0,canvas.width,canvas.height).data),width:canvas.width,height:canvas.height};
+    },png.toString("base64"));
+    const decoded=jsQR(new Uint8ClampedArray(image.rgba),image.width,image.height);
+    expect(decoded).not.toBeNull();
+    return decoded!.data;
+  };
+  const expectCopied=async(expected:string)=>{
+    await page.bringToFront();
+    await copyLink.click();
+    await expect.poll(async()=>await page.evaluate(()=>navigator.clipboard.readText())===expected).toBe(true);
+  };
+  const restrictedQr=async()=>{
+    await getLink.click();
+    await expect(restrictedLink).toBeVisible();
+    const url=await restrictedLink.inputValue();
+    const parsed=new URL(url);
+    expect(parsed.origin+parsed.pathname).toBe(origin+"/recommendations/access/"+receipt.targetId);
+    expect(parsed.search).toBe("");
+    expect(/^#[\w-]{43}$/.test(parsed.hash)).toBe(true);
+    await expectCopied(url);
+    const pending=page.waitForEvent("download");
+    await downloadQr.click();
+    const decoded=await decodeQr(await readFile(await (await pending).path()));
+    expect(decoded===url).toBe(true);
+    return decoded;
+  };
   const guest=await session("guest");
   const guestPage=await guest.newPage();
+  await changeAudience("public");
+  const publicUrl=origin+"/"+accounts.owner.handle+"/guides/trips/"+receipt.targetId;
+  await expect(publicLink).toHaveAttribute("href",publicUrl);
+  await expectCopied(publicUrl);
+  const publicQr=await decodeQr(await publicLink.locator("xpath=..").locator("svg").screenshot());
+  expect(publicQr).toBe(publicUrl);
+  await guestPage.goto(publicQr);
+  await expect(guestPage.getByRole("heading",{name:title,exact:true})).toBeVisible();
+
+  await changeAudience("link");
+  await expect(publicLink).toHaveCount(0);
+  const publicApi=base+"/public/trips/"+receipt.targetId;
+  expect((await guest.request.get(publicApi)).status()).toBe(404);
+  await guestPage.reload();
+  await expect(guestPage.getByText("This trip is unavailable.",{exact:true})).toBeVisible();
+  const url=await restrictedQr();
   await guestPage.goto(url);
-  await expect(guestPage.getByRole("heading",{name:"Bali sunrise with friends",exact:true})).toBeVisible();
+  await expect(guestPage.getByRole("heading",{name:title,exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Revoke link"}).click();
   await expect(page.getByText("Previous links and QR codes are disabled.")).toBeVisible();
   const checked=await command(guest.request,"post","/links/exchange",{targetId:receipt.targetId,token:new URL(url).hash.slice(1)});
   expect(checked.status()).toBe(404);
+  const freshQr=await restrictedQr();
+  expect(freshQr!==url).toBe(true);
+  await changeAudience("invited");
+  await expect(page.getByRole("button",{name:"Invite by email"})).toBeVisible();
+  for(const generic of [publicLink,getLink,copyLink,downloadQr,restrictedLink])await expect(generic).toHaveCount(0);
+  expect(namedInvitationPosts).toBe(0);
+  expect((await guest.request.get(publicApi)).status()).toBe(404);
+  const revoked=await command(guest.request,"post","/links/exchange",{targetId:receipt.targetId,token:new URL(freshQr).hash.slice(1)});
+  expect(revoked.status()).toBe(404);
+  const afterNarrowing=await (await session("guest")).newPage();
+  await afterNarrowing.goto(freshQr);
+  await expect(afterNarrowing.getByText(/access unavailable/i)).toBeVisible();
+  await expect(afterNarrowing.getByRole("heading",{name:title,exact:true})).toHaveCount(0);
+
   await page.getByRole("tab",{name:"Trip"}).click();
   await page.getByRole("button",{name:"Save itinerary as a new Guide"}).click();
   await expect(page).toHaveURL(new RegExp("/recommendations/guides/[0-9a-f-]+$"));
