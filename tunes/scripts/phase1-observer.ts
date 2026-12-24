@@ -374,6 +374,9 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
           const target=await publishDate(offeringId,"2035-01-"+String(index+11),"06:00","10:00","instant",4,host);
           if(index===0)hostedTargets.secondLessonTargetId=target;
         }
+      }else if(entry.id==="T09"){
+        const alternate=await publishOffering("Dawn paddle session",4);
+        hostedTargets.secondLessonTargetId=await publishDate(alternate,"2035-01-11","06:00","10:00","instant",4);
       }else if(exploreParticipation){
         hostedTargets.secondLessonTargetId=await publishDate(sunrise,"2035-01-11","06:00","10:00","instant",4);
         const sunset=await publishOffering("Sunset surf request",1);

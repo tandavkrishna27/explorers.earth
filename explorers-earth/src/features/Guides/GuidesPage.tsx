@@ -5,7 +5,7 @@ import { toListTopPicks, withSampleFallbackListPick } from "../shared/category/m
 import { NavigationStatus } from "../navigation/NavigationStatus";
 import { useCategoryNavigation } from "../navigation/CategoryNavigationProvider";
 import React, { useState, useMemo, useEffect } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import NewGuideDialog from "./components/NewGuideDialog";
 import Button from "../../components/ui/Button";
 import { invalidateGuides, useGuidesOwner } from "./hooks/useGuidesOwner";
@@ -18,6 +18,7 @@ import { createCanonicalUrl } from "../../utils/getCurrentDomain";
 import useAuthStore from "../../store/store";
 import type { Guide } from "./types";
 import { useTranslation } from "react-i18next";
+import { GuideTripDashboardActions } from "./GuideTripDashboardActions";
 
 interface FilterState {
   guideType: string | null;
@@ -564,10 +565,6 @@ const GuidesPage: React.FC = () => {
         noIndex={true}
       />
       <NavigationStatus navigation={navigation} />
-      {import.meta.env.VITE_PHASE1_TRIPS==="true"&&<nav aria-label={t("trips.guideTripNav","Guides and Trips")} className="mx-auto flex max-w-6xl gap-4 px-4 py-3">
-        <span aria-current="page">{t("trips.guides","Guides")}</span>
-        <Link className="underline" to="/recommendations/guides/trips">{t("trips.trips","Trips")}</Link>
-      </nav>}
       <CategoryPage
         category="guides"
         status={{ loading: isLoading, error: error ? (error instanceof Error ? error : new Error(String(error))) : null, refreshing: isLoading && allGuides.length > 0 }}
@@ -583,6 +580,10 @@ const GuidesPage: React.FC = () => {
         onChanged={() => { invalidateGuides(); refetch(); archived.reload(); }}
         onSetListStatus={async (id, next) => { await handleToggleVisibility(id, next !== "public"); }}
         newList={{ kind: "navigate", onNew: () => setNewGuideOpen(true) }}
+        dashboardActions={import.meta.env.VITE_PHASE1_TRIPS==="true"?<GuideTripDashboardActions active="guides"
+          visibility={categoryVisible?"public":"hidden"} busy={navigation.busy||!navigation.authority}
+          onVisibility={next=>{const origin=navigation.authority;if(origin&&!navigation.busy)void navigation.request({category:"public_guides",action:next==="public"?"publish":"unpublish"},origin);}}
+          onNewGuide={()=>setNewGuideOpen(true)}/>:undefined}
         toolbar={<>
             {!isLoading && !error && filterOptions.locations.length > 0 && (
               <div className="mb-4">

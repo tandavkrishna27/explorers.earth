@@ -30,7 +30,18 @@ import {personEntityDtoSchema,resolveManualPersonSchema} from '../../../tunes/sh
 import {placeEntityDtoSchema,resolveManualPlaceSchema} from '../../../tunes/shared/explorersPlaceContract';
 import {guideAggregateDtoSchema, guidePlanPageSchema,attachGuideCoverSchema,createGuideSectionSchema,reorderGuideSectionsSchema,
  writeGuideDetailsSchema,writeGuideSectionSchema,guideRevisionSchema,addGuideDaySchema,moveGuideDaySchema,addGuideDayItemSchema,
- moveGuideDayItemSchema,setGuideTimeLabelSchema,setGuideNoteTextSchema,guideItemLocalIdSchema} from '../../../tunes/shared/explorersGuideContract';
+ moveGuideDayItemSchema,setGuideTimeLabelSchema,setGuideNoteTextSchema,guideItemLocalIdSchema,guideReadableBlocksSchema} from '../../../tunes/shared/explorersGuideContract';
+
+const guidePlanWriteInputSchema=z.strictObject({expectedRevision:z.number().int().positive(),expectedLegacyRevision:z.number().int().nonnegative(),
+ changes:z.array(z.discriminatedUnion('type',[
+  z.strictObject({type:z.literal('details'),details:z.unknown()}),
+  z.strictObject({type:z.literal('section'),sectionId:contentIdSchema,section:z.strictObject({title:z.string().trim().max(200),
+   description:z.string().trim().max(5000).nullable(),blocks:guideReadableBlocksSchema})}),
+  z.strictObject({type:z.literal('title'),title:z.string().trim().min(1).max(200),description:z.string().trim().max(5000).nullable()}),
+  z.strictObject({type:z.literal('sections'),sections:z.array(z.strictObject({id:contentIdSchema.optional(),copyFromId:contentIdSchema.optional(),
+   title:z.string().trim().max(200),description:z.string().trim().max(5000).nullable(),blocks:guideReadableBlocksSchema})
+   .refine(section=>!(section.id&&section.copyFromId),{message:'A section cannot update and copy at once'})).max(60)}),
+ ])).min(1).max(60)});
 
 export type CompleteOwnerContent<T> = Readonly<{complete:true;items:readonly T[];snapshot:string;accountId:string;generation:number}>;
 const completedSets=new WeakSet<object>();
@@ -428,7 +439,7 @@ async function gameMembershipBody(response:Response,generation:number,signal:Abo
   handleExpiredSession(response,generation);if(!response.ok){const error=apiErrorSchema.safeParse(raw);if(!error.success)throw new ExplorersApiError(503,'INVALID_OWNER_CONTENT','Invalid Games error');throw new ExplorersApiError(response.status,error.data.error.code,error.data.error.message);}return raw;
  }finally{if(reader){void reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{/* Best-effort cleanup must not replace the command result or its original error/cancellation. */}}}
 }
-async function contentCommand<T extends {id:string}>(path:string,method:string,input:unknown,key:string,name:string,schema:z.ZodType<T,any,any>,signal?:AbortSignal,observed?:CollectionObservation|RecommendationObservation|CompleteMyCategoryContent,expectedId?:string,expectedRevision?:number):Promise<DeepReadonly<T>> {
+async function contentCommand<T extends {id:string}>(path:string,method:string,input:unknown,key:string,name:string,schema:z.ZodType<T,any,any>,signal?:AbortSignal,observed?:CollectionObservation|RecommendationObservation|CompleteMyCategoryContent,expectedId?:string,expectedRevision?:number,rawResult=false):Promise<DeepReadonly<T>> {
  commandInput(commandKeySchema,key);
  const state=useAuthStore.getState(),controller=new AbortController(),stop=()=>controller.abort();
  if(!state.isAuthenticated||!state.accountId)throw new ExplorersApiError(401,'UNAUTHENTICATED','Sign in is required');
@@ -452,8 +463,8 @@ async function contentCommand<T extends {id:string}>(path:string,method:string,i
    validatedServerErrors.add(error);throw announceRevisionConflict(error);
   }
   revoke();
-  const result=z.object({[name]:schema}).strict().safeParse(raw);if(!result.success)throw new ExplorersApiError(503,'INVALID_OWNER_CONTENT','Invalid command response');
-  const dto=result.data[name] as T&{accountId?:string;revision?:number;category?:string;entityId?:string};
+  const result=(rawResult?schema:z.object({[name]:schema}).strict()).safeParse(raw);if(!result.success)throw new ExplorersApiError(503,'INVALID_OWNER_CONTENT','Invalid command response');
+  const dto=(rawResult?result.data:(result.data as Record<string,unknown>)[name]) as T&{accountId?:string;revision?:number;category?:string;entityId?:string};
   const payload=input as {category?:string;entityId?:string};
   const detail=observed&&'detail' in observed?observed.detail:undefined;
   const expectedCategory=payload.category??detail?.category??(observed&&'category' in observed?observed.category:undefined);
@@ -470,6 +481,8 @@ async function contentCommand<T extends {id:string}>(path:string,method:string,i
 }
 const archivedResult=z.object({id:contentIdSchema,archived:z.literal(true)}).strict();
 const deletedResult=z.object({id:contentIdSchema,deleted:z.literal(true)}).strict();
+const guidePlanWriteResult=z.object({collectionId:contentIdSchema,collectionRevision:z.number().int().positive(),
+ affectedSectionIds:z.array(contentIdSchema).max(60)}).strict().transform(value=>({...value,id:value.collectionId,revision:value.collectionRevision}));
 // Mirrors the server's restore body; the slug rule is the collection DTO's own.
 const restoreCollectionInputSchema=contentRevisionSchema.extend({slug:collectionCoreDtoSchema.shape.slug.optional()}).strict();
 // Ticket 5.3. The aggregate, re-presented with `id` so contentCommand's identity check
@@ -534,6 +547,11 @@ export const explorersApiClient = {
    const response=await ownerRead(path,cursor?{cursor}:{},z.object({plan:guidePlanPageSchema}).strict(),signal,true);
    if(response.plan.collectionId!==collectionId)throw new ExplorersApiError(503,'INVALID_OWNER_CONTENT','Invalid guide identity');
    return guidePlanPageSchema.parse(response.plan);
+  },
+  async writeMyGuidePlan(collectionId:string,input:z.input<typeof guidePlanWriteInputSchema>,key:string,signal?:AbortSignal){
+   const id=commandInput(contentIdSchema,collectionId),body=commandInput(guidePlanWriteInputSchema,input);
+   return contentCommand(`/collections/${encodeURIComponent(id)}/guide/plan`,'PATCH',body,key,'guidePlan',guidePlanWriteResult,
+    signal,undefined,id,body.expectedRevision+1,true);
   },
   async readMyGuide(collectionId:string,query:{after?:number;limit?:number}={},signal?:AbortSignal){
    const guide=await ownerRead(`/collections/${encodeURIComponent(commandInput(contentIdSchema,collectionId))}/guide`,

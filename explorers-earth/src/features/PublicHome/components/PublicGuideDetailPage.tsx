@@ -7,19 +7,18 @@ import { useTranslation } from "react-i18next";
 import JourneyIcon from "../../../assets/icons/JourneyIcon";
 import TransportationIcon from "../../../assets/icons/TransportationIcon";
 import StayIcon from "../../../assets/icons/StayIcon";
-import BudgetIcon from "../../../assets/icons/BudgetIcon";
 import TipsIcon from "../../../assets/icons/TipsIcon";
 import DayNavigationView from "./PublicGuideViews/DayNavigationView";
+import { revealHorizontally } from "../../shared/revealHorizontally";
 import PublicGuideTransportView from "./PublicGuideViews/PublicGuideTransportView";
 import PublicGuideStayView from "./PublicGuideViews/PublicGuideStayView";
-import PublicGuideBudgetView from "./PublicGuideViews/PublicGuideBudgetView";
 import PublicGuideTipsView from "./PublicGuideViews/PublicGuideTipsView";
 import { guideStops } from "../utils/guideStops";
 import GuideMapView from "./PublicGuideViews/GuideMapView";
 import PublicGuideControlPortal from "./PublicGuideControlPortal";
 import Button from "../../../components/ui/Button";
 import WhiteMap from "../../../assets/icons/WhiteMap";
-import { parseTimeline, parseStay, parseBudget } from "../../Guides/utils/guideDataParser";
+import { parseTimeline, parseStay } from "../../Guides/utils/guideDataParser";
 import { getTransportSegments } from "../../Guides/utils/guideHelpers";
 import SEO from "../../../components/SEO";
 import { createCanonicalUrl, getBaseUrl } from "../../../utils/getCurrentDomain";
@@ -35,7 +34,8 @@ import { useTrackAnalytics } from "../../../services/analyticsService";
 import { PublicScrollContinuation } from "./PublicScrollContinuation";
 import { usePublicCategoryThemeStyles } from "./PublicCategoryThemeContext";
 import { useFormatMoney } from "../../../lib/money";
-import { keyboardActivation } from "../../../utils/keyboardActivation";
+import { PublicJourneyHost } from "../../shared/PublicJourneyHost";
+import { publicJourneyDestinations, publicJourneyDuration } from "../../shared/publicJourneyCoverMetadata";
 
 const hasNonEmptyString = (value: unknown): value is string => (
   typeof value === "string" && value.trim().length > 0
@@ -116,7 +116,7 @@ const PublicGuideDetailPage = memo(() => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const mainTabsRef = useRef<HTMLDivElement>(null);
   const coverImageRef = useRef<HTMLDivElement>(null);
-  const dayTabsRef = useRef<HTMLDivElement>(null);
+  const dayTabsRef = useRef<HTMLElement | null>(null);
   const tabsScrollRef = useRef<HTMLDivElement | null>(null);
   const [dayScrollRoot, setDayScrollRoot] = useState<HTMLDivElement | null>(null);
   const setTabsScrollRef = useCallback((node: HTMLDivElement | null) => {
@@ -286,28 +286,6 @@ const PublicGuideDetailPage = memo(() => {
           });
           break;
 
-        case "budget":
-          // Budget: sections with budget data
-          filteredSections = sections.filter((section: any) => {
-            if (section.Plan_Budget?.standalone?.length || section.Plan_Budget?.entries?.length) return true;
-            if (!section.Budget) return false;
-            const budget = parseBudget(section.Budget);
-            const allBudgetPlaces = [
-              ...(budget.morning || []),
-              ...(budget.afternoon || []),
-              ...(budget.evening || []),
-            ];
-            return allBudgetPlaces.some(
-              (place: any) =>
-                place &&
-                (place.budgetAmount !== undefined ||
-                  place.customBudget ||
-                  place.priceRange ||
-                  (typeof place.priceLevel === "number" && place.priceLevel !== null))
-            );
-          });
-          break;
-
         case "tips":
           // Tips: sections with tips in places or guide-level tips
           filteredSections = sections.filter((section: any) => {
@@ -340,6 +318,10 @@ const PublicGuideDetailPage = memo(() => {
   const daysWithData = useMemo(() => {
     return getDaysWithDataForTab(activeTab);
   }, [activeTab, getDaysWithDataForTab]);
+  useEffect(() => {
+    const rail = tabsScrollRef.current;
+    revealHorizontally(rail, rail?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null);
+  }, [selectedDay, daysWithData.length]);
 
   // Check if a tab has any data (at least one day with data)
   const tabHasData = useCallback((tabId: string): boolean => {
@@ -363,7 +345,6 @@ const PublicGuideDetailPage = memo(() => {
       { id: "journey", icon: JourneyIcon, label: "Journey" },
       { id: "transportation", icon: TransportationIcon, label: "Transport" },
       { id: "stay", icon: StayIcon, label: "Stay" },
-      { id: "budget", icon: BudgetIcon, label: "Budget" },
       { id: "tips", icon: TipsIcon, label: "Tips" },
     ];
 
@@ -499,8 +480,10 @@ const PublicGuideDetailPage = memo(() => {
       }
     }
 
-    return locations.filter(loc => loc && loc.trim() !== "");
+    return publicJourneyDestinations(locations);
   }, [placeDetails]);
+
+  const coverDuration = publicJourneyDuration(guide?.Number_Of_Days);
 
   // Determine guide format (Itinerary or Theme)
   const guideFormat = guide?.Guide_Type || "Itinerary";
@@ -810,7 +793,7 @@ const PublicGuideDetailPage = memo(() => {
                       {t("trips.createFromGuide","Create Trip from Guide")}
                     </Link>}
                     {/* Total Days Badge - Immediately Right of Title - Smaller */}
-                    {guide.Number_Of_Days && (
+                    {coverDuration && (
                       <motion.div
                         initial={{ opacity: 0, scale: 0.9 }}
                         animate={{ opacity: 1, scale: 1 }}
@@ -823,12 +806,16 @@ const PublicGuideDetailPage = memo(() => {
                           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                         </svg>
                         <span className="text-white text-[9px] sm:text-[10px] md:text-xs font-black font-poppins tracking-wider whitespace-nowrap drop-shadow-xl relative z-10">
-                          {guide.Number_Of_Days} {guide.Number_Of_Days === 1 ? "Day" : "Days"}
+                          {coverDuration}
                         </span>
                       </motion.div>
                     )}
                   </div>
                 </div>
+
+                {username && <div className="mb-3">
+                  <PublicJourneyHost handle={username} />
+                </div>}
 
                 {/* Location Names - Enhanced Premium Design */}
                 {locationNames.length > 0 && (
@@ -942,10 +929,12 @@ const PublicGuideDetailPage = memo(() => {
                   const isActive = activeTab === tab.id;
                   const IconComponent = tab.icon;
                   return (
-                    <div
+                    <button
                       key={tab.id}
-                      className="flex flex-col items-center cursor-pointer group flex-shrink-0"
-                      {...keyboardActivation(() => handleTabChange(tab.id))}
+                      type="button"
+                      aria-pressed={isActive}
+                      className="flex flex-col items-center cursor-pointer group flex-shrink-0 border-0 bg-transparent p-0 text-inherit focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--category-focus,#60A5FA)]"
+                      onClick={() => handleTabChange(tab.id)}
                     >
                       <motion.div
                         className={`
@@ -991,7 +980,7 @@ const PublicGuideDetailPage = memo(() => {
                       {isActive && (
                         <div className="mt-0.5 sm:mt-0.5 md:mt-1 w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-[var(--category-accent,#60A5FA)]" />
                       )}
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1000,8 +989,9 @@ const PublicGuideDetailPage = memo(() => {
 
           {/* Day Navigation Tabs - Scrollable and Centered - Sticky below main tabs */}
           {(daysWithData.length > 0 || page.hasMore || page.loadMoreError != null) && (
-            <div
+            <nav
               ref={dayTabsRef}
+              aria-label="Guide itinerary days"
               style={{ "--guide-main-tabs-height": `${stickyMainTabsHeight}px` } as CSSProperties}
               className={`z-30 py-2 sm:py-3 transition-all duration-200 ${isDayTabsSticky
                 ? `fixed left-0 right-0 bg-[var(--category-card,rgba(17,24,39,0.95))] backdrop-blur-md shadow-lg border-b border-[var(--category-control-border,#1F2937)] ${isMainTabsSticky
@@ -1038,8 +1028,10 @@ const PublicGuideDetailPage = memo(() => {
                     }
                   }}
                 >
-                  <div className="bg-gradient-to-br from-[var(--category-card,rgba(17,24,39,0.95))] to-[var(--category-card,rgba(31,41,55,0.95))] rounded-2xl border border-[var(--category-control-border,rgba(55,65,81,0.8))] backdrop-blur-md p-2 sm:p-3 shadow-xl inline-flex items-center gap-2 sm:gap-3 min-w-max mx-auto">
+                  <div className="bg-gradient-to-br from-[var(--category-card,rgba(17,24,39,0.95))] to-[var(--category-card,rgba(31,41,55,0.95))] rounded-2xl border border-[var(--category-control-border,rgba(55,65,81,0.8))] backdrop-blur-md p-2 sm:p-3 shadow-xl inline-flex items-center gap-2 sm:gap-3 min-w-max mx-auto snap-x">
                     <button
+                      type="button"
+                      aria-pressed={selectedDay === "overview"}
                       onClick={() => setSelectedDay("overview")}
                       className={`px-3 py-1.5 sm:px-6 sm:py-3 md:px-7 md:py-3.5 rounded-lg sm:rounded-xl font-poppins font-bold text-xs sm:text-sm md:text-base whitespace-nowrap transition-all duration-300 flex-shrink-0 ${categoryStyles ? "focus-visible:!outline focus-visible:!outline-2 focus-visible:!outline-offset-2 focus-visible:!outline-[var(--category-focus)] focus-visible:!transform-none" : ""} ${selectedDay === "overview"
                         ? "bg-gradient-to-r from-[var(--category-accent,hsl(var(--blue-cta)))] to-[var(--category-accent,hsl(var(--blue-final)))] text-[var(--category-accent-ink,#FFFFFF)] shadow-xl shadow-[hsl(var(--blue-cta))]/40 ring-2 ring-[hsl(var(--blue-cta))]/30 scale-105"
@@ -1054,6 +1046,8 @@ const PublicGuideDetailPage = memo(() => {
                       return (
                         <button
                           key={day.documentId || dayId}
+                          type="button"
+                          aria-pressed={selectedDay === dayId}
                           onClick={() => setSelectedDay(dayId)}
                           className={`px-3 py-1.5 sm:px-6 sm:py-3 md:px-7 md:py-3.5 rounded-lg sm:rounded-xl font-poppins font-bold text-xs sm:text-sm md:text-base whitespace-nowrap transition-all duration-300 flex-shrink-0 ${categoryStyles ? "focus-visible:!outline focus-visible:!outline-2 focus-visible:!outline-offset-2 focus-visible:!outline-[var(--category-focus)] focus-visible:!transform-none" : ""} ${selectedDay === dayId
                             ? "bg-gradient-to-r from-[var(--category-accent,hsl(var(--blue-cta)))] to-[var(--category-accent,hsl(var(--blue-final)))] text-[var(--category-accent-ink,#FFFFFF)] shadow-xl shadow-[hsl(var(--blue-cta))]/40 ring-2 ring-[hsl(var(--blue-cta))]/30 scale-105"
@@ -1068,7 +1062,7 @@ const PublicGuideDetailPage = memo(() => {
                   </div>
                 </div>
               </div>
-            </div>
+            </nav>
           )}
 
           {/* Tab Content - Centered Layout */}
@@ -1083,7 +1077,8 @@ const PublicGuideDetailPage = memo(() => {
                     exit={{ opacity: 0, y: -20 }}
                     transition={{ duration: 0.3 }}
                   >
-                    <DayNavigationView sections={sections} guide={guide} selectedDay={selectedDay} />
+                    <DayNavigationView sections={sections} guide={guide} selectedDay={selectedDay}
+                      transportVisible={guide?.publicSections?.transport !== false} />
                   </motion.div>
                 )}
                 {activeTab === "transportation" && (
@@ -1106,17 +1101,6 @@ const PublicGuideDetailPage = memo(() => {
                     transition={{ duration: 0.3 }}
                   >
                     <PublicGuideStayView guide={guide} sections={sections} selectedDay={selectedDay} />
-                  </motion.div>
-                )}
-                {activeTab === "budget" && (
-                  <motion.div
-                    key="budget"
-                    initial={{ opacity: 0, y: 20 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -20 }}
-                    transition={{ duration: 0.3 }}
-                  >
-                    <PublicGuideBudgetView guide={guide} sections={sections} selectedDay={selectedDay} />
                   </motion.div>
                 )}
                 {activeTab === "tips" && (

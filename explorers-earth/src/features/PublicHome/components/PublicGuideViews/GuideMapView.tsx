@@ -170,6 +170,7 @@ const GuideMapView = memo(({
   const mapsUsable = useMapsUsable();
   const [selectedDay, setDay] = useState(initialDay ?? "all");
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
   const [activeMarker, setMarker] = useState<string | null>(highlightedPlaceId ?? null);
   const setActiveMarker = useCallback((id: string | null) => {
     setMarker(id);
@@ -265,6 +266,9 @@ const GuideMapView = memo(({
     const close = infoWindowPlace?.id === placeWithCoords.id;
     setInfoWindowPlace(close ? null : placeWithCoords);
     setActiveMarker(close ? null : placeWithCoords.id);
+    if (!close && !onPlaceClick) {
+      setSelectedGooglePlace({ visible: true, place: placeWithCoords.place });
+    }
 
     // Reset the flag after a short delay
     setTimeout(() => {
@@ -671,9 +675,13 @@ const GuideMapView = memo(({
       </div>
 
       {/* Fullscreen Toggle Button */}
-      {!isFullscreen && (
+      {!isFullscreen ? (
         <button
-          onClick={() => setIsFullscreen(true)}
+          ref={fullscreenToggleRef}
+          onClick={() => {
+            setIsFullscreen(true);
+            window.setTimeout(() => fullscreenToggleRef.current?.focus(), 0);
+          }}
           className={`absolute right-4 z-50 inline-flex min-h-11 min-w-11 items-center justify-center bg-[var(--category-panel,rgba(0,0,0,0.7))] hover:bg-[var(--category-hover,rgba(0,0,0,0.9))] backdrop-blur-sm text-[var(--category-text,#FFFFFF)] p-2 rounded-lg shadow-lg transition-all duration-200 ${categoryStyles ? "focus-visible:!outline focus-visible:!outline-2 focus-visible:!outline-offset-2 focus-visible:!outline-[var(--category-focus)] focus-visible:!transform-none" : ""}`}
           style={{ top: "calc(var(--public-header-reserved-offset, 0px) + 1rem)" }}
           aria-label="Expand map"
@@ -681,6 +689,20 @@ const GuideMapView = memo(({
           <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
           </svg>
+        </button>
+      ) : (
+        <button
+          ref={fullscreenToggleRef}
+          type="button"
+          onClick={() => {
+            setIsFullscreen(false);
+            window.setTimeout(() => fullscreenToggleRef.current?.focus(), 0);
+          }}
+          className={`absolute right-4 z-50 inline-flex min-h-11 min-w-11 items-center justify-center bg-[var(--category-panel,rgba(0,0,0,0.7))] hover:bg-[var(--category-hover,rgba(0,0,0,0.9))] backdrop-blur-sm text-[var(--category-text,#FFFFFF)] px-3 py-2 rounded-lg shadow-lg transition-all duration-200 ${categoryStyles ? "focus-visible:!outline focus-visible:!outline-2 focus-visible:!outline-offset-2 focus-visible:!outline-[var(--category-focus)] focus-visible:!transform-none" : ""}`}
+          style={{ top: "calc(var(--public-header-reserved-offset, 0px) + 1rem)" }}
+          aria-label="Exit fullscreen map"
+        >
+          Return to map
         </button>
       )}
 
@@ -741,7 +763,10 @@ const GuideMapView = memo(({
             <GooglePlaceModal
               place={selectedGooglePlace.place}
               isOpen={selectedGooglePlace.visible}
-              onClose={() => setSelectedGooglePlace({ visible: false, place: null })}
+              onClose={() => {
+                setSelectedGooglePlace({ visible: false, place: null });
+                setInfoWindowPlace(null);
+              }}
               sections={sections}
             />
           </div>

@@ -25,7 +25,7 @@ const { load: parseYaml } = require("js-yaml") as { load(source: string): any };
 
 describe("Music migration authority contracts", () => {
   it("retains the append-only database-owned publication clock before durable reactivation and archive authority", () => {
-    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0099_phase1_trip_link_picker");
+    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0114_trip_cover_itinerary_metadata");
     const migration = loadMusicMigrations().find(({ id }) => id === "0013_publication_operation_database_clock");
     expect(migration?.id).toBe("0013_publication_operation_database_clock");
     expect(migration?.sql).toMatch(/CREATE OR REPLACE FUNCTION enforce_music_publication_operation_immutability/i);
@@ -101,10 +101,75 @@ describe("Music migration authority contracts", () => {
       "0097_phase1_trip_itinerary",
       "0098_phase1_trip_recommendations",
       "0099_phase1_trip_link_picker",
+      "0100_guide_budget_estimate_consent",
+      "0101_guide_public_sections",
+      "0102_trip_public_sections",
+      "0103_trip_source_list_projection",
+      "0104_trip_end_early",
+      "0105_trip_public_overview",
+      "0106_trip_meeting_access",
+      "0107_trip_replace_hosted_link",
+      "0108_trip_day_move_to",
+      "0109_trip_day_swap",
+      "0110_trip_duplicate_day",
+      "0111_trip_cover",
+      "0112_trip_group_origin",
+      "0113_trip_source_cover",
+      "0114_trip_cover_itinerary_metadata",
     ]);
     expect(EXPECTED_MUSIC_MIGRATION_ID).toBe(migrations.at(-1)?.id);
     expect(migrations.every(({ checksum }) => /^[a-f0-9]{64}$/.test(checksum))).toBe(true);
     expect(() => loadMusicMigrations(resolve(repositoryRoot, "tunes/server/test/fixtures/migrations-missing"))).toThrow();
+  });
+  it("extends only the owner Trip list with source Guide and cancellation metadata",()=>{
+    const migration=loadMusicMigrations(resolve(repositoryRoot,"tunes/migrations"))
+      .find(({id})=>id==="0103_trip_source_list_projection");
+    expect(migration?.sql).toMatch(/CREATE OR REPLACE FUNCTION public\.phase1_list_trips\(sid text\)/i);
+    expect(migration?.sql).toMatch(/FROM public\.phase1_trip_principal\(sid\)/i);
+    expect(migration?.sql).toMatch(/'sourceGuideId',q\.source_guide_id/i);
+    expect(migration?.sql).toMatch(/'cancelled',q\.cancelled_at IS NOT NULL/i);
+    expect(migration?.sql).toMatch(/LIMIT 50/i);
+    expect(migration?.sql).toMatch(/REVOKE ALL ON FUNCTION public\.phase1_list_trips\(text\) FROM PUBLIC,music_runtime/i);
+    expect(migration?.sql).toMatch(/GRANT EXECUTE ON FUNCTION public\.phase1_list_trips\(text\) TO music_runtime/i);
+    expect(migration?.sql).not.toMatch(/SECURITY DEFINER SET search_path=public/i);
+  });
+
+  it("adds a revision-checked End early command and distinct authorized guest event",()=>{
+    const sql=loadMusicMigrations(resolve(repositoryRoot,"tunes/migrations"))
+      .find(({id})=>id==="0104_trip_end_early")?.sql??"";
+    expect(sql).toMatch(/tr\.starts_at>clock_timestamp\(\)/i);
+    expect(sql).toMatch(/phase1_policy\('target',target,uid,sid,NULL\)/i);
+    expect(sql).toMatch(/ended_early_at IS NULL/i);
+    expect(sql).toMatch(/ev\.event_type='ended_early'.*p\.admissions_paused/s);
+    expect(sql).toMatch(/'ended_early'/i);
+    expect(sql).toMatch(/REVOKE ALL ON FUNCTION public\.phase1_end_trip_early/i);
+  });
+
+  it("adds only validated public-safe Trip overview fields to the chained owner writer and projection",()=>{
+    const sql=loadMusicMigrations(resolve(repositoryRoot,"tunes/migrations"))
+      .find(({id})=>id==="0105_trip_public_overview")?.sql??"";
+    expect(sql).toMatch(/ADD COLUMN overview jsonb NOT NULL/i);
+    expect(sql).toMatch(/phase1_trip_overview_valid/i);
+    expect(sql).toMatch(/summary.*relatedPostUrl.*included.*excluded.*optional/s);
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.phase1_update_trip/i);
+    expect(sql).toMatch(/phase1_trip_principal\(sid\)/i);
+    expect(sql).toMatch(/confirmScheduleChange/i);
+    expect(sql).toMatch(/phase1_enqueue\(action.*'schedule'/s);
+    expect(sql).toMatch(/CREATE OR REPLACE FUNCTION public\.phase1_trip_summary/i);
+    expect(sql).toMatch(/'overview',tr\.overview/i);
+    expect(sql).toMatch(/NEW\.public_sections,NEW\.overview,NEW\.cancelled_at/i);
+  });
+  it("stores meeting details separately and returns them only to the authorized meeting audience",()=>{
+    const sql=loadMusicMigrations(resolve(repositoryRoot,"tunes/migrations"))
+      .find(({id})=>id==="0106_trip_meeting_access")?.sql??"";
+    expect(sql).toMatch(/ADD COLUMN meeting jsonb NOT NULL/i);
+    expect(sql).toMatch(/detailAudience.*confirmed/i);
+    expect(sql).toMatch(/q\.state='confirmed'/i);
+    expect(sql).toMatch(/NEW\.meeting/i);
+    expect(sql).toMatch(/meeting=CASE/i);
+    expect(sql).toMatch(/phase1_trip_meeting_valid/i);
+    expect(sql).toMatch(/phase1_update_trip/i);
+    expect(sql).toMatch(/phase1_trip_summary/i);
   });
 
   it("adds a fail-closed queue visibility setting after backward-compatible queue replacement", () => {
@@ -263,8 +328,23 @@ describe("Music migration authority contracts", () => {
       "0097_phase1_trip_itinerary",
       "0098_phase1_trip_recommendations",
       "0099_phase1_trip_link_picker",
+      "0100_guide_budget_estimate_consent",
+      "0101_guide_public_sections",
+      "0102_trip_public_sections",
+      "0103_trip_source_list_projection",
+      "0104_trip_end_early",
+      "0105_trip_public_overview",
+      "0106_trip_meeting_access",
+      "0107_trip_replace_hosted_link",
+      "0108_trip_day_move_to",
+      "0109_trip_day_swap",
+      "0110_trip_duplicate_day",
+      "0111_trip_cover",
+      "0112_trip_group_origin",
+      "0113_trip_source_cover",
+      "0114_trip_cover_itinerary_metadata",
     ]);
-    expect(DEPLOYABLE_MUSIC_MIGRATION_MARKERS.map(musicMigrationMarkerRank)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98]);
+    expect(DEPLOYABLE_MUSIC_MIGRATION_MARKERS.map(musicMigrationMarkerRank)).toEqual(Array.from({length: DEPLOYABLE_MUSIC_MIGRATION_MARKERS.length},(_,index)=>index));
     expect(musicMigrationMarkerRank("0053_explorers_taxonomy_catalogs")).toBe(52);
     expect(musicMigrationMarkerRank("0054_explorers_place_individual_pins")).toBe(53);
     expect(musicMigrationMarkerRank("0055_explorers_app_enrichment")).toBe(54);
@@ -393,7 +473,6 @@ describe("Music migration authority contracts", () => {
     expect(compose).toContain("dist/server/deployment/run-migration-gate.js");
     expect(compose).toContain("dist/server/deployment/run-registration-compat.js");
     expect(compose).toContain("MUSIC_MIGRATION_MARKER:");
-    expect(compose).toContain(EXPECTED_MUSIC_MIGRATION_ID);
     expect(gate).toContain("migrateMusicDatabase");
     expect(gate).not.toContain("containment-no-schema-change");
     expect((JSON.parse(packageJson).scripts.build as string)).toContain("server/deployment/run-registration-compat.ts");

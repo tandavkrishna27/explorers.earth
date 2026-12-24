@@ -1,31 +1,50 @@
-import {guideReadableBlocksSchema,type GuidePlanSection} from "../../../../tunes/shared/explorersGuideContract";
+import {guideReadableBlocksSchema,type GuideDayPlace,type GuidePlanSection} from "../../../../tunes/shared/explorersGuideContract";
 import PlanDetails from "./GuideEditor/PlanDetails";
 import {useGooglePlaceResults} from "./GuideEditor/GooglePlaceResults";
-import {QRCodeSVG} from "qrcode.react";
 import {SharePanel} from "../Phase1/SharePanel";
 import {ParticipationPanel} from "../Participation/ParticipationPanel";
 import type {TripSummary} from "./PublicTrip";
 import {ScheduledStart} from "../shared/ScheduledStart";
 import {useEffect,useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {request} from "../Phase1/shareEntry";
 import {explorersApiClient} from "../../lib/explorersApiClient";
 
 import {tripDateConflict,type TripHostedDate} from "../../../../tunes/shared/phase1/trips";
+import {browserTimeZone,tripTimeZoneOptions} from "./tripTimeZones";
+import {GuideTripDashboardActions} from "./GuideTripDashboardActions";
+import {useCategoryNavigation} from "../navigation/CategoryNavigationProvider";
+import {NavigationStatus} from "../navigation/NavigationStatus";
+import TripOwnerMap,{type TripMapStop} from "./TripOwnerMap";
+import {emptyTripOverview,emptyTripMeeting,tripOverviewSchema,type TripOverview,type TripMeeting} from "../../../../tunes/shared/phase1/trips";
+import DialogPanel from "../../components/ui/DialogPanel";
+import {previewTripDayOrder,tripDayMoveDownTarget,tripDayOrderRequest,type TripDayReorderAction} from "./tripDayOrder";
+import TripManualPlaceForm from "./TripManualPlaceForm";
+import TripMeetingPlacePicker from "./TripMeetingPlacePicker";
+import TripPublicShare from "./TripPublicShare";
+import TripCoverImage from "./TripCoverImage";
+import TripCoverEditor from "./TripCoverEditor";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
-type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;
+type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;groupOrigin?:string|null;
+  publicSections:{transport:boolean;stay:boolean;tips:boolean};
+  overview?:TripOverview;
   sourceCredit?:{title:string;author:string;slug:string;handle:string}|null;
   hostedDates?: (TripHostedDate & {sectionId:string;localId:string})[];
   timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
+type TripDayReorderSelection={dayId:string;action:TripDayReorderAction|"duplicate";destinationId?:string};
+const tripDayDragType="application/x-explorers-trip-day";
 
 export default function TripsPage(){
+  const navigation=useCategoryNavigation();
   const {tripId}=useParams();
-  const [query]=useSearchParams();
+  const [query,setQuery]=useSearchParams();
   const {t}=useTranslation();
   const navigate=useNavigate();
+  const categoryVisible=navigation.snapshot?.visibility.public_guides==="Yes";
   const linkedGuideId=query.get("guide");
   const publicGuideId=query.get("source");
   const [publicGuide,setPublicGuide]=useState<{id:string;title:string;expectedRevision:number;expectedLegacyRevision:number}>();
@@ -46,8 +65,27 @@ export default function TripsPage(){
   const [title,setTitle]=useState("");
   const [start,setStart]=useState("");
   const [end,setEnd]=useState("");
-  const [zone,setZone]=useState("");
+  const [zone,setZone]=useState(browserTimeZone);
   const [plan,setPlan]=useState<TripPlan>();
+  const [dayReorder,setDayReorder]=useState<(TripDayReorderSelection&{planKey:string})>();
+  const [dragTarget,setDragTarget]=useState<string>();
+  const draggedDay=useRef<{dayId:string;planKey:string}|undefined>(undefined);
+  const planKey=plan?plan.tripId+":"+plan.tripRevision+":"+plan.collectionRevision:"";
+  const [ownerSummary,setOwnerSummary]=useState<TripSummary>();
+  const requestedTab=query.get("tab");
+  const workspaceTab=(requestedTab==="plan"||requestedTab==="map"||requestedTab==="share"||requestedTab==="manage"||requestedTab==="guests"?requestedTab:"trip") as "trip"|"plan"|"map"|"share"|"manage"|"guests";
+  const selectWorkspaceTab=(tab:typeof workspaceTab)=>{const next=new URLSearchParams(query);next.set("tab",tab);setQuery(next,{replace:true});};
+  const stopToFocus=query.get("stop");
+  const dayToFocus=query.get("stopDay");
+  useEffect(()=>{
+    if(workspaceTab!=="plan"||!stopToFocus||!dayToFocus)return;
+    requestAnimationFrame(()=>{
+      const target=document.getElementById("trip-stop-"+dayToFocus+"-"+stopToFocus);
+      let details=target?.closest("details");
+      while(details){details.open=true;details=details.parentElement?.closest("details")??null;}
+      target?.scrollIntoView({block:"center",behavior:"smooth"});
+    });
+  },[workspaceTab,stopToFocus,dayToFocus]);
   const [items,setItems]=useState<Pick<TripPlan,"tripId"|"title"|"startDate"|"endDate">[]>([]);
   const [busy,setBusy]=useState(false);
   const [loadingDays,setLoadingDays]=useState(false);
@@ -59,6 +97,7 @@ export default function TripsPage(){
   useEffect(()=>{
     let current=true;
     setPlan(undefined);
+    setOwnerSummary(undefined);
     setFailed(false);
     request(tripId?"trips/"+encodeURIComponent(tripId)+"/plan":"trips").then(data=>{
       if(current){
@@ -68,6 +107,13 @@ export default function TripsPage(){
     },()=>{if(current)setFailed(true);});
     return ()=>{current=false;};
   },[tripId]);
+
+  useEffect(()=>{
+    if(!tripId||!plan){setOwnerSummary(undefined);return;}
+    let current=true;
+    request("trips/targets/"+plan.targetId).then(value=>{if(current)setOwnerSummary(value);},()=>{if(current)setOwnerSummary(undefined);});
+    return ()=>{current=false;};
+  },[tripId,plan?.targetId,plan?.tripRevision]);
 
   useEffect(()=>{
     if(!showGuidePicker||linkedGuideId||publicGuideId||tripId)return;
@@ -187,8 +233,7 @@ export default function TripsPage(){
     setFailed(false);
     const path="trips/"+trip.tripId;
     try{
-      await request(path+"/days/"+dayId+"/order",{expectedRevision:trip.tripRevision,
-        expectedPlanRevision:trip.collectionRevision,change});
+      await request(path+"/days/"+dayId+"/order",tripDayOrderRequest(trip,change));
       setPlan(await request(path+"/plan"));
     }catch{
       setFailed(true);
@@ -216,29 +261,109 @@ export default function TripsPage(){
 
   if(!tripsEnabled())return null;
   return <main className="mx-auto max-w-3xl space-y-5 p-5 pb-28 md:pb-24 text-dashboard">
-    <Link to="/recommendations/guides" className="underline">{t("trips.back","Guides and Trips")}</Link>
+    {tripId&&<Link to="/recommendations/guides" className="underline">{t("trips.back","Guides and Trips")}</Link>}
+    {!tripId&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<>
+      <NavigationStatus navigation={navigation}/>
+      <GuideTripDashboardActions active="trips" visibility={categoryVisible?"public":"hidden"}
+        busy={navigation.busy||!navigation.authority}
+        onVisibility={next=>{const origin=navigation.authority;if(origin&&!navigation.busy)void navigation.request({category:"public_guides",action:next==="public"?"publish":"unpublish"},origin);}}
+        onNewGuide={()=>navigate("/recommendations/guides?new=1")}/>
+    </>}
     {failed&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
     {tripId ? plan ? <>
+      <header className="space-y-3">
       <h1 className="text-2xl font-semibold">{plan.title}</h1>
+      <TripCoverImage mediaId={ownerSummary?.coverMediaId}/>
+      {ownerSummary?.owner&&!ownerSummary.cancelled&&!ownerSummary.endedEarly&&<TripCoverEditor
+        key={plan.tripId} tripId={plan.tripId} tripRevision={plan.tripRevision} collectionRevision={plan.collectionRevision}
+        coverMediaId={ownerSummary.coverMediaId}
+        restoresSourceCoverOnRemove={ownerSummary.restoresSourceCoverOnRemove}
+        onSaved={summary=>{
+          setOwnerSummary(current=>current?.targetId===summary.targetId&&current.revision<=summary.revision?summary:current);
+          setPlan(current=>current?.targetId===summary.targetId&&current.tripRevision<summary.revision
+            ?{...current,tripRevision:summary.revision}:current);
+        }}/>}
+      </header>
+      {plan.canManage&&<nav role="tablist" aria-label="Trip workspace" className="flex gap-4 overflow-x-auto border-b border-dashboard-border">
+        {(["trip","plan","map","share","manage","guests"] as const).map(tab=><button key={tab} type="button" role="tab" aria-selected={workspaceTab===tab}
+          className="min-h-11 shrink-0 px-1 underline-offset-4 aria-selected:border-b-2 aria-selected:font-semibold"
+          onClick={()=>selectWorkspaceTab(tab)}>{tab[0].toUpperCase()+tab.slice(1)}</button>)}
+      </nav>}
+      <section hidden={plan.canManage&&workspaceTab!=="trip"} aria-label="Trip">
       {plan.sourceCredit&&<Link className="underline" to={"/"+encodeURIComponent(plan.sourceCredit.handle)+"/guides/"+encodeURIComponent(plan.sourceCredit.slug)}>
         {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",...plan.sourceCredit})}
       </Link>}
+      {plan.canManage&&<TripTitleEditor key={"title:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
       {plan.startDate&&<p>{plan.startDate} – {plan.endDate} · {plan.timeZone}</p>}
       {plan.startsAt&&plan.timeZone&&<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone} offset={plan.departureOffset??undefined}/>}
-      {plan.canManage&&<TripAccess key={plan.targetId} targetId={plan.targetId} timed={!!plan.startsAt}
-        onChanged={()=>void request("trips/"+plan.tripId+"/plan").then(setPlan,()=>setFailed(true))}/> }
-      {plan.canManage&&<TripSchedule key={plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
+      {plan.groupOrigin&&<p>Group departure from {plan.groupOrigin}</p>}
+      {plan.canManage&&<TripSchedule key={"schedule:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}
+      {plan.canManage&&ownerSummary?.owner&&<TripOverviewEditor key={"overview:"+plan.tripId+":"+ownerSummary.revision} trip={plan}
+        overview={ownerSummary.overview??emptyTripOverview} meeting={ownerSummary.meeting??emptyTripMeeting} onSaved={async()=>{
+          const [freshPlan,freshSummary]=await Promise.all([request("trips/"+plan.tripId+"/plan"),request("trips/targets/"+plan.targetId)]);
+          setPlan(freshPlan);setOwnerSummary(freshSummary);
+        }}/>}
       {plan.canManage&&import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&
         <button type="button" disabled={busy} className="underline" onClick={()=>void exportGuide(plan)}>
           {t("trips.exportGuide","Save itinerary as a new Guide")}
         </button>}
+      </section>
+      {plan.canManage&&["share","manage","guests"].includes(workspaceTab)&&<TripAccess key={plan.targetId+":"+workspaceTab} targetId={plan.targetId} timed={!!plan.startsAt} categoryVisible={categoryVisible}
+        activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"} onChanged={()=>void request("trips/"+plan.tripId+"/plan").then(setPlan,()=>setFailed(true))}/>}
+      {plan.canManage&&workspaceTab==="map"&&<TripOwnerMap stops={plan.sections.flatMap((day,index)=>day.blocks.items.flatMap(item=>item.kind==="place"&&item.place.geometry?
+        [{dayId:day.id,dayTitle:day.title,dayOrder:day.displayOrder??index,localId:item.localId,name:item.place.name,
+          lat:item.place.geometry.location.lat,lng:item.place.geometry.location.lng,tips:item.place.tips} satisfies TripMapStop]:[]))}
+        hasMore={plan.nextOrder!==null} loadingMore={loadingDays} loadError={dayNotice==="error"} onLoadMore={()=>void loadDays(plan)}
+        onViewInPlan={(dayId,localId)=>{
+          const next=new URLSearchParams(query);next.set("tab","plan");next.set("stop",localId);next.set("stopDay",dayId);setQuery(next,{replace:true});
+        }}/>}
+      <section hidden={plan.canManage&&workspaceTab!=="plan"} aria-label="Plan">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-medium">{t("trips.itinerary","Itinerary")}</h2>
         {plan.sectionCount<60&&<button className="min-h-11 underline" type="button" disabled={busy}
           onClick={()=>void changeDay(plan,plan.tripId,"add")}>Add day</button>}
       </div>
-      <ol className="space-y-3">{plan.sections.map(day=><li key={day.id} className="rounded-xl border border-dashboard p-4">
-        <h3 className="font-semibold">{day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1})}</h3>
+      <ol className="space-y-3">{plan.sections.map(day=>{
+        const dayTitle=day.title||t("trips.day","Day {{day}}",{day:day.displayOrder+1});
+        const canReorder=plan.canManage&&plan.sectionCount>1&&!busy;
+        const acceptsDrop=()=>canReorder&&draggedDay.current?.planKey===planKey&&draggedDay.current.dayId!==day.id;
+        return <li key={day.id} id={"trip-day-"+day.id}
+          className={"rounded-xl border border-dashboard p-4"+(dragTarget===day.id?" ring-2 ring-[var(--category-focus,#60A5FA)]":"")}
+          onDragOver={event=>{
+            if(!acceptsDrop())return;
+            event.preventDefault();
+            event.dataTransfer.dropEffect="move";
+            setDragTarget(day.id);
+          }}
+          onDragLeave={event=>{
+            if(event.relatedTarget instanceof Node&&event.currentTarget.contains(event.relatedTarget))return;
+            setDragTarget(current=>current===day.id?undefined:current);
+          }}
+          onDrop={event=>{
+            const source=draggedDay.current;
+            if(!source||!acceptsDrop()||event.dataTransfer.getData(tripDayDragType)!==source.dayId)return;
+            event.preventDefault();
+            draggedDay.current=undefined;
+            setDragTarget(undefined);
+            setDayReorder({planKey,dayId:source.dayId,action:"move",destinationId:day.id});
+          }}>
+        <div className="flex items-center gap-2">
+          {plan.canManage&&plan.sectionCount>1&&<button type="button" disabled={busy} draggable={canReorder}
+            aria-label={"Reorder "+dayTitle} title="Drag to reorder or choose a destination"
+            className="min-h-11 min-w-11 cursor-grab rounded border border-dashboard text-lg active:cursor-grabbing"
+            onClick={()=>setDayReorder({planKey,dayId:day.id,action:"move"})}
+            onDragStart={event=>{
+              if(!canReorder){event.preventDefault();return;}
+              event.currentTarget.focus({preventScroll:true});
+              draggedDay.current={dayId:day.id,planKey};
+              event.dataTransfer.effectAllowed="move";
+              event.dataTransfer.setData(tripDayDragType,day.id);
+            }}
+            onDragEnd={()=>{draggedDay.current=undefined;setDragTarget(undefined);}}>
+            <span aria-hidden="true">⠿</span>
+          </button>}
+          <h3 className="font-semibold">{dayTitle}</h3>
+        </div>
         {day.description&&<p>{day.description}</p>}
         {(plan.hostedDates??[]).filter(hosted=>hosted.sectionId===day.id).map(hosted=>{
           const conflict=tripDateConflict(plan,hosted,day.displayOrder);
@@ -249,12 +374,31 @@ export default function TripsPage(){
         <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>
         <TripDayContent trip={plan} day={day} onSaved={setPlan}/>
         <details><summary>Day options</summary>
-          <button type="button" disabled={busy||day.displayOrder===0} onClick={()=>void changeDay(plan,day.id,"up")}>Move day up</button>
+          {plan.canManage&&day.displayOrder===0&&plan.startDate&&plan.endDate&&plan.timeZone&&
+            <TripChangeDayOne trip={plan} onSaved={setPlan}/>}
+          <button type="button" disabled={busy||day.displayOrder===0} onClick={()=>{
+            const prior=plan.sections.find(row=>row.displayOrder===day.displayOrder-1);
+            const fixed=(plan.hostedDates??[]).some(hosted=>hosted.sectionId===day.id||hosted.sectionId===prior?.id);
+            if(fixed&&!window.confirm("Move these itinerary days? Fixed Experience event times and attendance stay unchanged; the Trip may show a date conflict."))return;
+            void changeDay(plan,day.id,"up");
+          }}>Move day up</button>
+          {day.displayOrder<plan.sectionCount-1&&<button type="button" disabled={busy} onClick={()=>{
+            const next=tripDayMoveDownTarget(plan,day.id,message=>window.confirm(message));
+            if(next)void changeDay(plan,next,"up");
+          }}>Move day down</button>}
+          {plan.canManage&&plan.sectionCount>1&&<>
+            <button type="button" disabled={busy} onClick={()=>setDayReorder({planKey,dayId:day.id,action:"move"})}>Move to day…</button>
+            <button type="button" disabled={busy} onClick={()=>setDayReorder({planKey,dayId:day.id,action:"swap"})}>Swap with another day…</button>
+          </>}
+          {plan.canManage&&plan.sectionCount<60&&<button type="button" disabled={busy}
+            onClick={()=>setDayReorder({planKey,dayId:day.id,action:"duplicate"})}>Duplicate day…</button>}
           {" "}<button type="button" disabled={busy||plan.sectionCount<=1} onClick={()=>{if(window.confirm("Remove this day from the Trip?"))void changeDay(plan,day.id,"remove");}}>Remove day</button>
         </details>
         {tripDayOutsideSchedule(plan,day.displayOrder)&&
           <span className="text-sm">{t("trips.unscheduled","Unscheduled")}</span>}
-      </li>)}</ol>
+      </li>;})}</ol>
+      {workspaceTab==="plan"&&plan.canManage&&dayReorder?.planKey===planKey&&<TripReorderDay key={planKey}
+        trip={plan} selection={dayReorder} onClose={()=>setDayReorder(undefined)} onSaved={setPlan}/>}
       {plan.nextOrder!==null&&<>
         <p role="status">{t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}</p>
         <button className="underline" type="button" disabled={loadingDays} onClick={()=>void loadDays(plan)}>
@@ -263,6 +407,7 @@ export default function TripsPage(){
       </>}
       {dayNotice==="error"&&<p role="alert">{t("trips.loadDayError","Couldn’t load more days. Try again.")}</p>}
       {dayNotice==="changed"&&<p role="status">{t("trips.daysChanged","This itinerary changed. The first page has been reloaded.")}</p>}
+      </section>
     </> : !failed&&<p role="status">{t("trips.loading","Loading trip…")}</p> : <>
       <h1 className="text-2xl font-semibold">{t("trips.trips","Trips")}</h1>
       {!!items.length&&<ul className="space-y-2">{items.map(item=><li key={item.tripId}>
@@ -324,7 +469,9 @@ export default function TripsPage(){
         <label>{t("trips.start","Start date")}<input className="block rounded border border-dashboard p-2" type="date" value={start} onChange={event=>setStart(event.target.value)}/></label>
         {!!start&&<>
           <label>{t("trips.end","End date")}<input className="block rounded border border-dashboard p-2" type="date" min={start} value={end} onChange={event=>setEnd(event.target.value)} required/></label>
-          <label>{t("trips.zone","Time zone")}<input className="block rounded border border-dashboard p-2" value={zone} onChange={event=>setZone(event.target.value)} placeholder="Asia/Makassar" required/></label>
+          <label>{t("trips.zone","Time zone")}<select className="block rounded border border-dashboard p-2" value={zone} onChange={event=>setZone(event.target.value)} required>
+            {tripTimeZoneOptions(zone).map(value=><option key={value} value={value}>{value}</option>)}
+          </select></label>
         </>}
         <button disabled={busy||!canCreate} className="justify-self-start rounded-lg bg-blue-700 px-4 py-2 text-white" type="submit">{t("trips.create","Create trip")}</button>
       </form>
@@ -338,6 +485,289 @@ function tripDayOutsideSchedule(trip:TripPlan,order:number){
   return order>(utc(trip.endDate)-utc(trip.startDate))/86400000;
 }
 
+function TripOverviewEditor({trip,overview,meeting,onSaved}:{trip:TripPlan;overview:TripOverview;meeting:TripMeeting;onSaved:()=>Promise<void>}){
+ const [summary,setSummary]=useState(overview.summary);
+ const [relatedPostUrl,setRelatedPostUrl]=useState(overview.relatedPostUrl??"");
+ const [included,setIncluded]=useState(overview.included.join("\n"));
+ const [excluded,setExcluded]=useState(overview.excluded.join("\n"));
+ const [optional,setOptional]=useState(overview.optional.join("\n"));
+ const [generalArea,setGeneralArea]=useState(meeting.generalArea??"");
+ const [detailAudience,setDetailAudience]=useState<TripMeeting["detailAudience"]>(meeting.detailAudience);
+ const [placeName,setPlaceName]=useState(meeting.placeName??"");
+ const [latitude,setLatitude]=useState(meeting.latitude===null?"":String(meeting.latitude));
+ const [longitude,setLongitude]=useState(meeting.longitude===null?"":String(meeting.longitude));
+ const [instructions,setInstructions]=useState(meeting.instructions??"");
+ const [busy,setBusy]=useState(false),[error,setError]=useState("");
+ const attempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
+ const list=(value:string)=>value.split(/\r?\n/).map(item=>item.trim()).filter(Boolean);
+ async function save(event:React.FormEvent<HTMLFormElement>){
+  event.preventDefault();if(busy)return;setBusy(true);setError("");
+  const checked=tripOverviewSchema.safeParse({summary,relatedPostUrl:relatedPostUrl.trim()||null,included:list(included),excluded:list(excluded),optional:list(optional)});
+  if(!checked.success){setError(checked.error.issues[0]?.message??"Check the Trip overview.");setBusy(false);return;}
+  const schedule=trip.startDate&&trip.endDate&&trip.timeZone?{
+    startDate:trip.startDate,endDate:trip.endDate,timeZone:trip.timeZone,
+    ...(trip.departureTime&&{departure:{date:trip.startDate,time:trip.departureTime,zone:trip.timeZone,offset:trip.departureOffset??undefined}}),
+   }:null;
+  const meetingValue:TripMeeting={generalArea:generalArea.trim()||null,detailAudience,placeName:placeName.trim()||null,
+   latitude:latitude.trim()?Number(latitude):null,longitude:longitude.trim()?Number(longitude):null,instructions:instructions.trim()||null};
+  const payload={title:trip.title,expectedTripRevision:trip.tripRevision,expectedCollectionRevision:trip.collectionRevision,schedule,overview:checked.data,meeting:meetingValue};
+  const fingerprint=JSON.stringify(payload);
+  if(attempt.current?.fingerprint!==fingerprint)attempt.current={fingerprint,key:crypto.randomUUID()};
+  try{
+   await request("trips/"+trip.tripId,payload,undefined,"PATCH",attempt.current.key);
+   await onSaved();
+  }catch{setError("Couldn’t save the Trip overview. Refresh and try again.");}
+  finally{setBusy(false);}
+ }
+ return <form aria-label="Trip overview" className="grid gap-3 rounded-xl border border-dashboard p-4" onSubmit={event=>void save(event)}>
+  <h2 className="font-semibold">Trip overview and expectations</h2>
+  <p className="text-sm text-dashboard-muted">These details appear to Trip viewers. Keep guest-private logistics out of this section.</p>
+  <label>Overview summary<textarea value={summary} maxLength={3000} onChange={event=>setSummary(event.target.value)} className="block min-h-24 w-full rounded border border-dashboard p-2"/></label>
+  <label>Related post HTTPS URL<input type="url" value={relatedPostUrl} onChange={event=>setRelatedPostUrl(event.target.value)} className="block w-full rounded border border-dashboard p-2"/></label>
+  <label>Included<textarea value={included} onChange={event=>setIncluded(event.target.value)} placeholder="One item per line" className="block w-full rounded border border-dashboard p-2"/></label>
+  <label>Excluded<textarea value={excluded} onChange={event=>setExcluded(event.target.value)} placeholder="One item per line" className="block w-full rounded border border-dashboard p-2"/></label>
+  <label>Optional<textarea value={optional} onChange={event=>setOptional(event.target.value)} placeholder="One item per line" className="block w-full rounded border border-dashboard p-2"/></label>
+  <fieldset className="grid gap-3 border-t border-dashboard pt-3"><legend className="font-semibold">Meeting details</legend>
+   <label>General area<textarea value={generalArea} onChange={event=>setGeneralArea(event.target.value)} maxLength={300} placeholder="To be announced" className="block w-full rounded border border-dashboard p-2"/></label>
+   <label>Exact details audience<select value={detailAudience} onChange={event=>setDetailAudience(event.target.value as TripMeeting["detailAudience"])} className="block min-h-11 w-full rounded border border-dashboard p-2">
+    <option value="viewers">Trip viewers</option><option value="confirmed">Confirmed guests only</option></select></label>
+   <p className="text-sm text-dashboard-muted">Confirmed guest details stay hidden until confirmation and are removed from the viewer response if a guest withdraws or access changes.</p>
+   <TripMeetingPlacePicker value={placeName} onChange={setPlaceName} onPick={place=>{setPlaceName(place.name);setLatitude(place.latitude===null?"":String(place.latitude));setLongitude(place.longitude===null?"":String(place.longitude));}} />
+   <div className="grid gap-2 sm:grid-cols-2"><label>Latitude<input inputMode="decimal" value={latitude} onChange={event=>setLatitude(event.target.value)} className="block w-full rounded border border-dashboard p-2"/></label>
+    <label>Longitude<input inputMode="decimal" value={longitude} onChange={event=>setLongitude(event.target.value)} className="block w-full rounded border border-dashboard p-2"/></label></div>
+   <label>Instructions<textarea value={instructions} onChange={event=>setInstructions(event.target.value)} maxLength={2000} className="block w-full rounded border border-dashboard p-2"/></label>
+  </fieldset>
+  {error&&<p role="alert">{error}</p>}
+  <button type="submit" disabled={busy} className="min-h-11 justify-self-start rounded-lg border border-dashboard px-4">{busy?"Saving…":"Save Trip overview"}</button>
+ </form>;
+}
+
+function TripTitleEditor({trip,onSaved}:{trip:TripPlan;onSaved:(plan:TripPlan)=>void}){
+ const {t}=useTranslation();
+ const [editing,setEditing]=useState(false);
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState(false);
+ if(!editing)return <button type="button" className="min-h-11 underline" onClick={()=>setEditing(true)}>
+  {t("trips.editTitle","Edit Trip title")}</button>;
+ return <form className="grid gap-2 rounded-xl border border-dashboard p-4" onSubmit={async event=>{
+  event.preventDefault();
+  if(busy)return;
+  const form=new FormData(event.currentTarget);
+  const title=String(form.get("title")??"").trim();
+  if(!title)return;
+  setBusy(true);setError(false);
+  try{
+   const schedule=trip.startDate&&trip.endDate&&trip.timeZone?{
+    startDate:trip.startDate,endDate:trip.endDate,timeZone:trip.timeZone,
+    ...(trip.departureTime&&{departure:{date:trip.startDate,time:trip.departureTime,zone:trip.timeZone,offset:trip.departureOffset??undefined}}),
+   }:null;
+   await request("trips/"+trip.tripId,{title,expectedTripRevision:trip.tripRevision,
+    expectedCollectionRevision:trip.collectionRevision,schedule},undefined,"PATCH");
+   onSaved(await request("trips/"+trip.tripId+"/plan"));
+   setEditing(false);
+  }catch{setError(true);}
+  finally{setBusy(false);}
+ }}>
+  <label>{t("trips.title","Trip title")}<input name="title" defaultValue={trip.title} maxLength={200} required className="block w-full rounded border border-dashboard p-2"/></label>
+  {error&&<p role="alert">{t("trips.titleError","Couldn’t save the Trip title. Refresh and try again.")}</p>}
+  <div className="flex gap-3"><button type="submit" disabled={busy} className="underline">{t("trips.saveTitle","Save title")}</button>
+   <button type="button" disabled={busy} className="underline" onClick={()=>setEditing(false)}>{t("trips.cancel","Cancel")}</button></div>
+ </form>;
+}
+
+function TripReorderDay({trip,selection,onClose,onSaved}:{
+ trip:TripPlan;selection:TripDayReorderSelection;onClose:()=>void;onSaved:(plan:TripPlan)=>void;
+}){
+ const {action,dayId}=selection;
+ const [complete,setComplete]=useState<TripPlan|undefined>(trip.nextOrder===null?trip:undefined);
+ const [destinationId,setDestinationId]=useState(selection.destinationId??"");
+ const [saving,setSaving]=useState(false);
+ const [error,setError]=useState("");
+ const [committed,setCommitted]=useState(false);
+ const attempt=useRef<{action:TripDayReorderSelection["action"];destination:number;key:string}|undefined>(undefined);
+ const path="trips/"+trip.tripId;
+ const duplicate=action==="duplicate";
+ const dialogTitle=duplicate?"Duplicate day":action==="swap"?"Swap with another day":"Move to day";
+ useEffect(()=>{
+  if(trip.nextOrder===null)return;
+  let active=true;
+  async function load(){
+   try{
+    let next=trip.nextOrder;
+    const sections=[...trip.sections],hostedDates=[...(trip.hostedDates??[])];
+    while(next!==null&&active){
+     const query=new URLSearchParams({afterOrder:String(next),tripRevision:String(trip.tripRevision),collectionRevision:String(trip.collectionRevision)});
+     const page:TripPlan=await request(path+"/plan?"+query);
+     if(page.nextOrder!==null&&page.nextOrder<=next)throw new Error("Invalid continuation");
+     sections.push(...page.sections);
+     hostedDates.push(...(page.hostedDates??[]));
+     next=page.nextOrder;
+    }
+    if(active)setComplete({...trip,sections,hostedDates});
+   }catch{
+    if(active)setError("Couldn’t load the itinerary. Refresh the Trip before changing the order.");
+   }
+  }
+  void load();
+  return ()=>{active=false;};
+ },[path,trip]);
+
+ const days=[...(complete?.sections??[])].sort((a,b)=>a.displayOrder-b.displayOrder);
+ const sourceIndex=days.findIndex(day=>day.id===dayId);
+ const sourceDay=days[sourceIndex];
+ const destination=days.findIndex(day=>day.id===destinationId);
+ const affected=action==="duplicate"
+  ? (sourceDay?days.slice(sourceIndex).map((day,index)=>({day,toOrder:sourceIndex+index+1})):[])
+  : previewTripDayOrder(days,dayId,destination,action);
+ const targetCalendarOrder=(day:TripPlan["sections"][number],toOrder:number)=>
+  duplicate?day.displayOrder+1:days[toOrder].displayOrder;
+ const fixed=affected.flatMap(({day,toOrder})=>(complete?.hostedDates??[])
+  .filter(hosted=>hosted.sectionId===day.id)
+  .map(hosted=>({hosted,conflict:tripDateConflict(trip,hosted,targetCalendarOrder(day,toOrder))})));
+ const slotLabel=(index:number,calendarOrder=days[index]?.displayOrder??index)=>{
+  const start=trip.startDate?Date.parse(trip.startDate+"T00:00:00Z"):NaN;
+  if(!Number.isFinite(start))return "Day "+(index+1);
+  const date=new Date(start+calendarOrder*86400000).toISOString().slice(0,10);
+  return "Day "+(index+1)+" · "+(trip.endDate&&date>trip.endDate?"Unscheduled":date);
+ };
+
+ async function save(){
+  if(saving||(!committed&&!affected.length))return;
+  setSaving(true);
+  setError("");
+  try{
+   if(!committed){
+    const toOrder=destination;
+    if(attempt.current?.destination!==toOrder||attempt.current.action!==action)
+     attempt.current={action,destination:toOrder,key:crypto.randomUUID()};
+    const order=tripDayOrderRequest(trip,action==="duplicate"?"duplicate":{change:action,toOrder});
+    await request(path+"/days/"+dayId+"/order",order,undefined,"POST",attempt.current.key);
+    setCommitted(true);
+   }
+   onSaved(await request(path+"/plan"));
+   onClose();
+  }catch(failure){
+   setError((failure as {status?:number}).status===409
+    ?duplicate?"Refresh the Trip and review any unavailable links before duplicating this day."
+     :"The Trip changed. Refresh it and review the new order before trying again."
+    :"Couldn’t finish changing the order. Try again to get the latest itinerary.");
+  }finally{setSaving(false);}
+ }
+
+ return createPortal(<>
+   <div className="fixed inset-0 z-[150] bg-black/50"/>
+   <DialogPanel ariaLabel={dialogTitle} onClose={()=>{if(!saving)onClose();}}
+    className="fixed inset-x-0 bottom-0 top-10 z-[151] mx-auto max-w-2xl overflow-y-auto rounded-t-2xl border border-dashboard bg-dashboard p-5 md:inset-y-8 md:rounded-2xl">
+    <form className="grid gap-4" onSubmit={event=>{event.preventDefault();void save();}}>
+     <h2 className="text-xl font-semibold">{dialogTitle}</h2>
+     {!complete&&!error&&<p role="status">Loading itinerary days…</p>}
+     {complete&&!duplicate&&<label>Destination day
+      <select data-autofocus className="block min-h-11 rounded border border-dashboard p-2" value={destinationId}
+       disabled={saving||committed} onChange={event=>setDestinationId(event.currentTarget.value)}>
+       <option value="">Choose a day</option>
+       {days.map((day,index)=>day.id!==dayId&&<option key={day.id} value={day.id}>{slotLabel(index)}</option>)}
+      </select>
+     </label>}
+     {affected.length>0&&<section aria-label="Proposed order">
+      <h3 className="font-medium">Proposed order</h3>
+      <ul className="list-inside list-disc">{affected.map(({day,toOrder})=><li key={day.id}>
+       {duplicate&&day.id===dayId?"Copy of ":""}{day.title||"Itinerary from Day "+(days.findIndex(row=>row.id===day.id)+1)} → {slotLabel(toOrder,targetCalendarOrder(day,toOrder))}
+      </li>)}</ul>
+     </section>}
+     {fixed.length>0&&<div role="status">
+      <p>Fixed Experience times and attendance stay the same.</p>
+      <ul className="list-inside list-disc">{fixed.map(({hosted,conflict})=><li key={hosted.sectionId+":"+hosted.localId}>
+       {hosted.title}{conflict==="outside-trip"?" · Outside the Trip dates":conflict==="different-day"?" · On a different itinerary day":""}
+      </li>)}</ul>
+     </div>}
+     {error&&<p role="alert">{error}</p>}
+     <div className="flex gap-3">
+      <button type="submit" className="min-h-11 rounded border border-dashboard px-3"
+       disabled={saving||(!committed&&!affected.length)}>{saving?"Saving…":committed?"Reload itinerary":duplicate?"Duplicate day":action==="swap"?"Swap days":"Move day"}</button>
+      <button type="button" disabled={saving} className="min-h-11 underline" onClick={onClose}>Cancel</button>
+     </div>
+    </form>
+   </DialogPanel>
+  </>,document.body);
+}
+
+function TripChangeDayOne({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>void}){
+ const [open,setOpen]=useState(false),[date,setDate]=useState(trip.startDate??"");
+ const [complete,setComplete]=useState<TripPlan>(trip),[loading,setLoading]=useState(false),[checkedAll,setCheckedAll]=useState(trip.nextOrder===null),[confirm,setConfirm]=useState(false);
+ const [busy,setBusy]=useState(false),[error,setError]=useState("");
+ const attempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
+ const scheduleDuration=Math.round((Date.parse((trip.endDate??trip.startDate??"")+"T00:00:00Z")-
+   Date.parse((trip.startDate??"")+"T00:00:00Z"))/86400000)+1;
+ const duration=Math.max(1,trip.sectionCount,scheduleDuration);
+ function atDay(start:string,index:number){return new Date(Date.parse(start+"T00:00:00Z")+index*86400000).toISOString().slice(0,10);}
+ async function show(){
+  setDate(trip.startDate??"");setError("");setOpen(true);setCheckedAll(trip.nextOrder===null);
+  if(trip.nextOrder===null)return;
+  setLoading(true);
+  try{
+   let next:number|null=trip.nextOrder,sections=[...trip.sections],hostedDates=[...(trip.hostedDates??[])];
+   while(next!==null){
+    const query=new URLSearchParams({afterOrder:String(next),tripRevision:String(trip.tripRevision),collectionRevision:String(trip.collectionRevision)});
+    const page:TripPlan=await request("trips/"+trip.tripId+"/plan?"+query);
+    sections=[...sections,...page.sections];hostedDates=[...hostedDates,...(page.hostedDates??[])];next=page.nextOrder;
+   }
+   setComplete({...trip,sections,hostedDates,nextOrder:null});setCheckedAll(true);
+  }catch{setError("Couldn’t load every day and hosted session. Refresh before changing the date.");}
+  finally{setLoading(false);}
+ }
+ const proposedEnd=date?atDay(date,Math.max(0,duration-1)):"";
+ const conflicts=date?(complete.hostedDates??[]).flatMap(hosted=>{
+  const day=complete.sections.find(section=>section.id===hosted.sectionId);
+  const conflict=tripDateConflict({startDate:date,endDate:proposedEnd,timeZone:trip.timeZone},hosted,day?.displayOrder??undefined);
+  return conflict?[{hosted,conflict}]:[];
+ }):[];
+ async function save(event:React.FormEvent<HTMLFormElement>){
+  event.preventDefault();if(busy||loading||!checkedAll||!date||date===trip.startDate)return;
+  setBusy(true);setError("");
+  try{
+   const departure=trip.departureTime?{date,time:trip.departureTime,zone:trip.timeZone!}:undefined;
+   const access=trip.startsAt?await request("trips/targets/"+trip.targetId):undefined;
+   const payload={title:trip.title,expectedTripRevision:trip.tripRevision,expectedCollectionRevision:trip.collectionRevision,
+    ...(access&&confirm?{expectedAccessRevision:access.accessRevision,confirmScheduleChange:true}:{}),
+    schedule:{startDate:date,endDate:proposedEnd,timeZone:trip.timeZone!,...(departure&&{departure})}};
+   const fingerprint=JSON.stringify(payload);
+   if(attempt.current?.fingerprint!==fingerprint)attempt.current={fingerprint,key:crypto.randomUUID()};
+   await request("trips/"+trip.tripId,payload,undefined,"PATCH",attempt.current.key);
+   onSaved(await request("trips/"+trip.tripId+"/plan"));setOpen(false);
+  }catch(error){
+   if((error as {status?:number}).status===409)setError("The Trip or access changed, or current guests need confirmation. Refresh and review the new schedule.");
+   else setError("Couldn’t change Day 1. Check the date and departure time, then try again.");
+  }finally{setBusy(false);}
+ }
+ return <>
+  <button type="button" className="min-h-11 underline" onClick={()=>void show()}>Change Day 1 date</button>
+  {open&&createPortal(<><div className="fixed inset-0 z-[150] bg-black/50"/>
+   <DialogPanel ariaLabel="Change Day 1 date" onClose={()=>setOpen(false)} className="fixed inset-x-0 bottom-0 top-10 z-[151] mx-auto max-w-2xl overflow-y-auto rounded-t-2xl border border-dashboard bg-dashboard p-5 md:inset-y-8 md:rounded-2xl">
+    <form className="grid gap-4" onSubmit={event=>void save(event)}>
+     <h2 className="text-xl font-semibold">Change Day 1 date</h2>
+     <p className="text-sm text-dashboard-muted">The Trip departure date and day dates move together. Day count, time zone and departure time stay the same.</p>
+     <label>Day 1 date<input type="date" required value={date} onChange={event=>setDate(event.target.value)} className="mt-1 block min-h-11 w-full rounded border border-dashboard p-2"/></label>
+     <section aria-label="Date preview" className="grid gap-2 rounded-lg border border-dashboard p-3">
+      <h3 className="font-medium">Date preview</h3>
+      {Array.from({length:Math.max(1,trip.sectionCount)},(_,index)=><p key={index}>Day {index+1}: {atDay(trip.startDate!,index)} → {date?atDay(date,index):"—"}</p>)}
+     </section>
+     {loading&&<p role="status">Checking hosted sessions…</p>}
+     {conflicts.length>0&&<section role="status" className="rounded-lg border border-dashboard p-3">
+      <h3 className="font-medium">Fixed hosted sessions need review</h3>
+      <p>Their event times and attendance stay unchanged by this Trip date update.</p>
+      <ul className="list-inside list-disc">{conflicts.map(({hosted,conflict})=><li key={hosted.targetId+":"+hosted.localId}>{hosted.title} — {conflict==="outside-trip"?"outside the proposed Trip dates":"on a different itinerary day"}</li>)}</ul>
+     </section>}
+     {trip.startsAt&&<label className="flex gap-2"><input type="checkbox" checked={confirm} onChange={event=>setConfirm(event.target.checked)}/>
+      <span>Confirm the schedule change and notify current guests. Their participation remains unchanged.</span></label>}
+     {error&&<p role="alert">{error}</p>}
+      <div className="flex gap-3"><button type="submit" disabled={busy||loading||!checkedAll||!date||date===trip.startDate||(!!trip.startsAt&&!confirm)} className="min-h-11 rounded-lg border border-dashboard px-4">{busy?"Saving…":"Save new Day 1 date"}</button>
+      <button type="button" disabled={busy} className="min-h-11 underline" onClick={()=>setOpen(false)}>Cancel</button></div>
+    </form>
+   </DialogPanel>
+  </>,document.body)}
+ </>;
+}
+
 function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>void}){
   const {t}=useTranslation();
   const [editing,setEditing]=useState(false);
@@ -345,6 +775,7 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   const [date,setDate]=useState(trip.startDate??"");
   const [end,setEnd]=useState(trip.endDate??"");
   const [zone,setZone]=useState(trip.timeZone??"");
+  const [groupOrigin,setGroupOrigin]=useState(trip.groupOrigin??"");
   const [time,setTime]=useState(trip.departureTime??"");
   const [offset,setOffset]=useState(trip.departureOffset??"");
   const [busy,setBusy]=useState(false);
@@ -357,9 +788,11 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
       const schedule=date?{startDate:date,endDate:end,timeZone:zone,
         ...(time&&{departure:{date,time,zone,offset:offset||undefined}})}:null;
       const access=confirmChange?await request("trips/targets/"+trip.targetId):undefined;
+      const origin=groupOrigin.trim()||null;
       const payload={title:trip.title,expectedTripRevision:trip.tripRevision,
         ...(access?{expectedAccessRevision:access.accessRevision,confirmScheduleChange:true}:{}),
-        expectedCollectionRevision:trip.collectionRevision,schedule};
+        expectedCollectionRevision:trip.collectionRevision,schedule,
+        ...(origin!==(trip.groupOrigin??null)&&{groupOrigin:origin})};
       const fingerprint=JSON.stringify(payload);
       if(attempt.current?.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
       await request("trips/"+trip.tripId,payload,undefined,"PATCH",attempt.current.key);
@@ -369,12 +802,23 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
       setError(t("trips.scheduleError","Couldn’t save the schedule. Check the dates, time zone and UTC offset, then try again."));
     }finally{setBusy(false);}
   }
-  if(!editing)return <button type="button" className="underline" onClick={()=>setEditing(true)}>{t("trips.editSchedule","Edit schedule")}</button>;
+  if(!editing)return <button type="button" className="underline" onClick={()=>{setGroupOrigin(trip.groupOrigin??"");setEditing(true);}}>
+    {t("trips.editSchedule","Edit schedule")}
+  </button>;
   return <form className="grid gap-3 rounded-xl border border-dashboard p-4" onSubmit={event=>{event.preventDefault();void save();}}>
+    <label className="grid gap-1">Group departure area (optional)
+      <input value={groupOrigin} maxLength={120} aria-describedby={"group-origin-help-"+trip.tripId}
+        onChange={event=>setGroupOrigin(event.currentTarget.value)} className="rounded border border-dashboard p-2"/>
+    </label>
+    <p id={"group-origin-help-"+trip.tripId} className="text-sm text-dashboard-muted">
+      Use a city or region. Put exact meetup details in Meeting details.
+    </p>
     <label>{t("trips.start","Start date")} <input type="date" value={date} onChange={event=>setDate(event.target.value)}/></label>
     {date&&<>
       <label>{t("trips.end","End date")} <input type="date" min={date} value={end} required onChange={event=>setEnd(event.target.value)}/></label>
-      <label>{t("trips.zone","Time zone")} <input value={zone} required onChange={event=>{setZone(event.target.value);setOffset("");}}/></label>
+      <label>{t("trips.zone","Time zone")} <select value={zone} required onChange={event=>{setZone(event.target.value);setOffset("");}}>
+        {tripTimeZoneOptions(zone).map(value=><option key={value} value={value}>{value}</option>)}
+      </select></label>
       <label>{t("trips.departure","Departure time (optional)")} <input type="time" value={time} onChange={event=>{setTime(event.target.value);setOffset("");}}/></label>
       {time&&<label>{t("trips.offset","UTC offset for repeated local times")} <input placeholder="+08:00" value={offset} onChange={event=>setOffset(event.target.value)}/></label>}
     </>}
@@ -391,9 +835,9 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   </form>;
 }
 
-function TripAccess({targetId,timed,onChanged}:{targetId:string;timed:boolean;onChanged:()=>void}){
-  const [tab,setTab]=useState<"overview"|"people"|"share"|"manage">("overview");
+function TripAccess({targetId,timed,categoryVisible,onChanged,activeTab:tab="manage"}:{targetId:string;timed:boolean;categoryVisible:boolean;onChanged:()=>void;activeTab?:"people"|"share"|"manage"}){
   const [confirmCancel,setConfirmCancel]=useState(false);
+  const [confirmEndEarly,setConfirmEndEarly]=useState(false);
   const [summary,setSummary]=useState<TripSummary>();
   const [revision,refresh]=useState(0);
   const [error,setError]=useState(false);
@@ -404,13 +848,26 @@ function TripAccess({targetId,timed,onChanged}:{targetId:string;timed:boolean;on
     return ()=>{current=false;};
   },[targetId,timed,revision]);
   return <section className="grid gap-4 rounded-xl border border-dashboard p-4" aria-label="Trip management">
-    <nav className="flex flex-wrap gap-4" aria-label="Trip sections">
-      {([["overview","Overview"],["people","Manage people"],["share","Share"],["manage","Manage"]] as const).map(([id,label])=>
-        <button key={id} type="button" className="min-h-11 underline-offset-4" aria-pressed={id===tab} onClick={()=>setTab(id)}>{label}</button>)}
-    </nav>
+    <h2 className="sr-only">Trip management</h2>
     {error&&<p role="alert">Couldn’t update this trip. Refresh and try again.</p>}
     {summary?.cancelled&&<p role="status">This trip was cancelled.</p>}
-    {tab==="manage"&&summary&&!summary.cancelled&&<div className="grid gap-3">
+    {summary?.endedEarly&&!summary.cancelled&&<p role="status">This trip ended early. Confirmed places and trip history are retained.</p>}
+    {tab==="manage"&&summary&&!summary.cancelled&&!summary.endedEarly&&<div className="grid gap-3">
+      {summary.startsAt&&Date.parse(summary.startsAt)<=Date.now()&&<div className="grid gap-2">
+        {confirmEndEarly&&<p>End this Trip early? New participation will close, confirmed places and history will stay intact, and guests will be notified.</p>}
+        <button type="button" className="justify-self-start underline" disabled={busy} onClick={async()=>{
+          if(!confirmEndEarly){setConfirmEndEarly(true);return;}
+          setBusy(true);setError(false);
+          try{
+            setSummary(await request("trips/targets/"+targetId+"/end-early",{
+              expectedRevision:summary.revision,expectedAccessRevision:summary.accessRevision,confirm:true,
+            }));
+            setConfirmEndEarly(false);onChanged();
+          }catch{setError(true);}
+          finally{setBusy(false);}
+        }}>{confirmEndEarly?"Confirm End Trip early":"End Trip early"}</button>
+        {confirmEndEarly&&<button type="button" onClick={()=>setConfirmEndEarly(false)}>Keep Trip open</button>}
+      </div>}
       {confirmCancel&&<p>Cancel this departure and notify everyone with a confirmed place or pending request?</p>}
       <button type="button" className="justify-self-start underline" disabled={busy} onClick={async()=>{
         if(!confirmCancel){setConfirmCancel(true);return;}
@@ -427,7 +884,7 @@ function TripAccess({targetId,timed,onChanged}:{targetId:string;timed:boolean;on
       }}>{confirmCancel?"Confirm cancellation":"Cancel trip"}</button>
       {confirmCancel&&<button type="button" onClick={()=>setConfirmCancel(false)}>Keep trip</button>}
     </div>}
-    {tab==="people"&&!summary?.cancelled&&(timed&&summary?<div className="grid gap-4">
+    {tab==="people"&&!summary?.cancelled&&!summary?.endedEarly&&(timed&&summary?<div className="grid gap-4">
       <form className="grid gap-3" key={summary.revision} onSubmit={async event=>{
         event.preventDefault();
         if(busy)return;
@@ -455,10 +912,7 @@ function TripAccess({targetId,timed,onChanged}:{targetId:string;timed:boolean;on
     {tab==="share"&&summary&&<SharePanel key={summary.accessRevision} data={{
       targetId,revision:summary.accessRevision,audience:summary.audience,published:summary.published,
     }} reload={()=>refresh(value=>value+1)} allowPublic subject="trip">
-      {summary.audience==="public"&&summary.published&&summary.handle&&<div className="grid gap-2">
-        <a className="underline" href={"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId}>Open public Trip</a>
-        <QRCodeSVG value={location.origin+"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId} size={144}/>
-      </div>}
+      {summary.audience==="public"&&summary.published&&categoryVisible&&summary.handle&&<TripPublicShare url={window.location.origin+"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId}/>}
     </SharePanel>}
   </section>;
 }
@@ -508,6 +962,25 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
   const places=useGooglePlaceResults(placeSearch);
   const [source,setSource]=useState<TripSearchSource>("recommendations");
   const [choices,setChoices]=useState<TripChoice[]>();
+  const [replaceLocalId,setReplaceLocalId]=useState<string|null>(null);
+  const [placeEditor,setPlaceEditor]=useState<GuideDayPlace|null|false>(false);
+  const visibilityKey=panel==="stay"||panel==="transport"||panel==="tips"?panel:undefined;
+  async function savePublicSection(key:"transport"|"stay"|"tips",visible:boolean){
+    if(saving||!trip.canManage)return;
+    setSaving(true);setError(false);
+    const schedule=trip.startDate&&trip.endDate&&trip.timeZone?{
+      startDate:trip.startDate,endDate:trip.endDate,timeZone:trip.timeZone,
+      ...(trip.departureTime?{departure:{date:trip.startDate,time:trip.departureTime,zone:trip.timeZone,
+        ...(trip.departureOffset?{offset:trip.departureOffset}:{})}}:{}),
+    }:null;
+    try{
+      await request("trips/"+trip.tripId,{title:trip.title,expectedTripRevision:trip.tripRevision,
+        expectedCollectionRevision:trip.collectionRevision,schedule,
+        publicSections:{...trip.publicSections,[key]:visible}},undefined,"PATCH");
+      onSaved(await request("trips/"+trip.tripId+"/plan"));
+    }catch{setError(true);}
+    finally{setSaving(false);}
+  }
   async function addRecommendation(choice:TripChoice){
     const selection="recommendationId" in choice
       ?{collectionId:choice.collectionId,recommendationId:choice.recommendationId}
@@ -535,6 +1008,28 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
     }catch{setError(true);}
     finally{setSaving(false);}
   }
+  async function replaceHostedLink(localId:string,choice:Extract<TripChoice,{targetId:string}>){
+    if(choice.kind!=="experience"||saving)return;
+    if(!window.confirm("Replace this hosted session in the Trip? The Experience event and its attendance will stay unchanged. Confirm the move to this session."))return;
+    setSaving(true);setError(false);
+    try{
+      const receipt=await request("trips/"+trip.tripId+"/days/"+day.id+"/recommendations/replace",{
+        expectedRevision:trip.tripRevision,expectedPlanRevision:trip.collectionRevision,localId,
+        targetId:choice.targetId,fromSaved:source==="saved",confirmMove:true,
+      });
+      const query=day.displayOrder>0?"?"+new URLSearchParams({afterOrder:String(day.displayOrder-1),
+        tripRevision:String(trip.tripRevision),collectionRevision:String(receipt.collectionRevision)}):"";
+      const updated:TripPlan=await request("trips/"+trip.tripId+"/plan"+query);
+      const changed=updated.sections.find(section=>section.id===day.id);
+      if(!changed)throw Error("Trip day changed");
+      onSaved({...trip,collectionRevision:updated.collectionRevision,
+        hostedDates:[...(trip.hostedDates??[]).filter(hosted=>hosted.sectionId!==day.id),
+          ...(updated.hostedDates??[]).filter(hosted=>hosted.sectionId===day.id)],
+        sections:trip.sections.map(section=>section.id===day.id?changed:section)});
+      setChoices(undefined);setSearch("");setReplaceLocalId(null);
+    }catch{setError(true);}
+    finally{setSaving(false);}
+  }
   async function saveDay(_id:string,blocks:unknown){
     if(saving)return false;
     setSaving(true);
@@ -553,11 +1048,31 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
       return false;
     }finally{setSaving(false);}
   }
+  async function saveTripPlace(place:GuideDayPlace){
+    const localId=place.localId;
+    const existing=day.blocks.items.some(item=>item.localId===localId);
+    const items=existing?day.blocks.items.map(item=>item.localId===localId&&item.kind==="place"?{...item,place:{...place,localId}}:item):
+      [...day.blocks.items,{kind:"place" as const,localId,timeLabel:null,place:{...place,localId}}];
+    return saveDay(day.id,{...day.blocks,items});
+  }
   function withItems(items:GuidePlanSection["blocks"]["items"]){
     const ids=new Set([...items,...day.blocks.stay.accommodations,...day.blocks.activities.activities,
       ...day.blocks.packingList.items,...day.blocks.preTasks.items].map(item=>item.localId));
     void saveDay(day.id,{...day.blocks,items,budget:{...day.blocks.budget,entries:day.blocks.budget.entries.filter(row=>ids.has(row.localId))},
       transport:{segments:day.blocks.transport.segments.filter(leg=>ids.has(leg.fromLocalId)&&ids.has(leg.toLocalId))}});
+  }
+  function resolveHostedIdea(item:GuidePlanSection["blocks"]["items"][number],action:"idea"|"unlink"){
+    if(item.kind!=="experience"||saving)return;
+    const prompt=action==="idea"
+      ?"Keep this hosted session as an itinerary idea? Its Trip link will be removed; the Experience and attendance remain unchanged."
+      :"Remove this hosted session link from the Trip? The Experience and attendance remain unchanged.";
+    if(!window.confirm(prompt))return;
+    const items=action==="idea"
+      ?day.blocks.items.map(row=>row.localId===item.localId?{kind:"note" as const,localId:row.localId,timeLabel:row.timeLabel,text:"Idea: "+item.snapshot.title}:row)
+      :day.blocks.items.filter(row=>row.localId!==item.localId);
+    void saveDay(day.id,{...day.blocks,items,
+      budget:{...day.blocks.budget,entries:day.blocks.budget.entries.filter(row=>row.localId!==item.localId)},
+      transport:{segments:day.blocks.transport.segments.filter(leg=>leg.fromLocalId!==item.localId&&leg.toLocalId!==item.localId)}});
   }
   return <details className="mt-3">
     <summary className="cursor-pointer">Edit itinerary details</summary>
@@ -566,8 +1081,21 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
         <button type="button" key={tab} aria-pressed={tab===panel} className="min-h-11 capitalize underline" onClick={()=>setPanel(tab)}>{tab}</button>)}</div>
       {error&&<p role="alert">Couldn’t save these changes. Refresh the Trip and try again.</p>}
       {panel==="itinerary"&&<>
-        <ol className="grid gap-2">{day.blocks.items.map((item,index)=><li key={item.localId} className="flex flex-wrap items-center gap-2">
+        {placeEditor!==false&&<TripManualPlaceForm key={placeEditor?.localId??"new-trip-place"} initial={placeEditor||undefined}
+          onSave={saveTripPlace} onCancel={()=>setPlaceEditor(false)}/>}
+        <ol className="grid gap-2">{day.blocks.items.map((item,index)=>{
+          const hosted=item.kind==="experience"?(trip.hostedDates??[]).find(row=>row.sectionId===day.id&&row.localId===item.localId):undefined;
+          const conflict=hosted&&trip.startDate&&trip.endDate&&trip.timeZone
+            ?tripDateConflict(trip,hosted,day.displayOrder):null;
+          return <li key={item.localId} id={"trip-stop-"+day.id+"-"+item.localId} className="flex flex-wrap items-center gap-2">
           <span>{item.timeLabel&&item.timeLabel+" · "}{item.kind==="note"?item.text:item.kind==="place"?item.place.name:item.snapshot.title}</span>
+          {item.kind==="place"&&<button type="button" disabled={saving} onClick={()=>setPlaceEditor(item.place)}>Edit place</button>}
+          {conflict&&item.kind==="experience"&&<div className="grid basis-full gap-1 rounded-lg border border-dashboard p-2">
+            <p role="status">Fixed hosted session {conflict==="outside-trip"?"falls outside the Trip dates.":"takes place on a different itinerary day."} Its event time and attendance stay unchanged.</p>
+            <div className="flex flex-wrap gap-3"><button type="button" disabled={saving} className="min-h-11 underline" onClick={()=>{setReplaceLocalId(item.localId);setSource("experiences");setChoices(undefined);}}>Choose replacement</button>
+             <button type="button" disabled={saving} className="min-h-11 underline" onClick={()=>resolveHostedIdea(item,"idea")}>Keep as idea</button>
+             <button type="button" disabled={saving} className="min-h-11 underline" onClick={()=>resolveHostedIdea(item,"unlink")}>Remove hosted link</button></div>
+          </div>}
           {index>0&&<button type="button" disabled={saving} aria-label={"Move entry "+(index+1)+" up"} onClick={()=>{
             const items=[...day.blocks.items];[items[index-1],items[index]]=[items[index],items[index-1]];
             withItems(items);
@@ -576,7 +1104,7 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
             onBlur={event=>{const timeLabel=event.target.value||null;if(timeLabel!==item.timeLabel)
               withItems(day.blocks.items.map(row=>row.localId===item.localId?{...row,timeLabel}:row));}}/></label>
           <button type="button" disabled={saving} onClick={()=>withItems(day.blocks.items.filter(row=>row.localId!==item.localId))}>Remove</button>
-        </li>)}</ol>
+        </li>})}</ol>
         <form className="grid gap-2" onSubmit={event=>{
           event.preventDefault();
           const form=event.currentTarget;
@@ -600,6 +1128,8 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
         <section aria-label="Find a mapped place">
           <label>Find a mapped place <input type="search" value={placeSearch} maxLength={120}
             onChange={event=>setPlaceSearch(event.target.value)}/></label>
+          <button type="button" disabled={saving} onClick={()=>setPlaceEditor(null)}>Add manual place</button>
+          {placeSearch.trim()&&places.length===0&&<p role="status">No mapped places match. Add a manual place or coordinates.</p>}
           <ul className="grid gap-2">{places.map(place=><li key={place.placeId} className="flex flex-wrap items-center gap-2">
             <span>{place.name}{place.formattedAddress&&" · "+place.formattedAddress}</span>
             <button type="button" disabled={saving} onClick={()=>{
@@ -644,7 +1174,9 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
               ? "· "+choice.listTitle+" by @"+choice.handle
               :choice.detail&&"· "+choice.detail}</span>
           </span>
-          <button type="button" disabled={saving} onClick={()=>void addRecommendation(choice)}>Add to day</button>
+          {replaceLocalId&&"targetId" in choice&&choice.kind==="experience"
+            ?<button type="button" disabled={saving} onClick={()=>void replaceHostedLink(replaceLocalId,choice)}>Replace hosted session</button>
+            :<button type="button" disabled={saving} onClick={()=>void addRecommendation(choice)}>Add to day</button>}
         </li>)}</ul>}
       </>}
       {panel==="checklists"&&(["packingList","preTasks"] as const).map(key=><section key={key}>
@@ -663,7 +1195,10 @@ function TripDayContent({trip,day,onSaved}:{trip:TripPlan;day:TripPlan["sections
           <button disabled={saving}>Add</button>
         </form>
       </section>)}
-      {panel!=="itinerary"&&panel!=="checklists"&&<PlanDetails section={panel} day={day} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==="true"} saveDay={saveDay}/>}
+      {panel!=="itinerary"&&panel!=="checklists"&&<PlanDetails section={panel} day={day}
+        publicVisible={visibilityKey?trip.publicSections[visibilityKey]:undefined} publicVisibilityBusy={saving}
+        onPublicVisibilityChange={visibilityKey&&trip.canManage?visible=>void savePublicSection(visibilityKey,visible):undefined}
+        allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==="true"} saveDay={saveDay}/>}
     </div>
   </details>;
 }

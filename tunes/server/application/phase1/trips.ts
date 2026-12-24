@@ -1,6 +1,6 @@
 import {guideEmptySectionBlocks,guideReadableBlocksSchema,type GuidePlanSection} from "../../../shared/explorersGuideContract";
 import type {Pool} from "pg";
-import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput} from "../../../shared/phase1/trips";
+import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput,type TripEndEarlyInput,type TripReplaceLinkInput} from "../../../shared/phase1/trips";
 import {CommandError,runCommand,type CommandActor} from "./command";
 import {readTrip} from "./tripCopy";
 import {resolveSchedule} from "./schedule";
@@ -14,6 +14,10 @@ export async function updateTrip(pool:Pool,actor:CommandActor,tripId:string,patc
     title:patch.title,startDate:patch.schedule?.startDate??null,endDate:patch.schedule?.endDate??null,
     timeZone:patch.schedule?.timeZone??null,departureTime:start?.time??null,
     departureOffset:start?.offset??null,startsAt:start?.instant??null,
+    publicSections:patch.publicSections??null,
+    ...(patch.overview!==undefined&&{overview:patch.overview}),
+    ...(patch.meeting!==undefined&&{meeting:patch.meeting}),
+    ...(patch.groupOrigin!==undefined&&{groupOrigin:patch.groupOrigin}),
     expectedAccessRevision:patch.expectedAccessRevision??null,confirmScheduleChange:patch.confirmScheduleChange??false,
   };
   try{
@@ -48,6 +52,37 @@ export async function tripSummary(pool:Pick<Pool,"query">,target:string,actor?:P
   return row.trip;
 }
 
+type TripCoverInput={expectedTripRevision:number;expectedCollectionRevision:number;mediaId:string|null};
+
+export async function setTripCover(pool:Pool,actor:CommandActor,tripId:string,input:TripCoverInput,requestId:string){
+  async function owned(client:Pick<Pool,"query">){
+    const plan=await readTrip(client,actor,tripId);
+    const summary=await tripSummary(client,plan.targetId,actor);
+    if(!summary.owner)throw new CommandError("NOT_FOUND");
+    return {plan,summary};
+  }
+  try{
+    return await runCommand({
+      pool,actor,requestId,scopeId:tripId,operation:"trip.cover.edit",payload:input,
+      expectedVersions:{trip:input.expectedTripRevision,collection:input.expectedCollectionRevision},
+      async authorize(client){await owned(client);},
+      async readResult({client},receipt){
+        const {plan,summary}=await owned(client);
+        if(plan.tripRevision!==receipt.revision)throw new CommandError("CONFLICT");
+        return summary;
+      },
+    },{logins:[actor.userId]},async({client,actionId})=>{
+      const {rows:[result]}=await client.query("SELECT public.phase1_set_trip_cover($1,$2,$3,$4,$5,$6,$7)::float8 AS revision",
+        [actor.sessionId,actor.userId,actionId,tripId,input.expectedTripRevision,input.expectedCollectionRevision,input.mediaId]);
+      if(!result?.revision)throw new CommandError("NOT_FOUND");
+      return {resultRef:tripId,revision:result.revision};
+    });
+  }catch(error){
+    if((error as {code?:string}).code==="23514")throw new CommandError("INVALID_INPUT");
+    throw error;
+  }
+}
+
 export async function configureTripParticipation(pool:Pool,actor:CommandActor,target:string,input:TripParticipationInput|{expectedRevision:number;expectedAccessRevision:number;cancel:true},requestId:string){
   async function owned(client:Pick<Pool,"query">){
     const summary=await tripSummary(client,target,actor);
@@ -79,6 +114,33 @@ export async function configureTripParticipation(pool:Pool,actor:CommandActor,ta
   }
 }
 
+export async function endTripEarly(pool:Pool,actor:CommandActor,target:string,input:TripEndEarlyInput,requestId:string){
+  async function owned(client:Pick<Pool,"query">){
+    const summary=await tripSummary(client,target,actor);
+    if(!summary.owner)throw new CommandError("NOT_FOUND");
+    return summary;
+  }
+  try{
+    return await runCommand({pool,actor,requestId,operation:"trip.end_early",scopeId:target,payload:input,
+      expectedVersions:{trip:input.expectedRevision,access:input.expectedAccessRevision},
+      async authorize(client){await owned(client);},
+      async readResult({client},receipt){
+        const summary=await owned(client);
+        if(summary.revision!==receipt.revision)throw new CommandError("CONFLICT");
+        return summary;
+      }
+    },{logins:[actor.userId]},async({client,actionId})=>{
+      const {rows:[row]}=await client.query("SELECT public.phase1_end_trip_early($1,$2,$3,$4,$5,$6)::float8 AS revision",
+        [target,actor.userId,actor.sessionId,actionId,input.expectedRevision,input.expectedAccessRevision]);
+      if(!row?.revision)throw new CommandError("NOT_FOUND");
+      return {resultRef:target,revision:row.revision};
+    });
+  }catch(error){
+    if((error as {code?:string}).code==="23514")throw new CommandError("INVALID_INPUT");
+    throw error;
+  }
+}
+
 type TripLinkInput={expectedRevision:number;expectedPlanRevision:number;targetId:string;fromSaved:boolean};
 
 export async function searchTripLinks(pool:Pool,actor:CommandActor,term:string,source:"experiences"|"saved"|"lists"){
@@ -96,13 +158,14 @@ export async function searchTripLinks(pool:Pool,actor:CommandActor,term:string,s
 
 export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,dayId:string,input:{
   expectedRevision:number;expectedPlanRevision:number;title:string;description:string|null;
-}|TripBlocksInput|TripLinkInput|{expectedRevision:number;expectedPlanRevision:number;collectionId:string;recommendationId:string}|{expectedRevision:number;expectedPlanRevision:number;change:"add"|"up"|"remove"},requestId:string,allowStandaloneExpenses=false){
+}|TripBlocksInput|TripLinkInput|TripReplaceLinkInput|{expectedRevision:number;expectedPlanRevision:number;collectionId:string;recommendationId:string}|{expectedRevision:number;expectedPlanRevision:number;change:"add"|"up"|"remove"|"duplicate"}|{expectedRevision:number;expectedPlanRevision:number;change:"move"|"swap";toOrder:number},requestId:string,allowStandaloneExpenses=false){
   const editsBlocks="blocks" in input;
   const changesDays="change" in input;
   const addsRecommendation="recommendationId" in input;
   const addsLink="fromSaved" in input;
+  const replacesLink="localId" in input;
   return runCommand({
-    pool,actor,requestId,scopeId:tripId,operation:addsRecommendation?"trip.add.recommendation":addsLink?"trip.add.link":changesDays?"trip.days.change":editsBlocks?"trip.edit.blocks":"trip.edit.day",payload:{...input,dayId},
+    pool,actor,requestId,scopeId:tripId,operation:addsRecommendation?"trip.add.recommendation":replacesLink?"trip.replace.link":addsLink?"trip.add.link":changesDays?"trip.days.change":editsBlocks?"trip.edit.blocks":"trip.edit.day",payload:{...input,dayId},
     expectedVersions:{trip:input.expectedRevision,collection:input.expectedPlanRevision},
     async authorize(client){await readTrip(client,actor,tripId);},
     async readResult({client},receipt){
@@ -146,15 +209,19 @@ export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,day
     const {rows:[row]}=addsRecommendation
       ?await client.query("SELECT public.phase1_add_trip_recommendation($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",
         [...args,input.collectionId,input.recommendationId])
+      :replacesLink
+      ?await client.query("SELECT public.phase1_replace_trip_link($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)::float8 AS revision",
+        [...args,input.localId,input.targetId,input.fromSaved,input.confirmMove])
       :addsLink
       ?await client.query("SELECT public.phase1_add_trip_link($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",
         [...args,input.targetId,input.fromSaved])
       :changesDays
-      ?await client.query("SELECT public.phase1_change_trip_days($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[...args,input.change,guideEmptySectionBlocks])
+      ?await client.query("SELECT public.phase1_change_trip_days($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[
+        ...args,input.change,"toOrder" in input?{toOrder:input.toOrder}:guideEmptySectionBlocks])
       :editsBlocks
       ?await client.query("SELECT public.phase1_edit_trip_blocks($1,$2,$3,$4,$5,$6,$7,$8)::float8 AS revision",[...args,editedBlocks])
       :await client.query("SELECT public.phase1_edit_trip_day($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[...args,input.title,input.description]);
     if(!row?.revision)throw new CommandError("NOT_FOUND");
-    return {resultRef:selectedDay,revision:row.revision};
+    return {resultRef:changesDays&&input.change==="duplicate"?actionId:selectedDay,revision:row.revision};
   });
 }

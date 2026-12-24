@@ -63,7 +63,16 @@ export function convertPlace(value: unknown): DayPlace | undefined {
   const canonical = ['localId', 'placeId', 'formattedAddress', 'verified'].some(key => has(value, key))
     || (Array.isArray(value.photos) && value.photos.some(photo => record(photo) && has(photo, 'mediaId')));
   if (canonical) {
-    const parsed = guideDayPlaceSchema.safeParse(value);
+    // Public Guide projections omit per-stop budget keys entirely. Treat only those absent
+    // private fields as null at this read boundary; keep the canonical schema strict for
+    // every other field and preserve rejection of partial/non-null cost pairs.
+    const publicSafeValue = {
+      ...value,
+      customBudget: has(value, 'customBudget') ? value.customBudget : null,
+      budgetAmount: has(value, 'budgetAmount') ? value.budgetAmount : null,
+      budgetCurrency: has(value, 'budgetCurrency') ? value.budgetCurrency : null,
+    };
+    const parsed = guideDayPlaceSchema.safeParse(publicSafeValue);
     return parsed.success ? toDayPlace(parsed.data) : undefined;
   }
   return legacyPlace(value);

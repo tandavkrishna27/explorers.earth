@@ -201,7 +201,7 @@ describe("guide money", () => {
   });
 
   const details = (estimatedBudget: string | null, budgetCurrency: string | null) => ({
-    guideType: null, multiCity: false, numberOfDays: null, estimatedBudget, budgetCurrency, budgetType: null,
+    guideType: null, multiCity: false, numberOfDays: null, estimatedBudget, budgetCurrency,budgetEstimatePublic:false, budgetType: null,
     bestTimeToVisit: [], categories: [], tags: [], tipsNotes: null,
     place: {},
     locationEntityId: null,

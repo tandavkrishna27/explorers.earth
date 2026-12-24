@@ -22,8 +22,8 @@ it("same_key_one_use with a date-only private itinerary",async()=>{
   expect((await sql.query("SELECT FROM trips WHERE account_id=$1",[host.accountId])).rowCount).toBe(1);
 });
 
-it("two departures receive separate itineraries and do not modify the Guide",async()=>{
-  const {host,sql,post,get}=await fixture();
+it("two departures receive separate itineraries and owner Trip listing retains source and cancellation metadata",async()=>{
+  const {host,a,sql,post,get}=await fixture();
   const {body:guide}=await post("guides",host).send({
     title:"Bali plan",description:null,details:{...emptyGuideDetails,guideType:"itinerary"},
     sections:[{title:"Day 1",description:null,blocks:guideEmptySectionBlocks}],
@@ -38,6 +38,16 @@ it("two departures receive separate itineraries and do not modify the Guide",asy
   const second=(await post("trips",host).send({title:"February Bali",source:refreshed}).expect(200)).body;
   expect(new Set([first.itineraryId,second.itineraryId,guide.collectionId]).size).toBe(3);
   expect((await sql.query("SELECT count(*)::int AS count FROM trips WHERE source_guide_id=$1",[guide.collectionId])).rows[0].count).toBe(2);
+  const owned=(await get("trips",host).expect(200)).body.items;
+  expect(owned).toContainEqual(expect.objectContaining({tripId:first.tripId,sourceGuideId:guide.collectionId,cancelled:false}));
+  expect(owned).toContainEqual(expect.objectContaining({tripId:second.tripId,sourceGuideId:guide.collectionId,cancelled:false}));
+  expect((await get("trips",a).expect(200)).body.items).toEqual([]);
+  const summary=(await get("trips/targets/"+first.targetId,host).expect(200)).body;
+  await post("trips/targets/"+first.targetId+"/cancel",host).send({
+    expectedRevision:summary.revision,expectedAccessRevision:summary.accessRevision,confirm:true,
+  }).expect(200);
+  expect((await get("trips",host).expect(200)).body.items)
+    .toContainEqual(expect.objectContaining({tripId:first.tripId,sourceGuideId:guide.collectionId,cancelled:true}));
 });
 
 it("a date-only Trip obtains a view-only pool after an explicit zoned departure",async()=>{

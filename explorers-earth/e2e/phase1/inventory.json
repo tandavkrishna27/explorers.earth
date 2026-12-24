@@ -101,6 +101,7 @@
   {"id":"X26","stage":"M6","spec":"explore-actions.spec.ts","variant":"retry map and detail independently without clearing results","project":"chromium","fixture":"owner"},
   {"id":"X27","stage":"M6","spec":"explore-actions.spec.ts","variant":"revalidate a previously public recommendation after its profile is hidden","project":"chromium","fixture":"owner"},
   {"id":"T02","stage":"M5","spec":"journeys-guides.spec.ts","variant":"copy a Guide and revoke its scanned restricted link","project":"chromium","fixture":"owner"},
+  {"id":"G04","stage":"M5","spec":"evidence.spec.ts","variant":"remove disposable Guide item, link, day and collection with recovery","project":"chromium","fixture":"owner"},
   {"id":"D01","stage":"M7","spec":"devices.spec.ts","variant":"keep Explore search and detail controls within four viewport widths","project":"chromium","fixture":"owner"},
   {"id":"D03","stage":"M7","spec":"devices.spec.ts","variant":"use Explore search and return from previews with the keyboard","project":"chromium","fixture":"owner"},
   {"id":"D03","stage":"M7","spec":"devices.spec.ts","variant":"use Explore search and return from previews with the keyboard","project":"chromium-touch","fixture":"owner"},

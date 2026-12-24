@@ -4,9 +4,14 @@ import type {GuideDayItemInput} from '../../../../../tunes/shared/explorersGuide
 import {MIN_SEARCH_CHARS, useGooglePlaceResults} from './GooglePlaceResults';
 import type {GooglePick} from './googlePlaceSearch';
 import {searchMyLists, type MyListHit} from './myListsSearch';
+import {request} from '../../Phase1/shareEntry';
+import {catalogPage} from '../../../../../tunes/shared/phase1/catalog';
+import {formatDestinationCoordinates,parseDestinationCoordinates,requestCurrentCoordinates} from '../components/destinationCoordinates';
 
-type Props = {dayName: string; onAdd: (item: GuideDayItemInput) => void; onClose: () => void};
-type Option = {id: string; group: 'lists' | 'google' | 'note'; label: React.ReactNode; item: GuideDayItemInput};
+type ManualPlace = Extract<GuideDayItemInput,{kind:'place'}>['place'];
+type Props = {dayName: string; onAdd: (item: GuideDayItemInput) => void; onClose: () => void; allowTypedExperiences?:boolean;
+ initialPlace?:ManualPlace; onUpdatePlace?:(place:ManualPlace)=>void};
+type Option = {id: string; group: 'experiences'|'lists' | 'google' | 'note'; label: React.ReactNode; item: GuideDayItemInput};
 
 // The server overrides place.localId.
 const placeItem = (p: GooglePick): GuideDayItemInput => ({kind: 'place', timeLabel: null, place: {
@@ -18,11 +23,14 @@ const placeItem = (p: GooglePick): GuideDayItemInput => ({kind: 'place', timeLab
  * GD-18/25: in place at the end of a day; saved items → Google → note; stays open for the next item; Esc closes.
  * Enter adds the typed text as a note unless an option was chosen with the arrow keys (aria-activedescendant).
  */
-export default function SmartAddBox({dayName, onAdd, onClose}: Props) {
+export default function SmartAddBox({dayName, onAdd, onClose,allowTypedExperiences=false,initialPlace,onUpdatePlace}: Props) {
  const {t} = useTranslation();
  const [query, setQuery] = useState('');
  const [hits, setHits] = useState<MyListHit[]>([]);
+ const [experiences,setExperiences]=useState<{targetId:string;title:string}[]>([]);
  const [active, setActive] = useState(-1);
+ const [manualOpen,setManualOpen]=useState(Boolean(initialPlace)),[manualName,setManualName]=useState(initialPlace?.name??''),[manualAddress,setManualAddress]=useState(initialPlace?.formattedAddress??''),[manualCoordinates,setManualCoordinates]=useState(initialPlace?.geometry?formatDestinationCoordinates(initialPlace.geometry.location):'');
+ const [locationBusy,setLocationBusy]=useState(false),[manualError,setManualError]=useState('');
  const input = useRef<HTMLInputElement>(null);
  const listId = useId();
  const google = useGooglePlaceResults(query);
@@ -30,14 +38,30 @@ export default function SmartAddBox({dayName, onAdd, onClose}: Props) {
  useEffect(() => {
   setActive(-1);
   const q = query.trim();
-  if (q.length < MIN_SEARCH_CHARS) {setHits([]); return;}
+  if (q.length < MIN_SEARCH_CHARS) {setHits([]);setExperiences([]); return;}
   const controller = new AbortController();
-  const timer = setTimeout(() => void searchMyLists(q, controller.signal).then(setHits).catch(() => setHits([])), 200);
+  const timer = setTimeout(() => {
+   void searchMyLists(q, controller.signal).then(setHits).catch(() => setHits([]));
+   if(allowTypedExperiences) void request('experience-catalog?'+new URLSearchParams({intent:'recommend',q})).then(result=>{
+    const parsed=catalogPage.safeParse(result);if(!controller.signal.aborted)setExperiences(parsed.success?parsed.data.items.map(item=>({targetId:item.targetId,title:item.title})):[]);
+   }).catch(()=>{if(!controller.signal.aborted)setExperiences([]);});
+  }, 200);
   return () => {clearTimeout(timer); controller.abort();};
- }, [query]);
+ }, [query,allowTypedExperiences]);
  const added = (item: GuideDayItemInput) => {onAdd(item); setQuery(''); setHits([]); setActive(-1); input.current?.focus();};
+ const saveManualPlace=()=>{
+  const name=manualName.trim(),coordinates=parseDestinationCoordinates(manualCoordinates);
+  if(!name){setManualError('Enter a place name.');return;}
+  if(manualCoordinates.trim()&&!coordinates){setManualError('Enter coordinates as latitude, longitude.');return;}
+  const place:ManualPlace=initialPlace?{...initialPlace,name,formattedAddress:manualAddress.trim()||null,geometry:coordinates?{location:coordinates}:null}:
+   {localId:'new',placeId:crypto.randomUUID(),name,formattedAddress:manualAddress.trim()||null,geometry:coordinates?{location:coordinates}:null,types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'manual',verified:false};
+  if(initialPlace&&onUpdatePlace){onUpdatePlace(place);onClose();}
+  else added({kind:'place',timeLabel:null,place});
+  setManualOpen(false);setManualName('');setManualAddress('');setManualCoordinates('');setManualError('');
+ };
  const note = query.trim();
  const options: Option[] = note ? [
+  ...experiences.map((item):Option=>({id:`${listId}-e-${item.targetId}`,group:'experiences',label:<><span className="min-w-0 truncate">{item.title}</span><span className="shrink-0 text-xs text-gray-400">Experience</span></>,item:{kind:'experience',timeLabel:null,targetId:item.targetId,snapshot:{title:item.title}} as unknown as GuideDayItemInput})),
   ...hits.map((hit): Option => ({id: `${listId}-l-${hit.recommendationId}`, group: 'lists',
    label: <><span className="min-w-0 truncate">{hit.title}</span><span className="shrink-0 text-xs text-gray-400">{hit.subtitle}</span></>,
    item: {kind: 'listItem', timeLabel: null, ref: {recommendationId: hit.recommendationId, collectionId: hit.collectionId}}})),
@@ -52,7 +76,7 @@ export default function SmartAddBox({dayName, onAdd, onClose}: Props) {
   else if (e.key === 'ArrowUp' && options.length) {e.preventDefault(); setActive((i) => Math.max(i - 1, -1));}
   else if (e.key === 'Enter' && note) {e.preventDefault(); added(current ? current.item : {kind: 'note', timeLabel: null, text: note});}
  };
- const heading = (group: Option['group']) => group === 'lists' ? t('dashboard.wp9.fromMyLists', {defaultValue: 'From my lists'})
+ const heading = (group: Option['group']) => group === 'experiences' ? t('guides.experiences',{defaultValue:'Experiences'}) : group === 'lists' ? t('dashboard.wp9.fromMyLists', {defaultValue: 'From my lists'})
   : group === 'google' ? t('dashboard.wp9.google', {defaultValue: 'Google'}) : null;
  return (
   <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3" onKeyDown={(e) => {if (e.key === 'Escape') onClose();}}>
@@ -61,6 +85,18 @@ export default function SmartAddBox({dayName, onAdd, onClose}: Props) {
     placeholder={t('dashboard.wp9.smartPlaceholder', {defaultValue: 'Search your lists, places, or type a note'})}
     onChange={(e) => setQuery(e.target.value)} onKeyDown={keys}
     className="min-h-[44px] w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white placeholder:text-gray-500" />
+    {!initialPlace&&note&&<div className="mt-2 flex flex-wrap items-center gap-2">
+    {google.length===0&&<p className="text-sm text-gray-400">No place matches yet. You can add a manual place or keep this as a note.</p>}
+    <button type="button" className="min-h-[44px] rounded-lg border border-white/10 px-3" onClick={()=>{setManualName(note);setManualAddress('');setManualCoordinates(parseDestinationCoordinates(note)?note:'');setManualError('');setManualOpen(true);}}>Add manual place</button>
+   </div>}
+   {manualOpen&&<section aria-label={initialPlace?'Edit place':'Manual place'} className="mt-3 grid gap-2 rounded-lg border border-white/10 p-3">
+    <label className="grid gap-1 text-sm">Place name<input autoFocus value={manualName} onChange={event=>setManualName(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
+    <label className="grid gap-1 text-sm">Address (optional)<input value={manualAddress} onChange={event=>setManualAddress(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
+    <label className="grid gap-1 text-sm">Coordinates (optional)<input value={manualCoordinates} onChange={event=>setManualCoordinates(event.currentTarget.value)} placeholder="Latitude, longitude" className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
+    <button type="button" disabled={locationBusy} onClick={async()=>{setManualError('');setLocationBusy(true);try{const point=await requestCurrentCoordinates();setManualCoordinates(formatDestinationCoordinates(point));}catch{setManualError('Could not get your location. Check browser permission or enter coordinates.');}finally{setLocationBusy(false);}}} className="min-h-[44px] justify-self-start rounded-lg border border-white/10 px-3">{locationBusy?'Getting location…':'Use my current location'}</button>
+    {manualError&&<p role="alert" className="text-sm text-amber-300">{manualError}</p>}
+    <div className="flex justify-end gap-2"><button type="button" onClick={onClose} className="min-h-[44px] px-3">Cancel</button><button type="button" onClick={saveManualPlace} className="min-h-[44px] rounded-lg border border-white/10 px-3">{initialPlace?'Save place':'Add place'}</button></div>
+   </section>}
    {note && (
     <ul id={listId} role="listbox" className="mt-2 space-y-1">
      {options.map((option, i) => {

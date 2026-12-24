@@ -3,6 +3,10 @@ import {createPortal} from 'react-dom';
 import {useNavigate, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {createTripGuide} from '../api/guideCreation';
+import {useGooglePlaceResults} from '../GuideEditor/GooglePlaceResults';
+import type {GooglePick} from '../GuideEditor/googlePlaceSearch';
+import {formatDestinationCoordinates,parseDestinationCoordinates,requestCurrentCoordinates} from './destinationCoordinates';
+import GuideRouteStops,{type GuideRouteStop} from './GuideRouteStops';
 
 type Props = {open: boolean; onOpenChange: (open: boolean) => void; defaultTitle?: string};
 /** The form unmounts while closed, so every open starts from empty fields and the current defaultTitle. */
@@ -16,6 +20,10 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
  const location = useLocation();
  const [title, setTitle] = useState(defaultTitle);
  const [destination, setDestination] = useState('');
+ const [selectedDestination,setSelectedDestination]=useState<GooglePick|null>(null);
+ const [routeMode,setRouteMode]=useState(false);
+ const [routeStops,setRouteStops]=useState<GuideRouteStop[]>([{name:'',address:null,placeId:null,lat:null,lng:null},{name:'',address:null,placeId:null,lat:null,lng:null}]);
+ const [locating,setLocating]=useState(false),[locationError,setLocationError]=useState('');
  const [days, setDays] = useState('2');
  const [startDate, setStartDate] = useState('');
  const [tagDraft, setTagDraft] = useState('');
@@ -24,15 +32,19 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
  const [error, setError] = useState<string | null>(null);
  const attempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
  const [theme,setTheme]=useState(false);
+ const placeResults=useGooglePlaceResults(selectedDestination||parseDestinationCoordinates(destination)?"":destination);
  const writerEnabled=import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true";
  const dayCount = Number(days);
- const valid = title.trim().length > 0 && title.trim().length <= 200 && (theme||(Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 60));
+ const valid = title.trim().length > 0 && title.trim().length <= 200 && (theme||(Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 60)) &&
+  (theme||!routeMode||(routeStops.length>=2&&routeStops.length<=20&&routeStops.every(stop=>stop.name.trim().length>0)));
  const submit = async () => {
   setSaving(true); setError(null);
   try {
    const place = destination.trim();
-   const payload={title:title.trim(),days:dayCount,theme,startDate:theme?null:startDate||null,tags,
-    destination:place?{name:place,address:null,placeId:null,lat:null,lng:null}:null};
+   const coordinates=selectedDestination?null:parseDestinationCoordinates(place);
+   const payload={title:title.trim(),days:dayCount,theme,startDate:theme?null:startDate||null,tags,route:!theme&&routeMode?routeStops:undefined,
+    destination:!routeMode&&place?{name:selectedDestination?.name??place,address:selectedDestination?.formattedAddress??null,
+     placeId:selectedDestination?.placeId??null,lat:selectedDestination?.lat??coordinates?.lat??null,lng:selectedDestination?.lng??coordinates?.lng??null}:null};
    const fingerprint=JSON.stringify(payload);
    if(attempt.current?.fingerprint!==fingerprint) attempt.current={fingerprint,key:crypto.randomUUID()};
    const {collectionId}=await createTripGuide(payload,undefined,attempt.current.key);
@@ -55,9 +67,25 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
     </fieldset>
     <label className="mt-3 block text-sm">{t('dashboard.wp9.title', {defaultValue: 'Title'})}
      <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200} className="mt-1 w-full rounded border px-3 py-2" /></label>
-    {/* WP6 PlaceSearchField does not exist yet: Destination is plain text written to NewTrip.destination.name. */}
-    <label className="mt-3 block text-sm">{t('dashboard.wp9.destination', {defaultValue: 'Destination (optional)'})}
-     <input value={destination} onChange={(e) => setDestination(e.target.value)} maxLength={200} className="mt-1 w-full rounded border px-3 py-2" /></label>
+    {!theme&&<label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={routeMode} onChange={event=>setRouteMode(event.currentTarget.checked)} />
+     Ordered multi-destination route</label>}
+    {!routeMode&&<label className="mt-3 block text-sm">{t('dashboard.wp9.destination', {defaultValue: 'Destination (optional)'})}
+     <input value={destination} onChange={(e) => {setDestination(e.target.value);setSelectedDestination(null);}} maxLength={200} className="mt-1 w-full rounded border px-3 py-2" />
+    </label>}
+    {!routeMode&&<button type="button" disabled={locating} onClick={async()=>{
+     setLocationError('');setLocating(true);
+     try{const point=await requestCurrentCoordinates();setDestination(formatDestinationCoordinates(point));setSelectedDestination(null);}
+     catch{setLocationError('Could not get your location. Check browser permission or enter a place or coordinates.');}
+     finally{setLocating(false);}
+    }} className="mt-2 min-h-[40px] rounded border border-dashboard px-3">{locating?'Getting location…':'Use my current location'}</button>}
+    {locationError&&<p role="alert" className="mt-1 text-sm text-amber-700">{locationError}</p>}
+    {routeMode&&<div className="mt-3"><p className="mb-2 text-sm text-dashboard-muted">Add at least two destinations in route order. Search a place, paste coordinates, or enter a manual destination.</p>
+     <GuideRouteStops stops={routeStops} onChange={setRouteStops}/></div>}
+    {!routeMode&&placeResults.length>0&&<ul aria-label={t('dashboard.wp9.destinationResults',{defaultValue:'Destination search results'})} className="mt-1 grid gap-1">
+     {placeResults.map(place=><li key={place.placeId}><button type="button" className="min-h-[44px] w-full rounded border border-dashboard px-3 text-left"
+      onClick={()=>{setSelectedDestination(place);setDestination(place.name);}}>{place.name}{place.formattedAddress&&<span className="ml-2 text-dashboard-muted">{place.formattedAddress}</span>}</button></li>)}
+    </ul>}
+    {!routeMode&&selectedDestination&&<p role="status" className="text-sm text-dashboard-muted">{t('dashboard.wp9.destinationSelected',{defaultValue:'Selected {{name}}',name:selectedDestination.name})}</p>}
     {!theme&&<div className="mt-3 grid grid-cols-2 gap-3">
      <label className="block text-sm">{t('dashboard.wp9.daysLabel', {defaultValue: 'Days'})}
       <input type="number" min={1} max={60} value={days} onChange={(e) => setDays(e.target.value)} className="mt-1 w-full rounded border px-3 py-2" /></label>

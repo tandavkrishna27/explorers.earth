@@ -260,6 +260,7 @@ export const guideChecklistItemSchema=z.object({localId:filled(100),label:filled
 export const guideChecklistSchema=z.object({items:z.array(guideChecklistItemSchema).max(200)}).strict();
 
 const tags=z.array(filled(100)).max(50);
+export const guidePublicSectionsSchema=z.object({transport:z.boolean().default(true),stay:z.boolean().default(true),tips:z.boolean().default(true)}).strict();
 
 // Every block of a section, at one version. The version is stored with the row and checked
 // on read: a section written by a future schema is refused rather than silently read as a
@@ -391,6 +392,9 @@ export const guideCollectionDetailsSchema=z.object({
  numberOfDays:z.number().int().min(1).max(365).nullable(),
  estimatedBudget:estimatedBudgetAmount.nullable(),
  budgetCurrency:currency.nullable(),
+ // Explicit consent is independent of an existing amount. Legacy rows default private.
+ budgetEstimatePublic:z.boolean().default(false),
+ publicSections:guidePublicSectionsSchema.default({}),
  budgetType:guideBudgetTypeSchema.nullable(),
  // Optional in the wizard. Defaults to null so a writer that predates the tier still parses.
  budgetTier:guideBudgetTierSchema.nullable().default(null),

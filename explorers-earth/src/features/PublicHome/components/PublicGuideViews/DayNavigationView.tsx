@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { parseTimeline } from "../../../Guides/utils/guideDataParser";
 import { getTransportSegments } from "../../../Guides/utils/guideHelpers";
 import { formatTravelTime, getTravelModeConfig } from "../../../Guides/utils/travelModeConfig";
-import { travelLegBetween } from "../../../Guides/utils/travelLegs";
+import { formatTravelLeg, travelLegBetween } from "../../../Guides/utils/travelLegs";
 import DayDetailModal from "./DayDetailModal";
 import PlaceOverview from "../PlaceDetails/PlaceOverview";
 import GooglePlaceModal from "./GooglePlaceModal";
@@ -16,8 +16,26 @@ function orderedItems(day: {Plan_Items?:unknown}) {
   return Array.isArray(day.Plan_Items) ? day.Plan_Items : null;
 }
 
-function OrderedDay({day,dayNumber}:{day:{Title?:string;Description?:unknown;Plan_Items?:unknown;Plan_Budget?:{subtotals?:Record<string,string>}};dayNumber:number}) {
+function publicTransportSegments(section: any) {
+  return getTransportSegments(section).flatMap((segment) => {
+    const raw=segment as typeof segment & {fromLocalId?:unknown;toLocalId?:unknown};
+    const fromPlaceId=typeof raw.fromPlaceId==="string"?raw.fromPlaceId:raw.fromLocalId;
+    const toPlaceId=typeof raw.toPlaceId==="string"?raw.toPlaceId:raw.toLocalId;
+    return typeof fromPlaceId==="string"&&typeof toPlaceId==="string"
+      ?[{...segment,fromPlaceId,toPlaceId}]:[];
+  });
+}
+
+function OrderedDay({day,dayNumber,transportVisible}:{day:{Title?:string;Description?:unknown;Plan_Items?:unknown;Transport?:unknown;Plan_Budget?:{subtotals?:Record<string,string>}};dayNumber:number;transportVisible:boolean}) {
   const items=orderedItems(day)??[];
+  const visits=items.flatMap((item:any)=>item?.kind==="place"&&typeof item.localId==="string"&&item.place
+    ?[{localId:item.localId,id:item.localId,place_id:item.place.placeId??item.place.place_id,geometry:item.place.geometry,name:item.place.name}]:[]);
+  const segments=transportVisible?publicTransportSegments(day):[];
+  const legByVisit=new Map<string,{from:string;to:string;label:string}>();
+  if(transportVisible) for(let index=1;index<visits.length;index+=1){
+    const from=visits[index-1],to=visits[index],leg=travelLegBetween(from,to,segments);
+    if(leg)legByVisit.set(from.localId,{from:from.name,to:to.name,label:formatTravelLeg(leg)});
+  }
   const description=guideDescriptionText(day.Description);
   return <section className="rounded-lg border border-[var(--category-control-border,#374151)] p-4 sm:p-6">
     <h3 className="text-lg font-semibold">{day.Title||"Day "+dayNumber}</h3>
@@ -28,13 +46,14 @@ function OrderedDay({day,dayNumber}:{day:{Title?:string;Description?:unknown;Pla
           <div key={currency} className="flex gap-1"><dt>{currency}</dt><dd>{amount}</dd></div>
         ))}
       </dl>}
-    {items.length?<ol className="mt-4 grid gap-3">{items.map(item=>{
+    {items.length?<ol className="mt-4 grid gap-3">{items.map((item:any)=>{
       const title=item.kind==="note"?item.text:item.kind==="place"?item.place?.name:item.snapshot?.title;
       if(typeof title!=="string"||!title.trim())return null;
       return <li key={item.localId} className="rounded-lg bg-[var(--category-card,#111827)] p-3">
         {item.timeLabel&&<span className="mr-2 text-sm">{item.timeLabel}</span>}
         <span>{title}</span>
         {typeof item.tip==="string"&&item.tip&&<p className="mt-1 text-sm whitespace-pre-line">{item.tip}</p>}
+        {item.kind==="place"&&legByVisit.has(item.localId)&&<p className="mt-2 text-sm text-[var(--category-muted,#9CA3AF)]">{legByVisit.get(item.localId)!.label}</p>}
       </li>;
     })}</ol>:<p className="mt-3 text-sm">No itinerary entries for this day.</p>}
   </section>;
@@ -44,9 +63,10 @@ interface DayNavigationViewProps {
   sections: any[];
   guide: any;
   selectedDay?: string;
+  transportVisible?: boolean;
 }
 
-const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelectedDay }: DayNavigationViewProps) => {
+const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelectedDay, transportVisible = true }: DayNavigationViewProps) => {
   const selectedDay = externalSelectedDay !== undefined ? externalSelectedDay : "overview";
   const [selectedDayForModal, setSelectedDayForModal] = useState<any>(null);
   const [selectedPlace, setSelectedPlace] = useState<{ visible: boolean; placeId: string | null }>({
@@ -281,7 +301,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
           {/* Day-wise Sections - Enhanced Layout */}
           {daysWithData.map((day, idx) => {
             const dayNum = day.Sequence || idx + 1;
-            if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum}/>;
+            if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum} transportVisible={transportVisible}/>;
             const timeline = parseTimeline(day.Timeline);
             const allPlaces = [
               ...(timeline.morning || []),
@@ -424,7 +444,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
           <AnimatePresence mode="wait">
             {displayedDays.map((day, idx) => {
               const dayNum = day.Sequence || idx + 1;
-              if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum}/>;
+              if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum} transportVisible={transportVisible}/>;
               const timeline = parseTimeline(day.Timeline);
               const allPlaces = [
                 ...(timeline.morning || []),
@@ -432,7 +452,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
                 ...(timeline.evening || []),
               ];
               const dayLocation = getDayLocation(day);
-              const transportSegments = getTransportSegments(day);
+              const transportSegments = transportVisible ? publicTransportSegments(day) : [];
 
               if (allPlaces.length === 0) {
                 // A day can be written as a title and overview alone; show them rather
@@ -539,13 +559,13 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
                         const prevPlace = placeIndex > 0 ? allPlaces[placeIndex - 1] : null;
                         // Saved segments are keyed by the day-place id the form writes; travelLegBetween
                         // also matches the Google id and estimates when nothing was saved (GDE-X05).
-                        const transportInfo = prevPlace ? travelLegBetween(prevPlace, place, transportSegments) : null;
+                          const transportInfo = transportVisible && prevPlace ? travelLegBetween(prevPlace, place, transportSegments) : null;
 
                         // Get travel mode config for dynamic icon
                         const modeConfig = transportInfo ? getTravelModeConfig(transportInfo.mode) : null;
 
                         return (
-                          <div key={place.place_id || `place-${placeIndex}`} className={`relative ${isLastPlace ? 'pb-0' : 'pb-16 sm:pb-20 md:pb-24'}`}>
+                          <div key={place.localId || place.id || place.place_id || `place-${placeIndex}`} className={`relative ${isLastPlace ? 'pb-0' : 'pb-16 sm:pb-20 md:pb-24'}`}>
                             {/* Travel Info Above Numbered Circle (for places after first) - Shifted More Upward */}
                             {transportInfo && placeIndex > 0 && (
                               <motion.div

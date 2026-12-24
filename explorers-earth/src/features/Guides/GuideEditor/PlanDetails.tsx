@@ -10,6 +10,9 @@ type Props={
  details?:GuideCollectionDetails;
  readOnly?:boolean;
  allowStandaloneExpenses?:boolean;
+ publicVisible?:boolean;
+ publicVisibilityBusy?:boolean;
+ onPublicVisibilityChange?:(visible:boolean)=>void;
  saveDay:(id:string,blocks:GuidePlanSection["blocks"])=>Promise<boolean>;
  saveDetails?:(details:GuideCollectionDetails)=>Promise<boolean>;
 };
@@ -31,7 +34,8 @@ function plainAdvice(value:unknown):string {
  return "";
 }
 
-export default function PlanDetails({section,day,details,readOnly,allowStandaloneExpenses=true,saveDay,saveDetails}:Props){
+export default function PlanDetails({section,day,details,readOnly,allowStandaloneExpenses=true,publicVisible,publicVisibilityBusy=false,
+ onPublicVisibilityChange,saveDay,saveDetails}:Props){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
  const pendingExpenseId=useRef<string|null>(null);
@@ -109,9 +113,19 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
    onClick={()=>void update({...blocks,budget:{...blocks.budget,standalone:standalone.filter(prior=>prior.localId!==expense.localId)}})}>Remove expense</button>}
  </form>;
  const title={stay:"Stay",transport:"Transport",budget:"Budget",tips:"Tips"}[section];
+ const visibilityKey=section==="stay"?"stay":section==="transport"?"transport":section==="tips"?"tips":null;
+ const saveVisibility=(key:"transport"|"stay"|"tips",visible:boolean)=>{
+  if(!details||!saveDetails)return;
+  const next=guideCollectionDetailsSchema.safeParse({...details,publicSections:{...details.publicSections,[key]:visible}});
+  if(!next.success){setMessage("Unable to save visibility.");return;}
+  void run(()=>saveDetails(next.data));
+ };
 
  return <section aria-label={title} className="space-y-4 rounded-xl border border-dashboard p-4">
-  <h2 className="text-lg font-semibold">{title}</h2>
+  <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{title}</h2>
+   {visibilityKey&&(onPublicVisibilityChange||(details&&saveDetails))&&<label className="flex min-h-[40px] items-center gap-2 text-sm">
+    <input type="checkbox" checked={publicVisible??details?.publicSections[visibilityKey]??true} disabled={busy||readOnly||publicVisibilityBusy}
+     onChange={event=>onPublicVisibilityChange?onPublicVisibilityChange(event.currentTarget.checked):saveVisibility(visibilityKey,event.currentTarget.checked)} />Show on public page</label>}</div>
   {section!=="tips"&&day&&<p className="text-sm text-dashboard-muted">{day.title}</p>}
   {section!=="tips"&&!day&&<p>Choose a day to continue.</p>}
   <fieldset disabled={busy||readOnly} className="space-y-4">
@@ -194,6 +208,13 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
      </select></label>
      <button className={button}>Save estimate</button>
     </form>}
+    {details&&saveDetails&&<label className="flex min-h-[40px] items-center gap-2 text-sm">
+     <input type="checkbox" checked={details.budgetEstimatePublic} disabled={busy||readOnly}
+      onChange={event=>{
+       const next=guideCollectionDetailsSchema.safeParse({...details,budgetEstimatePublic:event.currentTarget.checked});
+       if(!next.success){setMessage("Unable to save estimate visibility.");return;}
+       void run(()=>saveDetails(next.data));
+      }} />Show estimate on public page</label>}
     {blocks&&charges.map(charge=>{
      const existing=blocks.budget.entries.find(entry=>entry.localId===charge.localId);
      const label=charges.some(other=>other.name===charge.name&&other.kind!==charge.kind)

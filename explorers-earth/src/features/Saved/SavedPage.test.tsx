@@ -78,6 +78,27 @@ it("resumes an exact selection only after explicit confirmation", async () => {
   expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({kind:"recommendation",collectionId:"list",dishId:"dish"});
 });
 
+it("returns a public Guide save to an explicit confirmation and Cancel sends no write",async()=>{
+ fetchMock.mockResolvedValueOnce(reply({items:[],copies:[]}));
+ render(<MemoryRouter initialEntries={[{pathname:"/recommendations/saved",state:{save:"collection.guide-original.."}}]}><SavedPage/></MemoryRouter>);
+ await screen.findByText(/nothing saved/i);
+ expect(screen.getByText(/you selected before signing in/i)).toBeVisible();
+ expect(fetchMock).toHaveBeenCalledTimes(1);
+ click("Cancel");
+ expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("rechecks the original Guide on confirm and surfaces revoked access without retrying another target",async()=>{
+ fetchMock.mockResolvedValueOnce(reply({items:[],copies:[]})).mockResolvedValueOnce(new Response("{}",{status:410}));
+ render(<MemoryRouter initialEntries={[{pathname:"/recommendations/saved",state:{save:"collection.guide-original.."}}]}><SavedPage/></MemoryRouter>);
+ await screen.findByText(/nothing saved/i);
+ click("Confirm save");
+ expect(await screen.findByText("This selection is unavailable.")).toBeVisible();
+ expect(fetchMock.mock.calls[1][0]).toBe("/api/explorers/v1/viewer/saved/guide-original");
+ expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({kind:"collection"});
+ expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
 it("removes only the chosen source path", async () => {
   const source = {recommendationId:"tip",collectionId:"selected",author:"Maya",dishes:[]};
   fetchMock.mockResolvedValueOnce(reply({items:[{...item,sources:[source]}],copies:[]}))

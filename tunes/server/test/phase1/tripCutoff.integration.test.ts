@@ -3,6 +3,24 @@ import {attendanceSuite} from "./attendanceFixture";
 
 const fixture=attendanceSuite();
 
+it("enforces DST gap and fold rules on the Trip schedule write",async()=>{
+  const {host,post,patch,get}=await fixture();
+  const {body:trip}=await post("trips",host).send({title:"New York departure",source:{kind:"blank"}}).expect(200);
+  const update=(departure:{date:string;time:string;zone:string;offset?:string})=>patch("trips/"+trip.tripId,host).send({
+    title:"New York departure",expectedTripRevision:trip.tripRevision,expectedCollectionRevision:trip.collectionRevision,
+    schedule:{startDate:departure.date,endDate:departure.date,timeZone:departure.zone,departure},
+  });
+  const gap=await update({date:"2027-03-14",time:"02:30",zone:"America/New_York"}).expect(422);
+  expect(gap.body.error.code).toBe("INVALID_INPUT");
+  const fold=await update({date:"2027-11-07",time:"01:30",zone:"America/New_York"}).expect(422);
+  expect(fold.body.error.code).toBe("INVALID_INPUT");
+  const selected=await update({date:"2027-11-07",time:"01:30",zone:"America/New_York",offset:"-05:00"}).expect(200);
+  const plan=(await get("trips/"+trip.tripId+"/plan",host).expect(200)).body;
+  expect(Date.parse(plan.startsAt)).toBe(Date.parse("2027-11-07T06:30:00.000Z"));
+  const summary=await get("trips/targets/"+trip.targetId,host).expect(200);
+  expect(summary.body.departureOffset).toBe("-05:00");
+});
+
 it("closes new Trip admissions while preserving existing commitments and withdrawal",async()=>{
   const {host,a,b,c,post,get,patch,sql}=await fixture();
   const {body:trip}=await post("trips",host).send({

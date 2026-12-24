@@ -1,5 +1,5 @@
 import {request} from "../../Phase1/shareEntry";
-import {guideEmptySectionBlocks} from "../../../../../tunes/shared/explorersGuideContract";
+import {guideEmptySectionBlocks,guideJourneySnapshotSchema} from "../../../../../tunes/shared/explorersGuideContract";
 import {explorersApiClient} from '../../../lib/explorersApiClient';
 import {GuidesClient, type GuideSectionDraft} from './guidesClient';
 import {toCanonicalSectionBlocks} from './guidesViewModel';
@@ -73,29 +73,40 @@ export async function createGuide(input: NewGuide, signal?: AbortSignal): Promis
 }
 
 export type NewTrip = {title: string; days: number; theme?:boolean; startDate: string | null; tags: string[];
- destination: {name: string; address: string | null; placeId: string | null; lat: number | null; lng: number | null} | null};
+ destination: {name: string; address: string | null; placeId: string | null; lat: number | null; lng: number | null} | null;
+ route?:{name:string;address:string|null;placeId:string|null;lat:number|null;lng:number|null}[]};
+
+function routeSnapshot(route:NonNullable<NewTrip["route"]>){
+ if(route.length<2||route.length>20||route.some(stop=>!stop.name.trim()))throw Error("A route needs at least two named destinations");
+ const stop=(value:typeof route[number])=>({Place_Id:value.placeId??value.name.trim(),Place_Name:value.name.trim(),
+  Place_Address:value.address??"",Geometry:value.lat===null||value.lng===null?null:{lat:value.lat,lng:value.lng}});
+ return guideJourneySnapshotSchema.parse({starting:stop(route[0]),ending:stop(route[route.length-1]),
+  intermediateCities:route.slice(1,-1).map((entry,index)=>({...stop(entry),id:"route-"+(index+1),hasDate:false})),isMultiCity:true});
+}
 
 /** GD-03: collection (draft, private) → details → N empty days, each against the previous revision. */
 export async function createTripGuide(input: NewTrip, signal?: AbortSignal, commandKey:string=key()): Promise<CreatedGuide> {
+ const route=input.route?.length?routeSnapshot(input.route):undefined;
  if(import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"){
   if(!input.theme&&(!Number.isInteger(input.days)||input.days<1||input.days>60)) throw Error("Invalid Guide length");
   const place=input.destination ? {...input.destination,rating:null,ratingsCount:null}
     : {name:null,address:null,placeId:null,rating:null,ratingsCount:null,lat:null,lng:null};
   return request("guides",{
     title:input.title,description:null,
-    details:{guideType:input.theme?"collection":"itinerary",multiCity:false,numberOfDays:input.theme?null:input.days,estimatedBudget:null,
-      budgetCurrency:null,budgetType:null,budgetTier:null,startDate:input.startDate,bestTimeToVisit:[],
-      categories:[],tags:input.tags,tipsNotes:null,place,locationEntityId:null},
+    details:{guideType:input.theme?"collection":"itinerary",multiCity:!!route,numberOfDays:input.theme?null:input.days,estimatedBudget:null,
+      budgetCurrency:null,budgetEstimatePublic:false,publicSections:{transport:true,stay:true,tips:true},budgetType:null,budgetTier:null,startDate:input.startDate,bestTimeToVisit:[],
+      categories:[],tags:input.tags,tipsNotes:null,place:route??place,locationEntityId:null},
     sections:Array.from({length:input.theme?0:input.days},()=>({title:"",description:null,blocks:guideEmptySectionBlocks})),
   },undefined,"POST",commandKey);
  }
  const collection = await explorersApiClient.createMyCollection({category: 'guides', title: input.title, slug: guideSlug(input.title)} as never, key(), signal);
  let observation = await GuidesClient.observeWholeGuide(collection.id, signal);
  observation = await GuidesClient.writeDetails(GuidesClient.prepareIntent(observation), {
-  guideType: 'itinerary', multiCity: false, numberOfDays: input.days, estimatedBudget: null, budgetCurrency: null, budgetType: null,
+  guideType: 'itinerary', multiCity: !!route, numberOfDays: input.days, estimatedBudget: null, budgetCurrency: null,budgetEstimatePublic:false,
+  publicSections:{transport:true,stay:true,tips:true},budgetType: null,
   budgetTier: null, startDate: input.startDate, bestTimeToVisit: [], categories: [], tags: input.tags, tipsNotes: null,
-  place: input.destination ? {name: input.destination.name, address: input.destination.address, placeId: input.destination.placeId,
-   rating: null, ratingsCount: null, lat: input.destination.lat, lng: input.destination.lng} : {},
+  place: route??(input.destination ? {name: input.destination.name, address: input.destination.address, placeId: input.destination.placeId,
+   rating: null, ratingsCount: null, lat: input.destination.lat, lng: input.destination.lng} : {}),
   locationEntityId: null,
  }, signal);
  for (let i = 0; i < input.days; i += 1)

@@ -4,9 +4,10 @@ import {guideEmptySectionBlocks,type GuideSectionDto,type GuideDayPlace,type Gui
 import PlanDetails from "../PlanDetails";
 
 const details:GuideCollectionDetails={guideType:null,multiCity:false,numberOfDays:null,estimatedBudget:"35.00",
- budgetCurrency:"EUR",budgetType:"per-person",budgetTier:"budget",startDate:null,bestTimeToVisit:[],categories:[],
+ budgetCurrency:"EUR",budgetEstimatePublic:false,publicSections:{transport:true,stay:true,tips:true},budgetType:"per-person",budgetTier:"budget",startDate:null,bestTimeToVisit:[],categories:[],
  tags:["Coast"],tipsNotes:null,place:{name:null,address:null,placeId:null,rating:null,ratingsCount:null,lat:null,lng:null},
  locationEntityId:null};
+
 const place=(localId:string,tips:string):GuideDayPlace=>({localId,placeId:"same-google-place",name:"Bali Beach",
  formattedAddress:null,geometry:null,types:[],tips,photos:[],priceLevel:null,priceRange:null,customBudget:null,
  budgetAmount:null,budgetCurrency:null,source:"google",verified:true});
@@ -17,6 +18,26 @@ const day:GuideSectionDto={id:"day-1",collectionId:"guide-1",title:"Day 1",descr
   {kind:"note",timeLabel:"07:30",localId:"note",text:"Meet at reception"},
   {kind:"place",timeLabel:"afternoon",localId:"two",place:place("two","Bring cash")},
  ]}};
+
+it("saves section visibility and Guide estimate consent",async()=>{
+ const saveDetails=vi.fn(async()=>true);
+ const {rerender}=render(<PlanDetails section="tips" day={day} details={details} saveDay={vi.fn()} saveDetails={saveDetails}/>);
+ fireEvent.click(screen.getByRole("checkbox",{name:"Show on public page"}));
+ await waitFor(()=>expect(saveDetails).toHaveBeenCalledWith({...details,publicSections:{transport:true,stay:true,tips:false}}));
+ rerender(<PlanDetails section="budget" day={day} details={details} saveDay={vi.fn()} saveDetails={saveDetails}/>);
+ fireEvent.click(screen.getByRole("checkbox",{name:"Show estimate on public page"}));
+ await waitFor(()=>expect(saveDetails).toHaveBeenLastCalledWith({...details,budgetEstimatePublic:true}));
+});
+
+it("saves a Trip visibility choice from its own Plan section",async()=>{
+ const onPublicVisibilityChange=vi.fn();
+ render(<PlanDetails section="transport" day={day} publicVisible={false}
+  onPublicVisibilityChange={onPublicVisibilityChange} saveDay={vi.fn()}/>);
+ const toggle=screen.getByRole("checkbox",{name:"Show on public page"});
+ expect(toggle).not.toBeChecked();
+ fireEvent.click(toggle);
+ expect(onPublicVisibilityChange).toHaveBeenCalledWith(true);
+});
 
 it("two_visits_preserve_two_tips and tips_exclude_schedule",async()=>{
  const saveDay=vi.fn(async()=>true);

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import useAuthStore from "../../../store/store";
@@ -45,6 +45,45 @@ it("visitor_requires_confirm and signs in without making a decision", async () =
   await act(async()=>fireEvent.click(screen.getByRole("button",{name:"Confirm join"})));
   expect(writes()).toHaveLength(1);
   expect(JSON.parse(writes()[0][1].body)).toEqual({action:"join",expectedScheduleRevision:1,expectedAccessRevision:2});
+});
+
+it.each([["join","Confirm join"],["request","Confirm request to join"]] as const)(
+  "returns from Google sign-in to a Trip %s confirmation without submitting",async(action,confirmation)=>{
+    useAuthStore.setState({status:"signed-out",isAuthenticated:false});
+    signIn.mockResolvedValue(undefined);
+    const tripReturn={returnTo:"/guide/trips/"+id,scheduleRevision:3};
+    const guest=show({trip:true,publicAction:action,tripReturn});
+    await act(async()=>fireEvent.click(screen.getByRole("button",{name:"Sign in to "+(action==="join"?"join":"request to join")})));
+    expect(signIn).toHaveBeenCalledWith(false,expect.objectContaining({
+      route:tripReturn.returnTo,action,target:id,scheduleRevision:3,
+    }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    guest.unmount();
+
+    useAuthStore.setState({status:"viewer",isAuthenticated:true});
+    fetchMock.mockImplementation((url:string)=>reply(url.endsWith("/decision")?{}:
+      {...base,scheduleRevision:3,status:"available",nextActions:[action]}));
+    show({trip:true,publicAction:action,tripReturn:{...tripReturn,resume:{targetId:id,action,scheduleRevision:3}}});
+    expect(await screen.findByRole("button",{name:confirmation})).toBeVisible();
+    expect(writes()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button",{name:"Back"}));
+    expect(writes()).toHaveLength(0);
+  },
+);
+
+it("shows the server-confirmed pending request and exact Trip Timeline target after confirmation",async()=>{
+  let decisionCount=0;
+  fetchMock.mockImplementation((url:string)=>{
+    if(url.endsWith("/decision")){decisionCount++;return reply({});}
+    return reply({...base,status:decisionCount>0?"requested":"available",nextActions:decisionCount>0?[]:["request"]});
+  });
+  show({trip:true,publicAction:"request"});
+  fireEvent.click(await screen.findByRole("button",{name:"Request to join"}));
+  fireEvent.click(screen.getByRole("button",{name:"Confirm request to join"}));
+  await waitFor(()=>expect(screen.getByRole("status")).toHaveTextContent("Your request is pending."));
+  expect(screen.getByRole("link",{name:"View in Timeline"})).toHaveAttribute("href","/timeline?target="+id);
+  expect(writes()).toHaveLength(1);
+  expect(JSON.parse(writes()[0][1].body)).toEqual({action:"request",expectedScheduleRevision:1,expectedAccessRevision:2});
 });
 
 it("uses one key for a failed response retry and resets confirmation on a schedule conflict", async () => {

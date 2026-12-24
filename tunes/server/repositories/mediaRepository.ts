@@ -19,6 +19,7 @@ const ABANDONED = `(
           AND NOT EXISTS (SELECT 1 FROM profile_media WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM profile_feed_items WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM collection_media WHERE media_id=m.id)
+          AND NOT public.phase1_trip_cover_attachment(m.id,false)
           AND NOT EXISTS (SELECT 1 FROM guide_section_photos WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM recommendation_media WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM recommendation_book_covers WHERE media_id=m.id)
@@ -147,7 +148,7 @@ export class MediaRepository {
         AND ((rm.required_category IS NULL AND r.category IN(${list(GENERIC_MEDIA_CATEGORIES)})) OR rm.required_category=r.category)
         AND (rm.source_entity_id IS NULL OR rm.source_entity_id=r.entity_id) AND ${publicAccountGate} AND ${publicCollectionGate}
         AND ${publicRecommendationGate}
-    ) AS visible`, [id]);
+    ) OR public.phase1_trip_cover_attachment($1,true) AS visible`, [id]);
     return result.rows[0]?.visible === true;
   }
 
@@ -160,6 +161,7 @@ export class MediaRepository {
       const refs = await client.query<{ count: string }>(`SELECT ((SELECT count(*) FROM profile_media WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM profile_feed_items WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM collection_media WHERE media_id=$1 AND account_id=$2)
+        + (CASE WHEN public.phase1_trip_cover_attachment($1,false) THEN 1 ELSE 0 END)
         + (SELECT count(*) FROM guide_section_photos WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_media WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_app_screenshots WHERE media_id=$1 AND account_id=$2)

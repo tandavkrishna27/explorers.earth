@@ -48,6 +48,15 @@ it("refreshes a viewer's existing entry after approval and reauthorizes meeting 
   expect(await screen.findByText("Meeting details are unavailable.")).toBeVisible();
 });
 
+it("shows an ended-early Trip while retaining confirmed attendee status",async()=>{
+  fetchMock.mockImplementation((url:string)=>url.startsWith(alertsPath)
+    ?reply({items:[],nextCursor:null})
+    :reply({items:[{...date,title:"Bali departure",status:"confirmed",roles:["attendee"],tripId:id,endedEarly:true}],nextCursor:null}));
+  render(<MemoryRouter><Timeline/></MemoryRouter>);
+  expect(await screen.findByText("You’re going")).toBeVisible();
+  expect(screen.getByText("Trip ended early; participation history is retained.")).toBeVisible();
+});
+
 it("marks only the notification read and rechecks the destination", async () => {
   const alert = { id, targetId: id, type: "approval", createdAt: date.startsAt, readAt: null };
   fetchMock.mockImplementation((url: string) => {

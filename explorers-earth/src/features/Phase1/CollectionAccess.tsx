@@ -20,7 +20,7 @@ const preview = access.extend({
 });
 type Preview = z.infer<typeof preview>;
 type Choice = "keep" | "remove" | "change-visibility";
-type Collection = { id: string; title: string };
+type Collection = { id: string; title: string; status?:"draft"|"public" };
 export type Outcome = "cancelled" | "legacy" | "saved" | "limited";
 export type CollectionReview = {
   next: "public" | "draft";
@@ -28,7 +28,8 @@ export type CollectionReview = {
   finish: (result: Outcome) => void;
   writing: { current: boolean };
 };
-type Props = { list: Collection; children?: ReactNode; review?: CollectionReview };
+type AccessView=Pick<Preview,"audience"|"published"|"publiclyVisible">;
+type Props = { list: Collection; children?: ReactNode|((access:AccessView)=>ReactNode); review?: CollectionReview };
 
 const baseUrl = "/api/explorers/v1/targets";
 const options = { credentials: "include", cache: "no-store" } as const;
@@ -88,7 +89,7 @@ function AccessPanel({ list, review, children, ownerId, generation }: Props & { 
     setChoices({});
     setAttempt(n => n + 1);
   };
-  if (data === "legacy") return <>{children}</>;
+  if (data === "legacy") return <>{typeof children==="function"?children({audience:list.status==="public"?"public":"private",published:list.status==="public",publiclyVisible:list.status==="public"}):children}</>;
   if (failure) return (
     <div className="grid gap-3 p-5 text-sm">
       <p role="alert">{failure === "conflict"
@@ -109,7 +110,8 @@ function AccessPanel({ list, review, children, ownerId, generation }: Props & { 
       ? t("access.limited", "This collection has no public link. Check profile and category visibility.")
       : t("access.restricted", "This collection has no public link. Review visibility before sharing.")}
   </p>{data.sharingEnabled && <SharePanel data={data} reload={reload} />}</>;
-  const share = data.sharingEnabled ? <SharePanel data={data} reload={reload}>{children}</SharePanel> : children;
+  const content=typeof children==="function"?children(data):children;
+  const share = data.sharingEnabled ? <SharePanel data={data} reload={reload}>{content}</SharePanel> : content;
   if (!review && !data.connections.length) return share;
 
   const publishing = review?.next !== "draft";

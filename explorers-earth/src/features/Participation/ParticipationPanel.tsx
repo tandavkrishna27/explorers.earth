@@ -40,17 +40,19 @@ type ExploreDate = {
   context?: ExploreHistory;
   onScheduleChanged: () => void;
 };
-type Props = { targetId: string; publicAction?: "join" | "request"; preview?: boolean; trip?: boolean; exploreDate?: ExploreDate };
+type TripParticipationReturn = {returnTo:string;scheduleRevision:number;resume?:ParticipationContinuation};
+type Props = { targetId: string; publicAction?: "join" | "request"; preview?: boolean; trip?: boolean;
+  exploreDate?: ExploreDate;tripReturn?:TripParticipationReturn };
 
-export function ParticipationPanel({ targetId, publicAction, preview, trip, exploreDate }: Props) {
+export function ParticipationPanel({ targetId, publicAction, preview, trip, exploreDate, tripReturn }: Props) {
   const generation = useAuthStore(state => state.generation);
   const signedIn = useAuthStore(state => state.isAuthenticated);
   const loading = useAuthStore(state => state.status === "loading");
   if (preview || !timelineEnabled() || loading) return null;
-  return <Panel key={targetId + ":" + generation + ":" + signedIn} targetId={targetId} publicAction={publicAction} trip={trip} signedIn={signedIn} exploreDate={exploreDate} />;
+  return <Panel key={targetId + ":" + generation + ":" + signedIn} targetId={targetId} publicAction={publicAction} trip={trip} signedIn={signedIn} exploreDate={exploreDate} tripReturn={tripReturn} />;
 }
 
-function Panel({ targetId, publicAction, signedIn, trip, exploreDate }: Props & { signedIn: boolean }) {
+function Panel({ targetId, publicAction, signedIn, trip, exploreDate, tripReturn }: Props & { signedIn: boolean }) {
   const [status, setStatus] = useState<Status>();
   const [logistics, setLogistics] = useState<z.infer<typeof logisticsSchema>["logistics"]>();
   const [pending, setPending] = useState<{ action: Action; snapshot: Status; key: string }>();
@@ -60,8 +62,8 @@ function Panel({ targetId, publicAction, signedIn, trip, exploreDate }: Props & 
   const lifecycle = useRef(0);
   const submitting = useRef(false);
   const resumed = useRef(false);
-  const scheduleRevision = exploreDate?.scheduleRevision;
-  const resume = exploreDate?.resume;
+  const scheduleRevision = exploreDate?.scheduleRevision ?? tripReturn?.scheduleRevision;
+  const resume = exploreDate?.resume ?? tripReturn?.resume;
   const path = "participation/" + targetId;
 
   useEffect(() => {
@@ -111,8 +113,10 @@ function Panel({ targetId, publicAction, signedIn, trip, exploreDate }: Props & 
   async function signIn() {
     setBusy(true);
     try {
-      await authClient.startGoogleSignIn(false, exploreDate && publicAction ? {
-        route: exploreDate.returnTo, action: publicAction, target: targetId, scheduleRevision: exploreDate.scheduleRevision, exploreContext: exploreDate.context,
+      const continuation=exploreDate??tripReturn;
+      await authClient.startGoogleSignIn(false, continuation && publicAction ? {
+        route: continuation.returnTo, action: publicAction, target: targetId, scheduleRevision: continuation.scheduleRevision,
+        ...(exploreDate?.context&&{exploreContext:exploreDate.context}),
       } : { route: window.location.pathname + window.location.search, action: "visit", target: targetId });
     } catch {
       setError("Could not start Google sign-in. Try again.");

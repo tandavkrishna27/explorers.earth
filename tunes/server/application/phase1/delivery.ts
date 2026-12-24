@@ -8,7 +8,7 @@ type Change = {
   eventId:string;
   targetId:string;
   revision:number;
-  type:"invitation"|"approval"|"cancellation"|"schedule"|"request"|"access";
+  type:"invitation"|"approval"|"cancellation"|"schedule"|"request"|"access"|"ended_early";
   recipients:readonly Recipient[];
 };
 

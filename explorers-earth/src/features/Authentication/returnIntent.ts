@@ -4,7 +4,7 @@ import { exploreHistorySchema } from "../Explore/exploreHistory";
 const key = "explorers-return-intent";
 const lifetime = 10 * 60_000;
 const queryKeys = new Set(["tab", "date", "list", "category", "new", "page", "sort", "source", "ref",
-  "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]);
+  "day", "section", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]);
 const identifier = /^[\p{L}\p{N}_.-]{1,160}$/u;
 const reserved = /^\/(?:api|graphql|login|register|google-auth|reactivate(?:-confirm)?|invite|share|accept|claim)(?:\/|$)/i;
 

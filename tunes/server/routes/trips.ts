@@ -1,11 +1,11 @@
 import {searchTripRecommendations} from "../repositories/phase1ExploreRepository";
 import {readTrip} from "../application/phase1/tripCopy";
-import {configureTripParticipation,editTripDay,searchTripLinks,tripSummary,updateTrip} from "../application/phase1/trips";
+import {configureTripParticipation,editTripDay,endTripEarly,searchTripLinks,setTripCover,tripSummary,updateTrip} from "../application/phase1/trips";
 import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripBlocksInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripUpdate} from "../../shared/phase1/trips";
+import {tripBlocksInput,tripEndEarlyInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
 import {createTrip,listTrips,presentTripPlan,publicTripPlan,tripGuideSource,tripSavedSources} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
@@ -21,6 +21,13 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
   app.post("/api/explorers/v1/trips",limit,phase1Command({
     pool,auth,config,enabled,params:z.strictObject({}),body:tripInput,
     execute:({actor,body,requestId})=>createTrip(pool,actor,body,requestId)
+  }));
+  app.patch("/api/explorers/v1/trips/:id/cover",limit,phase1Command({
+    pool,auth,config,enabled,params,body:z.strictObject({
+      expectedTripRevision:z.int().positive(),expectedCollectionRevision:z.int().positive(),
+      mediaId:z.uuid().toLowerCase().nullable(),
+    }),
+    execute:({actor,params,body,requestId})=>setTripCover(pool,actor,params.id,body,requestId)
   }));
   app.get("/api/explorers/v1/trips/sources/:id",readLimit,async(req,res)=>{
     const requestId=requestIdFor(req);
@@ -122,11 +129,24 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
       throw new CommandError("INVALID_INPUT");
     }
   }));
+  app.post("/api/explorers/v1/trips/:id/days/:dayId/recommendations/replace",limit,phase1Command({
+    pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:tripReplaceLinkInput,
+    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+  }));
   app.post("/api/explorers/v1/trips/:id/days/:dayId/order",limit,phase1Command({
     pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:z.strictObject({
-      expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),change:z.enum(["add","up","remove"]),
+      expectedRevision:z.int().positive(),expectedPlanRevision:z.int().positive(),
+      change:z.enum(["add","up","remove","move","swap","duplicate"]),toOrder:z.int().min(0).max(59).optional(),
     }),
-    execute:({actor,params,body,requestId})=>editTripDay(pool,actor,params.id,params.dayId,body,requestId)
+    execute:({actor,params,body,requestId})=>{
+      const {change,toOrder,...versions}=body;
+      if(change==="move"||change==="swap"){
+        if(toOrder===undefined)throw new CommandError("INVALID_INPUT",{fields:["toOrder"]});
+        return editTripDay(pool,actor,params.id,params.dayId,{...versions,change,toOrder},requestId);
+      }
+      if(toOrder!==undefined)throw new CommandError("INVALID_INPUT",{fields:["toOrder"]});
+      return editTripDay(pool,actor,params.id,params.dayId,{...versions,change},requestId);
+    }
   }));
   app.put("/api/explorers/v1/trips/:id/days/:dayId/blocks",limit,phase1Command({
     pool,auth,config,enabled,params:params.extend({dayId:z.uuid().toLowerCase()}),body:tripBlocksInput,
@@ -143,6 +163,10 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     execute:({actor,params,body,requestId})=>configureTripParticipation(pool,actor,params.id,{
       expectedRevision:body.expectedRevision,expectedAccessRevision:body.expectedAccessRevision,cancel:true,
     },requestId)
+  }));
+  app.post("/api/explorers/v1/trips/targets/:id/end-early",limit,phase1Command({
+    pool,auth,config,enabled,params,body:tripEndEarlyInput,
+    execute:({actor,params,body,requestId})=>endTripEarly(pool,actor,params.id,body,requestId)
   }));
   app.get("/api/explorers/v1/trips/targets/:id",readLimit,async(req,res)=>{
     res.set("Cache-Control","private, no-store");

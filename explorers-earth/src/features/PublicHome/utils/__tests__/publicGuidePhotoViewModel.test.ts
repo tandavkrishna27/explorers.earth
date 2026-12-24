@@ -36,6 +36,17 @@ describe('public guide photo conversion and selection', () => {
     const place = canonical(); place.photos = [{ mediaId, fileName: null, width: null, height: null, aspectRatio: null } as any];
     expect(converted(section({ morning: [place] })).Timeline.morning[0].photos[0]).toEqual({ id: `activity-photo-${mediaId}`, documentId: mediaId, url: `/api/explorers/v1/media/${mediaId}/content`, fileName: '', width: 0, height: 0, aspectRatio: '' });
   });
+  it('accepts public canonical Places with omitted private cost keys without restoring those keys', () => {
+    const projected = canonical();
+    delete (projected as Partial<typeof projected>).customBudget;
+    delete (projected as Partial<typeof projected>).budgetAmount;
+    delete (projected as Partial<typeof projected>).budgetCurrency;
+    const place = converted(section({ morning: [projected] })).Timeline.morning[0];
+    expect(place).toMatchObject({ id: 'entry-one', name: 'Place', geometry: { location: { lat: 15, lng: 74 } } });
+    expect(place).not.toHaveProperty('customBudget');
+    expect(place).not.toHaveProperty('budgetAmount');
+    expect(place).not.toHaveProperty('budgetCurrency');
+  });
   it.each([false, true])('accepts object and once encoded legacy blocks without mutating inputs', encoded => {
     const block = { morning: [legacy()], afternoon: [], evening: [], note: 'keep block field' };
     const input = freeze(section(encoded ? JSON.stringify(block) : block)); const snapshot = JSON.stringify(input);

@@ -1,10 +1,8 @@
-import {isKnownCurrency} from '../../shared/currency';
-import {sumCosts} from "../../shared/phase1/planBudget";
 import {publicAccountGate as gate, publicCollectionGate as guideGate} from './publicProfilePolicy';
 import type {Pool, PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {publicProfileCursorStart} from './publicProfileContract';
-import {type GuideDayItem, GUIDE_SECTION_BLOCK_V3, GUIDE_BUDGET_TIER_LABELS, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyBudgetFromEntries, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
+import {type GuideDayPlace, GUIDE_SECTION_BLOCK_V3, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
 
 /**
  * Ticket 5.3. The public Guides read.
@@ -99,41 +97,38 @@ export async function entryVisibility(db:Pick<Pool,"query">,sectionIds:string[])
  return (await db.query<EntryVisibility>(sql,[sectionIds])).rows;
 }
 
-function projectSection(row: any, refs:EntryVisibility[]) {
+function projectSection(row: any, refs:EntryVisibility[], settings:{transport:boolean;stay:boolean;tips:boolean}) {
  const blocks = guideReadableBlocksSchema.safeParse(row.blocks);
  if (!blocks.success || row.block_version!==blocks.data.version) return null;
  const data = blocks.data;
  const isV3=data.version===GUIDE_SECTION_BLOCK_V3;
  const permitted=new Map(refs.filter(ref=>ref.visible).map(ref=>[ref.local_id,ref.target_key]));
  const items=data.items.filter(item=>!("targetId" in item)||permitted.get(item.localId)===item.targetId);
- const visibleIds=new Set([...items,...data.stay.accommodations,...data.activities.activities,...data.packingList.items,...data.preTasks.items].map(item=>item.localId));
- const expenses=data.budget.entries.filter(expense=>visibleIds.has(expense.localId));
- const standalone=data.budget.standalone??[];
- const planBudget=isV3||standalone.length?{
-  entries:expenses,
-  ...(standalone.length&&{standalone}),
-  subtotals:sumCosts([...expenses,...standalone].flatMap(entry=>{
-   const amount=entry.budgetAmount,currency=entry.budgetCurrency;
-   if(isKnownCurrency(currency)&&amount!==null) return [{amount,currency}];
-   return [];
-  })),
- }:null;
- const transport={segments:data.transport.segments.filter(segment=>visibleIds.has(segment.fromLocalId)&&visibleIds.has(segment.toLocalId))};
- const legacyItems:GuideDayItem[]=Array.from(items).flatMap(item=>
-  item.kind==='place'||item.kind==='note'||item.kind==='listItem'?[item]:[]);
+ // Remove private cost keys entirely after schema normalization. Null placeholders
+ // still expose internal planning fields to public JSON consumers.
+ const sanitizeTip=(entry:GuideDayPlace)=>{
+  const {customBudget:_customBudget,budgetAmount:_budgetAmount,budgetCurrency:_budgetCurrency,...publicEntry}=entry as GuideDayPlace&Record<string,unknown>;
+  return settings.tips?publicEntry:{...publicEntry,tips:null};
+ };
+ const stays=settings.stay?data.stay.accommodations.map(sanitizeTip):[];
+ const visibleIds=new Set([...items,...stays,...data.activities.activities,...data.packingList.items,...data.preTasks.items].map(item=>item.localId));
+ const transport={segments:settings.transport?data.transport.segments.filter(segment=>visibleIds.has(segment.fromLocalId)&&visibleIds.has(segment.toLocalId)):[]};
+ const publicItems=items.map(item=>item.kind==='place'?{...item,place:sanitizeTip(item.place)}:item);
+ const activities=settings.tips?data.activities.activities:data.activities.activities.map(sanitizeTip);
  return {
   documentId: row.id,
   Title: row.title,
   // 0-based in storage, 1-based in the UI, resolved in exactly one place.
   Sequence: row.display_order + 1,
   Description: row.description,
-  Timeline: legacyTimelineFromItems(legacyItems),
+  Timeline: legacyTimelineFromItems(publicItems.filter(item=>item.kind==='place'||item.kind==='note'||item.kind==='listItem')),
   Transport: transport,
-  Stay: data.stay,
-  Recommendation_Activity: data.activities,
-  Budget: legacyBudgetFromEntries(expenses, legacyItems),
-  ...(isV3&&{Plan_Items:items}),
-  ...(planBudget&&{Plan_Budget:planBudget}),
+  Stay: {accommodations:stays},
+  Recommendation_Activity: {activities},
+  // Per-stop and standalone costs are private planning data. The separately consented
+  // Guide estimate is projected at the Guide level only.
+  Budget: null,
+  ...(isV3&&{Plan_Items:publicItems}),
   Map_Details: isV3 && items.length!==data.items.length ? null : data.mapDetails,
   Packing_List: data.packingList.items,
   Pre_Tasks: data.preTasks.items,
@@ -142,7 +137,7 @@ function projectSection(row: any, refs:EntryVisibility[]) {
 }
 
 /** One guide's sections, bounded and continuing by the last order seen. */
-async function sections(db: PoolClient, accountId: string, collectionId: string, limit: number, offset: number) {
+async function sections(db: PoolClient, accountId: string, collectionId: string, limit: number, offset: number, settings:{transport:boolean;stay:boolean;tips:boolean}) {
  const rows = (await db.query(`SELECT gs.id,gs.title,gs.description,gs.display_order,gs.block_version,gs.blocks
   FROM guide_sections gs
   WHERE gs.account_id=$1 AND gs.collection_id=$2 AND ${sectionGate}
@@ -151,7 +146,7 @@ async function sections(db: PoolClient, accountId: string, collectionId: string,
  const selected=rows.slice(0,limit);
  const ids=selected.filter(row=>row.block_version===GUIDE_SECTION_BLOCK_V3).map(row=>row.id);
  const visibility=await entryVisibility(db,ids);
- const projected = selected.map(row=>projectSection(row,visibility.filter(ref=>ref.section_id===row.id))).filter((section): section is NonNullable<ReturnType<typeof projectSection>> => section !== null);
+ const projected = selected.map(row=>projectSection(row,visibility.filter(ref=>ref.section_id===row.id),settings)).filter((section): section is NonNullable<ReturnType<typeof projectSection>> => section !== null);
  return {sections: projected,ids,visibility,nextCursor: hasMore ? `o${offset + limit}` : null};
 }
 
@@ -180,10 +175,15 @@ function projectGuide(row: any, account: {id: string; handle: string}) {
   // A guide only reaches this projection when it is public and published, so the flag the
   // consumer reads is true by construction rather than by a column lookup.
   Visibility: true,
-  Estimated_Budget: row.estimated_budget === null ? null : Number(row.estimated_budget),
+  Estimated_Budget: row.budget_estimate_public === true && row.estimated_budget !== null ? Number(row.estimated_budget) : null,
   // The amount is meaningless without it, and no currency is ever assumed.
-  Estimated_Budget_Currency: row.estimated_budget === null ? null : row.budget_currency ?? null,
-  Budget_Type: row.budget_tier === null || row.budget_tier === undefined ? null : GUIDE_BUDGET_TIER_LABELS[row.budget_tier as keyof typeof GUIDE_BUDGET_TIER_LABELS] ?? null,
+  Estimated_Budget_Currency: row.budget_estimate_public === true && row.estimated_budget !== null ? row.budget_currency ?? null : null,
+  // The reviewed consent publishes only amount, currency and basis. A planning tier
+  // remains private because it has no separate public consent control.
+  Budget_Type: null,
+  // Public readers use this disclosure policy to suppress inferred Journey connectors
+  // as well as the separately rendered Transport tab.
+  publicSections: row.public_sections ?? {transport:true,stay:true,tips:true},
   is_Multicity: row.multi_city ?? false,
   slug: row.slug,
   Guide_Media: row.cover_media_id ? [{url: mediaUrl(row.cover_media_id), name: row.title}] : [],
@@ -194,7 +194,7 @@ function projectGuide(row: any, account: {id: string; handle: string}) {
   Guide_Tags: row.tags ?? [],
   // Stored blocks, not rendered HTML. The public renderer sanitises what it draws; handing
   // it a pre-built HTML string here would move that decision somewhere it cannot be seen.
-  Tips_Notes: row.tips_notes,
+  Tips_Notes: row.public_sections?.tips===false?null:row.tips_notes,
   account: {documentId: account.id, username: account.handle},
   is_pinned: row.pin_order !== null,
   pin_order: row.pin_order === null ? null : Number(row.pin_order),
@@ -206,8 +206,8 @@ function projectGuide(row: any, account: {id: string; handle: string}) {
 
 const GUIDE_COLUMNS = `c.id,c.title,c.description,c.slug,c.display_order,c.pin_order,c.created_at,c.updated_at,
  cm.media_id AS cover_media_id,
- d.guide_type,d.multi_city,d.number_of_days,d.estimated_budget::text AS estimated_budget,d.budget_currency,d.budget_tier,
- d.best_time_to_visit,d.categories,d.tags,d.tips_notes,d.place_snapshot`;
+ d.guide_type,d.multi_city,d.number_of_days,d.estimated_budget::text AS estimated_budget,d.budget_currency,d.budget_estimate_public,d.budget_tier,
+ d.best_time_to_visit,d.categories,d.tags,d.tips_notes,d.place_snapshot,d.public_sections`;
 const GUIDE_JOIN = `FROM collections c
  JOIN creator_accounts a ON a.id=c.account_id
  JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
@@ -244,7 +244,7 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
    if (Buffer.byteLength(JSON.stringify(row), 'utf8') > 131072) throw new Error('Public guide exceeds read bound');
    // A single guide read gets its sections; a list page gets none, because a list of
    // guides does not render their days and fetching them would make the page unbounded.
-   const page = slug ? await sections(db, observed.id, row.id, 12, offset) : {sections: [],ids:[],visibility:[],nextCursor: null};
+   const page = slug ? await sections(db, observed.id, row.id, 12, offset,row.public_sections??{transport:true,stay:true,tips:true}) : {sections: [],ids:[],visibility:[],nextCursor: null};
    if(page.ids.length) refs=page;
    if(slug)credit={id:row.id,value:await guideSourceCredit(db,row.id)};
    guides.push({

@@ -30,7 +30,11 @@ export const updatePlan=z.strictObject({
   expectedRevision:z.int().positive(),
   expectedLegacyRevision:z.int().nonnegative(),
   changes:z.array(z.discriminatedUnion("type",[
+    z.strictObject({type:z.literal("details"),details}),
     z.strictObject({type:z.literal("section"),sectionId:id,section:planSection}),
     z.strictObject({type:z.literal("title"),title,description}),
+    z.strictObject({type:z.literal("sections"),sections:z.array(z.strictObject({
+      id:id.optional(),copyFromId:id.optional(),title:z.string().trim().max(200),description,blocks,
+    }).refine(section=>!(section.id&&section.copyFromId),{message:"A section cannot update and copy at once"})).max(GUIDE_SECTION_LIMIT)}),
   ])).min(1).max(GUIDE_SECTION_LIMIT)
 });

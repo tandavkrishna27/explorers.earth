@@ -17,7 +17,7 @@ const owner = vi.hoisted(() => ({isSample: true}));
 vi.mock('../../hooks/useGuidesOwner', () => ({invalidateGuides: vi.fn(), useGuidesOwner: () => ({loading: false, error: undefined, refresh: vi.fn(),
  guide: {documentId: 'g1', Title: '3 days in Goa', Visibility: false, ...(owner.isSample ? {isSample: true} : {})},
  observation: {accountId: 'a1', generation: 1, observedAt: 0, collectionId: 'g1', revision: 4,
-  aggregate: {collectionId: 'g1', revision: 4, details: {numberOfDays: 2, startDate: null, place: {name: 'Goa'}, tipsNotes: null}, sections: [section('d1', 0), section('d2', 1)], sectionCount: 2, nextCursor: null, coverMediaId: null}}})}));
+  aggregate: {collectionId: 'g1', revision: 4, details: {numberOfDays: 2, startDate: null, place: {name: 'Goa'}, tipsNotes: null, categories: [], tags: [], bestTimeToVisit: [], multiCity: false}, sections: [section('d1', 0), section('d2', 1)], sectionCount: 2, nextCursor: null, coverMediaId: null}}})}));
 vi.mock('../../../../components/controls/PublishPill', () => ({default: ({value, disabled, disabledReason}: {value: string; disabled?: boolean; disabledReason?: string}) =>
  <><button type="button" aria-disabled={disabled || undefined}>{`Status: ${value}`}</button>{disabled && <span>{disabledReason}</span>}</>}));
 vi.mock('../../../../components/controls/BottomAddButton', () => ({default: ({label, onClick, hidden}: {label: string; onClick: () => void; hidden?: boolean}) => hidden ? null : <button type="button" onClick={onClick}>{label}</button>}));

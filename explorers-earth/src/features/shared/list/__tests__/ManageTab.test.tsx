@@ -66,6 +66,29 @@ describe("ManageTab", () => {
     await waitFor(() => expect(a.archive).toHaveBeenCalled());
   });
 
+  it("Guide Manage archive requires confirmation and Cancel performs no lifecycle write", async () => {
+    const a = renderTab({ category: "guides" });
+    fireEvent.click(screen.getByRole("button", { name: "Archive list" }));
+    expect(a.archive).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(a.archive).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Archive list" }));
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    await waitFor(() => expect(a.archive).toHaveBeenCalledTimes(1));
+  });
+
+  it("Guide Manage delete stays disabled until the exact title is confirmed and Cancel writes nothing", async () => {
+    const a = renderTab({ category: "guides" });
+    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+    expect(screen.getByRole("button", { name: "Delete forever" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(a.purge).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+    fireEvent.change(screen.getByLabelText('Type "Comfort movies" to confirm'), { target: { value: "Comfort movies" } });
+    fireEvent.click(screen.getByRole("button", { name: "Delete forever" }));
+    await waitFor(() => expect(a.purge).toHaveBeenCalledTimes(1));
+  });
+
   it("Delete needs an in-page confirm by typing the list name", async () => {
     const a = renderTab();
     fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));

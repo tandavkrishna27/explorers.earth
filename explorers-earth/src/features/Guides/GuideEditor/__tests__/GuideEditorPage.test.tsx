@@ -2,6 +2,7 @@ import {cleanup, render, screen} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {GuidesClient} from '../../api/guidesClient';
 import {guideEmptySectionBlocks} from '../../../../../../tunes/shared/explorersGuideContract';
 vi.mock('react-i18next', async () => (await import('./i18nMock')).i18nMock);
 vi.mock('sonner', () => ({toast: {success: vi.fn(), error: vi.fn()}}));
@@ -11,7 +12,7 @@ const section = (id: string, n: number) => ({id, collectionId: 'g1', title: '', 
 vi.mock('../../hooks/useGuidesOwner', () => ({invalidateGuides: vi.fn(), useGuidesOwner: () => ({loading: false, error: undefined, refresh: vi.fn(),
  guide: {documentId: 'g1', Title: 'Goa in two days', Visibility: false},
  observation: {accountId: 'a1', generation: 1, observedAt: 0, collectionId: 'g1', revision: 4,
-  aggregate: {collectionId: 'g1', revision: 4, details: {numberOfDays: 2, startDate: null, place: {name: 'Goa'}, tipsNotes: null}, sections: [section('d1', 0), section('d2', 1)], sectionCount: 2, nextCursor: null, coverMediaId: null}}})}));
+  aggregate: {collectionId: 'g1', revision: 4, details: {guideType: null, multiCity: false, numberOfDays: 2, estimatedBudget: null, budgetCurrency: null, budgetEstimatePublic: false, publicSections: {transport: true, stay: true, tips: true}, budgetType: null, budgetTier: null, startDate: null, bestTimeToVisit: [], categories: [], tags: [], place: {name: 'Goa'}, locationEntityId: null, tipsNotes: null}, sections: [section('d1', 0), section('d2', 1)], sectionCount: 2, nextCursor: null, coverMediaId: null}}})}));
 vi.mock('../../../../components/controls/PublishPill', () => ({default: ({value}: {value: string}) => <button type="button">{`Status: ${value}`}</button>}));
 vi.mock('../../../../components/controls/BottomAddButton', () => ({default: ({label, onClick}: {label: string; onClick: () => void}) => <button type="button" onClick={onClick}>{label}</button>}));
 vi.mock('../../../shared/list/ShareTab', () => ({default: () => <div>share-tab</div>}));
@@ -20,7 +21,7 @@ vi.mock('../MyListsPanel', () => ({default: () => <aside>panel</aside>}));
 vi.mock('../../../shared/list/OwnerListLinks', () => ({LinkedListsUnderItems: ({collectionId, readOnly}: {collectionId: string; readOnly?: boolean}) =>
  <div>{`linked-lists ${collectionId} ${readOnly ? 'read-only' : 'editable'}`}</div>}));
 import GuideEditorPage from '../GuideEditorPage';
-afterEach(cleanup);
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 // jsdom has no scrollIntoView; DayStrip jumps to the selected day with it.
 Element.prototype.scrollIntoView = vi.fn();
 const at = (path: string) => render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/recommendations/guides/:guideId" element={<GuideEditorPage />} /></Routes></MemoryRouter>);
@@ -38,6 +39,29 @@ describe('GuideEditorPage', () => {
  it('Plan shows the guide linked lists read-only (LNK-08)', () => {
   at('/recommendations/guides/g1');
   expect(screen.getByText('linked-lists g1 read-only')).toBeVisible();
+ });
+ it('loads owner Trips and shows only Trips originating from the current Guide',async()=>{
+  const fetchSpy=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({items:[
+   {tripId:'t1',title:'Goa weekend',startDate:'2035-01-02',endDate:'2035-01-04',sourceGuideId:'g1',cancelled:false},
+   {tripId:'t2',title:'Other Guide',startDate:null,endDate:null,sourceGuideId:'g2',cancelled:true},
+  ]}),{status:200,headers:{'Content-Type':'application/json'}}));
+  at('/recommendations/guides/g1');
+  await userEvent.click(screen.getByRole('tab',{name:'Trips'}));
+  expect(await screen.findByRole('link',{name:'Goa weekend'})).toHaveAttribute('href','/recommendations/guides/trips/t1');
+  expect(screen.getByText('Planned · 2035-01-02 – 2035-01-04')).toBeVisible();
+  expect(screen.queryByText('Other Guide')).toBeNull();
+  expect(fetchSpy).toHaveBeenCalledWith('/api/explorers/v1/trips',expect.objectContaining({method:'GET',credentials:'include'}));
+ });
+ it('uploads a selected cover through the revisioned Guide cover command', async()=>{
+  const observe=vi.spyOn(GuidesClient,'observeWholeGuide').mockResolvedValue({} as never);
+  vi.spyOn(GuidesClient,'prepareIntent').mockReturnValue({} as never);
+  const attach=vi.spyOn(GuidesClient,'attachCover').mockRejectedValue(new Error('cover upload failed'));
+  at('/recommendations/guides/g1');
+  const file=new File(['image bytes'],'cover.png',{type:'image/png'});
+  await userEvent.upload(screen.getByLabelText('Choose Guide cover image'),file);
+  expect(observe).toHaveBeenCalledWith('g1');
+  expect(attach).toHaveBeenCalledWith({},file);
+  expect(screen.getByRole('button',{name:'Change cover image'})).toBeEnabled();
  });
  it('phone bottom button opens the add box for the selected day', async () => {
   at('/recommendations/guides/g1');

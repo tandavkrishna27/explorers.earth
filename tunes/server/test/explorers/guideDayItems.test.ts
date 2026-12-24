@@ -71,7 +71,7 @@ describe("guide day items (GD-23)", () => {
 
   it("keeps startDate optional on details", () => {
     const parsed = guideCollectionDetailsSchema.parse({guideType: null, multiCity: false, numberOfDays: 2, estimatedBudget: null,
-      budgetCurrency: null, budgetType: null, bestTimeToVisit: [], categories: [], tags: [], tipsNotes: null, place: {}, locationEntityId: null});
+      budgetCurrency: null,budgetEstimatePublic:false, budgetType: null, bestTimeToVisit: [], categories: [], tags: [], tipsNotes: null, place: {}, locationEntityId: null});
     expect(parsed.startDate).toBeNull();
   });
 });

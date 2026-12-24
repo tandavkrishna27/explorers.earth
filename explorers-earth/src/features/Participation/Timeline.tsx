@@ -122,6 +122,7 @@ function TimelineCard({ item }: { item: TimelineItem }) {
       <h2 className="break-words text-lg font-semibold">{item.title ?? t("timeline.date", "Activity date")}</h2>
       <span className="rounded-lg bg-dashboard-muted px-2 py-1 text-sm">{states[item.status]}</span>
     </div>
+    {item.endedEarly&&<p role="status" className="text-sm text-dashboard-muted">Trip ended early; participation history is retained.</p>}
     {item.startsAt && item.timeZone ? <div className="text-sm text-dashboard-muted">
       <ScheduledStart instant={item.startsAt} eventZone={item.timeZone}/>
       {item.endsAt&&<div>{t("timeline.ends","Ends")} · <time dateTime={item.endsAt}>

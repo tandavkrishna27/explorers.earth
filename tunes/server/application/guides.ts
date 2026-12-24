@@ -35,7 +35,8 @@ import {parseContent} from './recommendations';
  * constraint, since twenty maximal sections would still exceed it.
  */
 export const emptyGuideDetails={
-     guideType:null,multiCity:false,numberOfDays:null,estimatedBudget:null,budgetCurrency:null,budgetType:null,budgetTier:null,startDate:null,
+     guideType:null,multiCity:false,numberOfDays:null,estimatedBudget:null,budgetCurrency:null,budgetEstimatePublic:false,
+     publicSections:{transport:true,stay:true,tips:true},budgetType:null,budgetTier:null,startDate:null,
      bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,
      place:{name:null,address:null,placeId:null,rating:null,ratingsCount:null,lat:null,lng:null},
      locationEntityId:null,
@@ -128,7 +129,7 @@ export class GuideService {
   return this.authorized(actor,'collections:write',async()=>{
    parseContent(contentIdSchema,collectionId);
    const command=parseContent(writeGuideDetailsSchema,input);
-   await this.transaction((client)=>writeGuideDetails(client,collectionId,actor.accountId,command.revision,command.details));
+   await this.transaction((client)=>writeGuideDetails(client,collectionId,actor.accountId,command.revision,command.details,true));
    return this.getAggregate(actor,collectionId);
   });
  }

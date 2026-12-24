@@ -54,8 +54,9 @@ function mapWriteFailure(error:unknown):never{
 export const amountText=(value:string,currency?:string|null):string=>
  currency&&minorUnitsOf(currency)===0 ? value.replace(/\.0+$/,'') : value.replace(/(\.[0-9]{2})0$/,'$1');
 
-const DETAIL_COLUMNS=`guide_type,multi_city,number_of_days,estimated_budget::text AS estimated_budget,budget_currency,budget_type,budget_tier,
- best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,to_char(start_date,'YYYY-MM-DD') AS start_date`;
+const DETAIL_COLUMNS=`guide_type,multi_city,number_of_days,estimated_budget::text AS estimated_budget,budget_currency,budget_estimate_public,budget_type,budget_tier,
+ best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,to_char(start_date,'YYYY-MM-DD') AS start_date,
+ public_sections`;
 
 /**
  * The guide's own fields, or null when the collection has none yet.
@@ -68,7 +69,9 @@ export async function readGuideDetails(db:Pick<Pool,'query'>,collectionId:string
  if(!row)return null;
  const parsed=guideCollectionDetailsSchema.safeParse({
   guideType:row.guide_type,multiCity:row.multi_city,numberOfDays:row.number_of_days,
-  estimatedBudget:row.estimated_budget===null?null:amountText(row.estimated_budget,row.budget_currency),budgetCurrency:row.budget_currency,budgetType:row.budget_type,budgetTier:row.budget_tier,startDate:row.start_date,
+  estimatedBudget:row.estimated_budget===null?null:amountText(row.estimated_budget,row.budget_currency),budgetCurrency:row.budget_currency,
+  budgetEstimatePublic:row.budget_estimate_public??false,budgetType:row.budget_type,budgetTier:row.budget_tier,startDate:row.start_date,
+  publicSections:row.public_sections??{transport:true,stay:true,tips:true},
   bestTimeToVisit:row.best_time_to_visit,categories:row.categories,tags:row.tags,tipsNotes:row.tips_notes,
   place:row.place_snapshot,locationEntityId:row.location_entity_id,
  });
@@ -134,7 +137,7 @@ export async function readGuideSectionPage(db:Pick<Pool,'query'>,collectionId:st
  * current. The revision itself is the category content revision that 0031 maintains, which
  * is what the owner surfaces already compare.
  */
-async function lockGuideAtRevision(db:PoolClient,collectionId:string,accountId:string,expected:number):Promise<void>{
+async function lockGuideAtRevision(db:PoolClient,collectionId:string,accountId:string,expected:number,allowVersioned=false):Promise<void>{
  const guide=(await db.query(`SELECT c.id FROM collections c WHERE c.id=$1 AND c.account_id=$2 AND c.category='guides' FOR UPDATE`,
   [collectionId,accountId])).rows[0];
  if(!guide)throw new RecommendationFailure(404,'Resource unavailable');
@@ -143,7 +146,7 @@ async function lockGuideAtRevision(db:PoolClient,collectionId:string,accountId:s
  if(current!==expected)throw new RecommendationFailure(409,'Guide changed; reload and retry');
  const upgraded=await db.query("SELECT 1 FROM guide_sections WHERE collection_id=$1 AND block_version<>$2 LIMIT 1",
   [collectionId,GUIDE_SECTION_BLOCK_VERSION]);
- if(upgraded.rowCount)throw new RecommendationFailure(409,'Open this Guide with the current editor','UNSUPPORTED_GUIDE_VERSION');
+ if(upgraded.rowCount&&!allowVersioned)throw new RecommendationFailure(409,'Open this Guide with the current editor','UNSUPPORTED_GUIDE_VERSION');
 }
 
 /**
@@ -176,19 +179,25 @@ export async function syncSectionPhotos(db:PoolClient,sectionId:string,accountId
    SELECT $1,$2,id FROM unnest($3::uuid[]) id`,[sectionId,accountId,unique]);
 }
 
-export async function writeGuideDetails(db:PoolClient,collectionId:string,accountId:string,revision:number,details:GuideCollectionDetails):Promise<void>{
- await lockGuideAtRevision(db,collectionId,accountId,revision);
+export async function writeGuideDetails(db:PoolClient,collectionId:string,accountId:string,revision:number,details:GuideCollectionDetails,
+ allowBudgetEstimateConsent=false,allowVersioned=false):Promise<void>{
+ await lockGuideAtRevision(db,collectionId,accountId,revision,allowVersioned);
+ const prior=(await db.query<{budget_estimate_public:boolean}>(
+  "SELECT budget_estimate_public FROM guide_collection_details WHERE collection_id=$1 AND account_id=$2",[collectionId,accountId])).rows[0];
+ const budgetEstimatePublic=allowBudgetEstimateConsent?details.budgetEstimatePublic:(prior?.budget_estimate_public??false);
  try{
   await db.query(`INSERT INTO guide_collection_details(collection_id,account_id,guide_type,multi_city,number_of_days,
-    estimated_budget,budget_currency,budget_type,best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,budget_tier,start_date)
-   VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9::jsonb,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,$14,$15,$16::date)
+    estimated_budget,budget_currency,budget_estimate_public,public_sections,budget_type,best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,budget_tier,start_date)
+   VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9::jsonb,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16,$17,$18::date)
    ON CONFLICT(collection_id) DO UPDATE SET guide_type=excluded.guide_type,multi_city=excluded.multi_city,
     number_of_days=excluded.number_of_days,estimated_budget=excluded.estimated_budget,budget_currency=excluded.budget_currency,
+    budget_estimate_public=excluded.budget_estimate_public,
+    public_sections=excluded.public_sections,
     budget_type=excluded.budget_type,best_time_to_visit=excluded.best_time_to_visit,categories=excluded.categories,
     tags=excluded.tags,tips_notes=excluded.tips_notes,place_snapshot=excluded.place_snapshot,
     location_entity_id=excluded.location_entity_id,budget_tier=excluded.budget_tier,start_date=excluded.start_date`,
    [collectionId,accountId,details.guideType,details.multiCity,details.numberOfDays,details.estimatedBudget,
-    details.budgetCurrency,details.budgetType,JSON.stringify(details.bestTimeToVisit),JSON.stringify(details.categories),
+    details.budgetCurrency,budgetEstimatePublic,JSON.stringify(details.publicSections??{transport:true,stay:true,tips:true}),details.budgetType,JSON.stringify(details.bestTimeToVisit),JSON.stringify(details.categories),
     JSON.stringify(details.tags),details.tipsNotes===null?null:JSON.stringify(details.tipsNotes),
     JSON.stringify(details.place),details.locationEntityId,details.budgetTier,details.startDate]);
  }catch(error){mapWriteFailure(error);}

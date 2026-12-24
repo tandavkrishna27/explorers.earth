@@ -13,7 +13,6 @@ export default function ShareTab({ adapter, active = true }: { adapter: ListPage
   const card = useRef<HTMLDivElement>(null);
   const list = adapter.list;
   if (!list || !active) return null;
-  const isPublic = list.status === "public";
 
   const copy = async () => {
     try {
@@ -35,13 +34,13 @@ export default function ShareTab({ adapter, active = true }: { adapter: ListPage
     else await copy();
   };
 
-  const content = (
+  const content = (isPublic:boolean) => (
     <div className="grid gap-4 pt-3">
-      {!isPublic && (
+      {!isPublic ? (
         <p className="rounded-xl border border-white/10 p-3 text-sm text-gray-300">
           {t("dashboard.wp3b.shareDraft", "Publish this list to share it. Only you can see drafts.")}
         </p>
-      )}
+      ) : <>
       <div className="grid gap-2 rounded-2xl border border-white/10 bg-dashboard-sidebar p-4">
         <h2 className="text-sm font-semibold">{t("dashboard.wp3b.shareTitle", "Share this list")}</h2>
         <div className="flex gap-2">
@@ -51,25 +50,25 @@ export default function ShareTab({ adapter, active = true }: { adapter: ListPage
             aria-label={t("dashboard.wp3b.listLink", "List link")}
             className="min-w-0 flex-1 rounded-lg border border-white/10 bg-dashboard-muted px-3 py-2 text-xs"
           />
-          <button type="button" onClick={copy} disabled={!isPublic} className="min-h-11 rounded-xl bg-blue-400 px-4 text-white disabled:opacity-50">
+          <button type="button" onClick={copy} className="min-h-11 rounded-xl bg-blue-400 px-4 text-white">
             {t("dashboard.wp3b.copyLink", "Copy link")}
           </button>
         </div>
-        <button type="button" onClick={share} disabled={!isPublic} className="min-h-11 justify-self-start rounded-xl border border-white/10 px-4 disabled:opacity-50">
+        <button type="button" onClick={share} className="min-h-11 justify-self-start rounded-xl border border-white/10 px-4">
           {t("dashboard.wp3b.shareVia", "Share…")}
         </button>
       </div>
-      {isPublic && <div className="grid justify-items-start gap-2">
+      <div className="grid justify-items-start gap-2">
         <div ref={card} data-testid="list-qr-card" className="grid w-[240px] justify-items-center gap-2 rounded-2xl bg-gradient-to-b from-slate-900 to-blue-900 p-5 text-white">
           <QRCodeSVG value={buildQrUrl(list.publicUrl, true)} size={160} includeMargin bgColor="#ffffff" fgColor="#000000" />
           <b className="text-center text-sm">{list.title}</b>
           <QrCardTagline className="text-xs" category={adapter.category} />
         </div>
-        <button type="button" onClick={download} disabled={!isPublic} className="min-h-11 rounded-xl bg-blue-400 px-4 text-white disabled:opacity-50">
+        <button type="button" onClick={download} className="min-h-11 rounded-xl bg-blue-400 px-4 text-white">
           {t("dashboard.wp3b.downloadQr", "Download QR")}
         </button>
-      </div>}
+      </div></>}
     </div>
   );
-  return <CollectionAccess list={list} key={list.status}>{content}</CollectionAccess>;
+  return <CollectionAccess list={list} key={list.status}>{access=>content(list.status==="public"&&access.audience==="public"&&access.published&&access.publiclyVisible)}</CollectionAccess>;
 }

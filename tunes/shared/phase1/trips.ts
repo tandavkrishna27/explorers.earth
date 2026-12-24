@@ -47,11 +47,38 @@ export const tripReceipt=z.strictObject({
 export type TripInput=z.infer<typeof tripInput>;
 export type TripReceipt=z.infer<typeof tripReceipt>;
 
+const safeWebUrl=z.string().trim().max(2048).url().refine(value=>new URL(value).protocol==="https:","Use an HTTPS link");
+export const tripOverviewSchema=z.strictObject({
+  summary:z.string().trim().max(3000),
+  relatedPostUrl:safeWebUrl.nullable(),
+  included:z.array(z.string().trim().min(1).max(200)).max(20),
+  excluded:z.array(z.string().trim().min(1).max(200)).max(20),
+  optional:z.array(z.string().trim().min(1).max(200)).max(20),
+});
+export type TripOverview=z.infer<typeof tripOverviewSchema>;
+export const emptyTripOverview:TripOverview={summary:"",relatedPostUrl:null,included:[],excluded:[],optional:[]};
+const tripMeetingSchema=z.strictObject({
+  generalArea:z.string().trim().max(300).nullable(),
+  detailAudience:z.enum(["viewers","confirmed"]),
+  placeName:z.string().trim().max(200).nullable(),
+  latitude:z.number().finite().min(-90).max(90).nullable(),
+  longitude:z.number().finite().min(-180).max(180).nullable(),
+  instructions:z.string().trim().max(2000).nullable(),
+}).superRefine((value,ctx)=>{
+  if((value.latitude===null)!==(value.longitude===null))ctx.addIssue({code:"custom",path:["latitude"],message:"Enter both coordinates."});
+});
+export type TripMeeting=z.infer<typeof tripMeetingSchema>;
+export const emptyTripMeeting:TripMeeting={generalArea:null,detailAudience:"viewers",placeName:null,latitude:null,longitude:null,instructions:null};
+
 export const tripUpdate=z.strictObject({
   title:tripInput.shape.title,
   expectedTripRevision:revision,
   expectedCollectionRevision:revision,
   expectedAccessRevision:revision.optional(),confirmScheduleChange:z.boolean().optional(),
+  overview:tripOverviewSchema.optional(),
+  meeting:tripMeetingSchema.optional(),
+  groupOrigin:z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/u).nullable().optional(),
+  publicSections:z.object({transport:z.boolean(),stay:z.boolean(),tips:z.boolean()}).strict().optional(),
   schedule:z.strictObject({startDate:z.iso.date(),endDate:z.iso.date(),timeZone,
     departure:localTime.optional()}).nullable()
 }).refine(({schedule})=>!schedule||(schedule.endDate>=schedule.startDate&&(!schedule.departure||
@@ -65,10 +92,21 @@ export const tripParticipationInput=z.strictObject({
 });
 export type TripParticipationInput=z.output<typeof tripParticipationInput>;
 
+export const tripEndEarlyInput=z.strictObject({
+  expectedRevision:revision,expectedAccessRevision:revision,confirm:z.literal(true),
+});
+export type TripEndEarlyInput=z.output<typeof tripEndEarlyInput>;
+
 export const tripBlocksInput=z.strictObject({
   expectedRevision:revision,expectedPlanRevision:revision,blocks:planSection.shape.blocks,
 });
 export type TripBlocksInput=z.output<typeof tripBlocksInput>;
+
+export const tripReplaceLinkInput=z.strictObject({
+  expectedRevision:revision,expectedPlanRevision:revision,localId:z.string().trim().min(1).max(100),
+  targetId:id,fromSaved:z.boolean(),confirmMove:z.literal(true),
+});
+export type TripReplaceLinkInput=z.output<typeof tripReplaceLinkInput>;
 
 export type TripHostedDate={
   targetId:string;title:string;handle:string|null;startsAt:string;endsAt:string;

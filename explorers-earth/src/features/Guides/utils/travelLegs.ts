@@ -3,6 +3,7 @@ import { calculateDistance } from "./distanceCalculator";
 import { calculateTravelTime, formatTravelTime } from "./travelModeConfig";
 
 type LegPlace = {
+  localId?: string;
   id?: string;
   place_id?: string;
   geometry?: { location?: { lat?: number; lng?: number } | null } | null;
@@ -15,7 +16,7 @@ const DEFAULT_MODE: TravelMode = "drive";
 // public guide do not redo it. Keyed by coordinates and mode only.
 const estimates = new Map<string, number>();
 
-const ids = (place: LegPlace) => [place.id, place.place_id].filter((value): value is string => !!value);
+const ids = (place: LegPlace) => [place.localId, place.id, place.place_id].filter((value): value is string => !!value);
 
 function coordinates(place: LegPlace): { lat: number; lng: number } | null {
   const location = place.geometry?.location;

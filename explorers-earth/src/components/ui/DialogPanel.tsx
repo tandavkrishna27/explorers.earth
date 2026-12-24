@@ -6,6 +6,8 @@ import { useDialogA11y } from "../../hooks/useDialogA11y";
 type DialogPanelProps = ComponentPropsWithoutRef<typeof motion.div> & {
   /** Called on Escape. Pass a no-op while the dialog must not be dismissed (e.g. a save in flight). */
   onClose: () => void;
+  /** Keep a background dialog mounted without leaving its focus trap active. */
+  active?: boolean;
   /** Accessible name when the content has no heading to label it. */
   ariaLabel?: string;
 };
@@ -17,7 +19,7 @@ type DialogPanelProps = ComponentPropsWithoutRef<typeof motion.div> & {
  * in, traps Tab, closes on Escape and hands focus back to the opener (see useDialogA11y).
  */
 const DialogPanel = forwardRef<HTMLDivElement, DialogPanelProps>(function DialogPanel(
-  { onClose, ariaLabel, children, ...rest },
+  { onClose, ariaLabel, children, active = true, ...rest },
   forwardedRef,
 ) {
   const { t } = useTranslation();
@@ -25,7 +27,7 @@ const DialogPanel = forwardRef<HTMLDivElement, DialogPanelProps>(function Dialog
   useImperativeHandle(forwardedRef, () => ref.current as HTMLDivElement);
   const headingId = useId();
   const [labelledBy, setLabelledBy] = useState<string | undefined>();
-  useDialogA11y(true, ref, onClose);
+  useDialogA11y(active, ref, onClose);
   useEffect(() => {
     const heading = ref.current?.querySelector<HTMLElement>("h1, h2, h3, h4");
     if (heading && !ariaLabel) {
@@ -39,7 +41,7 @@ const DialogPanel = forwardRef<HTMLDivElement, DialogPanelProps>(function Dialog
       {...rest}
       ref={ref}
       role="dialog"
-      aria-modal="true"
+      aria-modal={active || undefined}
       aria-label={ariaLabel ?? (labelledBy ? undefined : t("modal.dialog", "Dialog"))}
       aria-labelledby={labelledBy}
       tabIndex={-1}

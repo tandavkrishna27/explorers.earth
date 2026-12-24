@@ -125,7 +125,8 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
   }
   const original=await readGuideDetails(client,guide.id,guide.account_id);
   const {guideType,multiCity,estimatedBudget,budgetCurrency,budgetType,budgetTier,bestTimeToVisit,categories,tags,place}=original??{};
-  const details={guideType,multiCity,estimatedBudget,budgetCurrency,budgetType,budgetTier,bestTimeToVisit,categories,tags,place};
+  // A copied Trip never inherits public estimate consent.
+  const details={guideType,multiCity,estimatedBudget,budgetCurrency,budgetEstimatePublic:false,budgetType,budgetTier,bestTimeToVisit,categories,tags,place};
   if(!sections.length) return {title:guide.title as string,details,sections:blankTripPlan()};
   const preserveNotes=copyOwnGuide&&guide.account_id===accountId;
   return {title:guide.title as string,details,sections:copyTripPlan(sections,{
@@ -222,6 +223,7 @@ async function publicTripLink(db:Pick<Pool,"query">,binding:TripReferenceBinding
 export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,afterOrder?:number){
   const {rows:[row]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
   if(!row?.plan)throw new CommandError("NOT_FOUND");
+  const settings=row.plan.publicSections as {transport:boolean;stay:boolean;tips:boolean};
   const sections=[];
   const hostedDates=await itineraryHostedDates(pool,row.plan.sections);
   const hostedByEntry=new Map(hostedDates.map(hosted=>[hosted.sectionId+":"+hosted.localId,hosted]));
@@ -244,26 +246,34 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
           ...(hosted?.handle&&{path:"/"+encodeURIComponent(hosted.handle)+"/experiences/hosted/"+hosted.targetId}),
           ...(conflict&&{scheduleConflict:conflict})});
       }else if(item.kind==="place"){
-        items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,place:{name:item.place.name,tips:item.place.tips,geometry:item.place.geometry}});
+        items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,place:{name:item.place.name,tips:item.place.tips,
+          geometry:item.place.geometry,placeId:item.place.source==="google"?item.place.placeId:null}});
       }else{
         items.push(item);
       }
     }
-    const available=new Set([...items.map(item=>item.localId),...blocks.stay.accommodations.map(stay=>stay.localId),
+    const stays=settings.stay?blocks.stay.accommodations:[];
+    const publicItems=settings.tips?items:items.map(item=>{
+      if(item.kind==="place")return {...item,place:{...item.place,tips:null}};
+      if("tip" in item)return {...item,tip:null};
+      return item;
+    });
+    const available=new Set([...publicItems.map(item=>item.localId),...stays.map(stay=>stay.localId),
       ...blocks.activities.activities.map(activity=>activity.localId)]);
-    sections.push({id:day.id,title:day.title,displayOrder:day.displayOrder,description:day.description,items,
-      stays:blocks.stay.accommodations.map(stay=>({name:stay.name})),
+    sections.push({id:day.id,title:day.title,displayOrder:day.displayOrder,description:day.description,items:publicItems,
+      stays:stays.map(stay=>({name:stay.name})),
       activities:blocks.activities.activities.map(activity=>({name:activity.name})),
-      transport:blocks.transport.segments.filter(leg=>available.has(leg.fromLocalId)&&available.has(leg.toLocalId)),
-      budget:[...blocks.budget.entries.filter(entry=>available.has(entry.localId)),...(blocks.budget.standalone??[])],
+      transport:settings.transport?blocks.transport.segments.filter(leg=>available.has(leg.fromLocalId)&&available.has(leg.toLocalId)):[],
+      // Trip planning costs are organizer-only. Never include any budget surface publicly.
       packingList:blocks.packingList.items.map(item=>item.label),preTasks:blocks.preTasks.items.map(item=>item.label)});
   }
   const {rows:[current]}=await pool.query("SELECT public.phase1_public_trip_plan($1,$2) AS plan",[targetId,afterOrder??null]);
   if(!current?.plan)throw new CommandError("NOT_FOUND");
+  if(JSON.stringify(current.plan.publicSections)!==JSON.stringify(settings))throw new CommandError("CONFLICT");
   if(JSON.stringify(current.plan)!==JSON.stringify(row.plan))throw new CommandError("CONFLICT");
   for(const item of linked)if(!await publicTripLink(pool,item.binding,item.targetId))throw new CommandError("CONFLICT");
   const sourceCredit=row.plan.sourceGuideId?await publicGuideCredit(pool,row.plan.sourceGuideId):null;
-  return {sections,nextOrder:row.plan.nextOrder,sectionCount:row.plan.sectionCount,sourceCredit,
+  return {sections,nextOrder:row.plan.nextOrder,sectionCount:row.plan.sectionCount,sourceCredit,publicSections:settings,
     tripRevision:row.plan.tripRevision,collectionRevision:row.plan.collectionRevision};
 }
 

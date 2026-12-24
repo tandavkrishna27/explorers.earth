@@ -1,14 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import PublicGuideDetailPage from '../PublicGuideDetailPage';
 import { mergePublicPage } from '../../api/publicProfilePagination';
-const state = vi.hoisted(() => ({ data: {} as any, seen: { journey: [] as any[], stay: [] as any[], map: [] as any[] } }));
+import {PublicCategoryThemeProvider} from '../PublicCategoryThemeContext';
+const state = vi.hoisted(() => ({ data: {} as any, seen: { journey: [] as any[], stay: [] as any[], map: [] as any[], transportVisibility: [] as boolean[] } }));
 vi.mock('../../api/usePublicProfileDetail', () => ({ usePublicProfileDetail: () => ({ data: state.data, loading: false, error: null, refetch: vi.fn(), hasMore: false, loadingMore: false, loadMoreError: null, loadMore: vi.fn() }) }));
 vi.mock('../../api/usePublicProfileShell', () => ({ usePublicProfileShell: () => ({ loading: false, error: null, refetch: vi.fn() }) }));
 vi.mock('../PublicHeaderDescriptorContext', () => ({ usePublicHeaderDescriptor: () => {} }));
 vi.mock('../../../../components/SEO', () => ({ default: () => null }));
-vi.mock('../PublicGuideViews/DayNavigationView', () => ({ default: ({ sections }: any) => { state.seen.journey.push(sections); return <div>journey child</div>; } }));
+vi.mock('../PublicGuideViews/DayNavigationView', () => ({ default: ({ sections, transportVisible }: any) => { state.seen.journey.push(sections); state.seen.transportVisibility.push(transportVisible); return <div>journey child</div>; } }));
 vi.mock('../PublicGuideViews/PublicGuideStayView', () => ({ default: ({ sections }: any) => { state.seen.stay.push(sections); return <div>stay child</div>; } }));
 vi.mock('../PublicGuideViews/GuideMapView', () => ({ default: ({ sections, onCloseMap }: any) => { state.seen.map.push(sections); return <button onClick={onCloseMap}>close fixture map</button>; } }));
 const media = '11111111-1111-4111-8111-111111111111';
@@ -16,7 +17,11 @@ const place = (localId: string) => ({ localId, placeId: 'shared-provider', name:
 const section = (id: string, Sequence: number) => ({ documentId: id, Sequence, Title: id, Timeline: { morning: [place(`${id}-morning`)], afternoon: [place(`${id}-afternoon`)], evening: [place(`${id}-evening`)] }, Stay: { accommodations: [place(`${id}-stay`)] }, Recommendation_Activity: { activities: [place(`${id}-activity`)] } });
 const payload = (sections: unknown[]) => ({ guides: [{ documentId: 'guide-one', Title: 'Fixture guide', slug: 'fixture', Guide_Media: [], guide_sections: sections }] });
 function freeze<T>(value: T): T { if (value && typeof value === 'object') { Object.values(value).forEach(freeze); Object.freeze(value); } return value; }
-function tree() { return <MemoryRouter initialEntries={['/reader/guides/fixture']}><Routes><Route path="/:username/guides/:guideSlug" element={<PublicGuideDetailPage />} /></Routes></MemoryRouter>; }
+function LocationProbe() { const location = useLocation(); return <output data-testid="guide-location">{location.search}</output>; }
+function tree(entry='/reader/guides/fixture') { return <PublicCategoryThemeProvider styles={{'--category-page':'#102030','--category-card':'#203040','--category-panel':'#304050',
+  '--category-text':'#F1F5F9','--category-muted':'#CBD5E1','--category-control-border':'#506070','--category-accent':'#1464D2','--category-accent-ink':'#FFFFFF','--category-focus':'#7DD3FC'}}>
+  <MemoryRouter initialEntries={[entry]}><LocationProbe /><Routes><Route path="/:username/guides/:guideSlug" element={<PublicGuideDetailPage />} /></Routes></MemoryRouter>
+ </PublicCategoryThemeProvider>; }
 function inspect(sections: any[], ids: string[]) {
   expect(sections.map((value: any) => value.documentId)).toEqual(ids);
   for (const item of sections) for (const [block, key, suffix] of [['Timeline', 'morning', 'morning'], ['Timeline', 'afternoon', 'afternoon'], ['Timeline', 'evening', 'evening'], ['Stay', 'accommodations', 'stay'], ['Recommendation_Activity', 'activities', 'activity']]) {
@@ -38,8 +43,76 @@ async function visitChildren() {
   fireEvent.click(screen.getByRole('button', { name: 'Map View' }));
   await freshChild('map', mapCount);
 }
-afterEach(() => { state.seen = { journey: [], stay: [], map: [] }; state.data = {}; vi.clearAllMocks(); });
+afterEach(() => { state.seen = { journey: [], stay: [], map: [], transportVisibility: [] }; state.data = {}; vi.clearAllMocks(); });
 describe('PublicGuideDetailPage photo boundary', () => {
+  it('passes the server-projected Transport disclosure into Journey rendering', async () => {
+    state.data = freeze({ guides: [{ ...payload([section('one', 1)]).guides[0],
+      publicSections: { transport: false, stay: true, tips: true },
+    }] });
+    const initialJourneyCount=state.seen.journey.length;
+    render(tree());
+    await freshChild('journey', initialJourneyCount);
+    expect(state.seen.transportVisibility.at(-1)).toBe(false);
+  });
+
+  it('shows the authorized Guide host on the cover and retains source credit', async () => {
+    state.data = freeze({ guides: [{ ...payload([]).guides[0], Source_Credit: {
+      title: 'Coastal route', author: 'Original author', handle: 'source-owner', slug: 'coastal-route',
+    } }] });
+    render(tree('/reader/guides/fixture'));
+    expect(await screen.findByRole('link', { name: 'Hosted by @reader' })).toHaveAttribute('href', '/reader');
+    expect(screen.getByRole('link', { name: /Based on/ })).toHaveAttribute(
+      'href', '/source-owner/guides/coastal-route',
+    );
+  });
+
+  it('exposes centered icon navigation and explicit day selection while preserving URL state', async () => {
+    state.data = freeze(payload([section('first', 1), section('second', 2)]));
+    render(tree('/reader/guides/fixture?keep=theme&day=day-2'));
+    const journey = await screen.findByRole('button', { name: 'Journey' });
+    expect(journey).toHaveAttribute('aria-pressed', 'true');
+    const days = screen.getByRole('navigation', { name: 'Guide itinerary days' });
+    const dayTwo = within(days).getByRole('button', { name: 'Day 2' });
+    expect(dayTwo).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('guide-location')).toHaveTextContent('keep=theme');
+
+    const stay = screen.getByRole('button', { name: 'Stay' });
+    fireEvent.click(stay);
+    expect(stay).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(days).getByRole('button', { name: 'Overview' }));
+    expect(within(days).getByRole('button', { name: 'Overview' })).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(screen.getByTestId('guide-location')).toHaveTextContent('keep=theme'));
+    expect(screen.getByTestId('guide-location')).not.toHaveTextContent('day=');
+  });
+
+  it('keeps the public Guide cover and selected day rail on the owner category palette',async()=>{
+    state.data=freeze(payload([section('first',1),section('second',2)]));
+    render(tree('/reader/guides/fixture?day=day-2'));
+    await screen.findByText('journey child');
+    const category=document.querySelector<HTMLElement>('[data-category-page="guides"]')!;
+    expect(category.className).toContain('bg-[var(--category-page,#000000)]');
+    const cover=category.querySelector('[data-public-category-artwork]');
+    expect(cover).toBeInTheDocument();
+    const day=screen.getByRole('button',{name:'Day 2'});
+    expect(day).toHaveAttribute('aria-pressed','true');
+    expect(day.className).toContain('from-[var(--category-accent');
+    expect(day.className).toContain('focus-visible:!outline-[var(--category-focus)]');
+  });
+
+  it('does not expose itemized or per-stop costs in a public Budget tab', async () => {
+    const privateCosts = {
+      ...section('costs', 1),
+      Plan_Budget: { entries: [{ name: 'Private fare', budgetAmount: '125.00', budgetCurrency: 'USD' }] },
+      Budget: { morning: [{ name: 'Private stay', budgetAmount: '80.00', budgetCurrency: 'USD' }] },
+    };
+    const initialJourneyCount = state.seen.journey.length;
+    state.data = freeze(payload([privateCosts]));
+    render(tree());
+    await freshChild('journey', initialJourneyCount);
+    expect(screen.queryByText('Budget')).toBeNull();
+    expect(screen.queryByText(/Private fare|Private stay/)).toBeNull();
+  });
+
   it('hydrates first and accumulated continuation sections before all public views receive them', async () => {
     const first = freeze(payload([section('first', 2)]));
     const duplicate = { ...section('first', 99), Title: 'conflicting duplicate title' };

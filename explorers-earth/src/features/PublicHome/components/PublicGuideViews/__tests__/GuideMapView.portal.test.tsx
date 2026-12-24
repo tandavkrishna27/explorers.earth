@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -31,7 +31,7 @@ vi.mock('../../../../Guides/utils/guideDataParser', () => ({
 }));
 
 describe('GuideMapView public portal stacking', () => {
-  it('copies the category palette to its body portal without changing its viewport geometry', () => {
+  it('copies the category palette and returns from fullscreen without losing map focus', async () => {
     render(<PublicCategoryThemeProvider styles={{ '--category-page': '#F8FAFC', '--category-panel': '#FFFFFF', '--category-text': '#0F172A' }}>
       <GuideMapView sections={[{ Sequence: 1, Timeline: 'fixture' }]} guide={{}} isMapView onCloseMap={vi.fn()} />
     </PublicCategoryThemeProvider>);
@@ -41,6 +41,10 @@ describe('GuideMapView public portal stacking', () => {
     expect(portal.style.getPropertyValue('--category-page')).toBe('#F8FAFC');
     expect(portal.style.width).toBe('100vw');
     expect(portal.style.height).toBe('100vh');
+    const exit = screen.getByRole('button', { name: 'Exit fullscreen map' });
+    fireEvent.click(exit);
+    await waitFor(() => expect(document.body.querySelector('[data-public-guide-map-portal]')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Expand map' })).toHaveFocus());
   });
   afterEach(() => {
     document.querySelectorAll('style[data-guide-map-portal-test]').forEach(style => style.remove());

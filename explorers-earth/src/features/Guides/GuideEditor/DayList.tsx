@@ -1,7 +1,7 @@
 import {useRef, useState} from 'react';
 import {useTranslation} from 'react-i18next';
 import {useLocation, useNavigate} from 'react-router-dom';
-import type {GuideDayItem, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
+import type {GuideDayItem, GuidePlanSection, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
 import {sourceItemPath} from '../../../lib/navigation/categoryRoutes';
 import TimeLabelChip from './TimeLabelChip';
 import {DRAG_TYPE} from './DayStrip';
@@ -13,8 +13,9 @@ type Origin = {fromIndex: number};
 export type DayListActions = {
  onMoveItem: (fromSectionId: string, localId: string, toSectionId: string, toIndex: number, origin: Origin) => void;
  onSetTimeLabel: (sectionId: string, localId: string, label: GuideTimeLabel | null) => void;
- onRemoveItem: (sectionId: string, localId: string, origin: {index: number; item: GuideDayItem}) => void;
+ onRemoveItem: (sectionId: string, localId: string, origin: {index: number; item: GuidePlanSection['blocks']['items'][number]}) => void;
  onEditNote: (sectionId: string, localId: string, text: string) => void;
+ onEditPlace?: (sectionId:string,localId:string)=>void;
  onOpenAdd: (sectionId: string) => void;
  onInsertDay: (at: number) => void; onDuplicateDay: (sectionId: string) => void; onClearDay: (sectionId: string) => void;
  onDeleteDay: (sectionId: string) => void; onMoveDay: (sectionId: string, toIndex: number, fromIndex: number) => void;
@@ -145,8 +146,9 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, .
      <div role="menu" className={`${menuPanel} w-48`}>
       <MenuItem disabled={days.length < 2} autoFocus={days.length > 1} onClick={() => setMenu('days')}>{t('dashboard.wp9.moveToDay', {defaultValue: 'Move to day…'})}</MenuItem>
       {item.kind === 'note' && <MenuItem onClick={() => {setMenu('closed'); const next = window.prompt(t('dashboard.wp9.editNote', {defaultValue: 'Edit note'}), item.text); if (next && next.trim()) a.onEditNote(day.id, item.localId, next.trim());}}>{t('dashboard.wp9.editNote', {defaultValue: 'Edit note'})}</MenuItem>}
+      {item.kind === 'place' && a.onEditPlace && <MenuItem onClick={() => {setMenu('closed');a.onEditPlace?.(day.id,item.localId);}}>{t('dashboard.wp9.editPlace',{defaultValue:'Edit place'})}</MenuItem>}
       {item.kind === 'listItem' && <OpenSourceItem day={day.id} entry={item.localId} source={item.ref} onDone={() => setMenu('closed')} />}
-      {!('targetId' in item) && <MenuItem onClick={() => {setMenu('closed'); a.onRemoveItem(day.id, item.localId, {index, item});}}>{t('dashboard.wp9.removeItem', {defaultValue: 'Remove from guide'})}</MenuItem>}
+      <MenuItem onClick={() => {setMenu('closed'); a.onRemoveItem(day.id, item.localId, {index, item});}}>{t('dashboard.wp9.removeItem', {defaultValue: 'Remove from guide'})}</MenuItem>
      </div>
     )}
     {menu === 'days' && (

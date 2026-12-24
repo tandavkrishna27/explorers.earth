@@ -7,6 +7,7 @@ import useAuthStore from "../../../store/store";
 import { SharePanel } from "../SharePanel";
 import { InvitationDecision } from "../InvitationDecision";
 import { captureFragment } from "../shareEntry";
+vi.mock("qrcode.react",()=>({QRCodeSVG:({value}:{value:string})=><svg data-testid="restricted-qr" data-value={value}/> }));
 
 const id = "4566ea88-6ad4-474c-a743-e02d3197f138";
 const path = "/recommendations/access/" + id;
@@ -70,6 +71,19 @@ it("withdraws link and QR immediately when rotating", async () => {
   fireEvent.click(screen.getByRole("button",{name:"Rotate link"}));
   expect(screen.queryByDisplayValue(url)).toBeNull();
   expect(await screen.findByRole("alert")).toBeVisible();
+});
+
+it("shares the exact authorized link URL in Copy and QR for a Trip",async()=>{
+  const url=location.origin+path+"#"+token,writeText=vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator,"clipboard",{value:{writeText},configurable:true});
+  api.mockResolvedValueOnce(Response.json({url}));
+  render(<SharePanel data={{targetId:id,revision:3,published:true,audience:"link"}} reload={vi.fn()} subject="trip"/>);
+  fireEvent.click(screen.getByRole("button",{name:"Get link"}));
+  expect(await screen.findByDisplayValue(url)).toBeVisible();
+  expect(screen.getByTestId("restricted-qr")).toHaveAttribute("data-value",url);
+  fireEvent.click(screen.getByRole("button",{name:"Copy link"}));
+  await waitFor(()=>expect(writeText).toHaveBeenCalledWith(url));
+  expect(screen.queryByLabelText("List link")).toBeNull();
 });
 
 it("boots a signed-out recipient without reading the invitation", async () => {

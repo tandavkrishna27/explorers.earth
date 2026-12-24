@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0099_phase1_trip_link_picker" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0114_trip_cover_itinerary_metadata" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -98,6 +98,21 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0096_phase1_trip_scoped_sources",
   "0097_phase1_trip_itinerary",
   "0098_phase1_trip_recommendations",
+  "0099_phase1_trip_link_picker",
+  "0100_guide_budget_estimate_consent",
+  "0101_guide_public_sections",
+  "0102_trip_public_sections",
+  "0103_trip_source_list_projection",
+  "0104_trip_end_early",
+  "0105_trip_public_overview",
+  "0106_trip_meeting_access",
+  "0107_trip_replace_hosted_link",
+  "0108_trip_day_move_to",
+  "0109_trip_day_swap",
+  "0110_trip_duplicate_day",
+  "0111_trip_cover",
+  "0112_trip_group_origin",
+  "0113_trip_source_cover",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -201,6 +216,21 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0096_phase1_trip_scoped_sources",
   "0097_phase1_trip_itinerary",
   "0098_phase1_trip_recommendations",
+  "0099_phase1_trip_link_picker",
+  "0100_guide_budget_estimate_consent",
+  "0101_guide_public_sections",
+  "0102_trip_public_sections",
+  "0103_trip_source_list_projection",
+  "0104_trip_end_early",
+  "0105_trip_public_overview",
+  "0106_trip_meeting_access",
+  "0107_trip_replace_hosted_link",
+  "0108_trip_day_move_to",
+  "0109_trip_day_swap",
+  "0110_trip_duplicate_day",
+  "0111_trip_cover",
+  "0112_trip_group_origin",
+  "0113_trip_source_cover",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

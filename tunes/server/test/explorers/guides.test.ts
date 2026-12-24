@@ -163,7 +163,7 @@ describe("guide budget place", () => {
 describe("guide collection details", () => {
   const details = (overrides: Record<string, unknown> = {}) => ({
     guideType: "itinerary" as const, multiCity: true, numberOfDays: 5, estimatedBudget: "42000.50",
-    budgetCurrency: "INR", budgetType: "per-person" as const, bestTimeToVisit: ["October", "November"],
+    budgetCurrency: "INR", budgetEstimatePublic:false,budgetType: "per-person" as const, bestTimeToVisit: ["October", "November"],
     categories: ["Backwaters"], tags: ["slow"], tipsNotes: { blocks: [] },
     place: { name: "Kochi", address: "Kerala, India", placeId: "ChIJ1", rating: 4.6, ratingsCount: 12044, lat: 9.9312, lng: 76.2673 },
     locationEntityId: null, ...overrides,
@@ -183,6 +183,8 @@ describe("guide collection details", () => {
   it("accepts a complete multi-city guide", () => {
     expect(guideCollectionDetailsSchema.parse(details()).numberOfDays).toBe(5);
   });
+
+  it("defaults estimate disclosure consent to private",()=>expect(guideCollectionDetailsSchema.parse(details()).budgetEstimatePublic).toBe(false));
 
   it("refuses a budget without its currency, and a budget type without a budget", () => {
     expect(guideCollectionDetailsSchema.safeParse(details({ budgetCurrency: null })).success).toBe(false);
@@ -210,7 +212,7 @@ describe("guide aggregate", () => {
   const aggregate = (sections: unknown[], extra: Record<string, unknown> = {}) => ({
     collectionId: uuid(9), revision: 7, sectionCount: sections.length, nextCursor: null,
     details: guideCollectionDetailsSchema.parse({
-      guideType: null, multiCity: false, numberOfDays: null, estimatedBudget: null, budgetCurrency: null,
+      guideType: null, multiCity: false, numberOfDays: null, estimatedBudget: null, budgetCurrency: null,budgetEstimatePublic:false,
       budgetType: null, bestTimeToVisit: [], categories: [], tags: [], tipsNotes: null,
       place: { name: null, address: null, placeId: null, rating: null, ratingsCount: null, lat: null, lng: null },
       locationEntityId: null,

@@ -105,7 +105,8 @@ async function readyMedia(accountId: string, salt: string, purpose = "guide") {
 }
 
 const details = (over: Partial<GuideCollectionDetails> = {}): GuideCollectionDetails => ({
-  guideType: "itinerary", multiCity: true, numberOfDays: 5, estimatedBudget: "42000.50", budgetCurrency: "INR",
+  guideType: "itinerary", multiCity: true, numberOfDays: 5, estimatedBudget: "42000.50", budgetCurrency: "INR",budgetEstimatePublic:false,
+  publicSections:{transport:true,stay:true,tips:true},
   budgetType: "per-person", budgetTier: null, startDate: null, bestTimeToVisit: ["October"], categories: ["Backwaters"], tags: ["slow"],
   tipsNotes: {blocks: [{text: "Carry cash — ഒരു കാര്യം"}]},
   place: {name: "Kochi", address: "Kerala, India", placeId: "ChIJ1", rating: 4.6, ratingsCount: 12044, lat: 9.9312, lng: 76.2673},
@@ -175,7 +176,7 @@ describePg("C6 guide aggregate", () => {
     expect(page.sections[0].blocks.items.map((i) => i.localId)).toEqual(["p1", "n1"]);
     expect((await pool.query("SELECT media_id FROM guide_section_photos WHERE section_id=$1", [page.sections[0].id])).rows).toEqual([{media_id: photo}]);
     const details = {guideType: "itinerary", multiCity: false, numberOfDays: 1, estimatedBudget: null, budgetCurrency: null, budgetType: null,
-      budgetTier: null, startDate: "2026-12-12", bestTimeToVisit: [], categories: [], tags: [], tipsNotes: null, place: {}, locationEntityId: null} as GuideCollectionDetails;
+      budgetTier: null, budgetEstimatePublic:false,publicSections:{transport:true,stay:true,tips:true},startDate: "2026-12-12", bestTimeToVisit: [], categories: [], tags: [], tipsNotes: null, place: {}, locationEntityId: null} as GuideCollectionDetails;
     await tx(async (c) => writeGuideDetails(c, created.id, accountId, await categoryRevision(accountId), details));
     expect((await readGuideDetails(pool, created.id, accountId))?.startDate).toBe("2026-12-12");
   });
@@ -502,7 +503,7 @@ describePg("C6 guide aggregate", () => {
       const accountId = await account();
       const owner = handle();
       const {collection} = await publishedGuide(accountId, owner);
-      await tx(async (client) => writeGuideDetails(client, collection.id, accountId, await categoryRevision(accountId), details()));
+      await tx(async (client) => writeGuideDetails(client, collection.id, accountId, await categoryRevision(accountId), details({budgetEstimatePublic:true}),true));
       await tx(async (client) => createGuideSection(client, collection.id, accountId, await categoryRevision(accountId),
         {title: "Day one", description: "first", blocks: withMorning([place("m1")])}));
 
@@ -525,6 +526,19 @@ describePg("C6 guide aggregate", () => {
         .toEqual([{documentId: served.guide_sections[0].documentId, Title: "Day one", Sequence: 1}]);
     });
 
+    it("keeps an existing estimate private by default and preserves consent on an ordinary write",async()=>{
+      const accountId=await account(),owner=handle(),{collection}=await publishedGuide(accountId,owner);
+      await tx(async(client)=>writeGuideDetails(client,collection.id,accountId,await categoryRevision(accountId),details()));
+      let served=(await publicGuidesProjection(pool,owner,12,undefined,collection.slug))!.guides[0];
+      expect(served).toMatchObject({Estimated_Budget:null,Estimated_Budget_Currency:null});
+      await tx(async(client)=>writeGuideDetails(client,collection.id,accountId,await categoryRevision(accountId),details({budgetEstimatePublic:true}),true));
+      await tx(async(client)=>writeGuideDetails(client,collection.id,accountId,await categoryRevision(accountId),details({budgetEstimatePublic:true,publicSections:{transport:false,stay:false,tips:false}}),true));
+      expect((await readGuideDetails(pool,collection.id,accountId))?.publicSections).toEqual({transport:false,stay:false,tips:false});
+      await tx(async(client)=>writeGuideDetails(client,collection.id,accountId,await categoryRevision(accountId),details({budgetEstimatePublic:false})));
+      served=(await publicGuidesProjection(pool,owner,12,undefined,collection.slug))!.guides[0];
+      expect(served.Estimated_Budget).toBe(42000.5);
+    });
+
     it("serves a Theme guide's type and budget tier by their wizard labels", async () => {
       const accountId = await account();
       const owner = handle();
@@ -532,7 +546,7 @@ describePg("C6 guide aggregate", () => {
       await tx(async (client) => writeGuideDetails(client, collection.id, accountId, await categoryRevision(accountId),
         details({guideType: "collection", budgetTier: "ultra-luxury"})));
       const served = (await publicGuidesProjection(pool, owner, 12, undefined, collection.slug))!.guides[0];
-      expect(served).toMatchObject({Guide_Type: "Theme", Budget_Type: "Ultra_Luxury"});
+      expect(served).toMatchObject({Guide_Type: "Theme", Budget_Type: null});
     });
 
     it("omits a draft guide entirely rather than serving it unpublished", async () => {

@@ -32,13 +32,17 @@ export default function GoogleAuthRedirect() {
       const { status, isAuthenticated } = useAuthStore.getState();
       const intent = takeReturnIntent();
       if (isAuthenticated || status === "terminal") broadcastSessionChange();
-      const resumeDate = isAuthenticated && intent && (intent.action === "join" || intent.action === "request")
-        && intent.target && intent.scheduleRevision && intent.route.startsWith("/explore?")
-        && new URL(intent.route, window.location.origin).searchParams.get("date") === intent.target;
+      const resumeUrl = intent ? new URL(intent.route, window.location.origin) : undefined;
+      const routeParts = resumeUrl?.pathname.split("/").filter(Boolean) ?? [];
+      const resumeExploreDate = resumeUrl?.pathname === "/explore" && resumeUrl.searchParams.get("date") === intent?.target;
+      const resumePublicTrip = routeParts.length === 3 && routeParts[1] === "trips"
+        && decodeURIComponent(routeParts[2]) === intent?.target;
+      const resumeParticipation = isAuthenticated && intent && (intent.action === "join" || intent.action === "request")
+        && intent.target && intent.scheduleRevision && (resumeExploreDate || resumePublicTrip);
       navigate(isAuthenticated ? intent?.route ?? "/home"
         : status === "terminal" ? "/reactivate" : "/login?error=oauth_failed", { replace: true,
           ...(isAuthenticated && intent?.action === "save" && (intent.route === "/recommendations/saved" || intent.route === "/explore" || intent.route === "/explore?tab=lists") && { state: {save: intent.target} }),
-          ...(resumeDate && { state: { explore: intent.exploreContext, participation: {
+          ...(resumeParticipation && { state: { ...(resumeExploreDate && { explore: intent.exploreContext }), participation: {
             targetId: intent.target, action: intent.action, scheduleRevision: intent.scheduleRevision,
           } } }) });
     });

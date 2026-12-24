@@ -57,6 +57,7 @@ function BellMenu() {
     approval: t("timeline.participationUpdate", "Participation update"),
     cancellation: t("timeline.cancellation", "Cancellation or withdrawal"),
     schedule: t("timeline.scheduleChange", "Schedule changed"),
+    ended_early: t("timeline.tripEndedEarly", "Trip ended early"),
     access: t("timeline.accessChange", "Access changed"),
   };
 

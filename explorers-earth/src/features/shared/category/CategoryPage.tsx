@@ -36,6 +36,8 @@ export interface CategoryPageProps {
   newList: { kind: "dialog"; username: string; onCreated: (id: string) => void; create?: NewListCreate } | { kind: "navigate"; onNew: () => void };
   /** Category-specific row under the header (Guides' location filter until WP9). */
   toolbar?: ReactNode;
+  /** Shared category action row when a related dashboard has multiple tabs. */
+  dashboardActions?: ReactNode;
 }
 
 export default function CategoryPage(props: CategoryPageProps) {
@@ -89,13 +91,13 @@ export default function CategoryPage(props: CategoryPageProps) {
   return (
     <DashboardPageContainer className="grid gap-3.5 pb-28 pt-2 md:pb-6">
       {access.dialog}
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      {props.dashboardActions ?? <div className="flex flex-wrap items-center justify-end gap-2">
         {/* The header already shows the category name; this heading stays for assistive tech only. */}
         <h2 className="sr-only">{title}</h2>
         <PublishPill kind="category" value={props.categoryVisibility} categoryName={title} disabled={props.visibilityBusy} onChange={props.onCategoryVisibility} />
         <button type="button" onClick={startNew}
           className="hidden md:inline-flex rounded-xl bg-[#60a5fa] px-3.5 py-[7px] text-[13px] font-medium text-white whitespace-nowrap">＋ {newLabel}</button>
-      </div>
+      </div>}
       {props.toolbar}
       {archived.length > 0 && (
         <div role="radiogroup" aria-label={t("dashboard.wp3a.archive.archived")} className="flex gap-2">

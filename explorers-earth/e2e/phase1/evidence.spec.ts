@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { base, command, expect, origin, test } from './fixtures';
+import { itinerary } from './guide-seed';
 
 // The M0 inventory records only path shapes. Create all examples through the owner API.
 // A previous slug is known to resolve only when this fixture explicitly renamed the list.
@@ -279,6 +280,114 @@ test('[G03] discover renamed lists and remove private pins',async({session,owner
   await changeList(ctx,list.id,{publicationState:'draft',visibility:'private'});
   await check(false);
   await checkRoute(guest,'guest',owner.handle,list,'previous',{denied:true});
+});
+
+test('[G04] remove disposable Guide item, link, day and collection with recovery',async({session})=>{
+  test.setTimeout(180_000);
+  const ctx=await session('owner');
+  const guide=await itinerary(ctx);
+  const stopName='G04 removable mapped stop';
+  await guide.add(1,{kind:'note',timeLabel:null,text:stopName});
+  // Reload the current revision before the second write; setup helpers can
+  // share a stale revision after concurrent revision-bearing commands.
+  const guideState=await ctx.request.get(`${base}/collections/${guide.id}/guide`);
+  expect(guideState.ok()).toBeTruthy();
+  const currentGuide=(await guideState.json()).guide;
+  const appendResponse=await command(ctx.request,'post',`/collections/${guide.id}/guide/days/${currentGuide.sections[0].id}/items`,{revision:currentGuide.revision,item:{kind:'note',timeLabel:null,text:'G04 retained note'}});
+  expect(appendResponse.status()).toBe(201);
+  const childResponse=await command(ctx.request,'post','/collections',{category:'books',title:'G04 linked reading list',slug:'g04-linked-reading-list'});
+  expect(childResponse.status()).toBe(201);
+  const child=(await childResponse.json()).collection;
+  const page=await ctx.newPage();
+  await page.goto(guide.path);
+  const manage=()=>page.getByRole('tab',{name:'Manage',exact:true});
+  await manage().click();
+  await expect(page.getByRole('button',{name:'Attach',exact:true})).toBeVisible();
+  const panel=page;
+  await panel.getByRole('button',{name:'Attach',exact:true}).click();
+  const attached=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/links`);
+  await page.getByRole('option',{name:child.title,exact:true}).click();
+  expect((await attached).status()).toBe(201);
+  await expect(panel.getByRole('button',{name:'Detach '+child.title,exact:true})).toBeVisible();
+
+  // Cancel the permanent-delete confirmation and prove the collection and link remain intact.
+  await panel.getByRole('button',{name:'Delete permanently'}).click();
+  await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+  let editable=async(id:string)=>(await (await ctx.request.get(`${base}/collections/${id}/editable?status=active`)).json()).collection;
+  let current=await editable(guide.id);
+  expect(current.linkedLists.map((row:{collection:{id:string}})=>row.collection.id)).toContain(child.id);
+  expect((await editable(child.id)).id).toBe(child.id);
+
+  // A link detaches reversibly with Undo; the linked collection remains independently readable.
+  const detach=async()=>{
+    const pending=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname.includes('/links/'));
+    await panel.getByRole('button',{name:'Detach '+child.title,exact:true}).click();
+    expect((await pending).status()).toBe(200);
+  };
+  await detach();
+  current=await editable(guide.id);
+  expect(current.linkedLists).toHaveLength(0);
+  expect((await editable(child.id)).id).toBe(child.id);
+  const linkUndo=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/links`);
+  await page.getByRole('button',{name:'Undo',exact:true}).last().click({force:true});
+  expect((await linkUndo).status()).toBe(201);
+  await expect(panel.getByRole('button',{name:'Detach '+child.title,exact:true})).toBeVisible();
+  await detach();
+
+  // Remove and recover an item, then remove it finally; its sibling note and day identity survive.
+  await page.reload();
+  await page.getByRole('tab',{name:'Plan',exact:true}).click();
+  const aggregate=async()=>(await (await ctx.request.get(`${base}/collections/${guide.id}/guide`)).json()).guide;
+  let saved=await aggregate();
+  const dayId=saved.sections[0].id;
+  expect(saved.sections[0].blocks.items.map((item:{kind:string})=>item.kind)).toEqual(['note','note']);
+  const itemActions=page.getByRole('region',{name:'Day 1',exact:true}).getByRole('button',{name:'Actions for '+stopName});
+  const removeItem=async()=>{await itemActions.click();const pending=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname.includes('/guide/days/'));await page.getByRole('menuitem',{name:'Remove from guide'}).click();expect((await pending).status()).toBe(200);};
+  await removeItem();
+  saved=await aggregate();
+  expect(saved.sections[0].id).toBe(dayId);
+  expect(saved.sections[0].blocks.items.map((item:{kind:string;text?:string})=>item.text)).toEqual(['G04 retained note']);
+  const itemUndo=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/guide/days/${dayId}/items`);
+  await page.getByRole('button',{name:'Undo',exact:true}).last().click({force:true});
+  expect((await itemUndo).status()).toBe(201);
+  saved=await aggregate();
+  expect(saved.sections[0].blocks.items).toHaveLength(2);
+  await removeItem();
+
+  // Day deletion is undoable while the itinerary retains at least one day.
+  const stageTwo=page.getByRole('region',{name:'Day 2',exact:true});
+  const deleteDay=async()=>{await stageTwo.getByRole('button',{name:'Day 2 options'}).click();const pending=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname.includes('/guide/days/'));await page.getByRole('menuitem',{name:'Delete day'}).click();expect((await pending).status()).toBe(200);};
+  const beforeDays=(await aggregate()).sections.map((section:{id:string})=>section.id);
+  await deleteDay();
+  saved=await aggregate();
+  expect(saved.sections.map((section:{id:string})=>section.id)).toEqual([beforeDays[0]]);
+  const restoreDay=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/guide/days`);
+  await page.getByRole('listitem').filter({hasText:'Day deleted'}).getByRole('button',{name:'Undo',exact:true}).click({force:true});
+  expect((await restoreDay).status()).toBe(201);
+  saved=await aggregate();
+  expect(saved.sections.map((section:{id:string})=>section.id)).toHaveLength(2);
+  await deleteDay();
+  saved=await aggregate();
+  expect(saved.sections.map((section:{id:string})=>section.id)).toEqual([beforeDays[0]]);
+
+  // Archive removes the disposable collection from active owners and Restore recovers the same ID.
+  await manage().click();
+  await panel.getByRole('button',{name:'Archive list'}).click();
+  const archived=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}`);
+  await panel.getByRole('button',{name:'Archive',exact:true}).click();
+  expect((await archived).status()).toBe(200);
+  expect((await ctx.request.get(`${base}/collections/${guide.id}/editable?status=active`)).status()).toBe(404);
+  await page.goto('/recommendations/guides');
+  await page.getByRole('radio',{name:'Archived',exact:true}).click();
+  const archivedRow=page.getByTestId('archived-lists').getByRole('listitem').filter({hasText:'Two days'});
+  const restoreResponse=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}/restore`);
+  await archivedRow.getByRole('button',{name:'Restore',exact:true}).click();
+  expect((await restoreResponse).status()).toBe(200);
+  const restored=await editable(guide.id);
+  expect(restored.id).toBe(guide.id);
+  expect(restored.linkedLists).toHaveLength(0);
+  expect((await aggregate()).sections.map((section:{id:string})=>section.id)).toEqual([beforeDays[0]]);
+  await page.close();
 });
 
 test('[G07] recheck ordered movie images after visibility changes',async({session,owner})=>{

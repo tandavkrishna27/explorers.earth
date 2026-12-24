@@ -3,10 +3,11 @@ import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import {explorersApiClient, ExplorersApiError} from '../../../lib/explorersApiClient';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation} from '../api/guidesClient';
-import type {GuidePlanSection, GuideDayItem, GuideDayItemInput, GuideTimeLabel, GuideSectionBlocks, GuideCollectionDetails} from '../../../../../tunes/shared/explorersGuideContract';
+import type {GuidePlanSection, GuideDayItem, GuideDayItemInput, GuideDayPlace, GuideTimeLabel, GuideSectionBlocks, GuideCollectionDetails} from '../../../../../tunes/shared/explorersGuideContract';
 
 type Call = (id: string, revision: number, key: string) => Promise<unknown>;
 type Section = GuidePlanSection;
+const isV3 = (section: Section | undefined) => section?.blocks.version === 'guide-section-blocks/v3';
 const toInput = (item: GuideDayItem): GuideDayItemInput => item.kind === 'place' ? {kind: 'place', timeLabel: item.timeLabel, place: item.place}
  : item.kind === 'note' ? {kind: 'note', timeLabel: item.timeLabel, text: item.text}
  : {kind: 'listItem', timeLabel: item.timeLabel, ref: {recommendationId: item.ref.recommendationId, collectionId: item.ref.collectionId}};
@@ -80,12 +81,47 @@ export function useGuidePlan(initial: GuideObservation) {
   return next;
  }, [replace]);
 
- const addDay = (at?: number) => send((id, revision, key) => explorersApiClient.addMyGuideDay(id, {revision, ...(at === undefined ? {} : {at})}, key));
- const moveDay = (sectionId: string, toIndex: number, fromIndex: number): Promise<boolean> => send(
+ const sendPlan = useCallback((change: (live: Section[]) => any[]) => {
+  const next = queue.current.then(async () => {
+   try {
+    if (refreshRequired.current) replace(await GuidesClient.observeWholeGuide(current.current.collectionId));
+    const live = sections();
+    const changes = change(live);
+    if(!changes.length)return false;
+    const updated = await GuidesClient.writePlan(GuidesClient.preparePlanIntent(current.current), changes as never);
+    replace(updated);
+    return true;
+   } catch (failure) {
+    if (failure instanceof ExplorersApiError && failure.status === 409) {
+     try { replace(await GuidesClient.observeWholeGuide(current.current.collectionId)); }
+     catch { setIncomplete(true); }
+    }
+    setObservation(current.current);
+    toast.error(tr.current('dashboard.wp9.saveFailed', {defaultValue: "Couldn't save that change"}),
+     {action: {label: tr.current('dashboard.wp9.retry', {defaultValue: 'Retry'}), onClick: () => void sendPlan(change)}});
+    return false;
+   }
+  });
+  queue.current = next;
+  return next;
+ }, [replace]);
+
+ const addDay = (at?: number) => isV3(sections()[0]) ? sendPlan(live => {
+  const source=live[0]; if(!source) throw new ExplorersApiError(409,'CONFLICT','Guide has no section template');
+  const blocks={...source.blocks,items:[],transport:{segments:[]},stay:{accommodations:[]},activities:{activities:[]},budget:{entries:[],standalone:[]},mapDetails:null,packingList:{items:[]},preTasks:{items:[]},tags:[]};
+  const position=at===undefined?live.length:Math.max(0,Math.min(at,live.length));
+  const rows:any[]=[...live.slice(0,position),{title:'Day '+(position+1),description:null,blocks},...live.slice(position)];
+  return [{type:'sections',sections:rows.map(row=>({...(row.id?{id:row.id}:{}),title:row.title,description:row.description,blocks:row.blocks}))}];
+ }) : send((id, revision, key) => explorersApiClient.addMyGuideDay(id, {revision, ...(at === undefined ? {} : {at})}, key));
+ const moveDay = (sectionId: string, toIndex: number, fromIndex: number): Promise<boolean> => isV3(sections()[0]) ? sendPlan(live=>{
+  const rows=[...live],from=rows.findIndex(row=>row.id===sectionId); if(from<0)return [];
+  const [row]=rows.splice(from,1);rows.splice(Math.max(0,Math.min(toIndex,rows.length)),0,row);
+  return [{type:'sections',sections:rows.map(item=>({id:item.id,title:item.title,description:item.description,blocks:item.blocks}))}];
+ }) : send(
   (id, revision, key) => explorersApiClient.moveMyGuideDay(id, sectionId, {revision, toIndex}, key),
   {message: movedTo(toIndex + 1), undo: () => void moveDay(sectionId, fromIndex, toIndex)});
- const duplicateDay = (sectionId: string) => send((id, revision, key) => explorersApiClient.duplicateMyGuideDay(id, sectionId, revision, key));
- const clearDay = (sectionId: string) => send((id, revision, key) => explorersApiClient.clearMyGuideDay(id, sectionId, revision, key));
+ const duplicateDay = (sectionId: string) => isV3(sections()[0]) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];const index=live.indexOf(row);return [{type:'sections',sections:[...live.slice(0,index+1).map(item=>({id:item.id,title:item.title,description:item.description,blocks:item.blocks})),{copyFromId:row.id,title:row.title+' (copy)',description:row.description,blocks:row.blocks},...live.slice(index+1).map(item=>({id:item.id,title:item.title,description:item.description,blocks:item.blocks}))]}];}) : send((id, revision, key) => explorersApiClient.duplicateMyGuideDay(id, sectionId, revision, key));
+ const clearDay = (sectionId: string) => isV3(sections()[0]) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);return row?[{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:[],transport:{segments:[]},stay:{accommodations:[]},activities:{activities:[]},budget:{entries:[],standalone:[]},mapDetails:null,packingList:{items:[]},preTasks:{items:[]},tags:[]}}}]:[];}) : send((id, revision, key) => explorersApiClient.clearMyGuideDay(id, sectionId, revision, key));
  /** Undo goes through the day commands so numberOfDays stays in step: the day comes back at its index with its title, then its items. */
  const restoreDay = async (index: number, section: Section) => {
   if (section.blocks.version !== 'guide-section-blocks/v2') return;
@@ -97,48 +133,66 @@ export function useGuidePlan(initial: GuideObservation) {
   }
  };
  const deleteDay = (sectionId: string) => {
+  if(isV3(sections()[0])) return sendPlan(live=>[{type:'sections',sections:live.filter(row=>row.id!==sectionId).map(row=>({id:row.id,title:row.title,description:row.description,blocks:row.blocks}))}]);
   const index = sections().findIndex((s) => s.id === sectionId);
   const section = sections()[index];
   return send((id, revision, key) => explorersApiClient.deleteMyGuideDay(id, sectionId, revision, key), section && {
    message: t('dashboard.wp9.dayDeleted', {defaultValue: 'Day deleted'}), ...(onlyTitleAndItems(section) ? {undo: () => void restoreDay(index, section)} : {})});
  };
- const addItem = (sectionId: string, item: GuideDayItemInput, at?: number) => send(
+ const addItem = (sectionId: string, item: GuideDayItemInput, at?: number) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];const blocks={...row.blocks},items=[...blocks.items];items.splice(Math.max(0,Math.min(at??items.length,items.length)),0,{...item,localId:crypto.randomUUID()} as GuidePlanSection['blocks']['items'][number]);return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...blocks,items}}}];}) : send(
   (id, revision, key) => explorersApiClient.addMyGuideDayItem(id, sectionId, {revision, item, ...(at === undefined ? {} : {at})}, key),
   {message: t('dashboard.wp9.addedToDay', {defaultValue: 'Added to Day {{day}}', day: dayNumber(sectionId)})});
  const moveItem = (fromSectionId: string, localId: string, toSectionId: string, toIndex: number, origin: {fromIndex: number}): Promise<boolean> => {
+  if(isV3(sections().find(row=>row.id===fromSectionId))) return sendPlan(live=>{const from=live.find(row=>row.id===fromSectionId),to=live.find(row=>row.id===toSectionId);if(!from||!to)return[];const item=from.blocks.items.find(row=>row.localId===localId);if(!item)return[];
+   if(from.id!==to.id&&from.blocks.transport.segments.some(segment=>segment.fromLocalId===localId||segment.toLocalId===localId)){toast.error(tr.current('dashboard.guides.keepTransportWithDay',{defaultValue:'This item is part of a transport segment. Edit that segment before moving it to another day.'}));return[];}
+   const src={...from.blocks,items:from.blocks.items.filter(row=>row.localId!==localId)},dest={...to.blocks,items:[...to.blocks.items]};
+   if(from.id!==to.id){src.budget={...from.blocks.budget,entries:from.blocks.budget.entries.filter(entry=>entry.localId!==localId)};dest.budget={...to.blocks.budget,entries:[...to.blocks.budget.entries,...from.blocks.budget.entries.filter(entry=>entry.localId===localId)]};}
+   dest.items.splice(Math.max(0,Math.min(toIndex,dest.items.length)),0,item);
+   return from.id===to.id?[{type:'section',sectionId:from.id,section:{title:from.title,description:from.description,blocks:dest}}]:[{type:'section',sectionId:from.id,section:{title:from.title,description:from.description,blocks:src}},{type:'section',sectionId:to.id,section:{title:to.title,description:to.description,blocks:dest}}];});
   const lossy = touchesItemData(sections().find((s) => s.id === fromSectionId), localId);
   return send(
    (id, revision, key) => explorersApiClient.moveMyGuideDayItem(id, fromSectionId, localId, {revision, toSectionId, toIndex}, key),
    fromSectionId === toSectionId ? {message: t('dashboard.wp9.orderSaved', {defaultValue: 'Order saved'})} : {message: movedTo(dayNumber(toSectionId)),
     ...(lossy ? {} : {undo: () => void moveItem(toSectionId, localId, fromSectionId, origin.fromIndex, {fromIndex: toIndex})})});
  };
- const setTimeLabel = (sectionId: string, localId: string, timeLabel: GuideTimeLabel | null) =>
+ const setTimeLabel = (sectionId: string, localId: string, timeLabel: GuideTimeLabel | null) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId?{...item,timeLabel}:item)}}}];}) :
   send((id, revision, key) => explorersApiClient.setMyGuideTimeLabel(id, sectionId, localId, {revision, timeLabel}, key));
- const setNoteText = (sectionId: string, localId: string, text: string) =>
+ const setPlace = (sectionId:string,localId:string,place:GuideDayPlace) => {
+  if(!isV3(sections().find(row=>row.id===sectionId)))return Promise.resolve(false);
+  return sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId&&item.kind==='place'?{...item,place:{...place,localId:item.localId}}:item)}}}];});
+ };
+ const setNoteText = (sectionId: string, localId: string, text: string) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId&&item.kind==='note'?{...item,text}:item)}}}];}) :
   send((id, revision, key) => explorersApiClient.setMyGuideNoteText(id, sectionId, localId, {revision, text}, key));
- const removeItem = (sectionId: string, localId: string, origin: {index: number; item: GuideDayItem}) => {
+ const removeItem = (sectionId: string, localId: string, origin: {index: number; item: GuidePlanSection['blocks']['items'][number]}) => {
+  if(isV3(sections().find(row=>row.id===sectionId))) return sendPlan(live=>{const row=live.find(item=>item.id===sectionId);return row?[{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.filter(item=>item.localId!==localId)}}}]:[];});
   const lossy = touchesItemData(sections().find((s) => s.id === sectionId), localId);
   return send(
    (id, revision, key) => explorersApiClient.removeMyGuideDayItem(id, sectionId, localId, revision, key),
-   {message: t('dashboard.wp9.removedFromGuide', {defaultValue: 'Removed from guide'}), ...(lossy ? {} : {undo: () => void addItem(sectionId, toInput(origin.item), origin.index)})});
+    {message: t('dashboard.wp9.removedFromGuide', {defaultValue: 'Removed from guide'}), ...(lossy || 'targetId' in origin.item ? {} : {undo: () => void addItem(sectionId, toInput(origin.item as GuideDayItem), origin.index)})});
  };
- const saveSectionBlocks=(sectionId:string,blocks:GuideSectionBlocks)=>{
+ const saveSectionBlocks=(sectionId:string,blocks:GuidePlanSection['blocks'])=>{
   const original=sections().find(row=>row.id===sectionId);
   if(!original)return Promise.resolve(false);
+  if(isV3(original)) return sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row||JSON.stringify(row)!==JSON.stringify(original))throw new ExplorersApiError(409,'CONFLICT','This day changed. Review your edits before trying again.');return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks}}];});
   return send((id,revision,key)=>{
    const live=sections().find(row=>row.id===sectionId);
    if(!live||JSON.stringify(live)!==JSON.stringify(original))
     throw new ExplorersApiError(409,"CONFLICT","This day changed. Review your edits before trying again.");
-   return explorersApiClient.writeMyGuideSection(id,sectionId,{revision,title:live.title,description:live.description,blocks},key);
+   return explorersApiClient.writeMyGuideSection(id,sectionId,{revision,title:live.title,description:live.description,blocks:blocks as GuideSectionBlocks},key);
   });
  };
  const saveDetails=(details:GuideCollectionDetails)=>{
   const original=JSON.stringify(current.current.aggregate.details);
+  if(isV3(sections()[0])) return sendPlan(()=>{
+   if(JSON.stringify(current.current.aggregate.details)!==original)
+    throw new ExplorersApiError(409,"CONFLICT","Guide details changed. Review your edits before trying again.");
+   return [{type:'details',details}];
+  });
   return send((id,revision,key)=>{
    if(JSON.stringify(current.current.aggregate.details)!==original)
     throw new ExplorersApiError(409,"CONFLICT","Guide details changed. Review your edits before trying again.");
    return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
   });
  };
- return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setNoteText, removeItem};
+ return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
 }

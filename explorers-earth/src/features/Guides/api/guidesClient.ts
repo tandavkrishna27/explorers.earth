@@ -21,12 +21,17 @@ export type CompleteGuidesOwnerContent = CompleteMyCategoryContent & {readonly c
 export type ReadableGuideAggregate = Omit<GuideAggregateDto, 'sections'> & {sections: GuidePlanSection[]};
 export type GuideObservation = Readonly<{
  accountId: string; generation: number; observedAt: number; collectionId: string; revision: number;
+ collectionRevision?:number; legacyRevision:number;
  aggregate: ReadableGuideAggregate;
 }>;
+export type GuidePlanIntent=Readonly<{collectionId:string;collectionRevision:number;legacyRevision:number;commandKey:string}>;
+type GuidePlanChange={type:"details";details:GuideCollectionDetails}|{type:"section";sectionId:string;section:Pick<GuidePlanSection,"title"|"description"|"blocks">}|{type:"title";title:string;description:string|null}|
+ {type:"sections";sections:{id?:string;copyFromId?:string;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
 export type GuideSectionDraft = {title: string; description: string | null; blocks: GuideSectionBlocks};
 
 const observations = new WeakSet<object>();
 const intents = new WeakMap<object, {accountId: string | null; generation: number; route: string}>();
+const planIntents=new WeakMap<object,{accountId:string|null;generation:number;route:string}>();
 const route = () => (typeof window === 'undefined' ? '' : window.location.pathname);
 const key = () => crypto.randomUUID();
 
@@ -66,13 +71,14 @@ function currentIntent(scope: {accountId: string | null; generation: number; rou
   || state.generation !== scope.generation || route() !== scope.route) fail();
 }
 
-function brand(collectionId: string, aggregate: ReadableGuideAggregate): GuideObservation {
+function brand(collectionId: string, aggregate: ReadableGuideAggregate,versions?:{collectionRevision:number;legacyRevision:number}): GuideObservation {
  const state = useAuthStore.getState();
  if (!state.isAuthenticated || !state.accountId) throw new ExplorersApiError(401, 'UNAUTHENTICATED', 'Sign in is required');
  if (aggregate.collectionId !== collectionId) throw new ExplorersApiError(503, 'INVALID_OWNER_CONTENT', 'Invalid guide identity');
  const observation = freeze({
   accountId: state.accountId, generation: state.generation, observedAt: Date.now(),
-  collectionId, revision: aggregate.revision, aggregate,
+  collectionId, revision: aggregate.revision, aggregate,collectionRevision:versions?.collectionRevision,
+  legacyRevision:versions?.legacyRevision??aggregate.revision,
  }) as GuideObservation;
  observations.add(observation);
  return observation;
@@ -98,6 +104,12 @@ async function observeMutationResult(collectionId:string,result:unknown,
  }catch{
   throw new GuideRefreshRequired();
  }
+}
+
+function brandPlan(plan:GuidePlanPage):GuideObservation{
+ return brand(plan.collectionId,{collectionId:plan.collectionId,revision:plan.legacyRevision,details:plan.details,
+  coverMediaId:plan.coverMediaId,sections:plan.sections,sectionCount:plan.sectionCount,nextCursor:null},
+  {collectionRevision:plan.collectionRevision,legacyRevision:plan.legacyRevision});
 }
 
 export const GuidesClient = {
@@ -175,8 +187,7 @@ export const GuidesClient = {
     !(error instanceof ExplorersApiError) || error.code !== 'UNSUPPORTED_GUIDE_VERSION') throw error;
    const plan = await GuidesClient.readCompletePlan(collectionId, signal);
    currentIntent(scope,signal);
-   return brand(collectionId,{collectionId,revision:plan.legacyRevision,details:plan.details,
-    coverMediaId:plan.coverMediaId,sections:plan.sections,sectionCount:plan.sectionCount,nextCursor:null});
+   return brandPlan(plan);
   }
 
  },
@@ -189,6 +200,32 @@ export const GuidesClient = {
   const intent = freeze({collectionId: guide.collectionId, revision: guide.revision, commandKey: key()});
   intents.set(intent, scope);
   return intent;
+ },
+
+ preparePlanIntent(guide:GuideObservation):GuidePlanIntent{
+  observed(guide);
+  if(guide.collectionRevision===undefined||guide.aggregate.nextCursor)fail();
+  const intent=freeze({collectionId:guide.collectionId,collectionRevision:guide.collectionRevision,
+   legacyRevision:guide.legacyRevision,commandKey:key()});
+  planIntents.set(intent,{accountId:guide.accountId,generation:guide.generation,route:route()});
+  return intent;
+ },
+
+ async writePlan(intent:GuidePlanIntent,changes:GuidePlanChange[],signal?:AbortSignal){
+  const scope=planIntents.get(intent);
+  if(!scope)fail();
+  currentIntent(scope,signal);
+  const receipt=await explorersApiClient.writeMyGuidePlan(intent.collectionId,{
+   expectedRevision:intent.collectionRevision,expectedLegacyRevision:intent.legacyRevision,changes,
+  },intent.commandKey,signal);
+  currentIntent(scope,signal);
+  if(receipt.collectionId!==intent.collectionId||receipt.revision!==intent.collectionRevision+1)
+   throw new ExplorersApiError(503,"INVALID_OWNER_CONTENT","Invalid Guide plan receipt");
+  const next=await GuidesClient.readCompletePlan(intent.collectionId,signal);
+  currentIntent(scope,signal);
+  if(next.collectionRevision!==receipt.revision||next.legacyRevision<intent.legacyRevision)
+   throw new GuideRefreshRequired();
+  return brandPlan(next);
  },
 
  async run(intent: {collectionId: string; revision: number; commandKey: string},

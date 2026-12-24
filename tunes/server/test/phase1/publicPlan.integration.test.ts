@@ -53,27 +53,26 @@ it("revoked_source_hides_tip_photo_fare while another path remains public",async
   const read=async()=> (await publicGuidesProjection(db.runtime,"parity",1,undefined,"guide")).guides[0].guide_sections[0];
   const initial=await read();
   expect(initial.Plan_Items.map((item:{localId:string})=>item.localId)).toEqual(["book","note"]);
-  expect(initial.Plan_Budget.entries).toHaveLength(1);
-  expect(initial.Plan_Budget.subtotals).toEqual({USD:"10.00",KWD:"0.005"});
+  expect(initial.Plan_Budget).toBeUndefined();
+  expect(JSON.stringify(initial)).not.toMatch(/Plan_Budget|budgetAmount|budgetCurrency|Source-only cost|City fee|10\.00|0\.005/);
   expect(initial.Transport.segments).toHaveLength(1);
 
   await db.owner.query("UPDATE resource_access SET audience='private' WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[source]);
   const hidden=await read();
   expect(hidden.Plan_Items.map((item:{localId:string})=>item.localId)).toEqual(["note"]);
   expect(JSON.stringify(hidden)).not.toMatch(/Source-only|Selected title/);
-  expect(hidden.Plan_Budget.entries).toEqual([]);
-  expect(hidden.Plan_Budget.subtotals).toEqual({KWD:"0.005"});
-  expect(hidden.Plan_Budget.standalone).toEqual([{localId:"fee",name:"City fee",budgetAmount:"0.005",budgetCurrency:"KWD"}]);
+  expect(hidden.Plan_Budget).toBeUndefined();
+  expect(JSON.stringify(hidden)).not.toMatch(/Plan_Budget|budgetAmount|budgetCurrency|Source-only cost|City fee|10\.00|0\.005/);
   expect(hidden.Transport.segments).toEqual([]);
 });
 
-it("exposes public standalone expenses in legacy Guide days",async()=>{
+it("omits public standalone expenses from legacy Guide days",async()=>{
  const [,legacy]=(await publicGuidesProjection(db.runtime,"parity",1,undefined,"guide")).guides[0].guide_sections;
- expect(legacy.Plan_Budget).toEqual({
-  entries:[],standalone:[{localId:"locker",name:"Locker",budgetAmount:"0",budgetCurrency:"JPY"}],subtotals:{JPY:"0"},
- });
+ expect(legacy.Plan_Budget).toBeUndefined();
+ expect(JSON.stringify(legacy)).not.toMatch(/Plan_Budget|Locker|budgetAmount|budgetCurrency/);
  expect(legacy.Plan_Items).toBeUndefined();
 });
+
 
 it("pages a stable worldwide list and invalidates it when a source is hidden",async()=>{
   const targetForList=async(id:string)=>(await db.owner.query("SELECT target_id FROM resource_access WHERE target_id=(SELECT id FROM content_targets WHERE collection_id=$1)",[id])).rows[0].target_id;

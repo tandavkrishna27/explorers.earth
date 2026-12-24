@@ -28,6 +28,14 @@ describe('DayList', () => {
   await userEvent.click(screen.getByRole('menuitem', {name: 'Day 2'}));
   expect(a.onMoveItem).toHaveBeenCalledWith('d1', 'b', 'd2', 1, {fromIndex: 1});
  });
+ it('opens the selected place in the editor form from its item menu',async()=>{
+  const onEditPlace=vi.fn();
+  const place:GuideDayItem={kind:'place',localId:'visit-1',timeLabel:null,place:{localId:'visit-1',placeId:'manual-1',name:'Hidden cove',formattedAddress:null,geometry:null,types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'manual',verified:false}};
+  render(<DayList days={[day('d1',[place])]} startDate={null} {...actions()} onEditPlace={onEditPlace}/>);
+  await userEvent.click(screen.getByRole('button',{name:'Actions for Hidden cove'}));
+  await userEvent.click(screen.getByRole('menuitem',{name:'Edit place'}));
+  expect(onEditPlace).toHaveBeenCalledWith('d1','visit-1');
+ });
  it('reorders with Space, arrows and Space (GD-26 keyboard path)', async () => {
   const a = actions();
   render(<DayList days={days} startDate={null} {...a} />);

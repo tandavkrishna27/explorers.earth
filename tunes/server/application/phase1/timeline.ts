@@ -50,7 +50,16 @@ export async function timeline(pool: Pool, actor: CommandActor, options: Options
   // Preserve a typed session error when a session changes between route admission and the snapshot.
   if (rows.length === 0) await commandActor(pool, actor.userId, actor.sessionId);
   if (options.targetId && rows.length === 0) throw new CommandError("NOT_FOUND");
-  const items = rows.slice(0, options.limit).map(row => timelineItem.parse({
+  const pageRows=rows.slice(0, options.limit);
+  const tripIds=pageRows.map(row=>row.target_id);
+  const endedEarly=new Set<string>();
+  if(tripIds.length){
+    const states=await pool.query<{target_id:string}>(
+      "SELECT target_id FROM public.phase1_ended_early_targets($1,$2,$3::uuid[]) target_id",
+      [actor.userId,actor.sessionId,tripIds]);
+    for(const state of states.rows)endedEarly.add(state.target_id);
+  }
+  const items = pageRows.map(row => timelineItem.parse({
     targetId: row.target_id,
     title: row.show_details ? row.title ?? "Experience" : row.cancelled || row.state === "cancelled" ? "Cancelled experience" : "Experience",
     status: row.cancelled ? "cancelled" : row.state ?? (row.invite_id && !row.organizer && !row.editor ? "invited" : "scheduled"),
@@ -65,6 +74,7 @@ export async function timeline(pool: Pool, actor: CommandActor, options: Options
     endsAt: row.show_details ? row.ends_at.toISOString() : null,
     timeZone: row.show_details ? row.zone : null,
     ...(row.organizer && row.run_id ? (row.offering_id?{ offeringId: row.offering_id, runId: row.run_id }:{tripId:row.run_id}) : {}),
+    ...(endedEarly.has(row.target_id)?{endedEarly:true}:{}),
     ...(row.invite_id && row.expires_at ? { invitation: { id: row.invite_id, expiresAt: row.expires_at.toISOString() } } : {}),
   }));
   const last = rows[options.limit - 1];

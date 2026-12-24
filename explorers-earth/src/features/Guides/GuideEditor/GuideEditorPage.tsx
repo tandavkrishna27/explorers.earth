@@ -13,6 +13,7 @@ import {useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuidesClient, type GuideObservation} from '../api/guidesClient';
 import type {GuideDayItemInput} from '../../../../../tunes/shared/explorersGuideContract';
 import PlanDetails from "./PlanDetails";
+import GuideRouteDetailsEditor from "./GuideRouteDetailsEditor";
 import {useGuidePlan} from './useGuidePlan';
 import DayStrip from './DayStrip';
 import DayList from './DayList';
@@ -27,7 +28,8 @@ import {useCollectionReview} from '../../Phase1/useCollectionReview';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
 
-type Tab = 'plan' | 'share' | 'manage';
+type Tab = 'plan' | 'share' | 'manage' | 'trips';
+type OriginTrip = {tripId:string;title:string;startDate:string|null;endDate:string|null;sourceGuideId:string|null;cancelled:boolean;endedEarly?:boolean};
 const WIDE = '(min-width: 768px)';
 /** md and up: the My lists column. Below md the panel lives in a bottom sheet instead. */
 function useWide() {
@@ -84,6 +86,16 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const plan = useGuidePlan(initial);
  const g = plan.guide;
  const [tab, setTab] = useState<Tab>(((location.state as {tab?: Tab} | null)?.tab) ?? 'plan');
+ const [originTrips,setOriginTrips]=useState<OriginTrip[]|null>(null);
+ const [originTripsFailed,setOriginTripsFailed]=useState(false);
+ useEffect(()=>{
+  if(tab!=='trips'||originTrips!==null||originTripsFailed)return;
+  let active=true;
+  void request('trips').then((result:{items?:OriginTrip[]})=>{
+   if(active)setOriginTrips(Array.isArray(result.items)?result.items.filter(trip=>trip.sourceGuideId===initial.collectionId):[]);
+  }).catch(()=>{if(active)setOriginTripsFailed(true);});
+  return()=>{active=false;};
+ },[tab,originTrips,originTripsFailed,initial.collectionId]);
  const [section, setSection] = useState<PlanSection>('itinerary');
  const params = new URLSearchParams(location.search);
  const returnDay = params.get("day");
@@ -96,6 +108,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   row?.scrollIntoView?.({block: "center"});
  }, [returnDay, returnEntry]);
  const [adding, setAdding] = useState<string | null>(null);
+ const [editingPlace,setEditingPlace]=useState<{sectionId:string;localId:string}|null>(null);
  const wide = useWide();
  const [sheet, setSheet] = useState(false);
  useEffect(() => {if (!g.sections.some((s) => s.id === selected)) setSelected(g.sections[0]?.id ?? '');}, [g.sections, selected]);
@@ -106,6 +119,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const {stops} = guideContent(days.map(day => day.items))!;
  const stopLabel = t("dashboard.wp3a.itemCount.guides", {count: stops, defaultValue: stops === 1 ? "1 stop" : "{{count}} stops"});
  const meta = [place?.name || null, days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
+ const isVersionedPlan = g.sections.some(day=>String(day.blocks.version)==='guide-section-blocks/v3');
  const add = (sectionId: string) => (item: GuideDayItemInput) => void plan.addItem(sectionId, item);
  const filled = {
   stay: g.sections.some((s) => s.blocks.stay.accommodations.length > 0), transport: g.sections.some((s) => s.blocks.transport.segments.length > 0),
@@ -114,8 +128,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  };
  // WP11 (mocks v3): a sample guide keeps reorder but shows no Add, day/item menus, My lists or sharing.
  const sample = useSampleState(guide);
- const isVersionedPlan = g.sections.some(day=>String(day.blocks.version)==='guide-section-blocks/v3');
- const readOnly = sample.isSample || plan.incomplete || isVersionedPlan;
+ const readOnly = sample.isSample || plan.incomplete;
  const {replace} = plan;
  const collectionId = initial.collectionId;
  const reread = useCallback(() => void GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
@@ -137,6 +150,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   </div>} />;
  const access = useCollectionReview(collectionId);
  const [copyingGuide,setCopyingGuide]=useState(false);
+ const [coverBusy,setCoverBusy]=useState(false);
+ const coverInput=useRef<HTMLInputElement>(null);
  const copyAttempt=useRef<{input:{sourceId:string;revision:number;legacyRevision:number};key:string}|undefined>(undefined);
  const setStatus = async (next: 'draft' | 'public'): Promise<void | false> => {
   if (!adapter.list || sample.publishDisabled || plan.incomplete) return false;
@@ -166,7 +181,25 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     <div className="min-w-0 basis-full sm:flex-1">
      <h1 className="line-clamp-2 text-2xl font-semibold text-dashboard" title={guide.Title}>{guide.Title}</h1>
      <p className="text-sm text-dashboard-muted">{meta} <span>· {stopLabel}</span></p>
+     {!readOnly&&!sample.isSample&&<div className="mt-2"><GuideRouteDetailsEditor details={g.details} saveDetails={plan.saveDetails}/></div>}
     </div>
+    {!sample.isSample&&<>
+     <input ref={coverInput} type="file" accept="image/*" className="sr-only" aria-label={t("guides.coverFile",{defaultValue:"Choose Guide cover image"})}
+      onChange={async event=>{
+       const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(!file)return;
+       setCoverBusy(true);
+       try{
+        const latest=await GuidesClient.observeWholeGuide(collectionId);
+        replace(await GuidesClient.attachCover(GuidesClient.prepareIntent(latest),file));
+        refresh();
+       }catch(failure){toast.error(failure instanceof Error?failure.message:t("guides.coverFailed",{defaultValue:"Couldn’t update the Guide cover. Try again."}));}
+       finally{setCoverBusy(false);}
+      }}/>
+     <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>coverInput.current?.click()}
+      className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2" aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
+      {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.changeCover",{defaultValue:"Change cover"})}
+     </button>
+    </>}
     {!wide && tab === 'plan' && !readOnly && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
      {t('dashboard.wp9.myLists', {defaultValue: 'My lists'})}</button>}
     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
@@ -198,30 +231,35 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     itemsLabel={t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})}
     onChanged={() => {refresh(); reread();}} onDeleted={() => navigate('/recommendations/guides')} /></div>}
    <div role="tablist" className="mt-4 flex justify-center gap-6 border-b border-dashboard">
-    {(['plan', 'share', 'manage'] as const).map((k) => (
+    {(['plan', 'share', 'manage', 'trips'] as const).map((k) => (
      <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
       className={`min-h-[44px] px-1 text-sm ${tab === k ? 'border-b-2 border-current font-semibold text-dashboard' : 'text-dashboard-muted'}`}>
-      {t(`dashboard.wp9.tab.${k}`, {defaultValue: k === 'plan' ? 'Plan' : k === 'share' ? 'Share' : 'Manage'})}</button>
+      {t(`dashboard.wp9.tab.${k}`, {defaultValue: k === 'plan' ? 'Plan' : k === 'share' ? 'Share' : k === 'manage' ? 'Manage' : 'Trips'})}</button>
     ))}
    </div>
    <div hidden={tab !== 'plan'}>
-    {isVersionedPlan && <p role="status">{t("dashboard.guides.versionedPlanReadOnly",{defaultValue:"This Guide plan is read-only."})}</p>}
     <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} /></div>
     <DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected} onAddDay={readOnly ? undefined : () => void plan.addDay()}
      onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />
     <div className="mt-4 flex flex-col gap-6 md:flex-row">
      <div className="min-w-0 flex-1">
       {section === 'itinerary' ? (
-       <DayList days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder={!isVersionedPlan}
-        addBox={(id) => adding === id ? <SmartAddBox dayName={dayName(days.findIndex((d) => d.id === id))} onAdd={add(id)} onClose={() => setAdding(null)} /> : null}
+       <DayList days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder
+        addBox={(id) => {
+         const editing=editingPlace?.sectionId===id?g.sections.find(row=>row.id===id)?.blocks.items.find(item=>item.localId===editingPlace.localId):undefined;
+         if(editing?.kind==='place')return <SmartAddBox key={editing.localId} dayName={dayName(days.findIndex((d) => d.id === id))} onAdd={add(id)} initialPlace={editing.place}
+          onUpdatePlace={place=>void plan.setPlace(id,editing.localId,place)} allowTypedExperiences={isVersionedPlan} onClose={() => setEditingPlace(null)} />;
+         return adding===id?<SmartAddBox dayName={dayName(days.findIndex((d) => d.id === id))} onAdd={add(id)} allowTypedExperiences={isVersionedPlan} onClose={() => setAdding(null)} />:null;
+        }}
         onOpenAdd={setAdding} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={(...a) => void plan.removeItem(...a)} onEditNote={(...a) => void plan.setNoteText(...a)}
+        onEditPlace={isVersionedPlan?(sectionId,localId)=>{setAdding(null);setEditingPlace({sectionId,localId});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
         onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}
         onDeleteDay={(id) => void plan.deleteDay(id)} onMoveDay={(id, to, from) => void plan.moveDay(id, to, from)} />
       ) : (
        <PlanDetails key={section+selected} section={section} day={g.sections.find(day=>day.id===selected)}
-        details={g.details} readOnly={readOnly} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={(id,blocks)=>blocks.version==="guide-section-blocks/v2"?plan.saveSectionBlocks(id,blocks):Promise.resolve(false)} saveDetails={plan.saveDetails}/>
+        details={g.details} readOnly={readOnly} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
       )}
       {!readOnly && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
        {t('dashboard.wp9.addDay', {defaultValue: '+ Add day'})}</button>}
@@ -245,6 +283,16 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     ? <p className="pt-3 text-sm text-gray-400">{t('samples.cannotShare', {defaultValue: "Samples can't be shared. Make it yours to publish and share it."})}</p>
     : <ShareTab adapter={adapter} active={tab === 'share'} />}</div>
    <div hidden={tab !== 'manage'}><ManageTab adapter={adapter} /></div>
+   <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className="mt-4">
+    {originTripsFailed?<p role="alert">{t('dashboard.guides.tripsLoadFailed',{defaultValue:"Couldn't load Trips from this Guide."})}</p>
+     :originTrips===null?<p role="status">{t('common.loading',{defaultValue:'Loading…'})}</p>
+     :originTrips.length===0?<p>{t('dashboard.guides.noTripsFromGuide',{defaultValue:'No Trips have been created from this Guide yet.'})}</p>
+     :<ul className="space-y-2">{originTrips.map(trip=><li key={trip.tripId} className="rounded-xl border border-dashboard-border p-3">
+      <a className="font-medium underline" href={'/recommendations/guides/trips/'+encodeURIComponent(trip.tripId)}>{trip.title}</a>
+      <p className="text-sm text-dashboard-muted">{trip.cancelled?t('trips.cancelled',{defaultValue:'Cancelled'}):trip.endedEarly?'Ended early':t('trips.planned',{defaultValue:'Planned'})}
+       {trip.startDate&&trip.endDate?` · ${trip.startDate} – ${trip.endDate}`:''}</p>
+     </li>)}</ul>}
+   </div>
   </div>
  );
 }

@@ -103,6 +103,7 @@ it("lets an invited editor edit only the selected Trip day and reserves scheduli
   await post("copies",a).send({sourceKind:"trip",sourceId:first.tripId,revision:plan.tripRevision,planRevision:plan.collectionRevision}).expect(404);
   await patch("trips/"+first.tripId,a).send({title:"Changed",expectedTripRevision:plan.tripRevision,
     expectedCollectionRevision:plan.collectionRevision,schedule:null}).expect(404);
+
 });
 
 it("opens an invited Trip only to the invited participant after acceptance",async()=>{

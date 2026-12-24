@@ -1,0 +1,35 @@
+import {fireEvent,render,screen} from "@testing-library/react";
+import {describe,expect,it,vi} from "vitest";
+import TripOwnerMap from "./TripOwnerMap";
+
+vi.mock("@vis.gl/react-google-maps",()=>({
+  Map:(props:any)=><div role="region" aria-label={props["aria-label"]}>{props.children}</div>,
+  AdvancedMarker:(props:any)=><button type="button" aria-label={"Map stop: "+props.title} onClick={props.onClick}/> ,
+  Pin:()=>null,useMap:()=>null,
+}));
+vi.mock("../../components/GoogleMapsProvider",()=>({GoogleMapsProvider:({children}:any)=>children}));
+vi.mock("../PublicHome/components/useMapsUsable",()=>({useMapsUsable:()=>true}));
+
+const stops=[
+  {dayId:"day-one",dayTitle:"Arrival",dayOrder:0,localId:"stop-one",name:"Harbor",lat:12.9,lng:77.6,tips:"East gate"},
+  {dayId:"day-two",dayTitle:"Return",dayOrder:1,localId:"stop-two",name:"Harbor",lat:12.9,lng:77.6,tips:null},
+];
+
+describe("TripOwnerMap",()=>{
+  it("keeps repeated visits individually selectable and returns the selected visit to Plan",()=>{
+    const onViewInPlan=vi.fn();
+    render(<TripOwnerMap stops={stops} onViewInPlan={onViewInPlan} hasMore={false} loadingMore={false} onLoadMore={vi.fn()} loadError={false}/>);
+    expect(screen.getAllByRole("button",{name:"Map stop: Harbor"})).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button",{name:"Map stop: Harbor"})[1]);
+    expect(screen.getByRole("heading",{name:"Harbor"})).toBeTruthy();
+    expect(screen.getByText("Return · 12.9, 77.6")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button",{name:"View in Plan"}));
+    expect(onViewInPlan).toHaveBeenCalledWith("day-two","stop-two");
+  });
+  it("offers a bounded page continuation when more Trip days remain",()=>{
+    const onLoadMore=vi.fn();
+    render(<TripOwnerMap stops={stops} onViewInPlan={vi.fn()} hasMore loadingMore={false} onLoadMore={onLoadMore} loadError={false}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Load more stops"}));
+    expect(onLoadMore).toHaveBeenCalledTimes(1);
+  });
+});

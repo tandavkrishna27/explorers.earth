@@ -1,4 +1,4 @@
-import {test, expect} from './fixtures';
+import {base, test, expect} from './fixtures';
 import {itinerary, nairobi, visit} from './guide-seed';
 
 test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
@@ -10,6 +10,11 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  const rows = (await snapshot('UAT-001', 'ordered pins and retry')).sections.filter(s => s.collection_id === guide.id);
  const ids = rows.flatMap(s => s.blocks.items.map(item => (item as {localId: string}).localId));
  expect(ids).toHaveLength(2);
+ const publicRead = await ctx.request.get(base + '/profiles/' + owner.handle + '/recommendations/guides/two-days');
+ expect(publicRead.status()).toBe(200);
+ const publicSections = (await publicRead.json()).guides[0].guide_sections;
+ expect(publicSections.map((section: any) => section.Timeline.morning[0].geometry.location))
+  .toEqual([{lat: 1, lng: 0}, {lat: 1, lng: 115.2}]);
  const page = await (await session('guest')).newPage();
  await page.goto('/' + owner.handle + '/guides/two-days');
  const launch = page.getByRole('button', {name: 'Map View', exact: true});
@@ -23,6 +28,19 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  await expect(pins).toHaveCount(1);
  await expect(pins).toHaveAttribute('data-guide-pin', ids[1]);
  await pins.click();
+ await expect(pins).toHaveAttribute('data-selected', 'true');
+ await expect(page.getByRole('dialog', {name: 'East'})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(page.getByRole('dialog', {name: 'East'})).toHaveCount(0);
+ await expect(pins).toHaveAttribute('data-selected', 'true');
+ await map.getByRole('button', {name: 'Expand map'}).click();
+ const fullscreen = page.locator('[data-public-guide-map-portal]');
+ const fullscreenPins = fullscreen.locator('[data-guide-pin]');
+ await expect(fullscreenPins).toHaveCount(1);
+ await expect(fullscreenPins).toHaveAttribute('data-guide-pin', ids[1]);
+ await expect(fullscreenPins).toHaveAttribute('data-selected', 'true');
+ await fullscreen.getByRole('button', {name: 'Exit fullscreen map'}).click();
+ await expect(fullscreen).toHaveCount(0);
  await expect(pins).toHaveAttribute('data-selected', 'true');
  await map.getByRole('button', {name: 'List View'}).click();
  await launch.click();
