@@ -8,7 +8,7 @@ import { disconnectInstagram, openInstagramAuthorization, readInstagramConnectio
 type ConnectionState = Awaited<ReturnType<typeof readInstagramConnection>> | { kind: "loading" | "failed" };
 type Notice = "connected" | "canceled" | "unsupported" | "error" | "startFailed" | "disconnectFailed" | "disconnected";
 
-export default function InstagramConnectionSettings({ isCurrent, visible }: { isCurrent: () => boolean; visible: boolean }) {
+export default function InstagramConnectionSettings({ userId, isCurrent, visible }: { userId: string; isCurrent: () => boolean; visible: boolean }) {
   const { t } = useTranslation();
   const location = useLocation();
   const navigate = useNavigate();
@@ -25,7 +25,7 @@ export default function InstagramConnectionSettings({ isCurrent, visible }: { is
     if (!isCurrent()) return;
     const controller = new AbortController();
     const canApply = () => !controller.signal.aborted && isCurrent();
-    void readInstagramConnection(controller.signal).then(
+    void readInstagramConnection(userId, controller.signal).then(
       (result) => { if (canApply()) setStatus(result); },
       () => { if (canApply()) setStatus({ kind: "failed" }); },
     );
@@ -33,7 +33,7 @@ export default function InstagramConnectionSettings({ isCurrent, visible }: { is
       controller.abort();
       action.current?.abort();
     };
-  }, [isCurrent, readAttempt]);
+  }, [isCurrent, readAttempt, userId]);
 
   useEffect(() => {
     if (!isCurrent() || handledLocation.current === location.key) return;
@@ -66,13 +66,13 @@ export default function InstagramConnectionSettings({ isCurrent, visible }: { is
     setNotice(null);
     try {
       if (disconnecting) {
-        await disconnectInstagram(controller.signal);
+        await disconnectInstagram(userId, controller.signal);
         if (canApply()) {
           setStatus({ kind: "ready", connection: null });
           setNotice("disconnected");
         }
       } else {
-        const url = await startInstagramConnection(controller.signal);
+        const url = await startInstagramConnection(userId, controller.signal);
         if (canApply()) openInstagramAuthorization(url);
       }
     } catch {

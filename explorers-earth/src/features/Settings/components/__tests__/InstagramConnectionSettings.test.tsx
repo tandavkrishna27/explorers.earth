@@ -32,7 +32,7 @@ function renderSettings(route = "/settings", isCurrent = current) {
   return render(
     <MemoryRouter initialEntries={[route]}>
       <I18nextProvider i18n={translations}>
-        <InstagramConnectionSettings isCurrent={isCurrent} visible />
+        <InstagramConnectionSettings userId="expected-user" isCurrent={isCurrent} visible />
         <RouteProbe />
       </I18nextProvider>
     </MemoryRouter>,
@@ -59,7 +59,8 @@ describe("Instagram connected accounts", () => {
     request.mockResolvedValue(new Response(null, { status: 404 }));
     renderSettings();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Connected accounts" })).toBeNull());
-    expect(request).toHaveBeenCalledExactlyOnceWith(endpoint, expect.objectContaining({ method: "GET", credentials: "include", cache: "no-store" }));
+    expect(request).toHaveBeenCalledExactlyOnceWith(endpoint, expect.objectContaining({ method: "GET", credentials: "include", cache: "no-store",
+      headers: { "X-Explorers-Expected-User": "expected-user" } }));
   });
 
   it("exposes a status failure and retries without assuming the account is disconnected", async () => {

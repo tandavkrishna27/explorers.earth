@@ -61,7 +61,7 @@ describe("canonical Google session application", () => {
     const otherOwner = await provisionOwner();
     const sameOwnerOtherSession = await signedSession(owner.id, configured);
     const start = await request(configured.app).post("/api/explorers/v1/instagram/connection/start")
-      .set("Cookie", owner.cookie).set("Origin", config.baseURL).expect(200);
+      .set("Cookie", owner.cookie).set("Origin", config.baseURL).set("X-Explorers-Expected-User", owner.id).expect(200);
     const state = new URL(start.body.authorizationUrl).searchParams.get("state");
     const callback = (cookie: string) => request(configured.app).get(instagramCallbackPath).set("Cookie", cookie)
       .query({ state, code: "fixture-code" });
@@ -71,11 +71,14 @@ describe("canonical Google session application", () => {
     expect(resolveIdentity).not.toHaveBeenCalled();
     await callback(owner.cookie).expect(303).expect("Location", "/settings?tab=account&instagram=connected");
     expect(resolveIdentity).toHaveBeenCalledExactlyOnceWith("fixture-code");
-    const current = await request(configured.app).get("/api/explorers/v1/instagram/connection").set("Cookie", owner.cookie).expect(200);
+    const current = await request(configured.app).get("/api/explorers/v1/instagram/connection").set("Cookie", owner.cookie)
+      .set("X-Explorers-Expected-User", owner.id).expect(200);
     expect(current.body.connection.username).toBe("explorers.earth.official");
     expect(current.body.connection).not.toHaveProperty("providerAccountId");
     await request(configured.app).get("/api/explorers/v1/instagram/connection").set("Cookie", otherOwner.cookie)
-      .expect(200, { connection: null });
+      .set("X-Explorers-Expected-User", otherOwner.id).expect(200, { connection: null });
+    await request(configured.app).delete("/api/explorers/v1/instagram/connection").set("Cookie", owner.cookie)
+      .set("Origin", config.baseURL).set("X-Explorers-Expected-User", otherOwner.id).expect(403);
   });
 
   it("starts the API with no legacy Music or Strapi configuration", async () => {

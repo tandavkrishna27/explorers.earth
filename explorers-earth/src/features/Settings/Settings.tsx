@@ -450,10 +450,11 @@ const IdentitySettings = ({ lifecycleIdentity }: { lifecycleIdentity: ReturnType
               />
             </div>
 
-            <InstagramConnectionSettings
+            {user?.documentId && <InstagramConnectionSettings
+              userId={user.documentId}
               isCurrent={lifecycleIdentity.isCurrent}
               visible={matchesSearch(t("settings.connectedAccounts.search"))}
-            />
+            />}
 
             {/* ── QUICK ACCESS section ── */}
             {((data?.usersPermissionsUser?.provider !== 'google' && matchesSearch("change password security last changed")) ||

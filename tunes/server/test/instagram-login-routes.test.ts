@@ -9,6 +9,7 @@ import { setupExplorersInstagramRoutes } from "../routes/explorersInstagramRoute
 
 const origin = "https://explorers.test";
 const connectionPath = "/api/explorers/v1/instagram/connection";
+const expectedUserHeader = "X-Explorers-Expected-User";
 const session = { userId: "user-1", sessionId: "session-1", sessionVersion: 4 };
 const connection = { username: "explorers.earth.official", verifiedAt: "2026-12-24T01:00:00.000Z" };
 const state = "a".repeat(43);
@@ -38,7 +39,8 @@ describe("ordinary Instagram routes", () => {
 
   it("provides only display-safe connection data and requires an ordinary session", async () => {
     const { app, requireSession, actions } = fixture();
-    const result = await request(app).get(connectionPath).expect(200).expect("Cache-Control", "no-store");
+    const result = await request(app).get(connectionPath).set(expectedUserHeader, session.userId)
+      .expect(200).expect("Cache-Control", "no-store");
     expect(result.body).toEqual({ connection });
     expect(actions.read).toHaveBeenCalledWith(session.userId);
     requireSession.mockRejectedValueOnce(new AuthorizationError(401, "UNAUTHENTICATED", "Sign in is required"));
@@ -51,10 +53,20 @@ describe("ordinary Instagram routes", () => {
     await request(app).delete(connectionPath).expect(403);
     expect(actions.begin).not.toHaveBeenCalled();
     expect(actions.disconnect).not.toHaveBeenCalled();
-    await request(app).post(connectionPath + "/start").set("Origin", origin).expect(200);
-    await request(app).delete(connectionPath).set("Origin", origin).expect(204);
+    await request(app).post(connectionPath + "/start").set("Origin", origin).set(expectedUserHeader, session.userId).expect(200);
+    await request(app).delete(connectionPath).set("Origin", origin).set(expectedUserHeader, session.userId).expect(204);
     expect(actions.begin).toHaveBeenCalledWith(session);
     expect(actions.disconnect).toHaveBeenCalledWith(session);
+  });
+
+  it("rejects stale tabs before reading or mutating another user's connection", async () => {
+    const { app, actions } = fixture();
+    await request(app).get(connectionPath).set(expectedUserHeader, "previous-user").expect(403);
+    await request(app).post(connectionPath + "/start").set("Origin", origin).expect(403);
+    await request(app).delete(connectionPath).set("Origin", origin).set(expectedUserHeader, "previous-user").expect(403);
+    expect(actions.read).not.toHaveBeenCalled();
+    expect(actions.begin).not.toHaveBeenCalled();
+    expect(actions.disconnect).not.toHaveBeenCalled();
   });
 
   it("returns to Settings with a fixed outcome after completing or canceling", async () => {

@@ -33,10 +33,18 @@ export function setupExplorersInstagramRoutes(
   requireSession: (request: Request) => Promise<InstagramSession>,
   connections: InstagramConnectionActions,
 ) {
+  async function requireSettingsSession(request: Request) {
+    const session = await requireSession(request);
+    if (request.get("x-explorers-expected-user") !== session.userId) {
+      throw new AuthorizationError(403, "FORBIDDEN", "The signed-in account changed");
+    }
+    return session;
+  }
+
   app.get(connectionPath, async (request, response) => {
     privateResponse(response);
     try {
-      const session = await requireSession(request);
+      const session = await requireSettingsSession(request);
       const current = await connections.read(session.userId);
       response.json({ connection: current && { username: current.username, verifiedAt: current.verifiedAt } });
     } catch (error) {
@@ -51,7 +59,7 @@ export function setupExplorersInstagramRoutes(
       return;
     }
     try {
-      const session = await requireSession(request);
+      const session = await requireSettingsSession(request);
       response.json({ authorizationUrl: await connections.begin(session) });
     } catch (error) {
       sendConnectionError(response, error);
@@ -65,7 +73,7 @@ export function setupExplorersInstagramRoutes(
       return;
     }
     try {
-      await connections.disconnect(await requireSession(request));
+      await connections.disconnect(await requireSettingsSession(request));
       response.status(204).end();
     } catch (error) {
       sendConnectionError(response, error);
