@@ -54,7 +54,7 @@ export function useGuidePlan(initial: GuideObservation) {
   ?tr.current('dashboard.guides.keepMappedStop',{defaultValue:'Keep at least one mapped stop or make this Guide a draft before saving.'})
   :tr.current('dashboard.wp9.saveFailed',{defaultValue:"Couldn't save that change"}),[]);
 
- const send = useCallback((call: Call, done?: {message: string; undo?: () => void}): Promise<boolean> => {
+ const send = useCallback((call: Call, done?: {message: string; undo?: () => void}, offerRetry=true): Promise<boolean> => {
   const next = queue.current.then(async () => {
    try {
     if(refreshRequired.current) replace(await GuidesClient.observeWholeGuide(current.current.collectionId));
@@ -80,8 +80,8 @@ export function useGuidePlan(initial: GuideObservation) {
      catch {setIncomplete(true);}
     }
     setObservation(current.current);
-    toast.error(errorMessage(failure),
-     {action: {label: tr.current('dashboard.wp9.retry', {defaultValue: 'Retry'}), onClick: () => void send(call, done)}});
+    toast.error(errorMessage(failure),offerRetry
+     ?{action:{label:tr.current('dashboard.wp9.retry',{defaultValue:'Retry'}),onClick:()=>void send(call,done)}}:undefined);
     return false;
    }
   });
@@ -226,8 +226,21 @@ export function useGuidePlan(initial: GuideObservation) {
    return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items}}}];
   },false);
  };
- const setNoteText = (sectionId: string, localId: string, text: string) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId&&item.kind==='note'?{...item,text}:item)}}}];}) :
-  send((id, revision, key) => explorersApiClient.setMyGuideNoteText(id, sectionId, localId, {revision, text}, key));
+ const setNoteText = (sectionId:string,localId:string,text:string) => {
+  if(!isV3(sections().find(row=>row.id===sectionId))){
+   return send((id,revision,key)=>explorersApiClient.setMyGuideNoteText(id,sectionId,localId,{revision,text},key),undefined,false);
+  }
+  return sendPlan(live=>{
+   const row=live.find(section=>section.id===sectionId);
+   if(!row||row.blocks.version!=='guide-section-blocks/v3')return [];
+   const index=row.blocks.items.findIndex(item=>item.localId===localId&&item.kind==='note');
+   const original=row.blocks.items[index];
+   if(!original||original.kind!=='note')return [];
+   const items=[...row.blocks.items];
+   items[index]={...original,text};
+   return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items}}}];
+  },false);
+ };
  const removeItem = (sectionId:string,localId:string,origin:{index:number;item:GuidePlanSection['blocks']['items'][number]},confirmLinks=false) => {
   const original=sections().find(row=>row.id===sectionId);
   const lossy=touchesItemData(original,localId);

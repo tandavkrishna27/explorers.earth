@@ -2,10 +2,11 @@ import {cleanup, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
+import {toast} from 'sonner';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GuidesClient, type GuideObservation} from '../../api/guidesClient';
 import {guideEmptySectionBlocks,guideReadableBlocksSchema} from '../../../../../../tunes/shared/explorersGuideContract';
-import {explorersApiClient} from '../../../../lib/explorersApiClient';
+import {explorersApiClient,ExplorersApiError} from '../../../../lib/explorersApiClient';
 vi.mock('react-i18next',async()=>{
  const {i18nMock}=await import('./i18nMock');
  return {useTranslation:()=>{
@@ -180,6 +181,79 @@ describe('GuideEditorPage', () => {
   // DayList's own per-day add shares the label; the phone bottom button renders last.
   await userEvent.click(screen.getAllByRole('button', {name: '+ Add to Day 2'}).at(-1)!);
   expect(screen.getByRole('combobox', {name: 'Add to Day 2'})).toBeTruthy();
+ });
+ it('cancels a v3 Note edit without writing and retries a stale save against the refreshed Plan',async()=>{
+  const note={kind:'note' as const,localId:'note-1',timeLabel:'morning',text:'Bring water'};
+  const sibling={...note,localId:'note-2',text:'Pack light'};
+  const blocks=guideReadableBlocksSchema.parse({...guideEmptySectionBlocks,version:'guide-section-blocks/v3',items:[note,sibling]});
+  const day={...section('d1',0),blocks};
+  const plan=stageVersionedPlan([day]);
+  const observation=ownerOverride.observation as GuideObservation;
+  const revisedSibling={...sibling,text:'Pack layers'};
+  const refresh=vi.spyOn(GuidesClient,'observeWholeGuide').mockResolvedValue({...observation,collectionRevision:6,
+   aggregate:{...observation.aggregate,revision:6,sections:[{...day,blocks:{...blocks,items:[note,revisedSibling]}}]}});
+  const user=userEvent.setup();
+  at('/recommendations/guides/g1');
+  const trigger=screen.getByRole('button',{name:'Actions for Bring water'});
+  const open=async()=>{
+   await user.click(trigger);
+   await user.click(screen.getByRole('menuitem',{name:'Edit note'}));
+   const input=screen.getByRole('textbox',{name:'Note'});
+   expect(input).toHaveFocus();
+   expect(input).toHaveValue('Bring water');
+   return input;
+  };
+  await user.type(await open(),' before leaving');
+  await user.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(plan.write).not.toHaveBeenCalled();
+  await waitFor(()=>expect(trigger).toHaveFocus());
+
+  const input=await open();
+  await user.clear(input);
+  await user.type(input,'Bring tea');
+  plan.write.mockRejectedValueOnce(new ExplorersApiError(409,'CONFLICT','Stale note'));
+  await user.click(screen.getByRole('button',{name:'Save note'}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not save this note. Try again.');
+  expect(screen.getByRole('textbox',{name:'Note'})).toHaveValue('Bring tea');
+  expect(screen.getByRole('button',{name:'Actions for Bring water'})).toBe(trigger);
+  expect(screen.getByRole('button',{name:'Actions for Pack layers'})).toBeVisible();
+  expect(refresh).toHaveBeenCalledWith('g1');
+  expect(toast.error).toHaveBeenLastCalledWith(expect.any(String),undefined);
+  expect(plan.write).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button',{name:'Save note'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Actions for Bring tea'})).toHaveFocus());
+  expect(screen.queryByRole('textbox',{name:'Note'})).toBeNull();
+  expect(plan.write).toHaveBeenCalledTimes(2);
+  expect(plan.write).toHaveBeenLastCalledWith(expect.objectContaining({collectionRevision:6,legacyRevision:4}),[
+   expect.objectContaining({type:'section',sectionId:'d1'}),
+  ]);
+  expect(plan.sections()[0].blocks.items).toEqual([{...note,text:'Bring tea'},revisedSibling]);
+ });
+ it('saves a legacy Note through the existing scoped Note command and returns to its action button',async()=>{
+  const note={kind:'note' as const,localId:'legacy-note',timeLabel:null,text:'Original note'};
+  const day={...section('d1',0),blocks:{...guideEmptySectionBlocks,items:[note]}};
+  const before={...ownerFixture,aggregate:{...ownerFixture.aggregate,sections:[day]}} as unknown as GuideObservation;
+  const after:GuideObservation={...before,revision:5,aggregate:{...before.aggregate,revision:5,
+   sections:[{...day,blocks:{...day.blocks,items:[{...note,text:'Edited note'}]}}]}};
+  ownerOverride.observation=before;
+  vi.spyOn(GuidesClient,'prepareIntent').mockReturnValue({collectionId:'g1',revision:4,commandKey:'legacy-note-key'});
+  vi.spyOn(GuidesClient,'run').mockImplementation(async(intent,call)=>{
+   await call(intent.collectionId,intent.revision,intent.commandKey);
+   return after;
+  });
+  const write=vi.spyOn(explorersApiClient,'setMyGuideNoteText').mockResolvedValue({...after.aggregate,id:'g1'} as never);
+  const writePlan=vi.spyOn(GuidesClient,'writePlan');
+  const user=userEvent.setup();
+  at('/recommendations/guides/g1');
+  await user.click(screen.getByRole('button',{name:'Actions for Original note'}));
+  await user.click(screen.getByRole('menuitem',{name:'Edit note'}));
+  const input=screen.getByRole('textbox',{name:'Note'});
+  await user.clear(input);
+  await user.type(input,'Edited note');
+  await user.click(screen.getByRole('button',{name:'Save note'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Actions for Edited note'})).toHaveFocus());
+  expect(write).toHaveBeenCalledExactlyOnceWith('g1','d1','legacy-note',{revision:4,text:'Edited note'},'legacy-note-key');
+  expect(writePlan).not.toHaveBeenCalled();
  });
  it('keeps a failed Place edit open and returns to the same visit after cancel or a saved retry',async()=>{
   const place={localId:'visit-1',placeId:'g-place',name:'Original lookout',formattedAddress:null,geometry:null,types:[],tips:null,photos:[],

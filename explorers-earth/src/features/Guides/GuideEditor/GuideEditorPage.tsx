@@ -18,6 +18,7 @@ import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
 import {touchesItemData, useGuidePlan} from './useGuidePlan';
 import DayStrip from './DayStrip';
 import DayList, {type DayListActions} from './DayList';
+import GuideNoteEditor from './GuideNoteEditor';
 import SmartAddBox from './SmartAddBox';
 import MyListsPanel from './MyListsPanel';
 import {loadMyListItems, loadMyListNames} from './myListsLoad';
@@ -357,6 +358,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
          const day=g.sections.find(row=>row.id===id);
          const editing=editingEntry?.sectionId===id?day?.blocks.items.find(item=>item.localId===editingEntry.localId):undefined;
          const name=dayName(days.findIndex(day=>day.id===id));
+         if(editing?.kind==='note')return <GuideNoteEditor key={editing.localId} note={editing.text}
+          onSave={text=>plan.setNoteText(id,editing.localId,text)} onClose={closeEntry} />;
          if(editing?.kind==='place')return <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} initialPlace={editing.place}
           onUpdatePlace={place=>plan.setPlace(id,editing.localId,place)} onClose={closeEntry} />;
          if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} onClose={closeEntry}
@@ -366,7 +369,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
           onClose={()=>setAdding(null)} />:null;
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
-        onRemoveItem={requestRemoval} onEditNote={(...a) => void plan.setNoteText(...a)}
+        onRemoveItem={requestRemoval} onEditNote={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
         onEditPlace={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
