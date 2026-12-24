@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0120_guide_owner_list_items" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0121_trip_lifecycle" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -119,6 +119,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0117_trip_related_lists",
   "0118_guide_legacy_mapped_stop_trigger",
   "0119_trip_source_related_lists",
+  "0120_guide_owner_list_items",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -243,6 +244,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0117_trip_related_lists",
   "0118_guide_legacy_mapped_stop_trigger",
   "0119_trip_source_related_lists",
+  "0120_guide_owner_list_items",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

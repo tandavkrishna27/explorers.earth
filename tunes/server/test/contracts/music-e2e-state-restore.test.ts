@@ -247,8 +247,10 @@ describe("Music E2E transactional state restore", () => {
       "0118_guide_legacy_mapped_stop_trigger",
       "0119_trip_source_related_lists",
       "0120_guide_owner_list_items",
+      "0121_trip_lifecycle",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
+      {"table":"participations","name":"phase1_record_trip_confirmation","enabled":"O","type":23},
       {"table":"trips","name":"phase1_guard_ended_trip","enabled":"O","type":19},
       {"table":"media_assets","name":"phase1_trip_cover_asset_guard","enabled":"O","type":17},
       {"table":"trips","name":"phase1_capture_trip_source_cover","enabled":"O","type":7},
@@ -469,13 +471,14 @@ describe("Music E2E transactional state restore", () => {
       "music_identity_tombstone_insert", "canonical_music_numeric_retirement_insert",
       ...policyMirrors.map(([,name]) => name),
       "music_publication_operation_immutability", "command_receipts_pending", "content_targets_default_policy", "profile_claims_approval",
-      "phase1_capture_trip_source_cover", "phase1_capture_trip_source_related_lists"].sort());
+      "phase1_capture_trip_source_cover", "phase1_capture_trip_source_related_lists", "phase1_record_trip_confirmation"].sort());
     for (const [table, name] of [
       ["command_receipts", "command_receipts_pending"],
       ["content_targets", "content_targets_default_policy"],
       ["profile_claims", "profile_claims_approval"],
       ["trips", "phase1_capture_trip_source_cover"],
       ["trips", "phase1_capture_trip_source_related_lists"],
+      ["participations", "phase1_record_trip_confirmation"],
       ...policyMirrors,
     ]) {
       const disable = `ALTER TABLE public."${table}" DISABLE TRIGGER ${name};`;

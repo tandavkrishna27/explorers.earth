@@ -61,7 +61,8 @@ export async function timeline(pool: Pool, actor: CommandActor, options: Options
   }
   const items = pageRows.map(row => timelineItem.parse({
     targetId: row.target_id,
-    title: row.show_details ? row.title ?? "Experience" : row.cancelled || row.state === "cancelled" ? "Cancelled experience" : "Experience",
+    // The SQL reader returns a generic Trip label for redacted archived history.
+    title: row.title ?? (row.cancelled || row.state === "cancelled" ? "Cancelled experience" : "Experience"),
     status: row.cancelled ? "cancelled" : row.state ?? (row.invite_id && !row.organizer && !row.editor ? "invited" : "scheduled"),
     roles: [
       ...(row.organizer ? ["organizer"] : []),

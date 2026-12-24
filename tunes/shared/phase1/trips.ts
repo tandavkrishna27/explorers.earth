@@ -121,6 +121,16 @@ export const tripEndEarlyInput=z.strictObject({
 });
 export type TripEndEarlyInput=z.output<typeof tripEndEarlyInput>;
 
+const tripLifecycleVersions={expectedRevision:revision,expectedAccessRevision:revision,confirm:z.literal(true)};
+export const tripLifecycleInput=z.discriminatedUnion("action",[
+  z.strictObject({...tripLifecycleVersions,action:z.literal("complete")}),
+  z.strictObject({...tripLifecycleVersions,action:z.literal("archive")}),
+  z.strictObject({...tripLifecycleVersions,action:z.literal("restore")}),
+  z.strictObject({...tripLifecycleVersions,action:z.literal("delete"),confirmation:z.string().min(1).max(200)}),
+]);
+export type TripLifecycleInput=z.output<typeof tripLifecycleInput>;
+export type TripLifecycleAction=TripLifecycleInput["action"];
+
 export const tripBlocksInput=z.strictObject({
   expectedRevision:revision,expectedPlanRevision:revision,blocks:planSection.shape.blocks,
 });

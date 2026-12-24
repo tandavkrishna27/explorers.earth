@@ -1,6 +1,6 @@
 import {guideEmptySectionBlocks,guideReadableBlocksSchema,type GuidePlanSection} from "../../../shared/explorersGuideContract";
 import type {Pool} from "pg";
-import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput,type TripEndEarlyInput,type TripReplaceLinkInput,type TripDestinationsInput,type TripRelatedListInput} from "../../../shared/phase1/trips";
+import {tripReceipt,type TripUpdate,type TripParticipationInput,type TripBlocksInput,type TripEndEarlyInput,type TripLifecycleInput,type TripReplaceLinkInput,type TripDestinationsInput,type TripRelatedListInput} from "../../../shared/phase1/trips";
 import {CommandError,runCommand,type CommandActor} from "./command";
 import {readTrip} from "./tripCopy";
 import {resolveSchedule} from "./schedule";
@@ -197,6 +197,41 @@ export async function endTripEarly(pool:Pool,actor:CommandActor,target:string,in
     },{logins:[actor.userId]},async({client,actionId})=>{
       const {rows:[row]}=await client.query("SELECT public.phase1_end_trip_early($1,$2,$3,$4,$5,$6)::float8 AS revision",
         [target,actor.userId,actor.sessionId,actionId,input.expectedRevision,input.expectedAccessRevision]);
+      if(!row?.revision)throw new CommandError("NOT_FOUND");
+      return {resultRef:target,revision:row.revision};
+    });
+  }catch(error){
+    if((error as {code?:string}).code==="23514")throw new CommandError("INVALID_INPUT");
+    throw error;
+  }
+}
+
+export async function changeTripLifecycle(pool:Pool,actor:CommandActor,target:string,input:TripLifecycleInput,requestId:string){
+  async function owned(client:Pick<Pool,"query">){
+    const summary=await tripSummary(client,target,actor);
+    if(!summary.owner)throw new CommandError("NOT_FOUND");
+    return summary;
+  }
+  try{
+    return await runCommand({
+      pool,actor,requestId,scopeId:target,operation:"trip.lifecycle."+input.action,payload:input,
+      expectedVersions:{trip:input.expectedRevision,access:input.expectedAccessRevision},
+      async authorize(client){
+        // A deleted Trip only has an actor-scoped receipt. New deletes always authorize in SQL.
+        if(input.action!=="delete")await owned(client);
+      },
+      async readResult({client},receipt){
+        if(input.action!=="delete"){
+          const summary=await owned(client);
+          const expectedAccess=input.expectedAccessRevision+Number(input.action==="archive"||input.action==="restore");
+          if(summary.revision!==receipt.revision||summary.accessRevision!==expectedAccess)throw new CommandError("CONFLICT");
+        }
+        return {targetId:target,action:input.action,revision:receipt.revision};
+      }
+    },{logins:[actor.userId]},async({client,actionId})=>{
+      const {rows:[row]}=await client.query("SELECT public.phase1_trip_lifecycle($1,$2,$3,$4,$5,$6,$7,$8)::float8 AS revision",
+        [target,actor.userId,actor.sessionId,actionId,input.expectedRevision,input.expectedAccessRevision,input.action,
+          input.action==="delete"?input.confirmation:null]);
       if(!row?.revision)throw new CommandError("NOT_FOUND");
       return {resultRef:target,revision:row.revision};
     });

@@ -46,6 +46,7 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_record_trip_confirmation()",
   "phase1_capture_trip_source_related_lists()",
   "phase1_guard_ended_trip()",
   "phase1_trip_overview_valid(jsonb)",
@@ -100,6 +101,7 @@ const phase1OwnerOnlyFunctions = [
   "retire_phase1_commands(integer)",
 ];
 const phase1RuntimeFunctions = [
+  "phase1_trip_lifecycle(uuid,text,text,uuid,bigint,bigint,text,text)",
   "phase1_update_trip(text,uuid,uuid,bigint,bigint,jsonb)",
   "phase1_list_trips(text)",
   "phase1_create_trip(text,uuid,jsonb,jsonb)",
@@ -361,6 +363,8 @@ const expectedRuntimeSequences = [
   "youtube_tokens_id_seq",
 ] as const;
 const expectedRuntimeFunctions = [
+  "phase1_trip_lifecycle(uuid,text,text,uuid,bigint,bigint,text,text)",
+  "phase1_record_trip_confirmation()",
   "phase1_capture_trip_source_related_lists()",
   "phase1_guard_ended_trip()",
   "phase1_trip_overview_valid(jsonb)",
@@ -1291,7 +1295,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership',
         'phase1_guard_ended_trip','phase1_trip_cover_asset_guard','phase1_capture_trip_source_cover',
-        'phase1_legacy_guide_mapped_stop_details','phase1_legacy_guide_mapped_stop_section','phase1_capture_trip_source_related_lists')
+        'phase1_legacy_guide_mapped_stop_details','phase1_legacy_guide_mapped_stop_section','phase1_capture_trip_source_related_lists','phase1_record_trip_confirmation')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
     "account_lifecycle_operations.phase1_purge_attendance",
@@ -1347,6 +1351,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "media_assets.phase1_trip_cover_asset_guard",
     "participation_targets.phase1_guard_pool",
     "participations.phase1_count_seat",
+    "participations.phase1_record_trip_confirmation",
     "phase1_subject_state.phase1_guard_cutover",
     "place_collection_details.phase1_mirror_membership",
     "place_menu_items.check_place_menu_item",

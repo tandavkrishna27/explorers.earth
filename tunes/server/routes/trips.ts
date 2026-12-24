@@ -1,11 +1,11 @@
 import {searchTripRecommendations} from "../repositories/phase1ExploreRepository";
 import {readTrip} from "../application/phase1/tripCopy";
-import {changeTripRelatedList,configureTripParticipation,editTripDay,endTripEarly,searchTripLinks,setTripCover,setTripDestinations,tripSummary,updateTrip} from "../application/phase1/trips";
+import {changeTripRelatedList,changeTripLifecycle,configureTripParticipation,editTripDay,endTripEarly,searchTripLinks,setTripCover,setTripDestinations,tripSummary,updateTrip} from "../application/phase1/trips";
 import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripBlocksInput,tripDestinationsInput,tripEndEarlyInput,tripInput,tripParticipationInput,tripPlanPageQuery,tripRelatedListBody,tripRelatedListInput,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
+import {tripBlocksInput,tripDestinationsInput,tripEndEarlyInput,tripInput,tripLifecycleInput,tripParticipationInput,tripPlanPageQuery,tripRelatedListBody,tripRelatedListInput,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
 import {createTrip,listTrips,presentTripPlan,publicTripPlan,tripGuideSource,tripSavedSources} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
@@ -179,6 +179,10 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
   app.post("/api/explorers/v1/trips/targets/:id/end-early",limit,phase1Command({
     pool,auth,config,enabled,params,body:tripEndEarlyInput,
     execute:({actor,params,body,requestId})=>endTripEarly(pool,actor,params.id,body,requestId)
+  }));
+  app.post("/api/explorers/v1/trips/targets/:id/lifecycle",limit,phase1Command({
+    pool,auth,config,enabled,params,body:tripLifecycleInput,
+    execute:({actor,params,body,requestId})=>changeTripLifecycle(pool,actor,params.id,body,requestId)
   }));
   app.get("/api/explorers/v1/trips/targets/:id",readLimit,async(req,res)=>{
     res.set("Cache-Control","private, no-store");
