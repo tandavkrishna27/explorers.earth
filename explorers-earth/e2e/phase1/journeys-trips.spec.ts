@@ -1523,15 +1523,6 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   await expect(friendPage).toHaveURL(timeline);
   await expect(friendPage.getByRole("heading",{name:title,exact:true})).toBeVisible();
 
-  await changeAudience("link");
-  const sharePage=await owner.newPage();
-  await sharePage.goto(ownerPath+"?tab=share");
-  await sharePage.getByRole("button",{name:"Get link",exact:true}).click();
-  const priorLink=await sharePage.getByRole("textbox",{name:"Restricted link"}).inputValue();
-  const url=new URL(priorLink);
-  expect(url.origin+url.pathname).toBe(origin+"/recommendations/access/"+trip.targetId);
-  const proofRequest=()=>command(guest.request,"post","/links/exchange",{targetId:trip.targetId,token:url.hash.slice(1)});
-  expect((await proofRequest()).status()).toBe(200);
   const invitation=await command(owner.request,"post","/targets/"+trip.targetId+"/invitations",{
     expectedRevision:(await summary()).accessRevision,email:"archive-pending@example.invalid",role:"participant",
   });
@@ -1553,6 +1544,20 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   await manage.getByRole("button",{name:"Confirm cancellation",exact:true}).click();
   expect((await cancelResponse).ok()).toBe(true);
   await expect(manage.getByText("This trip was cancelled.",{exact:true})).toBeVisible();
+
+  await page.getByRole("tab",{name:"Share",exact:true}).click();
+  await page.getByLabel("Audience",{exact:true}).selectOption("link");
+  const linkAudience=page.waitForResponse(response=>new URL(response.url()).pathname===base+accessPath
+    &&response.request().method()==="PATCH");
+  await page.getByRole("button",{name:"Save audience",exact:true}).click();
+  expect((await linkAudience).status()).toBe(200);
+  await page.getByRole("button",{name:"Get link",exact:true}).click();
+  const priorLink=await page.getByRole("textbox",{name:"Restricted link"}).inputValue();
+  const url=new URL(priorLink);
+  expect(url.origin+url.pathname).toBe(origin+"/recommendations/access/"+trip.targetId);
+  const proofRequest=()=>command(guest.request,"post","/links/exchange",{targetId:trip.targetId,token:url.hash.slice(1)});
+  expect((await proofRequest()).status()).toBe(200);
+  await page.getByRole("tab",{name:"Manage",exact:true}).click();
 
   const lifecycle=(action:"archive"|"restore")=>page.waitForResponse(response=>
     new URL(response.url()).pathname===base+targetPath+"/lifecycle"&&response.request().method()==="POST"
