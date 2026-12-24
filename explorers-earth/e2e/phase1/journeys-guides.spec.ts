@@ -44,7 +44,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
 
   const rejectFirstThemeSave=async(route:import("@playwright/test").Route)=>{
     if(route.request().method()!=="PATCH"){await route.continue();return;}
-    await route.fulfill({status:503,json:{error:{code:"UNAVAILABLE"}}});
+    await route.abort("failed");
   };
   await page.route("**"+themePlanPath,rejectFirstThemeSave);
   await themeOpener.click();
