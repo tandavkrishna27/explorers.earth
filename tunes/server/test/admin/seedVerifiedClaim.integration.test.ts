@@ -4,9 +4,12 @@ import { seedAdmin } from "../../admin/seeding";
 import { readSeedGuest } from "../../application/seedPublication";
 import { ensureInitialAccount } from "../../auth/initialAccount";
 import { createSeedExecutor } from "../../mcp/seedTools";
+import { PostgresPublicProfileGateway } from "../../publicProfile/postgresPublicProfileGateway";
+import { PublicProfileService } from "../../publicProfile/publicProfileService";
 import { canonicalSeedPilot } from "../uat/canonicalSeedPilot";
 import { verifiedSeedClaimPilot } from "../uat/verifiedSeedClaim";
 import { workspaceDatabase } from "./workspaceDatabase";
+import { editionFixture } from "./seedContentFixture";
 
 describe("verified first-profile seed claim rehearsal", () => {
   const state = workspaceDatabase();
@@ -17,7 +20,9 @@ describe("verified first-profile seed claim rehearsal", () => {
     const client = randomUUID();
     const identity = { platform: "instagram", handle: instagram.username, url: `https://www.instagram.com/${instagram.username}/` };
     const meta = { externalKey: `instagram:${instagram.username}`, requestKey: randomUUID(), runId: randomUUID() };
-    const submission = { ...meta, expectedRevision: 0, identity, payload: {
+    const { lists: [places], guides } = editionFixture();
+    const content = { lists: [{ ...places, items: places.items.slice(0, 1) }], guides };
+    const submission = { ...meta, expectedRevision: 0, identity, content, payload: {
       name: "Explorers.earth", accountType: "business", username: "explorers-official",
       sources: [{ field: "name", url: identity.url }],
     } };
@@ -37,6 +42,12 @@ describe("verified first-profile seed claim rehearsal", () => {
     const publication = await readSeedGuest(db, row.username);
     if (!publication?.accountId) throw Error("Expected a public canonical profile");
     const { accountId, publicationId } = publication;
+    const profiles = new PublicProfileService(new PostgresPublicProfileGateway(guest), { ttlMs: 0 });
+    const readPlaces = () => profiles.detail(row.username, "places", places.slug, 12);
+    const readGuide = () => profiles.detail(row.username, "guides", guides[0].slug, 12);
+    const [publishedList, publishedGuide] = await Promise.all([readPlaces(), readGuide()]);
+    expect(publishedList).toMatchObject({ recommendationLists: [{ List_Name: places.title }] });
+    expect(publishedGuide).toMatchObject({ guides: [{ Title: guides[0].title }] });
 
     async function claimant() {
       const userId = randomUUID(), sessionId = randomUUID();
@@ -69,6 +80,8 @@ describe("verified first-profile seed claim rehearsal", () => {
     await expect(run(client, "update_seed_profile", { ...submission, requestKey: randomUUID(), expectedRevision: 1 })).rejects.toThrow();
     expect((await guest.query("SELECT id,handle FROM public.guest_creator_accounts WHERE handle_key=$1", [row.username])).rows)
       .toEqual([{ id: accountId, handle: row.username }]);
+    await expect(readPlaces()).resolves.toEqual(publishedList);
+    await expect(readGuide()).resolves.toEqual(publishedGuide);
     expect((await readSeedGuest(db, row.username))?.unclaimed).toBe(false);
     await db.query("DELETE FROM public.auth_session WHERE id=$1", [owner.sessionId]);
     await expect(confirm(owner, publicationId, instagram)).rejects.toThrow("stale_record");
