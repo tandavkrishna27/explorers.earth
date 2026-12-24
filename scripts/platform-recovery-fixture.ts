@@ -7,6 +7,8 @@
  *   npm run platform:restore-drill -- --manifest <manifest> --identity <printed> --receipt <fresh temp dir>
  *   npm run platform:recovery-fixture -- down
  *
+ * Add `--with-guide-trip` to `up` to include the Guide and Trip recovery slice.
+ *
  * `up` starts a PostgreSQL 15 container labelled exactly like the postgres service
  * of deploy/production.compose.yml (under its own compose project, so it can never
  * be mistaken for the real one), migrates it with the real migration runner as a
@@ -18,7 +20,7 @@
  * repository, and nothing in it is a real secret.
  */
 import { spawnSync } from "node:child_process";
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -40,7 +42,15 @@ function docker(args: string[], input?: string): string {
   return result.stdout.trim();
 }
 
-async function up(): Promise<void> {
+export function parseFixtureCommand(args: string[]): { command: "up" | "down"; withGuideTrip: boolean } {
+  if (args[0] === "up" && (args.length === 1 || (args.length === 2 && args[1] === "--with-guide-trip"))) {
+    return { command: "up", withGuideTrip: args.length === 2 };
+  }
+  if (args.length === 1 && args[0] === "down") return { command: "down", withGuideTrip: false };
+  throw new Error("usage: platform-recovery-fixture up [--with-guide-trip] | down");
+}
+
+async function up(withGuideTrip: boolean): Promise<void> {
   if (existsSync(STATE)) throw new Error(`a fixture is already up (${STATE}); run down first`);
   const root = join(tmpdir(), `explorers-recovery-host-${randomBytes(4).toString("hex")}`);
   for (const directory of ["secrets", "media", "destination", "keys"]) mkdirSync(join(root, directory), { recursive: true, mode: 0o700 });
@@ -72,7 +82,22 @@ async function up(): Promise<void> {
     const migrated = await migrateMusicDatabase(owner);
     await provisionMusicRuntimeLogin(owner, { loginRole: RUNTIME, password: runtimePassword });
     const authSecret = randomBytes(32).toString("hex");
-    const seeded = await seed(owner, join(root, "media"), authSecret);
+    const runtimeUrl = new URL(url);
+    runtimeUrl.username = RUNTIME;
+    runtimeUrl.password = runtimePassword;
+    const runtime = withGuideTrip ? new pg.Pool({ connectionString: runtimeUrl.href, max: 4 }) : undefined;
+    const seeded = await (async () => {
+      try {
+        // Enable policy only while creating the additional synthetic state.
+        if (runtime) await owner.query("UPDATE public.phase1_policy_state SET mode='enforce'");
+        return await seed(owner, join(root, "media"), authSecret, runtime);
+      } finally {
+        if (runtime) {
+          try { await owner.query("UPDATE public.phase1_policy_state SET mode='off'"); }
+          finally { await runtime.end(); }
+        }
+      }
+    })();
 
     const recipient = generateAgeIdentity(join(root, "keys"));
     const environment = [
@@ -107,7 +132,8 @@ async function up(): Promise<void> {
 }
 
 /** Explicitly provision publishers. A login alone no longer creates a profile. */
-async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaRoot: string, secret: string) {
+async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaRoot: string, secret: string,
+  runtime?: import("../tunes/node_modules/@types/pg").Pool) {
   const { createCanonicalApp } = await import("../tunes/server/auth/canonicalApp");
   const { resolveExplorersAuthConfig } = await import("../tunes/server/auth/betterAuth");
   const { LocalObjectStorage } = await import("../tunes/server/services/objectStorage");
@@ -117,7 +143,9 @@ async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaR
   const config = resolveExplorersAuthConfig({ EXPLORERS_PUBLIC_ORIGIN: "http://127.0.0.1:51474", EXPLORERS_AUTH_SECRET: secret,
     GOOGLE_CLIENT_ID: "fixture-google-client-id", GOOGLE_CLIENT_SECRET: "fixture-google-client-secret" });
   const { ensureInitialAccount } = await import("../tunes/server/auth/initialAccount");
-  const composed = createCanonicalApp(pool, config, { mediaStorage: storage });
+  const composed = createCanonicalApp(runtime ?? pool, config, { mediaStorage: storage,
+    ...(runtime && { accessRehearsal: true, guidePlanWriter: true, trips: true }),
+  });
   const server = createServer(composed.app);
   await new Promise<void>(done => server.listen(0, "127.0.0.1", () => done()));
   const address = server.address() as import("node:net").AddressInfo;
@@ -133,14 +161,15 @@ async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaR
       // Keep the newest session login-only to catch publisher-only recovery probes.
       if (handle === "drillviewer") continue;
       const { accountId } = await ensureInitialAccount(pool, userId);
+      const cookie = signSessionCookie(context.authCookies.sessionToken.name, session.token, secret);
       const me = await fetch(`http://127.0.0.1:${address.port}/api/explorers/v1/me`,
-        { headers: { cookie: signSessionCookie(context.authCookies.sessionToken.name, session.token, secret) } });
+        { headers: { cookie } });
       const body = await me.json() as { account?: { id?: string } };
       if (me.status !== 200 || body.account?.id !== accountId) throw new Error(`fixture sign-in failed: ${me.status}`);
       await pool.query(`UPDATE creator_accounts SET handle=$2, display_name=$3, account_type='Personal', public_profile=true,
         onboarding_status='complete' WHERE id=$1`, [body.account.id, handle, `Recovery ${index}`]);
       await pool.query("INSERT INTO account_presentation(account_id) VALUES($1) ON CONFLICT DO NOTHING", [body.account.id]);
-      people.push({ handle, accountId: body.account.id });
+      people.push({ handle, accountId: body.account.id, cookie });
     }
     const owner = people[0].accountId;
     const kinds: Record<string, string> = { places: "place", movies: "movie", books: "book", games: "game", apps: "app", products: "product", people: "person" };
@@ -195,10 +224,70 @@ async function seed(pool: import("../tunes/node_modules/@types/pg").Pool, mediaR
         [recommendations.books, owner, id]);
       media.push({ label, id });
     }
-    return { accounts: people.map(person => person.handle), categories: Object.keys(recommendations), media };
+    const guideTrip = runtime ? await seedGuideTrip(address.port, config.baseURL, people[0].cookie) : undefined;
+    return { accounts: people.map(person => person.handle), categories: Object.keys(recommendations), media,
+      ...(guideTrip && { guideTrip }) };
   } finally {
     await new Promise<void>(done => server.close(() => done()));
   }
+}
+
+async function seedGuideTrip(port: number, origin: string, cookie: string) {
+  const { guideEmptySectionBlocks } = await import("../tunes/shared/explorersGuideContract");
+  const { emptyGuideDetails } = await import("../tunes/server/application/guides");
+  async function command<T>(path: string, method: "GET" | "POST" | "PATCH" = "GET", body?: object): Promise<T> {
+    const response = await fetch(`http://127.0.0.1:${port}/api/explorers/v1/${path}`, {
+      method, headers: { cookie, origin, ...(body && { "Content-Type": "application/json", "Idempotency-Key": randomUUID() }) },
+      body: body && JSON.stringify(body),
+    });
+    const result = await response.json().catch(() => null) as (T & { error?: { code?: string } }) | null;
+    if (!response.ok || !result) {
+      const code = result?.error?.code;
+      throw new Error(`Guide and Trip fixture request ${method} ${path} failed: ${response.status}${code && /^[A-Z_]+$/.test(code) ? ` ${code}` : ""}`);
+    }
+    return result;
+  }
+  const { collectionId: guideId } = await command<{ collectionId: string }>("guides", "POST", {
+    title: "Recovery island Guide", description: null, details: { ...emptyGuideDetails, guideType: "itinerary" },
+    sections: [{ title: "Island walk", description: null, blocks: { ...guideEmptySectionBlocks, items: [{
+      kind: "place", localId: "recovery-stop", timeLabel: null, place: {
+        localId: "recovery-stop", placeId: "recovery-fixture", name: "Recovery outlook", formattedAddress: null,
+        geometry: { location: { lat: 0, lng: 115 } }, types: [], tips: null, photos: [], priceLevel: null,
+        priceRange: null, customBudget: null, budgetAmount: null, budgetCurrency: null, source: "manual", verified: false,
+      },
+    }] } }],
+  });
+  const { collection: list } = await command<{ collection: { id: string } }>("collections", "POST", {
+    category: "books", title: "Recovery reading list", slug: "recovery-reading-list", visibility: "public", publicationState: "published",
+  });
+  async function categoryRevision(id: string) {
+    const { collection } = await command<{ collection: { categoryRevision: number | string } }>(`collections/${id}/editable?status=active`);
+    const revision = Number(collection.categoryRevision);
+    if (!Number.isSafeInteger(revision) || revision < 1) throw new Error("Guide and Trip fixture could not read the list category revision");
+    return revision;
+  }
+  await command(`collections/${guideId}/links`, "POST", {
+    linkedCollectionId: list.id, expectedHostRevision: await categoryRevision(guideId),
+    expectedLinkedRevision: await categoryRevision(list.id), role: null,
+  });
+  const access = await command<{ targetId: string; revision: number }>(`targets/collection/${guideId}/access`);
+  await command(`targets/${access.targetId}/access`, "PATCH", { expectedRevision: access.revision, audience: "public" });
+  const source = await command<{ expectedRevision: number; expectedLegacyRevision: number }>(`trips/sources/${guideId}`);
+  const trip = await command<{ tripId: string }>("trips", "POST", {
+    title: "Recovery island Trip", source: { kind: "guide", guideId,
+      expectedRevision: source.expectedRevision, expectedLegacyRevision: source.expectedLegacyRevision },
+  });
+  const plan = await command<{
+    sourceGuideId: string;
+    sections: { blocks: { items: { kind: string; place?: { geometry?: { location?: { lat: number; lng: number } } } }[] } }[];
+    relatedListBindings: { collection: { id: string } | null }[];
+  }>(`trips/${trip.tripId}/plan`);
+  const location = plan.sections[0]?.blocks.items.find(item => item.kind === "place")?.place?.geometry?.location;
+  if (plan.sourceGuideId !== guideId || location?.lat !== 0 || location.lng !== 115 ||
+    plan.relatedListBindings.length !== 1 || plan.relatedListBindings[0].collection?.id !== list.id) {
+    throw new Error("Guide and Trip fixture did not produce the mapped stop and inherited list");
+  }
+  return { guideId, tripId: trip.tripId, relatedListId: list.id };
 }
 
 /** age-keygen from the same pinned image the backup encrypts with. */
@@ -229,12 +318,11 @@ function down(): void {
   process.stdout.write(`${JSON.stringify({ down: true })}\n`);
 }
 
-const command = process.argv[2];
 if (resolve(process.argv[1] ?? "") === resolve(fileURLToPath(import.meta.url))) {
   (async () => {
+    const { command, withGuideTrip } = parseFixtureCommand(process.argv.slice(2));
     backupModule = await import("../tunes/deployment/platform-backup.mjs");
-    if (command === "up") await up();
-    else if (command === "down") down();
-    else throw new Error("usage: platform-recovery-fixture up|down");
+    if (command === "up") await up(withGuideTrip);
+    else down();
   })().catch(error => { process.stderr.write(`platform-recovery-fixture: ${error instanceof Error ? error.message : error}\n`); process.exitCode = 1; });
 }

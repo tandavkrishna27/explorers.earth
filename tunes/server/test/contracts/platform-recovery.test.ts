@@ -140,6 +140,7 @@ describe("platform recovery contract", () => {
 });
 
 import { assertDisposableRestoreTarget, parseDrillCommand } from "../../../../scripts/platform-restore-drill";
+import { parseFixtureCommand } from "../../../../scripts/platform-recovery-fixture";
 
 const target = () => ({
   connectionString: "postgresql://music_migrator:pw@127.0.0.1:57421/explorers_restore_drill_aaaaaaaa",
@@ -187,6 +188,16 @@ describe("drill command", () => {
     [["--manifest", "m.json", "--identity", "k.age"]],
     [["--manifest", "m.json", "--identity", "k.age", "--receipt", "r", "--target", "postgresql://prod/db"]],
   ])("rejects %j", (args) => expect(() => parseDrillCommand(args)).toThrow(/arguments rejected/));
+});
+
+describe("synthetic recovery fixture command", () => {
+  it("keeps Guide and Trip data opt-in for fixture startup only", () => {
+    expect(parseFixtureCommand(["up"])).toEqual({ command: "up", withGuideTrip: false });
+    expect(parseFixtureCommand(["up", "--with-guide-trip"])).toEqual({ command: "up", withGuideTrip: true });
+    expect(parseFixtureCommand(["down"])).toEqual({ command: "down", withGuideTrip: false });
+    expect(() => parseFixtureCommand(["down", "--with-guide-trip"])).toThrow(/usage/);
+    expect(() => parseFixtureCommand(["up", "--target", "foreign"])).toThrow(/usage/);
+  });
 });
 
 import { spawnSync } from "node:child_process";
