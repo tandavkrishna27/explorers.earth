@@ -1,3 +1,5 @@
+import { instagramAuthorizationUrl } from "../../../utils/instagramAuthorizationUrl";
+
 const CONNECTION_PATH = "/api/explorers/v1/instagram/connection";
 
 export interface InstagramConnection {
@@ -30,11 +32,7 @@ export async function startInstagramConnection(userId: string, signal: AbortSign
 
   const data = await response.json() as { authorizationUrl?: unknown } | null;
   if (typeof data?.authorizationUrl !== "string") throw new Error("Missing Instagram authorization URL");
-  const url = new URL(data.authorizationUrl);
-  if (url.origin !== "https://www.instagram.com" || url.pathname !== "/oauth/authorize" || url.username || url.password) {
-    throw new Error("Invalid Instagram authorization URL");
-  }
-  return url.href;
+  return instagramAuthorizationUrl(data.authorizationUrl);
 }
 
 export async function disconnectInstagram(userId: string, signal: AbortSignal) {

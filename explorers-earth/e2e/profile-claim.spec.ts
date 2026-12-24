@@ -54,7 +54,7 @@ test("opens the exact public claim route and resumes from fresh server state aft
   let confirmations = 0;
   const unrelatedRequests: string[] = [];
   const googleUrl = "https://accounts.google.com/o/oauth2/v2/auth?state=fixture";
-  const instagramUrl = "https://www.instagram.com/oauth/authorize?state=fixture";
+  const instagramUrl = "https://www.facebook.com/dialog/oauth?config_id=123&state=fixture";
   const returnToClaim = new URL(claimPath, baseURL).href;
 
   await page.route(/\/api\/(auth\/get-session|explorers\/v1\/me|public\/)/, route => {

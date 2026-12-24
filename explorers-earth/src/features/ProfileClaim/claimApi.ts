@@ -1,4 +1,5 @@
 import { z } from "zod/v3";
+import { instagramAuthorizationUrl } from "../../utils/instagramAuthorizationUrl";
 
 export const CLAIM_CONTINUATION_PATH = "/claim/continue";
 const CLAIM_API_PATH = "/api/explorers/v1/claim";
@@ -66,11 +67,7 @@ export async function startClaimInstagramConnection(signal: AbortSignal) {
   if (response.status !== 200) throw new Error("Could not start Instagram connection");
 
   const body = z.object({ authorizationUrl: z.string() }).parse(await response.json());
-  const url = new URL(body.authorizationUrl);
-  if (url.origin !== "https://www.instagram.com" || url.pathname !== "/oauth/authorize" || url.username || url.password) {
-    throw new Error("Invalid Instagram authorization URL");
-  }
-  return url.href;
+  return instagramAuthorizationUrl(body.authorizationUrl);
 }
 
 export async function confirmProfileClaim(signal: AbortSignal) {

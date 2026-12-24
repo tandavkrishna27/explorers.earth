@@ -66,9 +66,10 @@ export function createProfileClaimFlow(
       return authorizationUrl;
     },
     async finishInstagram({ intentId, session }, state, code) {
-      if (!(await currentTarget(intentId, session))) throw Error("Claim is unavailable");
+      const target = await currentTarget(intentId, session);
+      if (!target) throw Error("Claim is unavailable");
       await intents.consumeInstagram(intentId, session, state);
-      const verified = await instagram.resolveIdentity(code);
+      const verified = await instagram.resolveIdentity(code, target.instagramHandle);
       const username = normalizeInstagramHandle(verified.username);
       if (!username || !/^[1-9]\d{0,30}$/.test(verified.providerAccountId)) throw Error("Claim identity is unavailable");
       await intents.verifyInstagram(intentId, session, state, { providerAccountId: verified.providerAccountId, username });

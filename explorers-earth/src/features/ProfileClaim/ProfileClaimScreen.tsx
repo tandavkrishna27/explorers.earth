@@ -125,6 +125,11 @@ export default function ProfileClaimScreen({
           <>
             {connected && <p className="break-words font-semibold">Connected Instagram @{connected}</p>}
             <p>{instruction}</p>
+            {primaryAction?.kind === "connect" && (
+              <p className="text-sm text-dashboard-muted">
+                Explorers uses your Instagram account ID and username to verify this claim.
+              </p>
+            )}
             {pending && <p className="text-sm text-dashboard-muted">{pendingMessages[pending]}</p>}
           </>
         )}

@@ -27,9 +27,18 @@ describe("profile claim API", () => {
     "https://instagram.com/oauth/authorize",
     "https://www.instagram.com/other",
     "https://guest@www.instagram.com/oauth/authorize",
+    "https://www.facebook.com.example.org/dialog/oauth",
+    "https://www.facebook.com/other",
+    "https://www.facebook.com/dialog/oauth#token",
   ])("rejects an invalid Instagram authorization destination %s", async authorizationUrl => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ authorizationUrl })));
     await expect(startClaimInstagramConnection(signal)).rejects.toThrow("Invalid Instagram authorization URL");
+  });
+
+  it("accepts the exact Meta Unified Login dialog", async () => {
+    const authorizationUrl = "https://www.facebook.com/dialog/oauth?config_id=123&state=fixture";
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ authorizationUrl })));
+    await expect(startClaimInstagramConnection(signal)).resolves.toBe(authorizationUrl);
   });
 
   it("requires an explicit server confirmation", async () => {

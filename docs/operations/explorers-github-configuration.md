@@ -35,7 +35,14 @@ intend to use. Standalone is the default and uses `INSTAGRAM_APP_ID` and
 values, even when the two Instagram features are off. The renderer writes only
 the credentials for the selected mode.
 
-Register `https://<production-origin-host>/api/explorers/v1/instagram/callback` in
+For Unified Login, choose a Facebook Login for Business configuration marked
+**Instagram Login Compatible** with the Instagram accounts asset and only
+`instagram_basic`. Explorers reads the account ID and username during the OAuth
+callback. It does not store the access token or need messaging, publishing,
+comments, ads, or their webhook subscriptions.
+
+Before enabling ordinary Instagram connections, register
+`https://<production-origin-host>/api/explorers/v1/instagram/callback` in
 the selected Meta app or its Unified Login configuration. The renderer derives
 this callback from the existing public server name in either mode. Keep
 `EXPLORERS_INSTAGRAM_LOGIN_ENABLED` unset or `false` until feature qualification.
