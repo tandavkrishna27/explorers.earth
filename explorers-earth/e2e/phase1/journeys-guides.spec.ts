@@ -1,5 +1,6 @@
 import {readFile} from "node:fs/promises";
 import jsQR from "jsqr";
+import type {Response} from "@playwright/test";
 import {base,test,expect,command} from "./fixtures";
 import {itinerary,visit} from "./guide-seed";
 import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
@@ -34,8 +35,21 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
     expect(result.affectedSectionIds).toHaveLength(days);
     await expect(page).toHaveURL(new RegExp("/recommendations/guides/"+result.collectionId+"$"));
     await expect(page.getByRole("heading",{level:1,name:title})).toBeVisible();
-    await page.reload();
-    await expect(page.getByRole("heading",{level:1,name:title})).toBeVisible();
+    const reloadReads:string[]=[];
+    const recordReload=(response:Response)=>{
+      const pathname=new URL(response.url()).pathname;
+      if(response.request().method()==="GET"&&pathname.startsWith(base+"/")&&reloadReads.length<60)
+        reloadReads.push(response.status()+" "+pathname.slice(base.length).replace(/[0-9a-f-]{36}/g,":id"));
+    };
+    page.on("response",recordReload);
+    try{
+      await page.reload();
+      await expect(page.getByRole("heading",{level:1,name:title})).toBeVisible();
+    }catch(error){
+      throw new Error("Guide "+days+" reload reads: "+reloadReads.join(", "),{cause:error});
+    }finally{
+      page.off("response",recordReload);
+    }
     const plan=await context.request.get(base+"/collections/"+result.collectionId+"/guide/plan");
     expect(plan.ok()).toBeTruthy();
     expect((await plan.json()).plan.sectionCount).toBe(days);

@@ -876,7 +876,11 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   await page.getByRole("tab",{name:"Plan"}).click();
   await expect(page.getByRole("status").filter({hasText:"Showing 15 of 60 days"})).toBeVisible();
   await page.getByRole("tab",{name:"Trip"}).click();
+  const exportResult=page.waitForResponse(response=>new URL(response.url()).pathname===base+"/copies"
+    &&response.request().method()==="POST",{timeout:20000});
   await page.getByRole("button",{name:"Save itinerary as a new Guide"}).click();
+  const exportedResponse=await exportResult;
+  expect(exportedResponse.ok(),await exportedResponse.text()).toBe(true);
   await expect(page).toHaveURL(new RegExp("/recommendations/guides/[0-9a-f-]+$"));
   await expect(page.getByRole("heading",{name:"Sixty-day Trip",exact:true})).toBeVisible();
   const exportedId=new URL(page.url()).pathname.split("/").pop();
