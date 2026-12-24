@@ -337,6 +337,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg
    || CASE WHEN (p.scope->>'owner')::boolean AND NOT public_only THEN jsonb_build_object(
      'canComplete',tr.archived_at IS NULL AND num_nonnulls(tr.completed_at,tr.cancelled_at,tr.ended_early_at)=0
        AND tr.starts_at IS NOT NULL AND statement_timestamp()>=greatest(tr.starts_at,(tr.end_date+1)::timestamp AT TIME ZONE tr.departure_zone),
+     'restored',tr.archived_at IS NULL AND tr.first_archived_at IS NOT NULL,
      'canArchive',tr.archived_at IS NULL AND num_nonnulls(tr.completed_at,tr.cancelled_at,tr.ended_early_at)>0,
      'canRestore',tr.archived_at IS NOT NULL,
      'canDelete',(tr.archived_at IS NOT NULL OR (p.scope->>'audience'='private' AND (p.scope->>'published')::boolean IS FALSE
@@ -571,4 +572,80 @@ BEGIN
  END LOOP;
  UPDATE public.trips SET ended_early_at=clock_timestamp() WHERE id=tr.id RETURNING revision INTO expected;
  RETURN expected;
+END $$;
+
+-- Allow owner metadata edits on a restored private draft without rewriting the recorded departure.
+CREATE OR REPLACE FUNCTION public.phase1_guard_ended_trip() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF OLD.ended_early_at IS NULL THEN RETURN NEW; END IF;
+ IF (NEW.start_date,NEW.end_date,NEW.departure_zone,NEW.departure_time,NEW.departure_offset,NEW.starts_at,
+    NEW.ended_early_at,NEW.cancelled_at) IS DISTINCT FROM
+   (OLD.start_date,OLD.end_date,OLD.departure_zone,OLD.departure_time,OLD.departure_offset,OLD.starts_at,
+    OLD.ended_early_at,OLD.cancelled_at)
+   OR ((OLD.first_archived_at IS NULL OR OLD.archived_at IS NOT NULL) AND
+     (NEW.title,NEW.public_sections,NEW.overview,NEW.meeting) IS DISTINCT FROM
+     (OLD.title,OLD.public_sections,OLD.overview,OLD.meeting))
+ THEN RAISE EXCEPTION 'Trip already ended early' USING ERRCODE='P4090'; END IF;
+ RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.phase1_update_trip(sid text,action uuid,trip_id uuid,
+ expected_trip bigint,expected_collection bigint,input jsonb) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE principal record; trip public.trips%ROWTYPE; itinerary_version bigint; access_version bigint;
+ schedule_changed boolean; active boolean; access_audience text; access_published timestamptz; pool_revision bigint; recipient record; start_at timestamptz:=(input->>'startsAt')::timestamptz;
+BEGIN
+ SELECT * INTO principal FROM public.phase1_trip_principal(sid);
+ IF NOT FOUND OR NOT EXISTS(SELECT FROM public.command_receipts r WHERE r.user_id=principal.login_id
+   AND r.scope_id=trip_id AND r.action_id=action AND r.operation='trip.edit' AND r.status='pending'
+   AND r.xmin::text::bigint=(txid_current() % 4294967296) AND r.expires_at>clock_timestamp()) THEN RETURN NULL; END IF;
+ SELECT * INTO trip FROM public.trips t WHERE t.id=trip_id AND t.account_id=principal.account_id FOR UPDATE;
+ IF NOT FOUND THEN RETURN NULL; END IF;
+ SELECT revision INTO itinerary_version FROM public.collections WHERE id=trip.itinerary_id AND trip_copy=trip.id FOR UPDATE;
+ IF trip.revision IS DISTINCT FROM expected_trip OR itinerary_version IS DISTINCT FROM expected_collection THEN RAISE EXCEPTION 'Trip changed' USING ERRCODE='P4090'; END IF;
+ SELECT p.revision,p.audience,p.published_at INTO access_version,access_audience,access_published
+  FROM public.resource_access p WHERE p.target_id=trip.target_id FOR SHARE;
+ IF trip.archived_at IS NOT NULL OR (
+   num_nonnulls(trip.cancelled_at,trip.ended_early_at,trip.completed_at)>0 AND
+   (trip.first_archived_at IS NULL OR access_audience IS DISTINCT FROM 'private' OR access_published IS NOT NULL)
+ ) THEN RAISE EXCEPTION 'Trip is closed' USING ERRCODE='P4090'; END IF;
+ PERFORM FROM public.participation_targets p WHERE p.target_id=trip.target_id FOR UPDATE;
+ IF jsonb_exists(input,'publicSections') AND input->'publicSections'<>'null'::jsonb AND (jsonb_typeof(input->'publicSections') IS DISTINCT FROM 'object'
+   OR NOT jsonb_exists_all(input->'publicSections',ARRAY['transport','stay','tips'])
+   OR ((input->'publicSections') - ARRAY['transport','stay','tips']::text[])<>'{}'::jsonb
+   OR input->'publicSections'->>'transport' NOT IN ('true','false') OR input->'publicSections'->>'stay' NOT IN ('true','false')
+   OR input->'publicSections'->>'tips' NOT IN ('true','false')) THEN RAISE EXCEPTION 'Invalid public sections' USING ERRCODE='23514'; END IF;
+ IF jsonb_exists(input,'overview') AND input->'overview'<>'null'::jsonb AND NOT public.phase1_trip_overview_valid(input->'overview') THEN RAISE EXCEPTION 'Invalid Trip overview' USING ERRCODE='23514'; END IF;
+ IF jsonb_exists(input,'meeting') AND input->'meeting'<>'null'::jsonb AND NOT public.phase1_trip_meeting_valid(input->'meeting') THEN RAISE EXCEPTION 'Invalid Trip meeting' USING ERRCODE='23514'; END IF;
+ IF jsonb_exists(input,'groupOrigin') AND jsonb_typeof(input->'groupOrigin') NOT IN ('string','null')
+ THEN RAISE EXCEPTION 'Invalid Trip group departure area' USING ERRCODE='23514'; END IF;
+ schedule_changed:=(trip.start_date,trip.end_date,trip.departure_zone,trip.departure_time,trip.departure_offset,trip.starts_at)
+   IS DISTINCT FROM ((input->>'startDate')::date,(input->>'endDate')::date,input->>'timeZone',(input->>'departureTime')::time,input->>'departureOffset',start_at);
+ IF schedule_changed AND num_nonnulls(trip.cancelled_at,trip.ended_early_at,trip.completed_at)>0
+ THEN RAISE EXCEPTION 'Past Trip schedules cannot change' USING ERRCODE='P4090'; END IF;
+ active:=(EXISTS(SELECT FROM public.participations WHERE target_id=trip.target_id AND state IN ('requested','confirmed')) OR
+   EXISTS(SELECT FROM public.invitations WHERE participant_target_id=trip.target_id AND state='pending' AND expires_at>clock_timestamp()));
+ IF schedule_changed AND active AND (start_at IS NULL OR start_at<=clock_timestamp() OR (input->>'expectedAccessRevision')::bigint IS DISTINCT FROM access_version
+   OR coalesce((input->>'confirmScheduleChange')::boolean,false) IS NOT TRUE) THEN RAISE EXCEPTION 'Confirm the Trip schedule change' USING ERRCODE='P4090'; END IF;
+ IF input->>'title' IS NULL THEN RAISE EXCEPTION 'Trip title required' USING ERRCODE='23514'; END IF;
+ UPDATE public.trips AS t SET title=input->>'title',start_date=(input->>'startDate')::date,end_date=(input->>'endDate')::date,
+   departure_zone=input->>'timeZone',departure_time=(input->>'departureTime')::time,departure_offset=input->>'departureOffset',starts_at=start_at,
+   public_sections=CASE WHEN input->'publicSections' IS NULL OR input->'publicSections'='null'::jsonb THEN t.public_sections ELSE input->'publicSections' END,
+   group_origin=CASE WHEN jsonb_exists(input,'groupOrigin') THEN input->>'groupOrigin' ELSE t.group_origin END,
+   overview=CASE WHEN input->'overview' IS NULL OR input->'overview'='null'::jsonb THEN t.overview ELSE input->'overview' END,
+   meeting=CASE WHEN input->'meeting' IS NULL OR input->'meeting'='null'::jsonb THEN t.meeting ELSE input->'meeting' END
+   WHERE t.id=trip_id RETURNING * INTO trip;
+ IF schedule_changed AND active THEN
+   UPDATE public.participation_targets SET commitment_revision=commitment_revision+1 WHERE target_id=trip.target_id RETURNING commitment_revision INTO pool_revision;
+   UPDATE public.invitations SET expires_at=least(expires_at,trip.starts_at) WHERE participant_target_id=trip.target_id AND state='pending' AND expires_at>clock_timestamp();
+   FOR recipient IN SELECT DISTINCT user_id FROM public.participations WHERE target_id=trip.target_id AND state IN ('requested','confirmed') LOOP
+    PERFORM public.phase1_enqueue(action,gen_random_uuid(),trip.target_id,pool_revision,'schedule',jsonb_build_array(
+      jsonb_build_object('channel','bell','loginId',recipient.user_id),jsonb_build_object('channel','email','loginId',recipient.user_id)));
+   END LOOP;
+ END IF;
+ IF input->>'title' IS DISTINCT FROM (SELECT c.title FROM public.collections c WHERE id=trip.itinerary_id) THEN
+   UPDATE public.collections SET title=input->>'title',revision=revision+1,updated_at=clock_timestamp() WHERE id=trip.itinerary_id RETURNING revision INTO itinerary_version;
+ END IF;
+ RETURN jsonb_build_object('tripId',trip.id,'targetId',trip.target_id,'itineraryId',trip.itinerary_id,'tripRevision',trip.revision,'collectionRevision',itinerary_version);
 END $$;
