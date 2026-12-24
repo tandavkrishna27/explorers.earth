@@ -6,6 +6,7 @@ import {
 
 const origin = "https://explorers.test";
 const secret = "unit-test-explorers-oauth-secret";
+const config = { baseURL: origin, secret };
 const now = Date.UTC(2026, 11, 26);
 const claimBody = { provider: "google", ...claimOAuthReturnURLs };
 
@@ -34,23 +35,32 @@ describe("first public profile claim continuation", () => {
 
   it("leaves ordinary Google sign-in selected even when a claim cookie exists", () => {
     const { value } = createClaimIntent(secret, now);
-    expect(resolveClaimOAuthStart({ provider: "google", callbackURL: "/google-auth/callback" }, value, secret, now))
+    expect(resolveClaimOAuthStart({ provider: "google", callbackURL: "/google-auth/callback" }, value, config, now))
       .toEqual({ kind: "ordinary" });
-    expect(resolveClaimOAuthStart({ provider: "google", callbackURL: "/reactivate-confirm" }, value, secret, now))
+    expect(resolveClaimOAuthStart({ provider: "google", callbackURL: "/reactivate-confirm" }, value, config, now))
       .toEqual({ kind: "ordinary" });
   });
 
   it("requires the signed cookie and the fixed Google redirect flow before binding server state", () => {
     const { intentId, value } = createClaimIntent(secret, now);
-    expect(resolveClaimOAuthStart(claimBody, value, secret, now))
+    expect(resolveClaimOAuthStart(claimBody, value, config, now))
       .toEqual({ kind: "claim", serverContext: { explorersClaimIntent: intentId } });
-    expect(resolveClaimOAuthStart(claimBody, undefined, secret, now)).toEqual({ kind: "invalid" });
-    expect(resolveClaimOAuthStart({ ...claimBody, provider: "github" }, value, secret, now)).toEqual({ kind: "invalid" });
-    expect(resolveClaimOAuthStart({ ...claimBody, idToken: {} }, value, secret, now)).toEqual({ kind: "invalid" });
-    expect(resolveClaimOAuthStart({ ...claimBody, callbackURL: "//other.test" }, value, secret, now)).toEqual({ kind: "invalid" });
-    expect(resolveClaimOAuthStart({ ...claimBody, errorCallbackURL: "https://other.test" }, value, secret, now))
+    expect(resolveClaimOAuthStart(claimBody, undefined, config, now)).toEqual({ kind: "invalid" });
+    expect(resolveClaimOAuthStart({ ...claimBody, provider: "github" }, value, config, now)).toEqual({ kind: "invalid" });
+    expect(resolveClaimOAuthStart({ ...claimBody, idToken: {} }, value, config, now)).toEqual({ kind: "invalid" });
+    expect(resolveClaimOAuthStart({ ...claimBody, callbackURL: "//other.test" }, value, config, now)).toEqual({ kind: "invalid" });
+    expect(resolveClaimOAuthStart({ ...claimBody, errorCallbackURL: "https://other.test" }, value, config, now))
       .toEqual({ kind: "invalid" });
-    expect(resolveClaimOAuthStart({ ...claimBody, newUserCallbackURL: "/claim/continue?returnTo=/home" }, value, secret, now))
+    expect(resolveClaimOAuthStart({ ...claimBody, newUserCallbackURL: "/claim/continue?returnTo=/home" }, value, config, now))
+      .toEqual({ kind: "invalid" });
+  });
+
+  it.each([
+    origin + "/claim/continue", "/claim/continue?returnTo=/home", "/claim/continue#ignored",
+    "/claim/start/../continue", "/claim/%63ontinue", "/CLAIM/Continue/",
+  ])("reserves alternate spellings of the continuation %s", (alias) => {
+    const { value } = createClaimIntent(secret, now);
+    expect(resolveClaimOAuthStart({ provider: "google", callbackURL: alias }, value, config, now))
       .toEqual({ kind: "invalid" });
   });
 

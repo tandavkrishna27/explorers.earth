@@ -52,16 +52,27 @@ type ClaimOAuthStart =
   | { kind: "invalid" }
   | { kind: "claim"; serverContext: { explorersClaimIntent: string } };
 
+function isClaimDestination(destination: unknown, baseURL: string): boolean {
+  if (typeof destination !== "string") return false;
+  const url = URL.parse(destination, baseURL);
+  if (!url || url.origin !== baseURL) return false;
+  try {
+    return decodeURIComponent(url.pathname).replace(/\/+$/, "").toLowerCase() === claimContinuationPath;
+  } catch {
+    return false;
+  }
+}
+
 /** Resolve Better Auth's social start before it writes OAuth state or issues a session. */
 export function resolveClaimOAuthStart(
-  body: SocialSignIn | undefined, cookie: unknown, secret: string, now = Date.now(),
+  body: SocialSignIn | undefined, cookie: unknown, config: { baseURL: string; secret: string }, now = Date.now(),
 ): ClaimOAuthStart {
   const destinations = [body?.callbackURL, body?.errorCallbackURL, body?.newUserCallbackURL];
-  if (!destinations.includes(claimContinuationPath)) return { kind: "ordinary" };
+  if (!destinations.some(destination => isClaimDestination(destination, config.baseURL))) return { kind: "ordinary" };
   if (body?.provider !== "google" || body.idToken !== undefined
     || !destinations.every(destination => destination === claimContinuationPath)) return { kind: "invalid" };
 
-  const nonce = readClaimIntent(cookie, secret, now);
+  const nonce = readClaimIntent(cookie, config.secret, now);
   return nonce ? { kind: "claim", serverContext: { explorersClaimIntent: nonce } } : { kind: "invalid" };
 }
 
