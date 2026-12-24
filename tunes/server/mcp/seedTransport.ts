@@ -4,6 +4,8 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { createSeedAccess, type SeedAccess } from "./seedAccess";
 import { seedServer, type SeedExecutor } from "./seeding";
 
+export const seedMcpMaxRequestBytes = 2 * 1024 * 1024;
+
 export async function connectSeedClient(access:SeedAccess,token:string,execute:SeedExecutor) {
   if (process.env.NODE_ENV !== "test") throw Error("denied");
   const server = seedServer(await access(token),execute);
@@ -74,7 +76,7 @@ async function handleSeedPost(request: Request, access: SeedAccess, execute: See
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
-    maxRequestBodySize: 2 * 1024 * 1024,
+    maxRequestBodySize: seedMcpMaxRequestBytes,
   });
   try {
     await server.connect(transport);

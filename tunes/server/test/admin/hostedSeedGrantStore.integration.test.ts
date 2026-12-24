@@ -1,10 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import express from "express";
 import pg from "pg";
+import supertest from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { provisionAdminRoles, verifyAdminRoles } from "../../db/adminRoles";
 import { migrateMusicDatabase } from "../../db/migrate";
 import { createHostedSeedGrantStore } from "../../mcp/hostedSeedGrantStore";
 import { createSeedAccess } from "../../mcp/seedAccess";
+import { hostedSeedMcpPath, setupHostedSeedMcpRoute } from "../../routes/hostedSeedMcpRoute";
 import { validateIntegrationDatabaseTarget } from "../integration-global-setup";
 
 const digest = (token: string) => createHash("sha256").update(token).digest();
@@ -129,5 +132,27 @@ describe("hosted seed grant store on disposable PostgreSQL", () => {
       expires_at=clock_timestamp()+interval '1 hour' WHERE client_id=$1`, [id]);
     await expect(next.authorize("tools/list")).rejects.toThrow("denied");
     await expect(access(replacement)).rejects.toThrow("denied");
+  });
+
+  it("shares the database quota across independently mounted HTTP edges", async () => {
+    await owner.query("UPDATE ops.hosted_seed_mcp_settings SET paused=false");
+    const { token, id } = await grant(1);
+    function edge(store: typeof first) {
+      const app = express();
+      setupHostedSeedMcpRoute(app, {
+        enabled: true, origin: "https://seed.example.test", access: store.access,
+        isTrustedProxy: ip => ip === "127.0.0.1" || ip === "::ffff:127.0.0.1",
+        execute: async (clientId, tool) => ({ clientId, tool }),
+      });
+      return supertest(app).post(hostedSeedMcpPath).set({
+        Host: "seed.example.test", "X-Forwarded-Proto": "https", Authorization: `Bearer ${token}`,
+        Accept: "application/json, text/event-stream", "Content-Type": "application/json",
+      }).send({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_profile_schema", arguments: {} } })
+        .expect(200).expect("Cache-Control", "no-store");
+    }
+    const accepted = await edge(first);
+    expect(accepted.body.result?.content?.[0]?.text).toBe(JSON.stringify({ clientId: id, tool: "get_profile_schema" }));
+    const refused = await edge(second);
+    expect(refused.body.result?.isError).toBe(true);
   });
 });
