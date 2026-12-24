@@ -19,6 +19,8 @@ describe("TripOwnerMap",()=>{
   it("keeps repeated visits individually selectable and returns the selected visit to Plan",()=>{
     const onViewInPlan=vi.fn();
     render(<TripOwnerMap stops={stops} onViewInPlan={onViewInPlan} hasMore={false} loadingMore={false} onLoadMore={vi.fn()} loadError={false}/>);
+    expect(screen.getByRole("region",{name:"Trip map"})).toBeTruthy();
+    expect(screen.getByRole("list",{name:"Mapped Trip stops"})).toBeTruthy();
     expect(screen.getAllByRole("button",{name:"Map stop: Harbor"})).toHaveLength(2);
     fireEvent.click(screen.getAllByRole("button",{name:"Map stop: Harbor"})[1]);
     expect(screen.getByRole("heading",{name:"Harbor"})).toBeTruthy();

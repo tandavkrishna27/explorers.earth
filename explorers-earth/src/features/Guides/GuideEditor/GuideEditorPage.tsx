@@ -14,6 +14,7 @@ import {useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuidesClient, type GuideObservation} from '../api/guidesClient';
 import PlanDetails from "./PlanDetails";
 import GuideRouteDetailsEditor from "./GuideRouteDetailsEditor";
+import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
 import {touchesItemData, useGuidePlan} from './useGuidePlan';
 import DayStrip from './DayStrip';
 import DayList, {type DayListActions} from './DayList';
@@ -28,7 +29,7 @@ import {useCollectionReview} from '../../Phase1/useCollectionReview';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
 
-type Tab = 'plan' | 'share' | 'manage' | 'trips';
+type Tab = 'plan' | 'map' | 'trips' | 'share' | 'manage';
 type OriginTrip = {tripId:string;title:string;startDate:string|null;endDate:string|null;sourceGuideId:string|null;cancelled:boolean;endedEarly?:boolean};
 const WIDE = '(min-width: 768px)';
 /** md and up: the My lists column. Below md the panel lives in a bottom sheet instead. */
@@ -109,6 +110,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  }, [returnDay, returnEntry]);
  const [adding, setAdding] = useState<string | null>(null);
  const [editingEntry,setEditingEntry]=useState<{sectionId:string;localId:string;trigger?:HTMLButtonElement|null}|null>(null);
+ const [mapDay,setMapDay]=useState('');
+ const mapTab=useRef<HTMLButtonElement>(null);
  const [pendingRemoval,setPendingRemoval]=useState<Parameters<DayListActions['onRemoveItem']>|null>(null);
  const [removing,setRemoving]=useState(false);
  const closeExperience=()=>{
@@ -126,6 +129,18 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const days = useMemo(() => g.sections.map((s) => ({id: s.id, title: s.title, items: s.blocks.items})), [g.sections]);
  const index = Math.max(0, days.findIndex((d) => d.id === selected));
  const dayName = (i: number) => dayChipLabel(i, g.details.startDate, i18n.language);
+ const mapLabel=useCallback((i:number)=>g.details.guideType==='collection'
+  ?g.sections[i].title||t('dashboard.wp9.mapSection',{defaultValue:'Section {{count}}',count:i+1})
+  :dayChipLabel(i,g.details.startDate,i18n.language),[g.sections,g.details.guideType,g.details.startDate,i18n.language,t]);
+ const mapStops=useMemo(()=>guideMapStops(g.sections,mapLabel),[g.sections,mapLabel]);
+ const viewInPlan=(dayId:string,localId:string)=>{
+  setTab('plan');setSelected(dayId);setSection('itinerary');setSheet(false);
+  requestAnimationFrame(()=>{
+   const row=document.getElementById('guide-entry-'+dayId+'-'+localId);
+   row?.focus({preventScroll:true});
+   row?.scrollIntoView?.({block:'center'});
+  });
+ };
  const place = g.details.place as {name?: string};
  const {stops} = guideContent(days.map(day => day.items))!;
  const stopLabel = t("dashboard.wp3a.itemCount.guides", {count: stops, defaultValue: stops === 1 ? "1 stop" : "{{count}} stops"});
@@ -162,17 +177,18 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const adapter = useMemo(() => guideListAdapter({guide, list, stopCount: stops, username, refresh, onWritten: reread}), [guide, list, stops, username, refresh, reread]);
  // Mounted only when visible (desktop column or open phone sheet), so the lists load on open.
  const panel = <MyListsPanel loadLists={loadMyListNames} loadItems={loadMyListItems} selectedDayName={dayName(index)} onAdd={add(selected)}
+  mapLabel={t('dashboard.guides.mappedStops',{defaultValue:'Mapped stops'})}
   map={<div className="space-y-2 p-2">
-   <h3 className="font-medium">{t("dashboard.guides.mappedStops",{defaultValue:"Mapped stops"})}</h3>
-   {g.sections.some(day=>day.blocks.items.some(item=>item.kind==="place"&&item.place.geometry))
-    ? <ul className="space-y-1">{g.sections.flatMap(day=>day.blocks.items.flatMap(item=>
-      item.kind==="place"&&item.place.geometry?[<li key={day.id+":"+item.localId}>
+   <button type="button" className="min-h-11 underline" onClick={()=>{setTab('map');setSheet(false);requestAnimationFrame(()=>mapTab.current?.focus());}}>
+    {t('dashboard.guides.openMap',{defaultValue:'Open map'})}
+   </button>
+   {mapStops.length
+    ? <ul className="space-y-1">{mapStops.map(stop=><li key={stop.dayId+":"+stop.localId}>
        <button type="button" className="min-h-[40px] text-left underline"
-        onClick={()=>{setSelected(day.id);setSection("itinerary");setSheet(false);
-         requestAnimationFrame(()=>document.getElementById("guide-entry-"+day.id+"-"+item.localId)?.focus());}}>
-        {item.place.name} · {day.title}
+        onClick={()=>viewInPlan(stop.dayId,stop.localId)}>
+        {stop.name} · {stop.dayTitle}
        </button>
-      </li>]:[]))}</ul>
+      </li>)}</ul>
     : <p>{t("dashboard.guides.noMappedStops",{defaultValue:"Add a place with a map location to see it here."})}</p>}
   </div>} />;
  const access = useCollectionReview(collectionId);
@@ -263,13 +279,16 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    {sample.isSample && <div className="mt-3"><SampleListBanner part="bar" collection={guide} listId={collectionId} listTitle={guide.Title}
     itemsLabel={t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})}
     onChanged={() => {refresh(); reread();}} onDeleted={() => navigate('/recommendations/guides')} /></div>}
-   <div role="tablist" className="mt-4 flex justify-center gap-6 border-b border-dashboard">
-    {(['plan', 'share', 'manage', 'trips'] as const).map((k) => (
-     <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+   <div role="tablist" aria-label={t('dashboard.wp9.guideWorkspace',{defaultValue:'Guide workspace'})} className="mt-4 flex justify-center gap-4 border-b border-dashboard sm:gap-6">
+    {(['plan','map','trips','share','manage'] as const).map((k) => (
+     <button key={k} ref={k==='map'?mapTab:undefined} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
       className={`min-h-[44px] px-1 text-sm ${tab === k ? 'border-b-2 border-current font-semibold text-dashboard' : 'text-dashboard-muted'}`}>
-      {t(`dashboard.wp9.tab.${k}`, {defaultValue: k === 'plan' ? 'Plan' : k === 'share' ? 'Share' : k === 'manage' ? 'Manage' : 'Trips'})}</button>
+      {t(`dashboard.wp9.tab.${k}`, {defaultValue: k === 'plan' ? 'Plan' : k === 'map' ? 'Map' : k === 'share' ? 'Share' : k === 'manage' ? 'Manage' : 'Trips'})}</button>
     ))}
    </div>
+   {tab==='map'&&(plan.incomplete?
+    <p className="mt-4">{t('dashboard.wp9.mapIncomplete',{defaultValue:'Reload the Guide to show all mapped stops.'})}</p>:
+    <GuideOwnerMap stops={mapStops} sections={g.sections} label={mapLabel} selectedDay={mapDay} theme={g.details.guideType==='collection'} onSelectDay={setMapDay} onViewInPlan={viewInPlan} />)}
    <div hidden={tab !== 'plan'}>
     <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} /></div>
     <DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected} onAddDay={readOnly ? undefined : () => void plan.addDay()}

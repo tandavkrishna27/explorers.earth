@@ -257,6 +257,18 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await expect(tips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
   const dayTwo = page.getByRole("region", {name: "Day 2", exact: true});
+  const workspace=page.getByRole("tablist",{name:"Guide workspace"});
+  await workspace.getByRole("tab",{name:"Map",exact:true}).click();
+  await page.getByLabel("Filter map by day").selectOption({label:"Day 2"});
+  const mappedStops=page.getByRole("list",{name:"Mapped Guide stops"});
+  await expect(mappedStops.getByRole("button")).toHaveCount(1);
+  await mappedStops.getByRole("button",{name:"Day 2 · Corner Café",exact:true}).click();
+  await page.getByRole("button",{name:"View in Plan",exact:true}).click();
+  await expect(workspace.getByRole("tab",{name:"Plan",exact:true})).toHaveAttribute("aria-selected","true");
+  await expect(dayTwo.getByRole("listitem").filter({hasText:"Corner Café"})).toBeFocused();
+  await workspace.getByRole("tab",{name:"Map",exact:true}).click();
+  await expect(page.getByLabel("Filter map by day").locator("option:checked")).toHaveText("Day 2");
+  await workspace.getByRole("tab",{name:"Plan",exact:true}).click();
   await dayTwo.getByRole("button", {name: "Actions for Corner Café"}).click();
   await save(dayTwo.getByRole("menuitem", {name: "Remove from guide"}), "DELETE", /\/guide\/days\/[^/]+\/items\/[^/]+$/);
 

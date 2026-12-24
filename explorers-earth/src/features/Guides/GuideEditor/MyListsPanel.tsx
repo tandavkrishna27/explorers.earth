@@ -12,11 +12,11 @@ type Props = {
  /** Called once when the panel mounts, i.e. when it is opened; lists already given skip it. */
  loadLists?: (signal: AbortSignal) => Promise<PanelList[]>;
  loadItems?: (list: PanelList, signal: AbortSignal) => Promise<PanelItem[]>;
- lists?: PanelList[]; selectedDayName: string; onAdd: (item: GuideDayItemInput) => void; map: React.ReactNode;
+ lists?: PanelList[]; selectedDayName: string; onAdd: (item: GuideDayItemInput) => void; map: React.ReactNode; mapLabel?:string;
 };
 
 /** Desktop: sticky right panel ~250px. Phone: the page renders it inside a bottom sheet. The page supplies the (lazy-loaded) map. */
-export default function MyListsPanel({lists: given, loadLists, loadItems, selectedDayName, onAdd, map}: Props) {
+export default function MyListsPanel({lists: given, loadLists, loadItems, selectedDayName, onAdd, map, mapLabel}: Props) {
  const {t} = useTranslation();
  const [tab, setTab] = useState<'lists' | 'map'>('lists');
  const [lists, setLists] = useState<PanelList[] | null>(given ?? null);
@@ -48,7 +48,7 @@ export default function MyListsPanel({lists: given, loadLists, loadItems, select
     {(['lists', 'map'] as const).map((k) => (
      <button key={k} role="tab" type="button" aria-selected={tab === k} onClick={() => setTab(k)}
       className={`min-h-[40px] flex-1 rounded-full text-sm ${tab === k ? 'bg-white/15 font-semibold' : 'text-gray-300 hover:bg-white/5'}`}>
-      {k === 'lists' ? t('dashboard.wp9.myLists', {defaultValue: 'My lists'}) : t('dashboard.wp9.map', {defaultValue: 'Map'})}
+      {k === 'lists' ? t('dashboard.wp9.myLists', {defaultValue: 'My lists'}) : mapLabel??t('dashboard.wp9.map', {defaultValue: 'Map'})}
      </button>
     ))}
    </div>

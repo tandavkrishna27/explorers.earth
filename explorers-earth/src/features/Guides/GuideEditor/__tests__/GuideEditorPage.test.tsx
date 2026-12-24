@@ -11,8 +11,16 @@ const section = (id: string, n: number) => ({id, collectionId: 'g1', title: '', 
 const ownerFixture={accountId:'a1',generation:1,observedAt:0,collectionId:'g1',revision:4,
  aggregate:{collectionId:'g1',revision:4,details:{guideType:null,multiCity:false,numberOfDays:2,estimatedBudget:null,budgetCurrency:null,budgetEstimatePublic:false,publicSections:{transport:true,stay:true,tips:true},budgetType:null,budgetTier:null,startDate:null,bestTimeToVisit:[],categories:[],tags:[],place:{name:'Goa'},locationEntityId:null,tipsNotes:null},sections:[section('d1',0),section('d2',1)],sectionCount:2,nextCursor:null,coverMediaId:null}};
 const ownerOverride=vi.hoisted(()=>({observation:undefined as unknown}));
+const mapFixture=vi.hoisted(()=>({usable:true}));
 vi.mock('../../hooks/useGuidesOwner',()=>({invalidateGuides:vi.fn(),useGuidesOwner:()=>({loading:false,error:undefined,refresh:vi.fn(),
  guide:{documentId:'g1',Title:'Goa in two days',Visibility:false},observation:ownerOverride.observation??ownerFixture})}));
+vi.mock('../../../../components/GoogleMapsProvider',()=>({GoogleMapsProvider:({children}:{children:React.ReactNode})=>children}));
+vi.mock('../../../PublicHome/components/useMapsUsable',()=>({useMapsUsable:()=>mapFixture.usable}));
+vi.mock('@vis.gl/react-google-maps',()=>({
+ Map:({children,'aria-label':name}:{children:React.ReactNode;'aria-label':string})=><div role="region" aria-label={name}>{children}</div>,
+ AdvancedMarker:({title,onClick}:{title:string;onClick:()=>void})=><button type="button" aria-label={`Map stop: ${title}`} onClick={onClick}/>,
+ Pin:()=>null,useMap:()=>null,
+}));
 vi.mock('../../../../components/controls/PublishPill', () => ({default: ({value}: {value: string}) => <button type="button">{`Status: ${value}`}</button>}));
 vi.mock('../../../../components/controls/BottomAddButton', () => ({default: ({label, onClick}: {label: string; onClick: () => void}) => <button type="button" onClick={onClick}>{label}</button>}));
 vi.mock('../../../shared/list/ShareTab', () => ({default: () => <div>share-tab</div>}));
@@ -21,7 +29,7 @@ vi.mock('../MyListsPanel', () => ({default: () => <aside>panel</aside>}));
 vi.mock('../../../shared/list/OwnerListLinks', () => ({LinkedListsUnderItems: ({collectionId, readOnly}: {collectionId: string; readOnly?: boolean}) =>
  <div>{`linked-lists ${collectionId} ${readOnly ? 'read-only' : 'editable'}`}</div>}));
 import GuideEditorPage from '../GuideEditorPage';
-afterEach(()=>{cleanup();vi.restoreAllMocks();ownerOverride.observation=undefined;});
+afterEach(()=>{cleanup();vi.restoreAllMocks();ownerOverride.observation=undefined;mapFixture.usable=true;});
 // jsdom has no scrollIntoView; DayStrip jumps to the selected day with it.
 Element.prototype.scrollIntoView = vi.fn();
 const at = (path: string) => render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/recommendations/guides/:guideId" element={<GuideEditorPage />} /></Routes></MemoryRouter>);
@@ -156,6 +164,40 @@ describe('GuideEditorPage', () => {
   await waitFor(()=>expect(action).not.toBeInTheDocument());
   expect(plan.write).toHaveBeenCalledTimes(1);
   expect(plan.sections()[0].blocks).toEqual({...blocks,items:[kept,last],budget:{entries:[keptExpense]},transport:{segments:[keptLeg]}});
+ });
+ it('filters repeated Guide map stops by day and returns to the exact Plan visit with a map fallback',async()=>{
+  const place=(localId:string)=>({kind:'place' as const,localId,timeLabel:null,place:{localId,name:'Harbor',placeId:'provider-harbor',
+   formattedAddress:null,geometry:{location:{lat:0,lng:0}},types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,
+   budgetAmount:null,budgetCurrency:null,source:'manual' as const,verified:false}});
+  const blocks={...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const};
+  const plan=stageVersionedPlan([{...section('d1',0),blocks:{...blocks,items:[place('same-day-one')]}},
+   {...section('d2',1),blocks:{...blocks,items:[place('same-day-two')]}}]);
+  const user=userEvent.setup();
+  at('/recommendations/guides/g1');
+  const workspace=within(screen.getByRole('tablist',{name:'Guide workspace'}));
+  await user.click(workspace.getByRole('tab',{name:'Map'}));
+  const map=within(screen.getByRole('region',{name:'Guide map'}));
+  expect(map.getAllByRole('button',{name:'Map stop: Harbor'})).toHaveLength(2);
+  const filter=screen.getByRole('combobox',{name:'Filter map by day'});
+  await user.selectOptions(filter,'d2');
+  await user.click(map.getByRole('button',{name:'Map stop: Harbor'}));
+  expect(screen.getByRole('region',{name:'Selected map stop'})).toHaveTextContent('Day 2 · 0, 0');
+  await user.click(screen.getByRole('button',{name:'View in Plan'}));
+  expect(workspace.getByRole('tab',{name:'Plan'})).toHaveAttribute('aria-selected','true');
+  const dayTwo=within(screen.getByRole('region',{name:'Day 2'}));
+  const stopRow=dayTwo.getByText('Harbor').closest('li');
+  expect(stopRow).toHaveAttribute('id','guide-entry-d2-same-day-two');
+  await waitFor(()=>expect(stopRow).toHaveFocus());
+  mapFixture.usable=false;
+  await user.click(workspace.getByRole('tab',{name:'Map'}));
+  expect(screen.getByRole('combobox',{name:'Filter map by day'})).toHaveValue('d2');
+  expect(screen.getByText('Map unavailable. Use the mapped-stop list below.')).toBeVisible();
+  const mapped=within(screen.getByRole('list',{name:'Mapped Guide stops'}));
+  expect(mapped.getAllByRole('button')).toHaveLength(1);
+  await user.click(mapped.getByRole('button',{name:'Day 2 · Harbor'}));
+  await user.click(screen.getByRole('button',{name:'View in Plan'}));
+  await waitFor(()=>expect(stopRow).toHaveFocus());
+  expect(plan.write).not.toHaveBeenCalled();
  });
  it('phone opens My lists in a bottom sheet from the header', async () => {
   // The shared setup's matchMedia matches nothing, i.e. a phone.
