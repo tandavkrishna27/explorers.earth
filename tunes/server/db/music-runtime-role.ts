@@ -1283,9 +1283,6 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         'phase1_guard_ended_trip','phase1_trip_cover_asset_guard','phase1_capture_trip_source_cover')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
-    "media_assets.phase1_trip_cover_asset_guard",
-    "trips.phase1_guard_ended_trip",
-    "trips.phase1_capture_trip_source_cover",
     "account_lifecycle_operations.phase1_purge_attendance",
     "change_events.change_events_immutable",
     "collection_items.lock_copy_member",
@@ -1334,6 +1331,7 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "live_endorsements.phase1_guard_live",
     "live_endorsements.phase1_live_guard",
     "media_assets.experience_asset_reverse",
+    "media_assets.phase1_trip_cover_asset_guard",
     "participation_targets.phase1_guard_pool",
     "participations.phase1_count_seat",
     "phase1_subject_state.phase1_guard_cutover",
@@ -1348,6 +1346,8 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "recommendations.phase1_sync_item",
     "resource_access.phase1_protect_commitment_visibility",
     "saved.phase1_detach_saved",
+    "trips.phase1_capture_trip_source_cover",
+    "trips.phase1_guard_ended_trip",
     "trips.phase1_sync_trip_pool",
     "trips.phase1_trip_identity",
   ])) {
