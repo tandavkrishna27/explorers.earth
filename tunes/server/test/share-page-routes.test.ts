@@ -67,6 +67,7 @@ describe("share page routing", () => {
   it.each([
     ["/", "app"], ["/about", "app"], ["/login?next=/x", "app"], ["/recommendations/books/123/add", "app"],
     ["/guides/abc/edit", "app"], ["/somelist/new", "app"], ["/google-auth/callback", "app"], ["/404", "app"],
+    ["/claim/continue?error=claim_unavailable", "app"], ["/claim", "profile"], ["/claim/random", "notFound"],
     ["/ada", "profile"], ["/ada/", "profile"], ["/ada/books", "category"], ["/ada/movies/genre/drama", "category"],
     ["/ada/places/map", "category"], ["/ada/places/kyoto/placesmap", "list"], ["/ada/places/Old%20Town/placesmap", "list"], ["/ada/people/sector/science", "category"],
     ["/ada/books/favourites", "list"], ["/ada/places/kyoto/map", "list"], ["/ada/guides/a-week-in-rome", "list"],
