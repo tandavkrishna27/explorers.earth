@@ -2,12 +2,12 @@ import type { Express, Request } from "express";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { TLSSocket } from "node:tls";
-import { hostedSeedHttpsHandler, seedMcpMaxRequestBytes } from "../mcp/seedTransport";
+import { hostedSeedHttpsHandler, seedMcpMaxRequestBytes, type HostedSeedExecution } from "../mcp/seedTransport";
 
 export const hostedSeedMcpPath = "/api/explorers/v1/seed/mcp";
 
 type HostedSeedConfig = Extract<Parameters<typeof hostedSeedHttpsHandler>[0], { enabled: true }>;
-export type HostedSeedMcpOptions = { enabled: false } | (Omit<HostedSeedConfig, "url"> & {
+export type HostedSeedMcpOptions = { enabled: false } | (Pick<HostedSeedConfig, "enabled" | "access"> & HostedSeedExecution & {
   origin: string;
   isTrustedProxy?: (peer: string) => boolean;
 });

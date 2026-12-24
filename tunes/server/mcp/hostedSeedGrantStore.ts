@@ -1,12 +1,14 @@
 import pg from "pg";
+import { z } from "zod";
 import type { createSeedAccess } from "./seedAccess";
+import type { HostedSeedProfileExecutor } from "./seeding";
 
 type AccessOptions = Parameters<typeof createSeedAccess>[0];
 type HostedAccess = AccessOptions & { reserve: NonNullable<AccessOptions["reserve"]> };
 type GrantRow = { client_id: string; scopes: string[]; expires_at: Date };
 type Reservation = { outcome: "attempt" | "denied" | "limited"; scopes: string[] | null };
 
-export function createHostedSeedGrantStore(connectionString: string) {
+function createHostedSeedStore(connectionString: string) {
   const url = URL.parse(connectionString);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol) || url.username !== "ops_seed_mcp_login"
     || !url.password || !url.hostname || !url.pathname.slice(1) || url.search || url.hash) {
@@ -39,5 +41,33 @@ export function createHostedSeedGrantStore(connectionString: string) {
       await pool.query("SELECT ops.audit_hosted_seed_mcp_call($1,$2,$3)", [clientId, tool, outcome]);
     },
   };
-  return { access, close: () => pool.end() };
+  return { pool, access, close: () => pool.end() };
+}
+
+export function createHostedSeedGrantStore(connectionString: string) {
+  const { access, close } = createHostedSeedStore(connectionString);
+  return { access, close };
+}
+
+const stageResult = z.union([
+  z.strictObject({ submissionId: z.string().uuid(), status: z.literal("staged") }),
+  z.strictObject({ error: z.enum(["forbidden", "invalid_input", "conflict"]) }),
+]);
+
+// Opt in at composition time only after the database command has been registered.
+export function createHostedSeedProfilePilot(connectionString: string) {
+  const { pool, access, close } = createHostedSeedStore(connectionString);
+  const stageProfile: HostedSeedProfileExecutor = async ({ clientId, credentialDigest }, { requestKey, profile }) => {
+    if (!/^[a-f0-9]{64}$/.test(credentialDigest)) throw Error("forbidden");
+    // The command rechecks the original bearer digest, current grant and target while applying the write.
+    const { rows: [row] } = await pool.query<{ result: unknown }>(
+      "SELECT ops.stage_hosted_seed_profile($1,$2,$3,$4) AS result",
+      [clientId, Buffer.from(credentialDigest, "hex"), requestKey, profile],
+    );
+    const result = stageResult.safeParse(row?.result);
+    if (!result.success) throw Error("unavailable");
+    if ("error" in result.data) throw Error(result.data.error);
+    return result.data;
+  };
+  return { access, stageProfile, close };
 }

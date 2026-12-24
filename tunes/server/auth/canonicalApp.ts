@@ -54,6 +54,7 @@ import { setupCanonicalRetiredSurfaces } from "../routes/canonicalRetiredSurface
 import { setupExplorersSeoRoutes } from "../routes/explorersSeoRoutes";
 import { SharePageService, setupExplorersSharePageRoutes } from "../routes/explorersSharePageRoutes";
 import { setupHostedSeedMcpRoute, type HostedSeedMcpOptions } from "../routes/hostedSeedMcpRoute";
+import type { HostedSeedExecution } from "../mcp/seedTransport";
 import { checkMusicDatabaseReadiness } from "../db/readiness";
 import { logServerErrorResponses } from "../http/unexpectedError";
 
@@ -62,7 +63,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 type CanonicalHostedSeedMcp = { enabled: false }
-  | Pick<Extract<HostedSeedMcpOptions, { enabled: true }>, "enabled" | "access" | "execute">;
+  | (Pick<Extract<HostedSeedMcpOptions, { enabled: true }>, "enabled" | "access"> & HostedSeedExecution);
 
 type CanonicalAppOptions = {
   requesterSupport?: Omit<SupportOptions, "origin">;
@@ -96,9 +97,8 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   if(!instrument)app.use(logServerErrorResponses);
   if(admission)app.use(admission.beforeDispatch);
   if (options.hostedSeedMcp?.enabled === true) {
-    const { access, execute } = options.hostedSeedMcp;
     // The hosted transport owns the raw request stream and uses the canonical proxy trust boundary.
-    setupHostedSeedMcpRoute(app, { enabled: true, origin: config.baseURL, isTrustedProxy: trustProxy || undefined, access, execute });
+    setupHostedSeedMcpRoute(app, { ...options.hostedSeedMcp, origin: config.baseURL, isTrustedProxy: trustProxy || undefined });
   }
   const auth = createExplorersAuth(pool, config, appsInput?{appsReadOnlySessionFixture:true}:undefined, options.profileClaimIdentity);
 
