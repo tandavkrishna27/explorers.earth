@@ -57,7 +57,8 @@ Leave `EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED` unset or `false` for ordinar
 deployments. An approved activation needs the separate `ops_seed_mcp_login`
 credentials in the owner-controlled host file
 `/opt/explorers/secrets/ops-seed-mcp`, readable only by the runtime UID. The
-deployment mounts that file read-only. The same reviewed setup must enroll one
+deployment mounts that file read-only. Encode the database password as base64url
+with at least 32 decoded bytes. The same reviewed setup must enroll one
 expiring bearer grant and one designated Instagram target, then unpause hosted
 intake. The application receives only the restricted login. GitHub does not
 receive the database password or the agent bearer.

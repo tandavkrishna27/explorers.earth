@@ -399,6 +399,7 @@ describe("explorers-deploy.sh installs the uploaded production.env", () => {
     const script = `set -Eeuo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 staging='${staging}'; OPT='${opt}'; ENV_FILE="$OPT/production.env"
+${shellFunction(hostScript, "check_hosted_seed_credential")}
 ${body}
 install_staged_env`;
     const result = spawnSync("bash", ["-c", script], { encoding: "utf8" });
@@ -442,6 +443,19 @@ install_staged_env`;
     expect(result.status, result.output).toBe(0);
     expect(readFileSync(result.env, "utf8")).toBe("NEW=1\n");
     expect(existsSync(`${result.env}.previous`)).toBe(false);
+  });
+
+  it("preserves the active environment when the candidate enables MCP without its credential file", () => {
+    const result = runInstall((staging, opt) => {
+      spawnSync("install", ["-d", "-m", "0700", opt]);
+      writeFileSync(join(opt, "production.env"), "OLD=kept\n", { mode: 0o600 });
+      writeFileSync(join(staging, "production.env"), "EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED=true\n", { mode: 0o600 });
+    });
+    expect(result.status, result.output).toBe(1);
+    expect(result.stderr).toContain("needs its private database password file");
+    expect(readFileSync(result.env, "utf8")).toBe("OLD=kept\n");
+    expect(existsSync(`${result.env}.previous`)).toBe(false);
+    expect(existsSync(join(result.staging, "production.env"))).toBe(true);
   });
 
   it("leaves a hand-made production.env alone when nothing was uploaded", () => {

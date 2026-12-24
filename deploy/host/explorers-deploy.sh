@@ -83,6 +83,19 @@ compose() {
     docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
 }
 
+check_hosted_seed_credential() {
+  if ! grep -Fxq 'EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED=true' "$1"; then
+    return 0
+  fi
+  local seed_password_file="$OPT/secrets/ops-seed-mcp"
+  [[ -d "$OPT/secrets" && ! -L "$OPT/secrets" && -f "$seed_password_file" && ! -L "$seed_password_file" ]] ||
+    fail "enabled hosted seed pilot needs its private database password file"
+  local seed_mode
+  seed_mode="$(stat -c '%u %a %h' "$seed_password_file")"
+  [[ "$seed_mode" == "1000 400 1" || "$seed_mode" == "1000 600 1" ]] ||
+    fail "hosted seed pilot password file must be owned by UID 1000 with mode 0400 or 0600"
+}
+
 # The staged production.env carries every application secret, so it is never
 # followed through a symlink, never printed, and gone from the staging directory
 # once installed. The swap is a rename on one filesystem, so a reader sees the old
@@ -91,6 +104,7 @@ install_staged_env() {
   local staged="$staging/production.env"
   [[ -e "$staged" || -L "$staged" ]] || return 0
   [[ -f "$staged" && ! -L "$staged" ]] || fail "the staged production.env is not a regular file; refusing it"
+  check_hosted_seed_credential "$staged"
   install -d -m 0700 -o root -g root "$OPT"
   rm -f "$ENV_FILE.next" "$ENV_FILE.previous.next"
   install -m 0600 -o root -g root "$staged" "$ENV_FILE.next"
@@ -120,6 +134,7 @@ preflight() {
   command -v curl >/dev/null || fail "curl is not installed"
   [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] || fail "$ENV_FILE is missing: the workflow renders it from the explorers-production environment"
   [[ "$(stat -c '%u %a' "$ENV_FILE")" == "0 600" ]] || fail "$ENV_FILE must be root-owned mode 0600"
+  check_hosted_seed_credential "$ENV_FILE"
 }
 
 migration_rank() { local id="$1"; printf '%d' "$((10#${id%%_*}))"; }
