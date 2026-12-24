@@ -9,11 +9,13 @@ vi.mock("../../lib/authClient",()=>({authClient:{refresh:vi.fn(()=>Promise.resol
 vi.mock("../../components/EarthLoader",()=>({EarthLoader:()=>null}));
 function Arrival(){const location=useLocation();return <><p>{location.pathname}</p><p data-testid="arrival-search">{location.search}</p>
   {location.state?.participation&&<p data-testid="participation">{JSON.stringify(location.state.participation)}</p>}
+  {location.state?.guideSave&&<p data-testid="guide-save-intent">{JSON.stringify(location.state.guideSave)}</p>}
   {location.state?.save&&<p data-testid="save-intent">{location.state.save}</p>}</>;}
 function mount(callback="/google-auth/callback"){return render(<MemoryRouter initialEntries={[callback]}><Routes>
   <Route path="/google-auth/callback" element={<GoogleAuthRedirect/>}/>
   <Route path="/home" element={<Arrival/>}/><Route path="/login" element={<Arrival/>}/>
   <Route path="/:username/guides/trips/:targetId" element={<Arrival/>}/>
+  <Route path="/:username/guides/:guideSlug" element={<Arrival/>}/>
   <Route path="/recommendations/guides/trips/:tripId" element={<Arrival/>}/>
   <Route path="/recommendations/guides/trips" element={<Arrival/>}/>
   <Route path="/recommendations/saved" element={<Arrival/>}/>
@@ -83,11 +85,62 @@ describe("Trip participation OAuth return",()=>{
     expect(screen.queryByTestId("participation")).toBeNull();
     expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
   });
-  it("returns the exact Guide save target to the Saved confirmation without writing",async()=>{
+  it("returns a legacy collection Save target to the Saved confirmation without writing",async()=>{
     const guide="guide-original";
     rememberReturnIntent({route:"/recommendations/saved",action:"save",target:"collection."+guide+".."});
     mount();
     await waitFor(()=>expect(screen.getByTestId("save-intent")).toHaveTextContent("collection."+guide+".."));
+    expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
+  });
+});
+
+describe("Public Guide Save OAuth return",()=>{
+  const guide="/coastal-host/guides/weekend";
+  it("returns to the exact Guide and supported reader selection with a confirmation-only intent",async()=>{
+    const now=Date.now();
+    vi.spyOn(Date,"now").mockReturnValue(now);
+    rememberReturnIntent({route:guide+"?day=day-2&section=transportation",action:"save-guide",target});
+    mount();
+    expect(await screen.findByText(guide)).toBeVisible();
+    expect(screen.getByTestId("arrival-search")).toHaveTextContent("?day=day-2&section=transportation");
+    expect(JSON.parse(screen.getByTestId("guide-save-intent").textContent!)).toEqual({
+      targetId:target,path:guide,generation:8,expiresAt:now+10*60_000,
+    });
+    expect(screen.queryByTestId("save-intent")).toBeNull();
+    expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
+  });
+
+  it.each([
+    "/recommendations/access/"+target,
+    "/recommendations/guides/weekend",
+    tripPath,
+    guide+"#proof",
+    guide+"?ref=invite",
+    guide+"?proof=private",
+    guide+"?section=budget",
+    guide+"?day=day-2&day=day-3",
+  ])("cannot carry a Guide Save action through %s",async route=>{
+    rememberReturnIntent({route,action:"save-guide",target});
+    mount();
+    expect(await screen.findByText("/home")).toBeVisible();
+    expect(screen.queryByTestId("guide-save-intent")).toBeNull();
+  });
+
+  it("drops the pending Save when sign-in is cancelled or the return expires",async()=>{
+    rememberReturnIntent({route:guide,action:"save-guide",target});
+    const attempt=mount("/google-auth/callback?error=access_denied");
+    expect(await screen.findByText("/login")).toBeVisible();
+    expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
+    expect(screen.queryByTestId("guide-save-intent")).toBeNull();
+    attempt.unmount();
+    useAuthStore.setState({generation:8,status:"viewer",isAuthenticated:true});
+    const now=Date.now();
+    const clock=vi.spyOn(Date,"now").mockReturnValue(now);
+    rememberReturnIntent({route:guide,action:"save-guide",target});
+    clock.mockReturnValue(now+10*60_000);
+    mount();
+    expect(await screen.findByText("/home")).toBeVisible();
+    expect(screen.queryByTestId("guide-save-intent")).toBeNull();
     expect(sessionStorage.getItem("explorers-return-intent")).toBeNull();
   });
 });

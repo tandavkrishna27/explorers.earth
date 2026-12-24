@@ -41,9 +41,11 @@ export default function GoogleAuthRedirect() {
         && decodeURIComponent(routeParts[3]) === intent?.target;
       const resumeParticipation = isAuthenticated && intent && (intent.action === "join" || intent.action === "request")
         && intent.target && intent.scheduleRevision && (resumeExploreDate || resumePublicTrip);
+      const resumeGuideSave = isAuthenticated && status !== "restricted" && intent?.action === "save-guide" && intent.target && resumeUrl;
       navigate(isAuthenticated ? intent?.route ?? "/home"
         : status === "terminal" ? "/reactivate" : "/login?error=oauth_failed", { replace: true,
           ...(isAuthenticated && intent?.action === "save" && (intent.route === "/recommendations/saved" || intent.route === "/explore" || intent.route === "/explore?tab=lists") && { state: {save: intent.target} }),
+          ...(resumeGuideSave && {state:{guideSave:{targetId:intent.target,path:resumeUrl.pathname,generation,expiresAt:intent.expiresAt}}}),
           ...(resumeParticipation && { state: { ...(resumeExploreDate && { explore: intent.exploreContext }), participation: {
             targetId: intent.target, action: intent.action, scheduleRevision: intent.scheduleRevision,
           } } }) });

@@ -105,10 +105,20 @@ describe('PublicGuideDetailPage photo boundary', () => {
     const stay = screen.getByRole('button', { name: 'Stay' });
     fireEvent.click(stay);
     expect(stay).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('guide-location')).toHaveTextContent('day=day-2&section=stay');
     fireEvent.click(within(days).getByRole('button', { name: 'Overview' }));
     expect(within(days).getByRole('button', { name: 'Overview' })).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => expect(screen.getByTestId('guide-location')).toHaveTextContent('keep=theme'));
     expect(screen.getByTestId('guide-location')).not.toHaveTextContent('day=');
+  });
+
+  it('restores the supported Guide section and day directly from the reader URL',async()=>{
+    state.data=freeze(payload([section('first',1),section('second',2)]));
+    render(tree('/reader/guides/fixture?day=day-2&section=stay'));
+    expect(await screen.findByText('stay child')).toBeVisible();
+    expect(screen.getByRole('button',{name:'Stay'})).toHaveAttribute('aria-pressed','true');
+    const days=screen.getByRole('navigation',{name:'Guide itinerary days'});
+    expect(within(days).getByRole('button',{name:'Day 2'})).toHaveAttribute('aria-pressed','true');
   });
 
   it('keeps the public Guide cover and selected day rail on the owner category palette',async()=>{

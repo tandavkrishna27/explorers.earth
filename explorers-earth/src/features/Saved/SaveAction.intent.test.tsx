@@ -7,7 +7,7 @@ vi.mock("../../lib/authClient",()=>({authClient:{startGoogleSignIn}}));
 import {SaveAction} from "./SaveAction";
 afterEach(()=>vi.clearAllMocks());
 
-it("retains the exact public Guide and defers the save until the Saved-page confirmation",async()=>{
+it("preserves the generic collection Save return to the Saved-page confirmation",async()=>{
  vi.stubEnv("VITE_PHASE1_SAVED","true");
  useAuthStore.setState({status:"viewer",isAuthenticated:false});
  render(<MemoryRouter><SaveAction kind="collection" id="guide-original" label="Save Guide"/></MemoryRouter>);

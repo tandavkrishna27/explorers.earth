@@ -1,4 +1,5 @@
-import { SaveAction } from "../../Saved/SaveAction";
+import { GuideSaveAction } from "../../Saved/GuideSaveAction";
+import { isGuideReaderSection, type GuideReaderSection } from "../../Authentication/returnIntent";
 import { convertPublicGuideSection } from "../utils/publicGuidePhotoViewModel";
 import { memo, useState, useMemo, useEffect, useRef, useCallback, type CSSProperties } from "react";
 import { Link, useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
@@ -99,18 +100,20 @@ const PublicGuideDetailPage = memo(() => {
   const navigate = useNavigate();
   const location = useLocation();
   const outlet = useOutletContext<{ setIsPageLoaded?: (loaded: boolean) => void } | null>();
-  const [activeTab, setActiveTab] = useState("journey");
   const params = new URLSearchParams(location.search);
+  const requestedSection = params.get("section");
+  const activeTab = isGuideReaderSection(requestedSection) ? requestedSection : "journey";
   const selectedDay = /^day-[1-9]\d*$/.test(params.get("day") ?? "") ? params.get("day")! : "overview";
   const isMapView = params.get("view") === "map";
   const highlightedPlaceId = params.get("entry");
-  const updateSelection = useCallback((day: string, entry: string | null, map: boolean) => {
+  const updateSelection = useCallback((day: string, entry: string | null, map: boolean, section=activeTab) => {
     const next = new URLSearchParams(location.search);
     if (day === "all" || day === "overview") next.delete("day"); else next.set("day", day);
     if (entry) next.set("entry", entry); else next.delete("entry");
     if (map) next.set("view", "map"); else next.delete("view");
+    if (section !== "journey") next.set("section", section); else next.delete("section");
     navigate({search: next.toString()}, {replace: true, state: location.state});
-  }, [location.search, location.state, navigate]);
+  }, [activeTab, location.search, location.state, navigate]);
   const setSelectedDay = useCallback((day: string) => updateSelection(day, null, false), [updateSelection]);
   const [isMainTabsSticky, setIsMainTabsSticky] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -346,35 +349,29 @@ const PublicGuideDetailPage = memo(() => {
       { id: "transportation", icon: TransportationIcon, label: "Transport" },
       { id: "stay", icon: StayIcon, label: "Stay" },
       { id: "tips", icon: TipsIcon, label: "Tips" },
-    ];
+    ] as const;
 
     return allTabs.filter(tab => tabHasData(tab.id));
   }, [tabHasData]);
 
   // Ensure activeTab is valid - if current activeTab has no data, switch to first available tab
   useEffect(() => {
-    if (availableTabs.length > 0) {
-      // If current activeTab has no data, switch to first available tab
-      if (!tabHasData(activeTab)) {
-        setActiveTab(availableTabs[0].id);
-        setSelectedDay("overview");
-      }
+    if ((!requestedSection || !page.hasMore) && availableTabs.length > 0 && !tabHasData(activeTab)) {
+      updateSelection("overview", null, false, availableTabs[0].id);
     }
-  }, [activeTab, availableTabs, tabHasData]);
+  }, [activeTab, availableTabs, page.hasMore, requestedSection, tabHasData, updateSelection]);
+
+  // A return can select a day loaded from a later page before sign-in.
+  const selectedDayLoaded = selectedDay === "overview" || sections.some((day:{Sequence:number}) => "day-" + day.Sequence === selectedDay);
+  useEffect(() => {
+    if (!selectedDayLoaded && page.hasMore && !page.loading && !page.loadingMore && !page.loadMoreError) void page.loadMore();
+  }, [page.hasMore, page.loading, page.loadingMore, page.loadMore, page.loadMoreError, selectedDayLoaded]);
 
   // Handle tab change - reset to overview if current selectedDay doesn't exist in new tab
-  const handleTabChange = useCallback((newTab: string) => {
-    setActiveTab(newTab);
-    // Check if current selectedDay exists in the new tab's days
-    if (selectedDay !== "overview") {
-      const daysForNewTab = getDaysWithDataForTab(newTab);
-      const dayNum = parseInt(selectedDay.replace("day-", ""));
-      const dayExists = daysForNewTab.some((day: any) => (day.Sequence || 0) === dayNum);
-      if (!dayExists) {
-        setSelectedDay("overview");
-      }
-    }
-  }, [selectedDay, getDaysWithDataForTab]);
+  const handleTabChange = useCallback((newTab: GuideReaderSection) => {
+    const dayExists = getDaysWithDataForTab(newTab).some(day => "day-" + day.Sequence === selectedDay);
+    updateSelection(dayExists ? selectedDay : "overview", null, false, newTab);
+  }, [selectedDay, getDaysWithDataForTab, updateSelection]);
 
   // Scroll detection for sticky day tabs
   useEffect(() => {
@@ -786,7 +783,8 @@ const PublicGuideDetailPage = memo(() => {
                       href={"/"+encodeURIComponent(guide.Source_Credit.handle)+"/guides/"+encodeURIComponent(guide.Source_Credit.slug)}>
                       {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",title:guide.Source_Credit.title,author:guide.Source_Credit.author})}
                     </a>}
-                    <SaveAction kind="collection" id={guide.documentId} label={t("guides.saveGuide","Save Guide")} />
+                    {username && guideSlug && <GuideSaveAction id={guide.documentId} handle={username} slug={guideSlug}
+                      day={selectedDay} section={activeTab} label={t("guides.saveGuide","Save Guide")} />}
                     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link
                       className="inline-flex min-h-11 items-center rounded-xl border border-current px-4 text-sm font-medium text-white"
                       to={"/recommendations/guides/trips?source="+encodeURIComponent(guide.documentId)}>
@@ -1115,7 +1113,7 @@ const PublicGuideDetailPage = memo(() => {
                   </motion.div>
                 )}
               </AnimatePresence>
-              {selectedDay === "overview" && <PublicScrollContinuation {...page} label="days" className="mt-6" />}
+              {(selectedDay === "overview" || !selectedDayLoaded) && <PublicScrollContinuation {...page} label="days" className="mt-6" />}
             </div>
           </div>
         </div>
