@@ -157,7 +157,7 @@ describe("Music E2E transactional state restore", () => {
       "music_schema_migrations", "packing_items", "page_contents", "participation_targets", "participations", "person_entity_details", "person_profile_matches", "person_suppression_actions",
       "phase1_commitment_write_fences", "phase1_delivery_state", "phase1_policy_exceptions", "phase1_policy_progress", "phase1_policy_state", "phase1_subject_quarantine", "phase1_subject_state",
       "place_collection_details", "place_entity_details", "place_menu_items", "place_pin_draft_chunks", "place_pin_draft_items", "place_pin_drafts", "place_profile_matches", "place_recommendation_context", "places_chunk_validation_dirty", "places_collection_mutation_state", "places_pin_validation_dirty", "playback_states", "played_songs", "playlist_songs",
-      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "public_credits", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_subjects", "recommendation_taxonomy", "recommendations", "resource_access", "restricted_logistics", "sample_seeding_receipts", "saved", "saved_dishes", "saved_source_paths", "saved_sources", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "trips", "user_activity",
+      "playlists", "product_entity_details", "product_recommendation_context", "profile_claims", "profile_editions", "profile_feed_items", "profile_media", "public_credits", "recommendation_app_screenshots", "recommendation_book_covers", "recommendation_display_overrides", "recommendation_media", "recommendation_movie_media", "recommendation_place_photos", "recommendation_subjects", "recommendation_taxonomy", "recommendations", "resource_access", "restricted_logistics", "sample_seeding_receipts", "saved", "saved_dishes", "saved_source_paths", "saved_sources", "seo_settings", "session", "share_links", "songs", "system_settings", "taxonomy_catalogs", "taxonomy_import_receipts", "taxonomy_legacy_slug_mappings", "taxonomy_source_mappings", "taxonomy_term_translations", "taxonomy_terms", "team_members", "trip_related_lists", "trips", "user_activity",
       "user_profiles", "user_security_state", "user_sessions", "users", "widgets", "youtube_api_calls", "youtube_api_usage",
       "youtube_music", "youtube_music_playlists", "youtube_playlists", "youtube_tokens",
     ]);
@@ -226,8 +226,34 @@ describe("Music E2E transactional state restore", () => {
       "0097_phase1_trip_itinerary",
       "0098_phase1_trip_recommendations",
       "0099_phase1_trip_link_picker",
+      "0100_guide_budget_estimate_consent",
+      "0101_guide_public_sections",
+      "0102_trip_public_sections",
+      "0103_trip_source_list_projection",
+      "0104_trip_end_early",
+      "0105_trip_public_overview",
+      "0106_trip_meeting_access",
+      "0107_trip_replace_hosted_link",
+      "0108_trip_day_move_to",
+      "0109_trip_day_swap",
+      "0110_trip_duplicate_day",
+      "0111_trip_cover",
+      "0112_trip_group_origin",
+      "0113_trip_source_cover",
+      "0114_trip_cover_itinerary_metadata",
+      "0115_trip_destinations",
+      "0116_guide_final_stop_invariant",
+      "0117_trip_related_lists",
+      "0118_guide_legacy_mapped_stop_trigger",
+      "0119_trip_source_related_lists",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
+      {"table":"trips","name":"phase1_guard_ended_trip","enabled":"O","type":19},
+      {"table":"media_assets","name":"phase1_trip_cover_asset_guard","enabled":"O","type":17},
+      {"table":"trips","name":"phase1_capture_trip_source_cover","enabled":"O","type":7},
+      {"table":"guide_sections","name":"phase1_legacy_guide_mapped_stop_section","enabled":"O","type":25},
+      {"table":"guide_collection_details","name":"phase1_legacy_guide_mapped_stop_details","enabled":"O","type":21},
+      {"table":"trips","name":"phase1_capture_trip_source_related_lists","enabled":"O","type":5},
       { table: "account_music_identity", name: "account_music_identity_immutable", enabled: "O", type: 19 },
       // 0039's deferred ownership triggers. CREATE CONSTRAINT TRIGGER is AFTER and FOR
       // EACH ROW, so tgtype is ROW(1) plus its events: INSERT(4)+UPDATE(16)=21, DELETE(8)=9.
@@ -441,11 +467,14 @@ describe("Music E2E transactional state restore", () => {
     expect(disabled).toEqual([...allRevisions.map(entry => entry.name), "users_music_identity_insert",
       "music_identity_tombstone_insert", "canonical_music_numeric_retirement_insert",
       ...policyMirrors.map(([,name]) => name),
-      "music_publication_operation_immutability", "command_receipts_pending", "content_targets_default_policy", "profile_claims_approval"].sort());
+      "music_publication_operation_immutability", "command_receipts_pending", "content_targets_default_policy", "profile_claims_approval",
+      "phase1_capture_trip_source_cover", "phase1_capture_trip_source_related_lists"].sort());
     for (const [table, name] of [
       ["command_receipts", "command_receipts_pending"],
       ["content_targets", "content_targets_default_policy"],
       ["profile_claims", "profile_claims_approval"],
+      ["trips", "phase1_capture_trip_source_cover"],
+      ["trips", "phase1_capture_trip_source_related_lists"],
       ...policyMirrors,
     ]) {
       const disable = `ALTER TABLE public."${table}" DISABLE TRIGGER ${name};`;

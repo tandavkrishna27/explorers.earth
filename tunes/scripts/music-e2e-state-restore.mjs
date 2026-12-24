@@ -248,6 +248,12 @@ export const MUSIC_FIXTURE_TRIGGER_FINGERPRINTS = Object.freeze([
   Object.freeze({table:"content_targets",name:"content_targets_immutable",enabled:"O",type:19}),
   Object.freeze({table:"change_events",name:"change_events_immutable",enabled:"O",type:19}),
   Object.freeze({table:"profile_claims",name:"profile_claims_approval",enabled:"O",type:23}),
+  Object.freeze({"table":"trips","name":"phase1_guard_ended_trip","enabled":"O","type":19}),
+  Object.freeze({"table":"media_assets","name":"phase1_trip_cover_asset_guard","enabled":"O","type":17}),
+  Object.freeze({"table":"trips","name":"phase1_capture_trip_source_cover","enabled":"O","type":7}),
+  Object.freeze({"table":"guide_sections","name":"phase1_legacy_guide_mapped_stop_section","enabled":"O","type":25}),
+  Object.freeze({"table":"guide_collection_details","name":"phase1_legacy_guide_mapped_stop_details","enabled":"O","type":21}),
+  Object.freeze({"table":"trips","name":"phase1_capture_trip_source_related_lists","enabled":"O","type":5}),
   ...policyTriggers,
   ...revisionTriggers,
 // Deterministic CODE-POINT ordering, not localeCompare. Every name here is ASCII snake_case, but
@@ -270,6 +276,9 @@ const replayTriggers = Object.freeze([
   Object.freeze({table:"content_targets",name:"content_targets_default_policy",mode:"ENABLE"}),
   // A completed or retired receipt must survive COPY in its captured state.
   Object.freeze({table:"command_receipts",name:"command_receipts_pending",mode:"ENABLE"}),
+  // Replay uses the captured copy provenance and relationships.
+  Object.freeze({table:"trips",name:"phase1_capture_trip_source_cover",mode:"ENABLE"}),
+  Object.freeze({table:"trips",name:"phase1_capture_trip_source_related_lists",mode:"ENABLE"}),
   ...revisionTriggers.map(({table,name}) => Object.freeze({table,name,mode:'ENABLE'})),
   Object.freeze({ table: "users", name: "users_music_identity_insert", mode: "ENABLE" }),
   Object.freeze({ table: "music_identity_tombstones", name: "music_identity_tombstone_insert", mode: "ENABLE" }),

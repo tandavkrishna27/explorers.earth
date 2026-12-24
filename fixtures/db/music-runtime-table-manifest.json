@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0099_phase1_trip_link_picker",
+    "expectedId": "0119_trip_source_related_lists",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -102,7 +102,27 @@
       "0096_phase1_trip_scoped_sources.sql",
       "0097_phase1_trip_itinerary.sql",
       "0098_phase1_trip_recommendations.sql",
-      "0099_phase1_trip_link_picker.sql"
+      "0099_phase1_trip_link_picker.sql",
+      "0100_guide_budget_estimate_consent.sql",
+      "0101_guide_public_sections.sql",
+      "0102_trip_public_sections.sql",
+      "0103_trip_source_list_projection.sql",
+      "0104_trip_end_early.sql",
+      "0105_trip_public_overview.sql",
+      "0106_trip_meeting_access.sql",
+      "0107_trip_replace_hosted_link.sql",
+      "0108_trip_day_move_to.sql",
+      "0109_trip_day_swap.sql",
+      "0110_trip_duplicate_day.sql",
+      "0111_trip_cover.sql",
+      "0112_trip_group_origin.sql",
+      "0113_trip_source_cover.sql",
+      "0114_trip_cover_itinerary_metadata.sql",
+      "0115_trip_destinations.sql",
+      "0116_guide_final_stop_invariant.sql",
+      "0117_trip_related_lists.sql",
+      "0118_guide_legacy_mapped_stop_trigger.sql",
+      "0119_trip_source_related_lists.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -530,6 +550,12 @@
     },
     {
       "name": "trips",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "user-content",
+      "lifecycle": "delete-with-parent"
+    },
+    {
+      "name": "trip_related_lists",
       "managedBy": "unmanaged-raw-sql",
       "family": "user-content",
       "lifecycle": "delete-with-parent"

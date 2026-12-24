@@ -406,8 +406,8 @@ describe("Music migration authority contracts", () => {
 
   it("declares every manifested runtime table and the durable identity tombstone", () => {
     const manifest = JSON.parse(read("fixtures/db/music-runtime-table-manifest.json")) as { tables: Array<{ name: string }> };
-    expect(manifest.tables).toHaveLength(150);
-    for (const name of ["connected_items","place_menu_items"]) expect(manifest.tables).toContainEqual(expect.objectContaining({name,lifecycle:"delete-with-parent"}));
+    expect(manifest.tables).toHaveLength(151);
+    for (const name of ["connected_items","place_menu_items","trip_related_lists"]) expect(manifest.tables).toContainEqual(expect.objectContaining({name,lifecycle:"delete-with-parent"}));
     for (const name of [
       "access_grants", "binding_history", "change_events", "claim_authorities", "claim_proofs", "content_targets",
       "deliveries", "invitations", "profile_claims", "profile_editions", "resource_access", "share_links",
