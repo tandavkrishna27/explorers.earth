@@ -38,7 +38,7 @@ describe.sequential("F2 private migrations on PostgreSQL 15", () => {
     expect(tables.filter(name => /outreach|invites|recommendation_mentions|delivery_attempts/.test(name))).toEqual([]);
     expect((await pool.query("SELECT count(*)::int AS n FROM ops.admin_grants")).rows[0].n).toBe(0);
     const publicTables = (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(row=>row.tablename);
-    expect(manifest.tables).toHaveLength(107);
+    expect(manifest.tables).toHaveLength(109);
     expect(publicTables).toEqual(expect.arrayContaining(manifest.tables.map(t=>t.name)));
   }), 120000);
   it("upgrades an actual 0071 journal, preserves history and blocks stale binaries and drift", () => isolated(async pool => {
