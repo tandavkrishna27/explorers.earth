@@ -2705,6 +2705,33 @@
     }
   },
   "settings": {
+    "connectedAccounts": {
+      "heading": "Connected accounts",
+      "instagram": "Instagram",
+      "search": "connected accounts Instagram verify verification ownership connect disconnect creator business professional",
+      "description": "Connect an Instagram Creator or Business account to verify ownership of its handle when claiming a profile.",
+      "loading": "Checking Instagram connection…",
+      "statusFailed": "Could not check your Instagram connection.",
+      "verified": "Verified as @{{username}}",
+      "verifiedOn": "Verified on {{date, datetime}}",
+      "notConnected": "Not connected",
+      "disconnectHelp": "Disconnecting stops Instagram verification for future claims. Profiles you’ve already claimed stay yours.",
+      "connect": "Connect Instagram",
+      "disconnect": "Disconnect Instagram",
+      "retry": "Retry Instagram status",
+      "starting": "Opening Instagram…",
+      "disconnecting": "Disconnecting Instagram…",
+      "notice": {
+        "connected": "Instagram connected.",
+        "unconfirmed": "Could not confirm the Instagram connection. Try connecting again.",
+        "canceled": "Instagram connection canceled.",
+        "unsupported": "Instagram connections require a Creator or Business account.",
+        "error": "Could not finish connecting Instagram. Try again.",
+        "startFailed": "Could not open Instagram to connect your account. Try again.",
+        "disconnectFailed": "Could not disconnect Instagram. Try again.",
+        "disconnected": "Instagram disconnected. Your existing claims are unchanged."
+      }
+    },
     "publicNavigation": {
       "saving": "Saving category settings…",
       "verifying": "Verifying your account before changing category settings…",
