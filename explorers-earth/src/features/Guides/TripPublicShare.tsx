@@ -1,6 +1,7 @@
 import {useRef,useState} from "react";
 import {QRCodeSVG} from "qrcode.react";
 import {exportElementPng,savePng} from "../../utils/exportElementPng";
+import {tripField} from "./TripWorkspacePresentation";
 
 export default function TripPublicShare({url}:{url:string}){
  const qr=useRef<HTMLDivElement>(null);
@@ -23,7 +24,7 @@ export default function TripPublicShare({url}:{url:string}){
  return <div className="grid justify-items-start gap-3 rounded-xl border border-dashboard bg-dashboard-sidebar p-4 sm:grid-cols-[auto_1fr]">
   <label className="grid w-full min-w-0 gap-1 text-sm font-semibold sm:col-span-2">
    Trip URL
-   <input type="url" className="w-full min-w-0 rounded-lg border border-dashboard bg-dashboard px-3 py-2 font-normal"
+   <input type="url" className={tripField+" min-w-0 font-normal"}
     value={url} readOnly/>
   </label>
   <button type="button" className="min-h-11 justify-self-start rounded-xl border border-dashboard px-4" onClick={async()=>{

@@ -32,6 +32,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
   const [choice,setChoice]=useState<string>(data.audience);
   const path="targets/"+data.targetId;
   const expectedRevision=data.revision;
+  const field=subject==="trip"?" rounded-lg border border-dashboard-border bg-[var(--dash-search-bg)] px-3 py-2 text-dashboard":"";
   async function run(work:()=>Promise<void>){
     if(busy) return;
     setBusy(true);
@@ -84,7 +85,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
   return <>
     <fieldset disabled={busy} className="grid min-w-0 gap-3 p-4 text-sm">
     <legend className="font-semibold">Who can see this {subject}?</legend>
-    <select className={button} aria-label="Audience" value={choice} onChange={event=>{setChoice(event.target.value);setUrl("");}}>
+    <select className={button+field} aria-label="Audience" value={choice} onChange={event=>{setChoice(event.target.value);setUrl("");}}>
       {(allowPublic||data.audience==="public") && <option value="public">Public</option>}
       <option value="private">Only me</option>
       <option value="invited">Invited people</option>
@@ -109,7 +110,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
           {url && <button type="button" className={button} onClick={()=>link("revoke")}>Revoke link</button>}
         </div>
         {url && <>
-          <input aria-label="Restricted link" className="min-w-0" readOnly value={url} />
+          <input aria-label="Restricted link" className={"min-w-0"+field} readOnly value={url} />
           <button type="button" className={button} onClick={()=>run(async()=>{await navigator.clipboard.writeText(url);setStatus("Copied");})}>Copy link</button>
           <div ref={card} className="w-fit bg-white p-4"><QRCodeSVG value={url} size={180} /></div>
           <button type="button" className={button} onClick={()=>run(async()=>savePng(await exportElementPng(card.current,{}),"list-qr.png"))}>Download QR</button>
@@ -121,8 +122,8 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
           await refreshOwnerCaches(client);
           reload();
         })}>Publish for invited viewers</button>}
-        <label>Email address<input type="email" className="block w-full rounded-xl border p-3" value={email} onChange={e=>setEmail(e.target.value)} /></label>
-        <select className={button} aria-label="Invitation role" value={role} onChange={e=>setRole(e.target.value as InvitationRole)}>
+        <label>Email address<input type="email" className={"block w-full rounded-xl border p-3"+field} value={email} onChange={e=>setEmail(e.target.value)} /></label>
+        <select className={button+field} aria-label="Invitation role" value={role} onChange={e=>setRole(e.target.value as InvitationRole)}>
           {data.published && <option value="viewer">Viewer</option>}
           <option value="editor">Editor</option>
         </select>

@@ -92,7 +92,8 @@ export default function TripsPage(){
   const [dragTarget,setDragTarget]=useState<string>();
   const draggedDay=useRef<{dayId:string;planKey:string}|undefined>(undefined);
   const planKey=plan?plan.tripId+":"+plan.tripRevision+":"+plan.collectionRevision:"";
-  const [ownerSummary,setOwnerSummary]=useState<TripSummary>();
+  const [loadedSummary,setOwnerSummary]=useState<TripSummary>();
+  const ownerSummary=loadedSummary?.targetId===plan?.targetId?loadedSummary:undefined;
   const requestedTab=query.get("tab");
   const workspaceTab=(requestedTab==="plan"||requestedTab==="map"||requestedTab==="share"||requestedTab==="manage"||requestedTab==="guests"?requestedTab:"trip") as "trip"|"plan"|"map"|"share"|"manage"|"guests";
   const selectWorkspaceTab=(tab:typeof workspaceTab)=>{const next=new URLSearchParams(query);next.set("tab",tab);setQuery(next,{replace:true});};
@@ -387,7 +388,8 @@ export default function TripsPage(){
               </ul>:"None listed"}</TripField>)}
           </TripCard>
           <TripCard title="Participation" action={ownerSummary?.owner&&!!plan.startsAt&&!archived&&!outcome&&
-            <TripParticipationSettings key={ownerSummary.revision} summary={ownerSummary} onSaved={setOwnerSummary}/>}>
+            <TripParticipationSettings key={ownerSummary.revision} summary={ownerSummary}
+              onSaved={summary=>setOwnerSummary(current=>current?.targetId===summary.targetId?summary:current)}/>}>
             <TripField label="How guests take part">{archived||outcome?"Closed":participationLabels[ownerSummary?.mode??"view"]}</TripField>
             <TripField label="Guest limit">{ownerSummary?.capacity??"No limit set"}</TripField>
             {ownerSummary?.owner&&plan.startsAt&&<TripField label="Guests">
@@ -401,7 +403,7 @@ export default function TripsPage(){
         </button>}
       </section>
       {plan.canManage&&["share","manage","guests"].includes(workspaceTab)&&<TripAccess key={plan.targetId+":"+workspaceTab} targetId={plan.targetId} timed={!!plan.startsAt} categoryVisible={categoryVisible}
-        summary={ownerSummary} onSummary={setOwnerSummary}
+        summary={ownerSummary} onSummary={summary=>setOwnerSummary(current=>current?.targetId===summary.targetId?summary:current)}
         activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"}
         onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}
         onDeleted={()=>navigate(path,{replace:true})}/>}
