@@ -240,7 +240,7 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
   const guideDetails=page.getByRole("dialog",{name:"Edit Guide details"});
   await expect(guideDetails).toBeVisible();
   await guideDetails.getByRole("button",{name:"Move Mysuru up"}).click();
-  const saveRoute=page.waitForResponse(response=>new URL(response.url()).pathname===base+"/collections/"+routeGuideId+"/guide"&&response.request().method()==="PUT");
+  const saveRoute=page.waitForResponse(response=>new URL(response.url()).pathname===base+"/collections/"+routeGuideId+"/guide/plan"&&response.request().method()==="PATCH");
   await guideDetails.getByRole("button",{name:"Save Guide details"}).click();
   expect((await saveRoute).ok()).toBe(true);
   await page.reload();
