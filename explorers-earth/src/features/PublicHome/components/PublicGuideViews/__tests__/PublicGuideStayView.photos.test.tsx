@@ -8,8 +8,16 @@ describe('PublicGuideStayView entry photos', () => {
     render(<PublicGuideStayView sections={[section([place('stay-own')])]} guide={{}} selectedDay={selectedDay} />);
     screen.getAllByRole('img', { name: 'stay-own' }).forEach(image => expect(image).toHaveAttribute('src', '/fixture/stay-own'));
   });
-  it('keeps same provider accommodations separate and uses each own photo', () => {
-    render(<PublicGuideStayView sections={[section([place('stay-first'), place('stay-second')])]} guide={{}} selectedDay="day-1" />);
-    for (const id of ['stay-first', 'stay-second']) screen.getAllByRole('img', { name: id }).forEach(image => expect(image).toHaveAttribute('src', `/fixture/${id}`));
+  it.each(['overview', 'day-1'])('keeps repeated provider stays distinct after removal in %s', selectedDay => {
+    const first = place('stay-first');
+    const second = place('stay-second');
+    const { rerender } = render(<PublicGuideStayView sections={[section([first, second])]} guide={{}} selectedDay={selectedDay} />);
+    expect(screen.getByRole('img', { name: 'stay-first' })).toHaveAttribute('src', '/fixture/stay-first');
+    const retainedImage = screen.getByRole('img', { name: 'stay-second' });
+    expect(retainedImage).toHaveAttribute('src', '/fixture/stay-second');
+
+    rerender(<PublicGuideStayView sections={[section([second])]} guide={{}} selectedDay={selectedDay} />);
+    expect(screen.queryByRole('img', { name: 'stay-first' })).toBeNull();
+    expect(screen.getByRole('img', { name: 'stay-second' })).toBe(retainedImage);
   });
 });

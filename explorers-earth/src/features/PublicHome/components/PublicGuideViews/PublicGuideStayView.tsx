@@ -155,7 +155,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
 
                     return (
                       <motion.div
-                        key={accom.place_id || `accom-${placeIndex}`}
+                        key={accom.localId || accom.id || `accom-${placeIndex}`}
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         transition={{ duration: 0.4, delay: placeIndex * 0.06, ease: "easeOut" }}
@@ -284,7 +284,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
 
                 return (
                   <motion.div
-                    key={accom.place_id || `accom-${placeIndex}`}
+                    key={accom.localId || accom.id || `accom-${placeIndex}`}
                     initial={{ opacity: 0, scale: 0.95, y: 20 }}
                     animate={{ opacity: 1, scale: 1, y: 0 }}
                     transition={{ duration: 0.4, delay: placeIndex * 0.06, ease: "easeOut" }}
