@@ -54,6 +54,7 @@ const phase1OwnerOnlyFunctions = [
   "phase1_source_guide_cover(uuid,uuid)",
   "phase1_capture_trip_source_cover()",
   "phase1_trip_destination_labels(boolean,jsonb)",
+  "phase1_enforce_legacy_guide_mapped_stop()",
   "phase1_drop_trip_before_copy()",
   "phase1_guard_trip_copy()",
   "phase1_sync_trip_pool()",
@@ -367,6 +368,7 @@ const expectedRuntimeFunctions = [
   "phase1_source_guide_cover(uuid,uuid)",
   "phase1_capture_trip_source_cover()",
   "phase1_trip_destination_labels(boolean,jsonb)",
+  "phase1_enforce_legacy_guide_mapped_stop()",
   "app_enrichment_acceptance_admission()",
   "app_enrichment_acceptance_guard()",
   "app_enrichment_binding_identity()",
@@ -1286,7 +1288,8 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_protect_commitment_visibility','phase1_drop_trip_before_copy','phase1_guard_trip_copy','phase1_guard_guide_copy_credit','phase1_mirror_collection_delete','phase1_sync_trip_pool','phase1_trip_identity','phase1_guide_section_entry_registry','phase1_guide_entry_registry','phase1_guard_guide_entry_ref','phase1_redact_guide_entry_ref','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
         'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership',
-        'phase1_guard_ended_trip','phase1_trip_cover_asset_guard','phase1_capture_trip_source_cover')
+        'phase1_guard_ended_trip','phase1_trip_cover_asset_guard','phase1_capture_trip_source_cover',
+        'phase1_legacy_guide_mapped_stop_details','phase1_legacy_guide_mapped_stop_section')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
     "account_lifecycle_operations.phase1_purge_attendance",
@@ -1328,11 +1331,13 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
     "experience_sessions.phase1_date_identity",
     "experience_sessions.phase1_sync_pool",
     "experience_steps.phase1_outline_day",
+    "guide_collection_details.phase1_legacy_guide_mapped_stop_details",
     "guide_collection_details.phase1_mirror_membership",
     "guide_entry_refs.phase1_guard_guide_entry_ref",
     "guide_entry_refs.phase1_guide_entry_registry",
     "guide_entry_refs.phase1_redact_guide_entry_ref",
     "guide_sections.phase1_guide_section_entry_registry",
+    "guide_sections.phase1_legacy_guide_mapped_stop_section",
     "guide_sections.phase1_mirror_membership",
     "live_endorsements.phase1_guard_live",
     "live_endorsements.phase1_live_guard",

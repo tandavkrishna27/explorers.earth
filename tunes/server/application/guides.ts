@@ -52,6 +52,7 @@ export class GuideService {
   catch(error) {
    if(error instanceof RecommendationFailure)throw error;
    const code=(error as {code?:string}).code,message=(error as {message?:string}).message??'';
+   if(code==='P4228')throw new RecommendationFailure(422,'Add at least one mapped stop before publishing this itinerary.','MAPPED_STOP_REQUIRED');
    // The registry/JSON equality trigger is deferred, so a desync surfaces from the COMMIT
    // this method owns. It means this process failed to sync the registry, which is a bug
    // here rather than anything the caller can fix, so it is not translated into a 4xx.
@@ -198,10 +199,9 @@ export class GuideService {
    const command=parseContent(schema,input);
    await this.transaction(async client=>{
     await work(client,command);
-    if(!checkPublication)return;
+    if(!checkPublication||actor.credential.kind!=='web-session')return;
     // The repository has already checked the revision and locked the collection.
-    const sessionId=actor.credential.kind==='web-session'?actor.credential.sessionId:null;
-    const invalidPublication=await violatesGuidePublication(client,collectionId,actor.userId,sessionId);
+    const invalidPublication=await violatesGuidePublication(client,collectionId,actor.userId,actor.credential.sessionId);
     if(invalidPublication===null)throw new RecommendationFailure(404,'Resource unavailable');
     if(invalidPublication)throw new RecommendationFailure(422,'Add at least one mapped stop before publishing this itinerary.','MAPPED_STOP_REQUIRED');
    });

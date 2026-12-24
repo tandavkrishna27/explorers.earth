@@ -1,6 +1,7 @@
 import request from "supertest";
 import {expect,it} from "vitest";
-import {emptyGuideDetails} from "../../application/guides";
+import {emptyGuideDetails,GuideService} from "../../application/guides";
+import type {Actor} from "../../application/actor";
 import {guideEmptySectionBlocks} from "../../../shared/explorersGuideContract";
 import {attendanceAuthConfig,attendanceSuite} from "./attendanceFixture";
 
@@ -69,6 +70,37 @@ it("protects a published link during profile ineligibility and denies viewing an
   }finally{
     await sql.query("DELETE FROM profile_editions WHERE account_id=$1",[host.accountId]);
   }
+});
+
+it("accepts authorized OAuth Guide edits while enforcing the final-stop rule at transaction commit",async()=>{
+  const {host,post,patch,sql,db}=await fixture();
+  const actor:Actor={userId:host.userId,accountId:host.accountId,role:"owner",
+    credential:{kind:"oauth",grantId:globalThis.crypto.randomUUID(),scopes:["collections:read","collections:write"]}};
+  const service=new GuideService(db.runtime);
+  const {rows:[triggerPrivilege]}=await db.runtime.query("SELECT has_function_privilege(current_user,'public.phase1_enforce_legacy_guide_mapped_stop()','EXECUTE') AS allowed");
+  expect(triggerPrivilege.allowed).toBe(false);
+  const context=()=>({requestId:globalThis.crypto.randomUUID(),idempotencyKey:globalThis.crypto.randomUUID()});
+  const {body:guide}=await post("guides",host).send({title:"OAuth Guide",description:null,
+    details:{...emptyGuideDetails,guideType:"itinerary"},sections}).expect(200);
+  const [first,second]=guide.affectedSectionIds;
+  const access=async()=>(await sql.query("SELECT p.target_id,p.revision::int FROM resource_access p JOIN content_targets t ON t.id=p.target_id WHERE t.collection_id=$1",[guide.collectionId])).rows[0];
+  let target=await access();
+  await patch("targets/"+target.target_id+"/access",host).send({expectedRevision:target.revision,audience:"link"}).expect(200);
+  const {rows:[withoutSession]}=await db.runtime.query("SELECT public.phase1_guide_mapped_stop_required($1,$2,NULL) AS required",[guide.collectionId,host.userId]);
+  expect(withoutSession.required).toBeNull();
+  const read=()=>service.getAggregate(actor,guide.collectionId);
+  const before=await read();
+  const moved=await service.moveDayItem(actor,guide.collectionId,first,stop.localId,{revision:before.revision,toSectionId:second,toIndex:0},context());
+  expect(moved.sections[0].blocks.items).toEqual([]);
+  expect(moved.sections[1].blocks.items[0].localId).toBe(stop.localId);
+  await expect(service.removeDayItem(actor,guide.collectionId,second,stop.localId,{revision:moved.revision},context()))
+    .rejects.toMatchObject({status:422,code:"MAPPED_STOP_REQUIRED"});
+  expect(await read()).toEqual(moved);
+  target=await access();
+  await patch("targets/"+target.target_id+"/access",host).send({expectedRevision:target.revision,audience:"private",published:false}).expect(200);
+  const draft=await read();
+  const cleared=await service.clearDay(actor,guide.collectionId,second,{revision:draft.revision},context());
+  expect(cleared.sections[1].blocks.items).toEqual([]);
 });
 
 it("prevents turning a released legacy Theme without stops into an itinerary when access rollout is off",async()=>{

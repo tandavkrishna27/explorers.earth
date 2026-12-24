@@ -53,6 +53,7 @@ function translate(error:unknown):never{
     throw new CommandError("INVALID_INPUT");
   }
   const code=(error as {code?:string}).code;
+  if(code==="P4228") throw new CommandError("MAPPED_STOP_REQUIRED");
   if(code==="23505") throw new CommandError("CONFLICT");
   if(code==="23514"||code==="23503") throw new CommandError("INVALID_INPUT");
   throw error;

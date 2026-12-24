@@ -503,9 +503,9 @@ describePg("C6 guide aggregate", () => {
       const accountId = await account();
       const owner = handle();
       const {collection} = await publishedGuide(accountId, owner);
-      await tx(async (client) => writeGuideDetails(client, collection.id, accountId, await categoryRevision(accountId), details({budgetEstimatePublic:true}),true));
       await tx(async (client) => createGuideSection(client, collection.id, accountId, await categoryRevision(accountId),
         {title: "Day one", description: "first", blocks: withMorning([place("m1")])}));
+      await tx(async (client) => writeGuideDetails(client, collection.id, accountId, await categoryRevision(accountId), details({budgetEstimatePublic:true}),true));
 
       const result = await publicGuidesProjection(pool, owner, 12, undefined, collection.slug);
 
@@ -528,6 +528,8 @@ describePg("C6 guide aggregate", () => {
 
     it("keeps an existing estimate private by default and preserves consent on an ordinary write",async()=>{
       const accountId=await account(),owner=handle(),{collection}=await publishedGuide(accountId,owner);
+      await tx(async(client)=>createGuideSection(client,collection.id,accountId,await categoryRevision(accountId),
+        {title:"Mapped day",description:null,blocks:withMorning([place("estimate-stop")])}));
       await tx(async(client)=>writeGuideDetails(client,collection.id,accountId,await categoryRevision(accountId),details()));
       let served=(await publicGuidesProjection(pool,owner,12,undefined,collection.slug))!.guides[0];
       expect(served).toMatchObject({Estimated_Budget:null,Estimated_Budget_Currency:null});

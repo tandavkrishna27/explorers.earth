@@ -25,7 +25,7 @@ const { load: parseYaml } = require("js-yaml") as { load(source: string): any };
 
 describe("Music migration authority contracts", () => {
   it("retains the append-only database-owned publication clock before durable reactivation and archive authority", () => {
-    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0117_trip_related_lists");
+    expect(EXPECTED_MUSIC_MIGRATION_ID).toBe("0118_guide_legacy_mapped_stop_trigger");
     const migration = loadMusicMigrations().find(({ id }) => id === "0013_publication_operation_database_clock");
     expect(migration?.id).toBe("0013_publication_operation_database_clock");
     expect(migration?.sql).toMatch(/CREATE OR REPLACE FUNCTION enforce_music_publication_operation_immutability/i);
@@ -119,6 +119,7 @@ describe("Music migration authority contracts", () => {
       "0115_trip_destinations",
       "0116_guide_final_stop_invariant",
       "0117_trip_related_lists",
+      "0118_guide_legacy_mapped_stop_trigger",
     ]);
     expect(EXPECTED_MUSIC_MIGRATION_ID).toBe(migrations.at(-1)?.id);
     expect(migrations.every(({ checksum }) => /^[a-f0-9]{64}$/.test(checksum))).toBe(true);
@@ -349,6 +350,7 @@ describe("Music migration authority contracts", () => {
       "0115_trip_destinations",
       "0116_guide_final_stop_invariant",
       "0117_trip_related_lists",
+      "0118_guide_legacy_mapped_stop_trigger",
     ]);
     expect(DEPLOYABLE_MUSIC_MIGRATION_MARKERS.map(musicMigrationMarkerRank)).toEqual(Array.from({length: DEPLOYABLE_MUSIC_MIGRATION_MARKERS.length},(_,index)=>index));
     expect(musicMigrationMarkerRank("0053_explorers_taxonomy_catalogs")).toBe(52);
