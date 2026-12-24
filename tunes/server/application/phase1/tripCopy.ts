@@ -5,6 +5,7 @@ import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "./tripPlanCopy";
 import {amountText,readGuideDetails} from "../../repositories/guideRepository";
 import {entryVisibility,publicGuideCredit,publicGuideEndorsement} from "../../publicProfile/publicGuidesProjection";
 import {readHosted,readTripHostedDates} from "../../publicProfile/publicHostingProjection";
+import {readCatalogExperienceTitle} from "./catalog";
 import {authorize} from "./access";
 import {CommandError,runCommand,type CommandActor} from "./command";
 
@@ -20,6 +21,12 @@ async function account(db:Pick<Pool,"query">,actor:CommandActor){
 async function selection(client:PoolClient,actor:CommandActor,targetId:string){
   const hosted=await readHosted(client,targetId);
   if(hosted&&!hosted.cancelled) return {kind:"experience" as const,targetId,title:hosted.title as string};
+  if(await readCatalogExperienceTitle(client,targetId,"host")){
+    await client.query("SELECT public.phase1_lock_experience($1)",[targetId]);
+    const title=await readCatalogExperienceTitle(client,targetId,"host");
+    if(!title)throw new CommandError("NOT_FOUND");
+    return {kind:"experience" as const,targetId,title};
+  }
   const {rows:[row]}=await client.query("SELECT public.phase1_guide_catalog_title($1) AS title",[targetId]);
   if(row?.title) return {kind:"catalogItem" as const,targetId,title:row.title as string};
   if((await authorize(client,actor,targetId,"read")).allowed){
@@ -212,7 +219,7 @@ async function publicDirectTripReference(db:Pick<Pool,"query">,targetId:string){
   const {rows:[row]}=await db.query(
     "SELECT public.phase1_guide_catalog_title($1) IS NOT NULL OR "+
     "EXISTS(SELECT FROM public.phase1_trip_link_choice($1,NULL,NULL,false)) AS visible",[targetId]);
-  return row?.visible===true;
+  return row?.visible===true||!!await readCatalogExperienceTitle(db,targetId,"host");
 }
 
 async function publicTripLink(db:Pick<Pool,"query">,binding:TripReferenceBinding|undefined,targetId:string){
