@@ -16,7 +16,56 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   await expect(themeDialog.getByLabel("Days")).toHaveCount(0);
   const themeCreated=page.waitForResponse(response=>response.url().endsWith("/api/explorers/v1/guides")&&response.request().method()==="POST");
   await themeDialog.getByRole("button",{name:"Create guide"}).click();
-  expect((await (await themeCreated).json()).affectedSectionIds).toEqual([]);
+  const themeResult=await (await themeCreated).json();
+  expect(themeResult.affectedSectionIds).toEqual([]);
+  await expect(page).toHaveURL(new RegExp("/recommendations/guides/"+themeResult.collectionId+"$"));
+  await expect(page.getByRole("tab",{name:"Items",exact:true})).toBeVisible();
+  await expect(page.getByRole("button",{name:/Add day|Add to Day/})).toHaveCount(0);
+  const themeOpener=page.getByRole("button",{name:"Add item",exact:true});
+  const themeInput=page.getByRole("combobox",{name:"Add item",exact:true});
+  const themePlanPath=base+"/collections/"+themeResult.collectionId+"/guide/plan";
+  const themePlan=async()=>{
+    const response=await context.request.get(themePlanPath);
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).plan;
+  };
+  const firstThemeRequests:string[]=[];
+  const collectThemeWrite=(request:import("@playwright/test").Request)=>{
+    if(request.method()==="PATCH"&&new URL(request.url()).pathname===themePlanPath)firstThemeRequests.push(request.method());
+  };
+  page.on("request",collectThemeWrite);
+  await themeOpener.click();
+  await expect(themeInput).toBeFocused();
+  await themeInput.fill("Abandoned theme note");
+  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(themeOpener).toBeFocused();
+  expect(firstThemeRequests).toEqual([]);
+  expect((await themePlan()).sectionCount).toBe(0);
+
+  const rejectFirstThemeSave=async(route:import("@playwright/test").Route)=>{
+    if(route.request().method()!=="PATCH"){await route.continue();return;}
+    await route.fulfill({status:503,json:{error:{code:"UNAVAILABLE"}}});
+  };
+  await page.route("**"+themePlanPath,rejectFirstThemeSave);
+  await themeOpener.click();
+  await themeInput.fill("Pack a field journal");
+  await page.getByRole("option",{name:/Add as a note/}).click();
+  await expect(page.getByRole("alert").filter({hasText:"Could not add this item. Try again."})).toBeVisible();
+  await expect(themeInput).toHaveValue("Pack a field journal");
+  expect((await themePlan()).sectionCount).toBe(0);
+  await page.unroute("**"+themePlanPath,rejectFirstThemeSave);
+  const firstThemeSaved=page.waitForResponse(response=>new URL(response.url()).pathname===themePlanPath&&response.request().method()==="PATCH");
+  await page.getByRole("option",{name:/Add as a note/}).click();
+  expect((await firstThemeSaved).ok()).toBeTruthy();
+  await expect(page.getByRole("button",{name:"Actions for Pack a field journal",exact:true})).toBeVisible();
+  expect(firstThemeRequests).toHaveLength(2);
+  page.off("request",collectThemeWrite);
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Actions for Pack a field journal",exact:true})).toBeVisible();
+  const storedTheme=await themePlan();
+  expect(storedTheme.details.numberOfDays).toBeNull();
+  expect(storedTheme.sectionCount).toBe(1);
+  expect(storedTheme.sections[0].blocks).toMatchObject({version:"guide-section-blocks/v3",items:[{kind:"note",text:"Pack a field journal"}]});
   for(const days of [1,7,25,60]){
     await page.goto("/recommendations/guides?new=1");
     const dialog=page.getByRole("dialog",{name:"New guide"});

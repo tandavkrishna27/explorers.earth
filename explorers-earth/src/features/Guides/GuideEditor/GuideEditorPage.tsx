@@ -88,6 +88,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const username = useAuthStore((state) => (state.user as {username?: string} | null)?.username);
  const plan = useGuidePlan(initial);
  const g = plan.guide;
+ const themedPlan = import.meta.env.VITE_PHASE1_GUIDE_WRITER==='true'&&g.details.guideType==='collection';
  const [tab, setTab] = useState<Tab>(((location.state as {tab?: Tab} | null)?.tab) ?? 'plan');
  const [originTrips,setOriginTrips]=useState<OriginTrip[]|null>(null);
  const [originTripsFailed,setOriginTripsFailed]=useState(false);
@@ -111,6 +112,9 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   row?.scrollIntoView?.({block: "center"});
  }, [returnDay, returnEntry]);
  const [adding, setAdding] = useState<string | null>(null);
+ const [addingFirstTheme,setAddingFirstTheme]=useState(false);
+ const firstThemeTrigger=useRef<HTMLButtonElement>(null);
+ const themeItems=useRef<HTMLDivElement>(null);
  const [editingEntry,setEditingEntry]=useState<{sectionId:string;localId:string;trigger?:HTMLButtonElement|null}|null>(null);
  const [mapDay,setMapDay]=useState('');
  const mapTab=useRef<HTMLButtonElement>(null);
@@ -131,7 +135,11 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const days = useMemo(() => g.sections.map((s) => ({id: s.id, title: s.title, items: s.blocks.items,
   ownerListItems:s.blocks.version==='guide-section-blocks/v3'})), [g.sections]);
  const index = Math.max(0, days.findIndex((d) => d.id === selected));
- const dayName = (i: number) => dayChipLabel(i, g.details.startDate, i18n.language);
+ const themeItemLabel = t('dashboard.guides.addItem',{defaultValue:'Add item'});
+ const themeItemsLabel = t('dashboard.guides.items',{defaultValue:'Items'});
+ const dayName = (i: number) => themedPlan
+  ? (days[i]?.title||themeItemsLabel)
+  : dayChipLabel(i, g.details.startDate, i18n.language);
  const mapLabel=useCallback((i:number)=>g.details.guideType==='collection'
   ?g.sections[i].title||t('dashboard.wp9.mapSection',{defaultValue:'Section {{count}}',count:i+1})
   :dayChipLabel(i,g.details.startDate,i18n.language),[g.sections,g.details.guideType,g.details.startDate,i18n.language,t]);
@@ -147,9 +155,18 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const place = g.details.place as {name?: string};
  const {stops} = guideContent(days.map(day => day.ownerListItems?day.items.filter(item=>item.kind!=='listItem'):day.items))!;
  const stopLabel = t("dashboard.wp3a.itemCount.guides", {count: stops, defaultValue: stops === 1 ? "1 stop" : "{{count}} stops"});
- const meta = [place?.name || null, days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
- const isVersionedPlan = g.sections.some(day=>String(day.blocks.version)==='guide-section-blocks/v3');
+ const meta = [place?.name || null, themedPlan ? null : days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
+ const isVersionedPlan = plan.observation.collectionRevision!==undefined||g.sections.some(day=>day.blocks.version==='guide-section-blocks/v3');
  const add = (sectionId: string) => (item: GuideEditorItemInput) => void plan.addItem(sectionId, item);
+ const closeFirstTheme=(saved=false)=>{
+  setAddingFirstTheme(false);
+  requestAnimationFrame(()=>(saved?themeItems.current:firstThemeTrigger.current)?.focus({preventScroll:true}));
+ };
+ const saveFirstTheme=async(item:GuideEditorItemInput)=>{
+  const saved=await plan.addFirstThemeItem(item);
+  if(saved)closeFirstTheme(true);
+  return saved;
+ };
  const requestRemoval:DayListActions['onRemoveItem']=(...args)=>{
   const [sectionId,localId]=args;
   const day=g.sections.find(section=>section.id===sectionId);
@@ -174,6 +191,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  // WP11 (mocks v3): a sample guide keeps reorder but shows no Add, day/item menus, My lists or sharing.
  const sample = useSampleState(guide);
  const readOnly = sample.isSample || plan.incomplete;
+ const emptyTheme = themedPlan&&!g.sections.length;
  const {replace} = plan;
  const collectionId = initial.collectionId;
  const reread = useCallback(() => GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
@@ -280,7 +298,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
       {t("guides.retryCover",{defaultValue:"Retry cover"})}
      </button>}
     </>}
-    {!wide && tab === 'plan' && !readOnly && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
+    {!wide && tab === 'plan' && !readOnly && !emptyTheme && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
      {t('dashboard.wp9.myLists', {defaultValue: 'My lists'})}</button>}
     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
      <a className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2"
@@ -321,23 +339,30 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     <p className="mt-4">{t('dashboard.wp9.mapIncomplete',{defaultValue:'Reload the Guide to show all mapped stops.'})}</p>:
     <GuideOwnerMap stops={mapStops} sections={g.sections} label={mapLabel} selectedDay={mapDay} theme={g.details.guideType==='collection'} onSelectDay={setMapDay} onViewInPlan={viewInPlan} />)}
    <div hidden={tab !== 'plan'}>
-    <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} /></div>
-    <DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected} onAddDay={readOnly ? undefined : () => void plan.addDay()}
-     onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />
+    <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} themed={themedPlan} /></div>
+    {!themedPlan&&<DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected} onAddDay={readOnly ? undefined : () => void plan.addDay()}
+     onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />}
     <div className="mt-4 flex flex-col gap-6 md:flex-row">
      <div className="min-w-0 flex-1">
       {section === 'itinerary' ? (
-       <DayList days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder
+       <div ref={themedPlan?themeItems:undefined} tabIndex={themedPlan?-1:undefined} role={themedPlan?'group':undefined} aria-label={themedPlan?themeItemsLabel:undefined}>
+       {emptyTheme&&!readOnly&&<div className="mb-4">
+        <button ref={firstThemeTrigger} type="button" aria-expanded={addingFirstTheme} onClick={()=>setAddingFirstTheme(true)}
+         className="min-h-11 rounded-lg border border-dashboard-border px-4 text-sm text-dashboard">{themeItemLabel}</button>
+        {addingFirstTheme&&<SmartAddBox dayName={themeItemsLabel} themed ownerListItems allowTypedExperiences onSaveItem={saveFirstTheme}
+         onClose={()=>closeFirstTheme()} />}
+       </div>}
+       <DayList themed={themedPlan} days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder
         addBox={(id) => {
          const day=g.sections.find(row=>row.id===id);
          const editing=editingEntry?.sectionId===id?day?.blocks.items.find(item=>item.localId===editingEntry.localId):undefined;
          const name=dayName(days.findIndex(day=>day.id===id));
-         if(editing?.kind==='place')return <SmartAddBox key={editing.localId} dayName={name} onAdd={add(id)} initialPlace={editing.place}
+         if(editing?.kind==='place')return <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} initialPlace={editing.place}
           onUpdatePlace={place=>plan.setPlace(id,editing.localId,place)} onClose={closeEntry} />;
-         if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} onAdd={add(id)} onClose={closeEntry}
+         if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} onClose={closeEntry}
           experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>plan.replaceExperience(id,editing.localId,choice)}} />;
          const versioned=day?.blocks.version==='guide-section-blocks/v3';
-         return adding===id?<SmartAddBox dayName={name} onAdd={add(id)} allowTypedExperiences={versioned} ownerListItems={versioned}
+         return adding===id?<SmartAddBox dayName={name} themed={themedPlan} onAdd={add(id)} allowTypedExperiences={versioned} ownerListItems={versioned}
           onClose={()=>setAdding(null)} />:null;
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
@@ -347,20 +372,21 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
         onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}
         onDeleteDay={(id) => void plan.deleteDay(id)} onMoveDay={(id, to, from) => void plan.moveDay(id, to, from)} />
+       </div>
       ) : (
-       <PlanDetails key={section+selected} section={section} day={g.sections.find(day=>day.id===selected)}
+       <PlanDetails key={section+selected} section={section} themed={themedPlan} day={g.sections.find(day=>day.id===selected)}
         details={g.details} readOnly={readOnly} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
       )}
-      {!readOnly && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
+      {!readOnly && !themedPlan && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
        {t('dashboard.wp9.addDay', {defaultValue: '+ Add day'})}</button>}
       {readOnly?<LinkedListsUnderItems collectionId={collectionId} originLabel={guide.Title} readOnly />:
        <ManageLinkedLists collectionId={collectionId} rolesEnabled title={t('dashboard.guides.relatedLists',{defaultValue:'Related lists'})} onChanged={reread}
         renderListTitle={({collection})=>collection.archived?collection.title:
          <Link to={linkedListPath(collection.category,collection.id)} state={withOrigin(location,guide.Title)} className="underline">{collection.title}</Link>} />}
      </div>
-     {wide && !readOnly && <div className="hidden md:block">{panel}</div>}
+     {wide && !readOnly && !emptyTheme && <div className="hidden md:block">{panel}</div>}
     </div>
-    {sheet && !wide && !readOnly && (
+    {sheet && !wide && !readOnly && !emptyTheme && (
      <div role="dialog" aria-modal="true" aria-label={t('dashboard.wp9.myLists', {defaultValue: 'My lists'})} className="fixed inset-0 z-[60] flex items-end bg-black/40 md:hidden"
       onClick={(e) => {if (e.target === e.currentTarget) setSheet(false);}} onKeyDown={(e) => {if (e.key === 'Escape') setSheet(false);}}>
       <div className="max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-slate-900 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
@@ -369,7 +395,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
       </div>
      </div>
     )}
-    <BottomAddButton label={t('dashboard.wp9.addToDayLabel', {defaultValue: 'Add to {{day}}', day: dayName(index)})} onClick={() => setAdding(selected)} hidden={tab !== 'plan' || adding !== null || editingEntry !== null || readOnly} />
+    <BottomAddButton label={themedPlan?themeItemLabel:t('dashboard.wp9.addToDayLabel', {defaultValue: 'Add to {{day}}', day: dayName(index)})} onClick={() => setAdding(selected)} hidden={tab !== 'plan' || adding !== null || editingEntry !== null || readOnly || emptyTheme} />
    </div>
    <div hidden={tab !== 'share'}>{sample.hideSharing
     ? <p className="pt-3 text-sm text-gray-400">{t('samples.cannotShare', {defaultValue: "Samples can't be shared. Make it yours to publish and share it."})}</p>

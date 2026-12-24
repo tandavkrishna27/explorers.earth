@@ -7,6 +7,7 @@ import type {PlanSection} from "./PlanChips";
 type Props={
  section:Exclude<PlanSection,"itinerary">;
  day?:Pick<GuidePlanSection,"id"|"blocks"|"title">;
+ themed?:boolean;
  details?:GuideCollectionDetails;
  readOnly?:boolean;
  allowStandaloneExpenses?:boolean;
@@ -34,12 +35,13 @@ function plainAdvice(value:unknown):string {
  return "";
 }
 
-export default function PlanDetails({section,day,details,readOnly,allowStandaloneExpenses=true,publicVisible,publicVisibilityBusy=false,
+export default function PlanDetails({section,day,details,readOnly,themed=false,allowStandaloneExpenses=true,publicVisible,publicVisibilityBusy=false,
  onPublicVisibilityChange,saveDay,saveDetails}:Props){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
  const pendingExpenseId=useRef<string|null>(null);
  const blocks=day?.blocks;
+ const chooseSection=themed?"Add an item to continue.":"Choose a day to continue.";
  const items=blocks?.items.filter(item=>item.kind!=="note")??[];
  const stays=blocks?.stay.accommodations??[];
  const charges=[
@@ -69,7 +71,7 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
  const update=(next:unknown)=>{
   const checked=guideReadableBlocksSchema.safeParse(next);
   if(!day||!checked.success){
-   setMessage(checked.success?"Choose a day first.":checked.error.issues[0]?.message??"Check your entries.");
+   setMessage(checked.success?(themed?chooseSection:"Choose a day first."):checked.error.issues[0]?.message??"Check your entries.");
    return Promise.resolve(false);
   }
   return run(()=>saveDay(day.id,checked.data));
@@ -127,7 +129,7 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
     <input type="checkbox" checked={publicVisible??details?.publicSections[visibilityKey]??true} disabled={busy||readOnly||publicVisibilityBusy}
      onChange={event=>onPublicVisibilityChange?onPublicVisibilityChange(event.currentTarget.checked):saveVisibility(visibilityKey,event.currentTarget.checked)} />Show on public page</label>}</div>
   {section!=="tips"&&day&&<p className="text-sm text-dashboard-muted">{day.title}</p>}
-  {section!=="tips"&&!day&&<p>Choose a day to continue.</p>}
+  {section!=="tips"&&!day&&<p>{chooseSection}</p>}
   <fieldset disabled={busy||readOnly} className="space-y-4">
    {section==="stay"&&blocks&&<>
     {stays.map(stay=><form className="space-y-2" key={stay.localId} onSubmit={e=>submit(e,data=>{
@@ -181,7 +183,7 @@ export default function PlanDetails({section,day,details,readOnly,allowStandalon
    </>}
    {section==="budget"&&<>
     {supported.length<entries.length&&<p role="status">Check legacy currency amounts before including them in a subtotal.</p>}
-    {Object.keys(totals).length>0&&<p>Day subtotal · {Object.entries(totals).map(([code,amount])=>code+" "+amount).join(" · ")}</p>}
+    {Object.keys(totals).length>0&&<p>{themed?"Subtotal":"Day subtotal"} · {Object.entries(totals).map(([code,amount])=>code+" "+amount).join(" · ")}</p>}
     {details&&saveDetails&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>{
      const estimatedBudget=read(data,"estimate")||null;
      const budgetCurrency=estimatedBudget?read(data,"currency").toUpperCase()||null:null;

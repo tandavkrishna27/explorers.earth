@@ -125,6 +125,13 @@ export function useGuidePlan(initial: GuideObservation) {
   return next;
  }, [replace,errorMessage]);
 
+ const addFirstThemeItem = (item: GuideEditorItemInput) => {
+  const input = item.kind==='experience'
+   ? {kind:item.kind,targetId:item.targetId,timeLabel:item.timeLabel}
+   : item;
+  return sendPlan(live => current.current.aggregate.details.guideType==='collection'&&!live.length
+   ? [{type:'firstThemeItem',item:input}] : [],false);
+ };
  const addDay = (at?: number) => isV3(sections()[0]) ? sendPlan(live => {
   const source=live[0]; if(!source) throw new ExplorersApiError(409,'CONFLICT','Guide has no section template');
   const blocks={...source.blocks,items:[],transport:{segments:[]},stay:{accommodations:[]},activities:{activities:[]},budget:{entries:[],standalone:[]},mapDetails:null,packingList:{items:[]},preTasks:{items:[]},tags:[]};
@@ -251,7 +258,7 @@ export function useGuidePlan(initial: GuideObservation) {
  };
  const saveDetails=(details:GuideCollectionDetails)=>{
   const original=JSON.stringify(current.current.aggregate.details);
-  if(isV3(sections()[0])) return sendPlan(()=>{
+  if(current.current.collectionRevision!==undefined||isV3(sections()[0])) return sendPlan(()=>{
    if(JSON.stringify(current.current.aggregate.details)!==original)
     throw new ExplorersApiError(409,"CONFLICT","Guide details changed. Review your edits before trying again.");
    return [{type:'details',details}];
@@ -262,5 +269,5 @@ export function useGuidePlan(initial: GuideObservation) {
    return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
   });
  };
- return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
+ return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addFirstThemeItem, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
 }

@@ -28,6 +28,20 @@ describe('DayList', () => {
   expect(within(screen.getByRole('region',{name:'Day 1'})).getAllByText('Owner only')).toHaveLength(1);
   expect(within(screen.getByRole('region',{name:'Day 2'})).queryByText('Owner only')).toBeNull();
  });
+ it('shows themed groups and preserves the command identity without calendar actions',async()=>{
+  const a=actions();
+  render(<DayList themed days={[{...days[0],title:'Pack ideas'},days[1]]} startDate="2035-02-01" {...a}/>);
+  const pack=within(screen.getByRole('region',{name:'Pack ideas'}));
+  expect(pack.getByRole('heading',{name:'Pack ideas'})).toBeVisible();
+  expect(screen.queryByRole('heading',{name:/Day|Feb/})).toBeNull();
+  expect(pack.queryByRole('button',{name:/options/i})).toBeNull();
+  await userEvent.click(pack.getByRole('button',{name:'Add item'}));
+  expect(a.onOpenAdd).toHaveBeenCalledWith('d1');
+  await userEvent.click(pack.getByRole('button',{name:'Actions for Note b'}));
+  await userEvent.click(pack.getByRole('menuitem',{name:'Move to section…'}));
+  await userEvent.click(pack.getByRole('menuitem',{name:'Section 2'}));
+  expect(a.onMoveItem).toHaveBeenCalledWith('d1','b','d2',1,{fromIndex:1});
+ });
  it('moves an item to another day from its menu (GD-27 phone/keyboard path)', async () => {
   const a = actions();
   render(<DayList days={days} startDate={null} {...a} />);

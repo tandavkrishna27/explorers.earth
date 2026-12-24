@@ -185,6 +185,11 @@ export const GuidesClient = {
    }
    if(sections.length!==first.sectionCount) throw new ExplorersApiError(409,'CONFLICT','Guide changed while loading');
    currentIntent(scope,signal);
+   if(import.meta.env.VITE_PHASE1_GUIDE_WRITER==='true'&&first.details.guideType==='collection'&&!sections.length){
+    const plan=await GuidesClient.readCompletePlan(collectionId,signal);
+    currentIntent(scope,signal);
+    return brandPlan(plan);
+   }
    return brand(collectionId,{...first,sections,nextCursor:null});
   } catch (error) {
    if (import.meta.env.VITE_PHASE1_GUIDE_WRITER !== 'true' ||

@@ -31,14 +31,14 @@ vi.mock('@vis.gl/react-google-maps',()=>({
  Pin:()=>null,useMap:()=>null,
 }));
 vi.mock('../../../../components/controls/PublishPill', () => ({default: ({value}: {value: string}) => <button type="button">{`Status: ${value}`}</button>}));
-vi.mock('../../../../components/controls/BottomAddButton', () => ({default: ({label, onClick}: {label: string; onClick: () => void}) => <button type="button" onClick={onClick}>{label}</button>}));
+vi.mock('../../../../components/controls/BottomAddButton', () => ({default: ({label, onClick, hidden}: {label: string; onClick: () => void; hidden?:boolean}) => hidden ? null : <button type="button" onClick={onClick}>{label}</button>}));
 vi.mock('../../../shared/list/ShareTab', () => ({default: () => <div>share-tab</div>}));
 vi.mock('../../../shared/list/ManageTab',()=>({default:({showLinkedLists=true}:{showLinkedLists?:boolean})=>
  <div data-show-linked-lists={showLinkedLists}>manage-tab</div>}));
 vi.mock('../../../shared/lists/NewListDialog',()=>({default:()=>null}));
 vi.mock('../MyListsPanel', () => ({default: () => <aside>panel</aside>}));
 import GuideEditorPage from '../GuideEditorPage';
-afterEach(()=>{cleanup();vi.restoreAllMocks();ownerOverride.observation=undefined;mapFixture.usable=true;});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllEnvs();ownerOverride.observation=undefined;mapFixture.usable=true;});
 // jsdom has no scrollIntoView; DayStrip jumps to the selected day with it.
 Element.prototype.scrollIntoView = vi.fn();
 const at=(path:string,client?:QueryClient)=>{
@@ -70,6 +70,44 @@ describe('GuideEditorPage', () => {
   expect(screen.getByText('share-tab')).toBeVisible();
   await userEvent.click(screen.getByRole('tab', {name: 'Plan'}));
   expect(screen.getByRole('region', {name: 'Day 1'})).toBeVisible();
+ });
+ it('adds the first Theme item without calendar days and retains the draft after a failed save',async()=>{
+  vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
+  const item={kind:'note' as const,localId:'first-note',timeLabel:null,text:'Bring a field journal'};
+  const observation={...ownerFixture,collectionRevision:5,legacyRevision:4,aggregate:{
+   ...ownerFixture.aggregate,details:{...ownerFixture.aggregate.details,guideType:'collection',numberOfDays:null},
+   sections:[],sectionCount:0,
+  }} as unknown as GuideObservation;
+  ownerOverride.observation=observation;
+  const updated:GuideObservation={...observation,collectionRevision:6,aggregate:{...observation.aggregate,sectionCount:1,
+   sections:[{...section('items',0),blocks:{...guideEmptySectionBlocks,version:'guide-section-blocks/v3',items:[item]}}]}};
+  const intent={collectionId:'g1',collectionRevision:5,legacyRevision:4,commandKey:'theme-first'};
+  vi.spyOn(GuidesClient,'preparePlanIntent').mockReturnValue(intent);
+  const write=vi.spyOn(GuidesClient,'writePlan').mockRejectedValueOnce(new Error('Disposable save failure')).mockResolvedValueOnce(updated);
+  const user=userEvent.setup();
+  at('/recommendations/guides/g1');
+  expect(screen.queryByRole('heading',{name:/Day 1/})).toBeNull();
+  expect(screen.queryByRole('button',{name:/Add day|Add to Day/})).toBeNull();
+  const opener=screen.getByRole('button',{name:'Add item',exact:true});
+  await user.click(opener);
+  let picker=screen.getByRole('combobox',{name:'Add item'});
+  expect(picker).toHaveFocus();
+  await user.type(picker,'Abandoned idea');
+  await user.keyboard('{Escape}');
+  await waitFor(()=>expect(opener).toHaveFocus());
+  expect(write).not.toHaveBeenCalled();
+  await user.click(opener);
+  picker=screen.getByRole('combobox',{name:'Add item'});
+  await user.type(picker,item.text);
+  await user.click(screen.getByRole('option',{name:/Add as a note/}));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not add this item. Try again.');
+  expect(picker).toHaveValue(item.text);
+  expect(screen.queryByText(item.text,{exact:true})).toBeNull();
+  await user.click(screen.getByRole('option',{name:/Add as a note/}));
+  expect(await screen.findByText(item.text,{exact:true})).toBeVisible();
+  const expected={type:'firstThemeItem',item:{kind:'note',text:item.text,timeLabel:null}};
+  expect(write.mock.calls).toEqual([[intent,[expected]],[intent,[expected]]]);
+  await waitFor(()=>expect(screen.getByRole('group',{name:'Items'})).toHaveFocus());
  });
  it('attaches and removes a related list in Plan using observed revisions and keeping its owner link',async()=>{
   const host='11111111-1111-4111-8111-111111111111',linked='22222222-2222-4222-8222-222222222222',linkId='33333333-3333-4333-8333-333333333333';

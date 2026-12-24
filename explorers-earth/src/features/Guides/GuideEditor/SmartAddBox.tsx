@@ -10,7 +10,9 @@ import {formatDestinationCoordinates,parseDestinationCoordinates,requestCurrentC
 import type {GuideEditorItemInput, GuideExperienceChoice} from './dayItems';
 
 type ManualPlace = Extract<GuideDayItemInput,{kind:'place'}>['place'];
-type Props = {dayName: string; onAdd: (item: GuideEditorItemInput) => void; onClose: () => void; allowTypedExperiences?:boolean; ownerListItems?:boolean;
+type AddHandler = {onAdd: (item: GuideEditorItemInput) => void; onSaveItem?: never}
+ | {onAdd?: never; onSaveItem: (item: GuideEditorItemInput) => Promise<boolean>};
+type Props = AddHandler & {dayName: string; onClose: () => void; allowTypedExperiences?:boolean; ownerListItems?:boolean; themed?:boolean;
  initialPlace?:ManualPlace; onUpdatePlace?:(place:ManualPlace)=>Promise<boolean>;
  experienceEdit?:{current:GuideExperienceChoice;hasLinks:boolean;save:(choice:GuideExperienceChoice)=>Promise<boolean>}};
 type Option = {id: string; group: 'experiences'|'lists' | 'google' | 'note'; label: React.ReactNode; item: GuideEditorItemInput};
@@ -25,7 +27,7 @@ const placeItem = (p: GooglePick): GuideDayItemInput => ({kind: 'place', timeLab
  * GD-18/25: in place at the end of a day; saved items → Google → note; stays open for the next item; Esc closes.
  * Enter adds the typed text as a note unless an option was chosen with the arrow keys (aria-activedescendant).
  */
-export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences=false,ownerListItems,initialPlace,onUpdatePlace,experienceEdit}:Props) {
+export default function SmartAddBox({dayName,onAdd,onSaveItem,onClose,allowTypedExperiences=false,ownerListItems,themed=false,initialPlace,onUpdatePlace,experienceEdit}:Props) {
  const {t} = useTranslation();
  const [query, setQuery] = useState('');
  const [hits, setHits] = useState<MyListHit[]>([]);
@@ -33,6 +35,9 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
  const [replacement,setReplacement]=useState<GuideExperienceChoice|null>(null);
  const [savingExperience,setSavingExperience]=useState(false);
  const [savingPlace,setSavingPlace]=useState(false);
+ const [savingItem,setSavingItem]=useState(false);
+ const [itemError,setItemError]=useState(false);
+ const itemPending=useRef(false);
  const [active, setActive] = useState(-1);
  const [manualOpen,setManualOpen]=useState(Boolean(initialPlace)),[manualName,setManualName]=useState(initialPlace?.name??''),[manualAddress,setManualAddress]=useState(initialPlace?.formattedAddress??''),[manualCoordinates,setManualCoordinates]=useState(initialPlace?.geometry?formatDestinationCoordinates(initialPlace.geometry.location):'');
  const [locationBusy,setLocationBusy]=useState(false),[manualError,setManualError]=useState('');
@@ -41,7 +46,7 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
  const listId = useId();
  const editingExperience=!!experienceEdit;
  const editingPlace=!!initialPlace;
- const saving=savingExperience||savingPlace;
+ const saving=savingExperience||savingPlace||savingItem;
  const searchExperiences=allowTypedExperiences||editingExperience;
  const google = useGooglePlaceResults(editingExperience?'':query);
  useEffect(()=>{(editingPlace?placeNameInput.current:input.current)?.focus();},[editingPlace]);
@@ -63,11 +68,28 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
   }, 200);
   return () => {clearTimeout(timer); controller.abort();};
  }, [query,editingExperience,searchExperiences]);
- const added = (item:GuideEditorItemInput) => {
+ const added = async (item:GuideEditorItemInput) => {
+  if(itemPending.current)return false;
   if(experienceEdit){
    if(item.kind==='experience')setReplacement({targetId:item.targetId,title:item.snapshot.title});
-  }else onAdd(item);
+  }else if(onSaveItem){
+   itemPending.current=true;
+   setSavingItem(true);
+   setItemError(false);
+   try{
+    const saved=await onSaveItem(item);
+    setItemError(!saved);
+    return saved;
+   }catch{
+    setItemError(true);
+    return false;
+   }finally{
+    itemPending.current=false;
+    setSavingItem(false);
+   }
+  }else onAdd?.(item);
   setQuery('');setHits([]);setActive(-1);input.current?.focus();
+  return true;
  };
  const saveExperience=async()=>{
   if(!experienceEdit||!replacement||savingExperience)return;
@@ -76,7 +98,7 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
   finally {setSavingExperience(false);}
  };
  const saveManualPlace=async()=>{
-  if(savingPlace)return;
+  if(savingPlace||savingItem)return;
   const name=manualName.trim(),coordinates=parseDestinationCoordinates(manualCoordinates);
   if(!name){setManualError('Enter a place name.');return;}
   if(manualCoordinates.trim()&&!coordinates){setManualError('Enter coordinates as latitude, longitude.');return;}
@@ -91,7 +113,7 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
    }finally{setSavingPlace(false);}
    return;
   }
-  added({kind:'place',timeLabel:null,place});
+  if(!await added({kind:'place',timeLabel:null,place}))return;
   setManualOpen(false);setManualName('');setManualAddress('');setManualCoordinates('');setManualError('');
  };
  const note = query.trim();
@@ -114,8 +136,8 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
   else if (e.key === 'ArrowUp' && options.length) {e.preventDefault(); setActive((i) => Math.max(i - 1, -1));}
   else if (e.key === 'Enter' && note) {
    e.preventDefault();
-   if(current)added(current.item);
-   else if(!editingExperience)added({kind:'note',timeLabel:null,text:note});
+   if(current)void added(current.item);
+   else if(!editingExperience)void added({kind:'note',timeLabel:null,text:note});
   }
  };
  const heading = (group: Option['group']) => group === 'experiences' ? t('guides.experiences',{defaultValue:'Experiences'}) : group === 'lists' ? t('dashboard.wp9.fromMyLists', {defaultValue: 'From my lists'})
@@ -124,28 +146,29 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
   <div className="mt-3 rounded-xl border border-white/10 bg-white/5 p-3" onKeyDown={(e)=>{if(e.key==='Escape'&&!saving)onClose();}}>
    {experienceEdit&&<p className="mb-2 text-sm">{t('dashboard.wp9.currentExperience',{defaultValue:'Current Experience: {{title}}',title:experienceEdit.current.title})}</p>}
    <input ref={input} role="combobox" aria-expanded={options.length>0} aria-controls={options.length?listId:undefined} aria-activedescendant={current?.id} aria-autocomplete="list" value={query}
-    aria-label={editingExperience?t('dashboard.wp9.searchExperiences',{defaultValue:'Search Experiences'}):t('dashboard.wp9.addToDayLabel', {defaultValue: 'Add to {{day}}', day: dayName})}
+    aria-label={editingExperience?t('dashboard.wp9.searchExperiences',{defaultValue:'Search Experiences'}):themed?t('dashboard.guides.addItem',{defaultValue:'Add item'}):t('dashboard.wp9.addToDayLabel', {defaultValue: 'Add to {{day}}', day: dayName})}
     placeholder={editingExperience?t('dashboard.wp9.searchExperiences',{defaultValue:'Search Experiences'}):t('dashboard.wp9.smartPlaceholder', {defaultValue: 'Search your lists, places, or type a note'})}
     disabled={saving}
-    onChange={(e) => setQuery(e.target.value)} onKeyDown={keys}
+    onChange={(e) => {setQuery(e.target.value);setItemError(false);}} onKeyDown={keys}
     className="min-h-[44px] w-full rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-white placeholder:text-gray-500" />
     {editingExperience&&catalogMatches&&options.length===0&&<p role="status" className="mt-2 text-sm">{catalogMatches.failed
      ?t('dashboard.wp9.experienceSearchFailed',{defaultValue:'Couldn’t search Experiences. Try another search.'})
      :t('dashboard.wp9.experienceSearchEmpty',{defaultValue:'No eligible replacement found.'})}</p>}
+    {itemError&&<p role="alert" className="mt-2 text-sm text-amber-300">{t('dashboard.guides.itemSaveFailed',{defaultValue:'Could not add this item. Try again.'})}</p>}
     {!editingExperience&&!initialPlace&&note&&<div className="mt-2 flex flex-wrap items-center gap-2">
     {google.length===0&&<p className="text-sm text-gray-400">No place matches yet. You can add a manual place or keep this as a note.</p>}
-    <button type="button" className="min-h-[44px] rounded-lg border border-white/10 px-3" onClick={()=>{setManualName(note);setManualAddress('');setManualCoordinates(parseDestinationCoordinates(note)?note:'');setManualError('');setManualOpen(true);}}>Add manual place</button>
+    <button type="button" className="min-h-[44px] rounded-lg border border-white/10 px-3" disabled={saving} onClick={()=>{setManualName(note);setManualAddress('');setManualCoordinates(parseDestinationCoordinates(note)?note:'');setManualError('');setManualOpen(true);}}>Add manual place</button>
    </div>}
    {manualOpen&&<section aria-label={initialPlace?'Edit place':'Manual place'} className="mt-3 grid gap-2 rounded-lg border border-white/10 p-3">
-    <label className="grid gap-1 text-sm">Place name<input ref={placeNameInput} autoFocus disabled={savingPlace} value={manualName} onChange={event=>setManualName(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
-    <label className="grid gap-1 text-sm">Address (optional)<input disabled={savingPlace} value={manualAddress} onChange={event=>setManualAddress(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
-    <label className="grid gap-1 text-sm">Coordinates (optional)<input disabled={savingPlace} value={manualCoordinates} onChange={event=>setManualCoordinates(event.currentTarget.value)} placeholder="Latitude, longitude" className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
-    <button type="button" disabled={locationBusy||savingPlace} onClick={async()=>{setManualError('');setLocationBusy(true);try{const point=await requestCurrentCoordinates();setManualCoordinates(formatDestinationCoordinates(point));}catch{setManualError('Could not get your location. Check browser permission or enter coordinates.');}finally{setLocationBusy(false);}}} className="min-h-[44px] justify-self-start rounded-lg border border-white/10 px-3">{locationBusy?'Getting location…':'Use my current location'}</button>
+    <label className="grid gap-1 text-sm">Place name<input ref={placeNameInput} autoFocus disabled={savingPlace||savingItem} value={manualName} onChange={event=>setManualName(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
+    <label className="grid gap-1 text-sm">Address (optional)<input disabled={savingPlace||savingItem} value={manualAddress} onChange={event=>setManualAddress(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
+    <label className="grid gap-1 text-sm">Coordinates (optional)<input disabled={savingPlace||savingItem} value={manualCoordinates} onChange={event=>setManualCoordinates(event.currentTarget.value)} placeholder="Latitude, longitude" className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
+    <button type="button" disabled={locationBusy||savingPlace||savingItem} onClick={async()=>{setManualError('');setLocationBusy(true);try{const point=await requestCurrentCoordinates();setManualCoordinates(formatDestinationCoordinates(point));}catch{setManualError('Could not get your location. Check browser permission or enter coordinates.');}finally{setLocationBusy(false);}}} className="min-h-[44px] justify-self-start rounded-lg border border-white/10 px-3">{locationBusy?'Getting location…':'Use my current location'}</button>
     {manualError&&<p role="alert" className="text-sm text-amber-300">{manualError}</p>}
     <div className="flex justify-end gap-2">
-     <button type="button" disabled={savingPlace} onClick={onClose} className="min-h-[44px] px-3">Cancel</button>
-     <button type="button" disabled={savingPlace||locationBusy} onClick={()=>void saveManualPlace()} className="min-h-[44px] rounded-lg border border-white/10 px-3">
-      {savingPlace?t('common.saving',{defaultValue:'Saving…'}):initialPlace?'Save place':'Add place'}
+     <button type="button" disabled={savingPlace||savingItem} onClick={onClose} className="min-h-[44px] px-3">Cancel</button>
+     <button type="button" disabled={savingPlace||savingItem||locationBusy} onClick={()=>void saveManualPlace()} className="min-h-[44px] rounded-lg border border-white/10 px-3">
+      {savingPlace||savingItem?t('common.saving',{defaultValue:'Saving…'}):initialPlace?'Save place':'Add place'}
      </button>
     </div>
    </section>}
@@ -155,7 +178,7 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
       const title = i === 0 || options[i - 1].group !== option.group ? heading(option.group) : null;
       return [
        title && <li key={`${option.group}-h`} role="presentation" className="px-2 text-xs font-semibold text-gray-400">{title}</li>,
-       <li key={option.id} id={option.id} role="option" aria-selected={i === active} onMouseDown={(e) => e.preventDefault()} onClick={() => added(option.item)}
+       <li key={option.id} id={option.id} role="option" aria-selected={i === active} onMouseDown={(e) => e.preventDefault()} aria-disabled={savingItem||undefined} onClick={() => void added(option.item)}
         className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 hover:bg-white/5 ${i === active ? 'bg-white/10' : ''}`}>
         {option.label}
        </li>,
@@ -170,7 +193,7 @@ export default function SmartAddBox({dayName,onAdd,onClose,allowTypedExperiences
      <button type="button" className="min-h-[44px] rounded-lg px-3" disabled={savingExperience} onClick={onClose}>{t('dashboard.wp9.cancel',{defaultValue:'Cancel'})}</button>
      <button type="button" className="min-h-[44px] rounded-lg border border-white/10 px-3" disabled={!replacement||savingExperience} onClick={()=>void saveExperience()}>{t('dashboard.wp9.saveExperience',{defaultValue:'Save Experience'})}</button>
     </div>
-   </>:!editingPlace&&<div className="mt-2 text-right"><button type="button" onClick={onClose} className="min-h-[44px] rounded-lg px-3 text-sm text-gray-300 hover:bg-white/5">{t('dashboard.wp9.done', {defaultValue: 'Done'})}</button></div>}
+   </>:!editingPlace&&<div className="mt-2 text-right"><button type="button" disabled={saving} onClick={onClose} className="min-h-[44px] rounded-lg px-3 text-sm text-gray-300 hover:bg-white/5">{onSaveItem?t('dashboard.wp9.cancel',{defaultValue:'Cancel'}):t('dashboard.wp9.done', {defaultValue: 'Done'})}</button></div>}
   </div>
  );
 }
