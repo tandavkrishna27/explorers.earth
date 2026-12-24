@@ -10,15 +10,15 @@ let runtime: pg.Pool;
 
 async function sessionFor(userId: string): Promise<InstagramSessionScope> {
   const sessionId = randomUUID();
-  await fixture.query(`INSERT INTO auth_session(id,expires_at,token,user_id)
-    VALUES ($1,(clock_timestamp() AT TIME ZONE 'UTC')+interval '1 hour',$2,$3)`, [sessionId, randomUUID(), userId]);
+  await fixture.query(`INSERT INTO auth_session(id,expires_at,token,user_id,updated_at)
+    VALUES ($1,(clock_timestamp() AT TIME ZONE 'UTC')+interval '1 hour',$2,$3,now())`, [sessionId, randomUUID(), userId]);
   return { userId, sessionId, sessionVersion: 1 };
 }
 
 async function owner() {
   const userId = randomUUID();
   await fixture.query("INSERT INTO auth_user(id,name,email) VALUES ($1,'Instagram owner',$2)", [userId, `${userId}@example.invalid`]);
-  await fixture.query("INSERT INTO auth_account(id,account_id,provider_id,user_id) VALUES ($1,$2,'google',$3)",
+  await fixture.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
     [randomUUID(), randomUUID(), userId]);
   await ensureInitialAccount(fixture, userId);
   return sessionFor(userId);
