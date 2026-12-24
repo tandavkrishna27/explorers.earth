@@ -80,7 +80,7 @@ The final application and browser candidate is `cf04e48b55c973335af5923486f20925
 
 The strict full inventory currently stops before launching on `G06 G09` (M2), `E08 E09 E10 E11 E12 E13` (M4), `X10 X13 X15 C01 C02 C03 C04 C05 C06 C07 C08 C09 X24 G08` (M6), and `D02 D04 G10` (M7). A01 and T07 added variants to already-registered IDs, leaving the count of absent case IDs unchanged.
 
-## Product decisions awaiting answer
+## Approved follow-up
 
-- **Trip lifecycle.** The proposed policy permits archive after cancellation, End early, or after the owner records completion once the scheduled Trip ends. Archive closes pending requests and revokes outstanding invitations and links. Confirmed travelers keep an appropriately redacted Timeline history. Restore reopens the owner's private draft, with previous invitations and links still revoked. Alternative is to leave archive/restore deferred. Permanent delete still requires a separate check for prior commitments and check-ins. Real check-in authority is needed before any before-departure End early exception.
-- **Guide Save return.** The reviewed reader return keeps the same Guide open and offers confirmation there. The current flow opens Saved with the same Guide selected and offers confirmation there. In either location cancel writes nothing and confirmation rechecks the selected Guide.
+- **Trip lifecycle.** Archive after cancellation, End early, or owner-recorded completion after the scheduled end. Close pending requests and revoke outstanding invitations and share links. Confirmed guests keep redacted Timeline history. Restore as a private draft. Permanent deletion is limited to eligible Trips with no historic commitments, check-ins, or bookings.
+- **Guide Save return.** Return from Google sign-in to the same eligible Guide and selected reader context. Ask for explicit Save confirmation in the reader. Preserve cancel, safe retry, and Saved readback. These two follow-ups are under local implementation and verification.

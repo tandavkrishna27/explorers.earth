@@ -74,6 +74,9 @@ it("archives a cancelled Trip with only historical confirmations in Timeline and
   await participate(f,trip,b,"request");
   await approve(f,trip,a);
   expect((await get(target(trip),a).expect(200)).body.meeting).toMatchObject(meeting);
+  const {body:invited}=await post("targets/"+trip.targetId+"/invitations",host).send({
+    expectedRevision:(await summary(f,trip)).accessRevision,role:"participant",email:c.userId+"@example.invalid",
+  }).expect(200);
   const cancel={confirm:true,...revisions(await summary(f,trip))};
   await post(target(trip)+"/cancel",host).send(cancel).expect(200);
 
@@ -94,6 +97,11 @@ it("archives a cancelled Trip with only historical confirmations in Timeline and
   expect(JSON.stringify(history)).not.toMatch(/Secret rendezvous|Private ferry code|115\.21/);
   await timeline(f,trip,b).expect(404);
   await timeline(f,trip,c).expect(404);
+  const {rows:[invitation]}=await sql.query(
+    "SELECT state,token_digest IS NULL AS token_removed,address_ciphertext IS NULL AS address_removed FROM invitations WHERE id=$1",
+    [invited.id],
+  );
+  expect(invitation).toEqual({state:"revoked",token_removed:true,address_removed:true});
 
   await post(path,host).send(await lifecycle(f,trip,"restore")).expect(200);
   expect(await summary(f,trip)).toMatchObject({audience:"private",published:false,openForParticipation:false});
