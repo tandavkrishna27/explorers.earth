@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { lockInitialAccountUser } from "../auth/initialAccount";
 import type { ProfileClaimIdentity } from "../auth/claimOAuth";
+import type { InstagramLoginIdentity } from "../auth/instagramLoginProvider";
 
 type VerifiedTarget = { publicationId: string; accountId: string; revision: string };
 type SessionBinding = { userId: string; sessionId: string };
@@ -19,6 +20,11 @@ function digest(intentId: string) {
 }
 
 const activeIntent = "closed_at IS NULL AND expires_at>clock_timestamp()";
+const ownedIntent = `intent_digest=$1 AND user_id=$2 AND session_id=$3 AND ${activeIntent}
+  AND EXISTS (SELECT 1 FROM auth_session s LEFT JOIN user_security_state u ON u.user_id=s.user_id
+    WHERE s.id=$3 AND s.user_id=$2 AND s.expires_at>(clock_timestamp() AT TIME ZONE 'UTC')
+      AND u.blocked_at IS NULL AND coalesce(u.session_version,1)=s.session_version
+      AND EXISTS (SELECT 1 FROM auth_account a WHERE a.user_id=s.user_id AND a.provider_id='google'))`;
 
 export function createProfileClaimIntents(pool: Pick<Pool, "query" | "connect">) {
   const identity: ProfileClaimIdentity = {
@@ -100,6 +106,35 @@ export function createProfileClaimIntents(pool: Pick<Pool, "query" | "connect">)
         FROM profile_claim_intents WHERE intent_digest=$1 AND ${activeIntent}`, [digest(intentId)]);
       if (!row || (row.user_id !== null && (row.user_id !== session?.userId || row.session_id !== session.sessionId))) return null;
       return { publicationId: row.publication_id, accountId: row.account_id, revision: row.publication_revision };
+    },
+    async startInstagram(intentId: string, session: SessionBinding, state: string) {
+      const result = await pool.query(`
+        UPDATE profile_claim_intents
+        SET instagram_state_digest=$4,instagram_consumed_at=NULL,instagram_account_id=NULL,instagram_handle=NULL
+        WHERE ${ownedIntent}`, [digest(intentId), session.userId, session.sessionId, digest(state)]);
+      if (!result.rowCount) throw Error("Claim session is unavailable");
+    },
+    async consumeInstagram(intentId: string, session: SessionBinding, state: string) {
+      const result = await pool.query(`
+        UPDATE profile_claim_intents SET instagram_consumed_at=clock_timestamp()
+        WHERE ${ownedIntent} AND instagram_state_digest=$4 AND instagram_consumed_at IS NULL
+      `, [digest(intentId), session.userId, session.sessionId, digest(state)]);
+      if (!result.rowCount) throw Error("Claim verification is unavailable");
+    },
+    async verifyInstagram(intentId: string, session: SessionBinding, state: string, verified: InstagramLoginIdentity) {
+      const result = await pool.query(`
+        UPDATE profile_claim_intents SET instagram_account_id=$5,instagram_handle=$6
+        WHERE ${ownedIntent} AND instagram_state_digest=$4 AND instagram_consumed_at IS NOT NULL
+          AND instagram_account_id IS NULL
+      `, [digest(intentId), session.userId, session.sessionId, digest(state), verified.providerAccountId, verified.username]);
+      if (!result.rowCount) throw Error("Claim verification is unavailable");
+    },
+    async readInstagram(intentId: string, session: SessionBinding, tx?: PoolClient): Promise<InstagramLoginIdentity | null> {
+      const { rows: [row] } = await (tx ?? pool).query<{ instagram_account_id: string; instagram_handle: string }>(`
+        SELECT instagram_account_id,instagram_handle FROM profile_claim_intents
+        WHERE ${ownedIntent} AND instagram_account_id IS NOT NULL
+      `, [digest(intentId), session.userId, session.sessionId]);
+      return row ? { providerAccountId: row.instagram_account_id, username: row.instagram_handle } : null;
     },
     async close(tx: PoolClient, intentId: string, session: SessionBinding) {
       const result = await tx.query(`

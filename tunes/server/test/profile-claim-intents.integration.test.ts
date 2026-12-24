@@ -59,4 +59,23 @@ describe("durable profile claim intent", () => {
     await expect(intents.bindGoogleSession({ intentId: blocked, ...current })).rejects.toThrow("Claim session is unavailable");
     expect(await intents.canStart(blocked)).toBe(true);
   });
+
+  it("accepts verified Instagram identity once and rejects a superseded or different browser return", async () => {
+    const { intents, nonce, session, target } = await fixture();
+    const [current, otherSession] = await Promise.all([session(), session()]);
+    const key = nonce(), first = nonce(), replacement = nonce();
+    const identity = { providerAccountId: "123456789", username: "explorers.earth.official" };
+    await intents.begin(key, target, current);
+    await intents.startInstagram(key, current, first);
+    await expect(intents.consumeInstagram(key, otherSession, first)).rejects.toThrow("verification is unavailable");
+    await intents.consumeInstagram(key, current, first);
+    await expect(intents.consumeInstagram(key, current, first)).rejects.toThrow("verification is unavailable");
+    await intents.startInstagram(key, current, replacement);
+    await expect(intents.verifyInstagram(key, current, first, identity)).rejects.toThrow("verification is unavailable");
+    await intents.consumeInstagram(key, current, replacement);
+    await intents.verifyInstagram(key, current, replacement, identity);
+    await expect(intents.verifyInstagram(key, current, replacement, identity)).rejects.toThrow("verification is unavailable");
+    expect(await intents.readInstagram(key, current)).toEqual(identity);
+    expect(await intents.readInstagram(key, otherSession)).toBeNull();
+  });
 });

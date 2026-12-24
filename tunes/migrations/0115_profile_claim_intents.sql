@@ -7,9 +7,17 @@ CREATE TABLE public.profile_claim_intents (
   expires_at timestamptz NOT NULL,
   user_id text REFERENCES public.auth_user(id) ON DELETE CASCADE,
   session_id text REFERENCES public.auth_session(id) ON DELETE CASCADE,
+  instagram_state_digest bytea CHECK (octet_length(instagram_state_digest) = 32),
+  instagram_consumed_at timestamptz,
+  instagram_account_id text CHECK (instagram_account_id ~ '^[1-9][0-9]{0,30}$'),
+  instagram_handle text CHECK (instagram_handle ~ '^[a-z0-9._]{1,30}$'),
   closed_at timestamptz,
   CHECK (expires_at > created_at AND expires_at <= created_at + interval '5 minutes'),
-  CHECK ((user_id IS NULL) = (session_id IS NULL))
+  CHECK ((user_id IS NULL) = (session_id IS NULL)),
+  CHECK (instagram_state_digest IS NULL OR user_id IS NOT NULL),
+  CHECK (instagram_consumed_at IS NULL OR instagram_state_digest IS NOT NULL),
+  CHECK ((instagram_account_id IS NULL) = (instagram_handle IS NULL)),
+  CHECK (instagram_account_id IS NULL OR instagram_consumed_at IS NOT NULL)
 );
 CREATE INDEX profile_claim_intents_expiry ON public.profile_claim_intents(expires_at);
 CREATE INDEX profile_claim_intents_account ON public.profile_claim_intents(account_id);
