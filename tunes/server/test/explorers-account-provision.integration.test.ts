@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import pg from "pg";
 import { ensureInitialAccount } from "../auth/initialAccount";
 
@@ -19,6 +19,39 @@ describe("initial creator account provisioning", () => {
     const rows = await pool.query(`SELECT b.account_id,m.role FROM initial_account_bindings b
       JOIN account_memberships m ON m.account_id=b.account_id AND m.user_id=b.user_id WHERE b.user_id=$1`, [userId]);
     expect(rows.rows).toEqual([{ account_id: results[0].accountId, role: "owner" }]);
+  });
+
+  it("waits for a claim-side account binding and reuses its existing profile", async () => {
+    const userId = `claim-provision-${crypto.randomUUID()}`;
+    await pool.query("INSERT INTO auth_user(id,name,email) VALUES ($1,'Claimant',$2)", [userId, `${userId}@example.invalid`]);
+    const countBefore = (await pool.query("SELECT count(*)::int AS count FROM creator_accounts")).rows[0].count;
+    const { rows: [seeded] } = await pool.query<{ id: string }>("INSERT INTO creator_accounts DEFAULT VALUES RETURNING id");
+    const claim = await pool.connect();
+    let provisioning: ReturnType<typeof ensureInitialAccount> | undefined;
+    let transactionOpen = false;
+    try {
+      await claim.query("BEGIN");
+      transactionOpen = true;
+      await claim.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`explorers-initial-account:${userId}`]);
+      const { rows: [holder] } = await claim.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      provisioning = ensureInitialAccount(pool, userId);
+      await vi.waitFor(async () => {
+        const { rows: [lock] } = await pool.query<{ waiting: boolean }>(`
+          SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS waiting
+        `, [holder.pid]);
+        expect(lock.waiting).toBe(true);
+      });
+      await claim.query("INSERT INTO account_memberships(account_id,user_id) VALUES ($1,$2)", [seeded.id, userId]);
+      await claim.query("INSERT INTO initial_account_bindings(account_id,user_id) VALUES ($1,$2)", [seeded.id, userId]);
+      await claim.query("COMMIT");
+      transactionOpen = false;
+      await expect(provisioning).resolves.toEqual({ accountId: seeded.id });
+      expect((await pool.query("SELECT count(*)::int AS count FROM creator_accounts")).rows[0].count).toBe(countBefore + 1);
+    } finally {
+      if (transactionOpen) await claim.query("ROLLBACK").catch(() => undefined);
+      claim.release();
+      await provisioning?.catch(() => undefined);
+    }
   });
 
   it("rolls back the account when a later insert fails", async () => {

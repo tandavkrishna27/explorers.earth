@@ -1,4 +1,4 @@
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 
 const initialCategories = [
   "places", "guides", "movies", "books", "games", "apps", "products", "people",
@@ -6,17 +6,27 @@ const initialCategories = [
 
 export interface InitialAccount { accountId: string }
 
-/** The unique binding is the concurrency boundary; a losing transaction rolls back its account. */
+const selectBinding = "SELECT account_id FROM initial_account_bindings WHERE user_id=$1";
+
+/** Take this in a transaction before checking or creating an initial binding. */
+export async function lockInitialAccountUser(client: Pick<PoolClient, "query">, userId: string): Promise<void> {
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`explorers-initial-account:${userId}`]);
+}
+
 export async function ensureInitialAccount(pool: Pick<Pool, "connect" | "query">, userId: string): Promise<InitialAccount> {
   if (!userId) throw new Error("An authenticated user ID is required");
-  const previous = await pool.query<{ account_id: string }>(
-    "SELECT account_id FROM initial_account_bindings WHERE user_id=$1", [userId],
-  );
+  const previous = await pool.query<{ account_id: string }>(selectBinding, [userId]);
   if (previous.rows[0]) return { accountId: previous.rows[0].account_id };
 
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+    await lockInitialAccountUser(client, userId);
+    const current = await client.query<{ account_id: string }>(selectBinding, [userId]);
+    if (current.rows[0]) {
+      await client.query("COMMIT");
+      return { accountId: current.rows[0].account_id };
+    }
     const account = await client.query<{ id: string }>("INSERT INTO creator_accounts DEFAULT VALUES RETURNING id");
     const accountId = account.rows[0].id;
     await client.query("INSERT INTO account_memberships(account_id,user_id) VALUES ($1,$2)", [accountId, userId]);
@@ -33,9 +43,7 @@ export async function ensureInitialAccount(pool: Pick<Pool, "connect" | "query">
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     if ((error as { code?: string }).code === "23505") {
-      const winner = await pool.query<{ account_id: string }>(
-        "SELECT account_id FROM initial_account_bindings WHERE user_id=$1", [userId],
-      );
+      const winner = await pool.query<{ account_id: string }>(selectBinding, [userId]);
       if (winner.rows[0]) return { accountId: winner.rows[0].account_id };
     }
     throw error;
