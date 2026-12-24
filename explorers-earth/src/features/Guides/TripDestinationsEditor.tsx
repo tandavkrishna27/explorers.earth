@@ -4,6 +4,7 @@ import DialogPanel from "../../components/ui/DialogPanel";
 import {request} from "../Phase1/shareEntry";
 import {useGooglePlaceResults} from "./GuideEditor/GooglePlaceResults";
 import {parseDestinationCoordinates} from "./components/destinationCoordinates";
+import {tripField,tripPanel} from "./TripWorkspacePresentation";
 
 type Stop={id:number;name:string};
 type Draft={stops:Stop[];initialNames:string[];tripRevision:number;collectionRevision:number};
@@ -18,7 +19,7 @@ function DestinationNameInput({name,index,onChange,busy}:{name:string;index:numb
   return <div className="grid gap-1">
     <label className="grid gap-1 text-sm">Destination {index+1}
       <input value={name} maxLength={500} disabled={busy} onChange={event=>{onChange(event.currentTarget.value);setSearching(true);}}
-        placeholder="Search or enter a place name" className="min-h-11 w-full rounded border border-dashboard bg-dashboard-input px-3"/>
+        placeholder="Search or enter a place name" className={tripField}/>
     </label>
     {searching&&!busy&&places.length>0&&<ul aria-label={`Search results for destination ${index+1}`} className="grid gap-1">
       {places.map(place=><li key={place.placeId}>
@@ -82,7 +83,7 @@ export default function TripDestinationsEditor({tripId,tripRevision,collectionRe
     {draft&&<>
       <div className="fixed inset-0 z-[150] bg-black/50"/>
       <DialogPanel ariaLabel="Edit itinerary destinations" onClose={()=>{if(!busy)setDraft(undefined);}}
-        className="fixed inset-x-0 bottom-0 z-[151] mx-auto max-h-[90dvh] max-w-xl overflow-y-auto rounded-t-2xl border border-dashboard bg-dashboard p-5 md:bottom-auto md:top-[5dvh] md:rounded-2xl">
+        className={"fixed inset-x-0 bottom-0 z-[151] mx-auto max-h-[90dvh] max-w-xl overflow-y-auto p-5 text-[color:var(--dash-text,#F9FAFB)] md:bottom-auto md:top-[5dvh] "+tripPanel}>
         <h2 className="text-lg font-semibold">Edit itinerary destinations</h2>
         <p className="text-sm text-dashboard-muted">These names appear on the Trip cover in this order.</p>
         <form className="mt-3 space-y-3" onSubmit={event=>void save(event)}>

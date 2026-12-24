@@ -5,7 +5,7 @@ import {explorersApiClient} from "../../lib/explorersApiClient";
 import {request} from "../Phase1/shareEntry";
 import DialogPanel from "../../components/ui/DialogPanel";
 import type {TripSummary} from "./PublicTrip";
-import {tripCoverAction} from "./TripWorkspacePresentation";
+import {tripCoverAction,tripPanel} from "./TripWorkspacePresentation";
 
 type Props={
   tripId:string;tripRevision:number;collectionRevision:number;coverMediaId?:string|null;
@@ -64,7 +64,7 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
     {removeOpen&&createPortal(<>
       <div className="fixed inset-0 z-[150] bg-black/50"/>
       <DialogPanel ariaLabel="Remove Trip cover" onClose={()=>{if(!busy)setRemoveOpen(false);}}
-        className="fixed inset-x-0 bottom-0 z-[151] mx-auto max-w-md space-y-3 rounded-t-2xl border border-dashboard bg-dashboard p-5 md:bottom-auto md:top-32 md:rounded-2xl">
+        className={"fixed inset-x-0 bottom-0 z-[151] mx-auto max-w-md space-y-3 p-5 text-[color:var(--dash-text,#F9FAFB)] md:bottom-auto md:top-32 "+tripPanel}>
         <h2 className="text-lg font-semibold">Remove Trip cover?</h2>
         <p>{restoresSourceCoverOnRemove?"The Trip will use the original Guide cover while it’s available.":"The Trip will display its default cover."}</p>
         {error&&<p role="alert">{error}</p>}
