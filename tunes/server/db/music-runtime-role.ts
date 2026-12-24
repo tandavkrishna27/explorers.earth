@@ -45,6 +45,14 @@ const phase1StagedTables = [
   "share_links",
 ];
 const phase1OwnerOnlyFunctions = [
+  "phase1_guard_ended_trip()",
+  "phase1_trip_overview_valid(jsonb)",
+  "phase1_trip_meeting_valid(jsonb)",
+  "phase1_duplicate_trip_day_blocks(jsonb,jsonb)",
+  "phase1_guard_trip_cover_asset()",
+  "phase1_source_guide_cover(uuid,uuid)",
+  "phase1_capture_trip_source_cover()",
+  "phase1_trip_destination_labels(boolean,jsonb)",
   "phase1_drop_trip_before_copy()",
   "phase1_guard_trip_copy()",
   "phase1_sync_trip_pool()",
@@ -347,6 +355,14 @@ const expectedRuntimeSequences = [
   "youtube_tokens_id_seq",
 ] as const;
 const expectedRuntimeFunctions = [
+  "phase1_guard_ended_trip()",
+  "phase1_trip_overview_valid(jsonb)",
+  "phase1_trip_meeting_valid(jsonb)",
+  "phase1_duplicate_trip_day_blocks(jsonb,jsonb)",
+  "phase1_guard_trip_cover_asset()",
+  "phase1_source_guide_cover(uuid,uuid)",
+  "phase1_capture_trip_source_cover()",
+  "phase1_trip_destination_labels(boolean,jsonb)",
   "app_enrichment_acceptance_admission()",
   "app_enrichment_acceptance_guard()",
   "app_enrichment_binding_identity()",
@@ -989,7 +1005,7 @@ export async function provisionMusicRuntimeLogin(
     await client.query(`REVOKE UPDATE ON connected_items,place_menu_items FROM ${capabilityRole}`);
     await client.query(`REVOKE INSERT,UPDATE,DELETE ON ${subjectReadOnly.join(",")} FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON ${phase1StagedTables.join(",")} FROM ${capabilityRole}`);
-    await client.query(`REVOKE EXECUTE ON FUNCTION ${phase1OwnerOnlyFunctions.join(",")} FROM ${capabilityRole}`);
+    await client.query(`REVOKE EXECUTE ON FUNCTION ${phase1OwnerOnlyFunctions.join(",")} FROM PUBLIC,${capabilityRole}`);
     await client.query(`REVOKE UPDATE,DELETE ON command_receipts FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_collection_mutation_state FROM ${capabilityRole}`);
     await client.query(`REVOKE ALL ON places_pin_validation_dirty,places_chunk_validation_dirty FROM ${capabilityRole}`);
@@ -1263,9 +1279,13 @@ async function assertMusicRuntimeObjectPrivilegeMatrix(
         'lock_copy_member','order_copy_member','guard_copy_entry','lock_copy_reference','order_copy_reference','guard_copy_source','phase1_detach_saved',
         'phase1_offering_identity','phase1_date_identity','phase1_outline_day','phase1_run_bounds','phase1_purge_attendance','phase1_protect_commitment_visibility','phase1_drop_trip_before_copy','phase1_guard_trip_copy','phase1_guard_guide_copy_credit','phase1_mirror_collection_delete','phase1_sync_trip_pool','phase1_trip_identity','phase1_guide_section_entry_registry','phase1_guide_entry_registry','phase1_guard_guide_entry_ref','phase1_redact_guide_entry_ref','phase1_sync_pool','phase1_guard_pool','phase1_count_seat','check_connected_item','check_place_menu_item','phase1_experience_identity','experience_asset_guard','experience_asset_reverse','experience_provider_reverse',
         'phase1_guard_cutover','phase1_guard_parent','phase1_guard_member','phase1_guard_subject','phase1_guard_live','phase1_sync_list','phase1_sync_item','phase1_sync_member','phase1_live_list','phase1_live_item','phase1_live_member','phase1_live_subject','phase1_live_guard',
-        'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership')
+        'change_events_immutable','profile_claims_approval','phase1_mirror_parent','phase1_mirror_membership',
+        'phase1_guard_ended_trip','phase1_trip_cover_asset_guard','phase1_capture_trip_source_cover')
     ORDER BY c.relname,t.tgname`)).rows.map(row => row.guard);
   if (!sameRuntimeInventory(guards, [
+    "media_assets.phase1_trip_cover_asset_guard",
+    "trips.phase1_guard_ended_trip",
+    "trips.phase1_capture_trip_source_cover",
     "account_lifecycle_operations.phase1_purge_attendance",
     "change_events.change_events_immutable",
     "collection_items.lock_copy_member",
