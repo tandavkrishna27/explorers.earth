@@ -1,7 +1,7 @@
 import {explorersApiClient, assertCompleteMyCategoryContent, assertOwnerDetailObservation, ExplorersApiError,
  type CompleteMyCategoryContent, type CollectionObservation} from '../../../lib/explorersApiClient';
 import {guideEmptySectionBlocks, type GuideAggregateDto, type GuideCollectionDetails,
- type GuideSectionBlocks, type GuidePlanPage, type GuidePlanSection} from '../../../../../tunes/shared/explorersGuideContract';
+ type GuideSectionBlocks, type GuidePlanPage, type GuidePlanSection, type GuideFirstThemeItemInput} from '../../../../../tunes/shared/explorersGuideContract';
 import useAuthStore from '../../../store/store';
 
 // Ticket 5.3. The Guides transport.
@@ -29,6 +29,7 @@ export type GuidePlanCoverAttempt=Readonly<{intent:GuidePlanIntent;mediaId:strin
 type GuidePlanChange={type:"details";details:GuideCollectionDetails}|{type:"section";sectionId:string;section:Pick<GuidePlanSection,"title"|"description"|"blocks">}|{type:"title";title:string;description:string|null}|
  {type:"setCover";mediaId:string}|
  {type:"addOwnedListItem";sectionId:string;recommendationId:string;collectionId:string|null;timeLabel:GuidePlanSection["blocks"]["items"][number]["timeLabel"];at?:number}|
+ {type:"firstThemeItem";item:GuideFirstThemeItemInput}|
  {type:"sections";sections:{id?:string;copyFromId?:string;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
 export type GuideSectionDraft = {title: string; description: string | null; blocks: GuideSectionBlocks};
 

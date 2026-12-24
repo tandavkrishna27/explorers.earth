@@ -543,6 +543,11 @@ export const guideDayItemInputSchema=z.discriminatedUnion('kind',[
  z.object({kind:z.literal('listItem'),timeLabel:inputLabel,ref:z.object({recommendationId:z.string().uuid(),collectionId:z.string().uuid().nullable().default(null)}).strict()}).strict(),
  z.object({kind:z.literal('note'),timeLabel:inputLabel,text:filled(2000)}).strict(),
 ]);
+export const firstThemeItemInputSchema=z.union([
+ guideDayItemInputSchema,
+ z.object({kind:z.literal('experience'),timeLabel:inputLabel,targetId:z.string().uuid()}).strict(),
+]);
+export type GuideFirstThemeItemInput=z.input<typeof firstThemeItemInputSchema>;
 export const addGuideDayItemSchema=at.extend({at:itemIndex.optional(),item:guideDayItemInputSchema}).strict();
 export const moveGuideDayItemSchema=at.extend({toSectionId:z.string().uuid(),toIndex:itemIndex}).strict();
 export const setGuideTimeLabelSchema=at.extend({timeLabel:guideTimeLabelSchema.nullable()}).strict();

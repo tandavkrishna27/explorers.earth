@@ -1,5 +1,5 @@
 import {z} from "zod";
-import {guideCollectionDetailsSchema,guideReadableBlocksSchema,guideTimeLabelSchema,GUIDE_DAY_ITEM_LIMIT,GUIDE_SECTION_LIMIT} from "../explorersGuideContract";
+import {firstThemeItemInputSchema,guideCollectionDetailsSchema,guideReadableBlocksSchema,guideTimeLabelSchema,GUIDE_DAY_ITEM_LIMIT,GUIDE_SECTION_LIMIT} from "../explorersGuideContract";
 
 const id=z.uuid();
 const blocks=z.unknown().transform((input,ctx)=>{
@@ -20,6 +20,12 @@ const timeLabel=z.unknown().transform((input,ctx)=>{
   ctx.addIssue({code:"custom",message:"Invalid Guide time label"});
   return z.NEVER;
 }).default(null);
+const firstThemeItem=z.unknown().transform((input,ctx)=>{
+  const result=firstThemeItemInputSchema.safeParse(input);
+  if(result.success) return result.data;
+  ctx.addIssue({code:"custom",message:"Invalid first Theme Guide item"});
+  return z.NEVER;
+});
 const title=z.string().trim().min(1).max(200);
 const description=z.string().trim().max(5000).nullable();
 export const planSection=z.strictObject({
@@ -40,6 +46,7 @@ export const updatePlan=z.strictObject({
     z.strictObject({type:z.literal("section"),sectionId:id,section:planSection}),
     z.strictObject({type:z.literal("addOwnedListItem"),sectionId:id,recommendationId:id,collectionId:id.nullable(),
       timeLabel,at:z.int().nonnegative().max(GUIDE_DAY_ITEM_LIMIT).optional()}),
+    z.strictObject({type:z.literal("firstThemeItem"),item:firstThemeItem}),
     z.strictObject({type:z.literal("title"),title,description}),
     z.strictObject({type:z.literal("setCover"),mediaId:id}),
     z.strictObject({type:z.literal("sections"),sections:z.array(z.strictObject({

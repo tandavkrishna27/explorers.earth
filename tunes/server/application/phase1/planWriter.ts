@@ -1,7 +1,7 @@
 import type {Pool,PoolClient} from "pg";
 import type {z} from "zod";
 import type {createPlan,updatePlan} from "../../../shared/phase1/planWriter";
-import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,guideCollectionDetailsSchema,guideReadableBlocksSchema,type GuideDayItem} from "../../../shared/explorersGuideContract";
+import {GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_BLOCK_V3,GUIDE_SECTION_LIMIT,guideCollectionDetailsSchema,guideEmptySectionBlocks,guideReadableBlocksSchema,type GuideDayItem} from "../../../shared/explorersGuideContract";
 import {attachGuideCover,countGuideSections,createGuideSection,prepareGuideSectionBudget,syncSectionPhotos,updateGuideSection,writeGuideDetails} from "../../repositories/guideRepository";
 import {RecommendationFailure} from "../../repositories/explorersRecommendationRepository";
 import {authorize} from "./access";
@@ -227,9 +227,40 @@ export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,
   }catch(error){return translate(error);}
 }
 
+async function storeFirstThemeItem(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,
+  item:Extract<Change,{type:"firstThemeItem"}>["item"]){
+  const {client,actionId:localId}=tx;
+  const {rows:[theme]}=await client.query(
+    "SELECT 1 FROM guide_collection_details d JOIN collections c ON c.id=d.collection_id "+
+    "WHERE d.collection_id=$1 AND d.account_id=$2 AND d.guide_type='collection' AND c.trip_copy IS NULL",
+    [collectionId,accountId]);
+  if(!theme) throw new CommandError("INVALID_INPUT");
+  if(await countGuideSections(client,collectionId,accountId)!==0) throw new CommandError("CONFLICT");
+
+  let entry:Section["blocks"]["items"][number];
+  switch(item.kind){
+    case "listItem":
+      entry=await resolveOwnedGuideListItem(client,accountId,item.ref,localId,item.timeLabel);
+      break;
+    case "experience":
+      // storeSection replaces this value with the title of the eligible source before inserting.
+      entry={...item,localId,snapshot:{title:"Unavailable item"}};
+      break;
+    case "place":
+      entry={...item,localId,place:{...item.place,localId}};
+      break;
+    case "note":
+      entry={...item,localId};
+      break;
+  }
+  const blocks={...guideEmptySectionBlocks,version:GUIDE_SECTION_BLOCK_V3,items:[entry]};
+  await storeSection(tx,actor,accountId,collectionId,{title:"",description:null,blocks},undefined,[],false,
+    entry.kind==="listItem"?[entry]:[]);
+}
+
 export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,expected:number,legacyExpected:number,changes:Change[],allowStandaloneExpenses=false){
   const {client}=tx;
-  if(changes.some(change=>change.type==="sections"||change.type==="addOwnedListItem"||change.type==="setCover")&&changes.length!==1)
+  if(changes.some(change=>change.type==="sections"||change.type==="addOwnedListItem"||change.type==="firstThemeItem"||change.type==="setCover")&&changes.length!==1)
     throw new CommandError("INVALID_INPUT");
   const sectionChanges=changes.filter(change=>change.type==="section");
   if(new Set(sectionChanges.map(change=>change.sectionId)).size!==sectionChanges.length)throw new CommandError("INVALID_INPUT");
@@ -254,6 +285,8 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
       await client.query("UPDATE collections SET title=$2,description=$3 WHERE id=$1",[collectionId,change.title,change.description]);
     }else if(change.type==="setCover"){
       await attachGuideCover(client,collectionId,accountId,legacyExpected,change.mediaId,true);
+    }else if(change.type==="firstThemeItem"){
+      await storeFirstThemeItem(tx,actor,accountId,collectionId,change.item);
     }else if(change.type==="addOwnedListItem"){
       const {rows:[row]}=await client.query<{title:string;description:string|null;blocks:unknown}>(
         "SELECT s.title,s.description,s.blocks FROM guide_sections s JOIN collections c ON c.id=s.collection_id "+
@@ -337,6 +370,7 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
 
 export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:string,input:Update,requestId:string,allowStandaloneExpenses=false){
   const accountId=await guideAccount(pool,actor,collectionId);
+  const addsFirstThemeItem=input.changes[0]?.type==="firstThemeItem";
   const replacesSections=input.changes.some(change=>change.type==="sections");
   const affectedSectionIds=[...new Set(input.changes.flatMap(change=>change.type==="section"||change.type==="addOwnedListItem"?[change.sectionId]:
     change.type==="sections"?change.sections.flatMap(section=>section.id?[section.id]:[]):[]))];
@@ -347,8 +381,15 @@ export async function updateGuidePlan(pool:Pool,actor:CommandActor,collectionId:
       async authorize(client){
         if(await guideAccount(client,actor,collectionId)!==accountId) throw new CommandError("NOT_FOUND");
       },
-      async readResult({client},receipt){
+      async readResult({client,actionId},receipt){
         if(await collectionRevision(client,accountId,collectionId)!==receipt.revision) throw new CommandError("CONFLICT");
+        if(addsFirstThemeItem){
+          const {rows:[section]}=await client.query<{id:string}>(
+            "SELECT id FROM guide_sections WHERE collection_id=$1 AND account_id=$2 AND archived_at IS NULL "+
+            "AND blocks#>>'{items,0,localId}'=$3",[collectionId,accountId,actionId]);
+          if(!section) throw new CommandError("CONFLICT");
+          return {collectionId,collectionRevision:receipt.revision,affectedSectionIds:[section.id]};
+        }
         if(replacesSections){
           const {rows}=await client.query("SELECT id FROM guide_sections WHERE collection_id=$1 ORDER BY display_order,id",[collectionId]);
           return {collectionId,collectionRevision:receipt.revision,affectedSectionIds:rows.map(row=>row.id as string)};
