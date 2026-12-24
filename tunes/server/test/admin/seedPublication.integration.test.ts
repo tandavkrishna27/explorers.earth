@@ -1,4 +1,4 @@
-import {randomUUID} from "node:crypto";
+import {randomBytes,randomUUID} from "node:crypto";
 import {describe,it,expect,beforeEach} from "vitest";
 import {workspaceDatabase} from "./workspaceDatabase";
 import {editionFixture} from "./seedContentFixture";
@@ -12,6 +12,9 @@ import {canonicalSeedMaterializer} from "../../application/canonicalSeedMaterial
 import {canonicalSeedPilot} from "../uat/canonicalSeedPilot";
 import {PostgresPublicProfileGateway} from "../../publicProfile/postgresPublicProfileGateway";
 import {PublicProfileService} from "../../publicProfile/publicProfileService";
+import {createProfileClaimAuthority} from "../../application/profileClaimAuthority";
+import {createProfileClaimIntents} from "../../application/profileClaimIntents";
+import {ensureInitialAccount} from "../../auth/initialAccount";
 export const source={platform:"instagram",handle:"travel.ana",url:"https://instagram.com/travel.ana"};
 const meta=(expectedRevision=0)=>({externalKey:"instagram:travel.ana",requestKey:randomUUID(),runId:randomUUID(),expectedRevision});
 export const input=()=>({...meta(),identity:source,payload:{name:"Travel Ana",accountType:"creator",username:"ana-travel",sources:[{field:"name",url:source.url}]},content:editionFixture()});
@@ -28,6 +31,58 @@ describe("SEED4–7 private rehearsal",()=>{
    await db.query("TRUNCATE ops.seed_clients CASCADE");
    await db.query("UPDATE ops.seed_settings SET paused=false");
    await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled,scopes,expires_at) VALUES($1,'test',true,ARRAY['seed:read','seed:write','seed:submit'],now()+interval '1 hour')",[id]);
+ });
+ it("hands a live canonical seed to exactly one authenticated first owner and freezes the seed",async()=>{
+   const {db,guest,ctx}=state();
+   const admin=seedAdmin(db,true,await canonicalSeedPilot(db));
+   const exec=createSeedExecutor(db);
+   await exec(id,"create_seed_profile",input());
+   await exec(id,"submit_for_review",meta(1));
+   const {username,draftId}=await selected();
+   for(const action of ["approve","publish"] as const){
+     const {revision,digest}=await admin.detail(ctx(),draftId);
+     await admin.review(ctx(),{action,draftId,revision,digest,confirmation:username,requestKey:randomUUID(),
+       ...(action==="approve"?{rightsConfirmed:true}:{})});
+   }
+   const authority=createProfileClaimAuthority(guest,username);
+   const intents=createProfileClaimIntents(guest);
+   const target=await authority.findByHandle(username);
+   expect(target).toMatchObject({handle:username,instagramHandle:"travel.ana"});
+   const {accountId}=target!;
+   const {rows:content}=await db.query("SELECT id,slug FROM collections WHERE account_id=$1 ORDER BY id",[accountId]);
+   expect(content.length).toBeGreaterThan(0);
+   async function prepareClaim(providerAccountId:string,instagramHandle="travel.ana"){
+     const userId=randomUUID(),sessionId=randomUUID(),intentId=randomBytes(32).toString("base64url");
+     const state=randomBytes(32).toString("base64url");
+     await db.query("INSERT INTO auth_user(id,name,email) VALUES($1,'Test Claimant',$2)",[userId,`${userId}@example.invalid`]);
+     await db.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES($1,$1,'google',$2,now())",[randomUUID(),userId]);
+     await db.query("INSERT INTO auth_session(id,user_id,token,expires_at,updated_at) VALUES($1,$2,$1,now()+interval '10 minutes',now())",[sessionId,userId]);
+     const session={userId,sessionId};
+     await intents.begin(intentId,target!,session);
+     await intents.startInstagram(intentId,session,state);
+     await intents.consumeInstagram(intentId,session,state);
+     await intents.verifyInstagram(intentId,session,state,{providerAccountId,username:instagramHandle});
+     return {intentId,session};
+   }
+   const wrong=await prepareClaim("111","someone.else");
+   await expect(authority.confirm(wrong.intentId,wrong.session)).rejects.toThrow("Claim is unavailable");
+   expect(await authority.ownsProfile(wrong.session.userId)).toBe(false);
+   const existing=await prepareClaim("222");
+   await ensureInitialAccount(guest,existing.session.userId);
+   await expect(authority.confirm(existing.intentId,existing.session)).rejects.toThrow("Claim is unavailable");
+   const revoked=await prepareClaim("333");
+   await db.query("UPDATE user_security_state SET blocked_at=now() WHERE user_id=$1",[revoked.session.userId]);
+   await expect(authority.confirm(revoked.intentId,revoked.session)).rejects.toThrow("Claim is unavailable");
+   const candidates=await Promise.all([prepareClaim("444"),prepareClaim("444")]);
+   const outcomes=await Promise.allSettled(candidates.map(({intentId,session})=>authority.confirm(intentId,session)));
+   expect(outcomes.filter(result=>result.status==="fulfilled")).toHaveLength(1);
+   const winner=candidates[outcomes.findIndex(result=>result.status==="fulfilled")];
+   expect(await ensureInitialAccount(guest,winner.session.userId,intents.hasPendingClaim)).toEqual({accountId});
+   await expect(authority.confirm(winner.intentId,winner.session)).rejects.toThrow("Claim is unavailable");
+   expect(await authority.findByHandle(username)).toBeNull();
+   expect((await db.query("SELECT id,slug FROM collections WHERE account_id=$1 ORDER BY id",[accountId])).rows).toEqual(content);
+   expect((await db.query("SELECT status FROM ops.seed_drafts WHERE id=$1",[draftId])).rows).toEqual([{status:"frozen"}]);
+   expect((await db.query("SELECT count(*)::int AS count FROM ops.seed_audit WHERE draft_id=$1 AND operation='claim'",[draftId])).rows).toEqual([{count:1}]);
  });
  it("publishes and replaces canonical content at the same guest paths, preserving the approved edition until the next publication",async()=>{
    const {db,guest,ctx}=state();

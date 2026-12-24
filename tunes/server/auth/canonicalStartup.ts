@@ -7,7 +7,10 @@ import { checkMusicDatabaseReadiness } from "../db/readiness";
 import { startRequesterSupport } from "../config/requesterSupport";
 import { createCanonicalApp } from "./canonicalApp";
 import { resolveExplorersAuthConfig } from "./betterAuth";
-import { resolveInstagramLoginProvider } from "./instagramLoginConfig";
+import { resolveInstagramClaimPilot, resolveInstagramLoginProvider } from "./instagramLoginConfig";
+import { createProfileClaimAuthority } from "../application/profileClaimAuthority";
+import { createProfileClaimFlow } from "../application/profileClaimFlow";
+import { createProfileClaimIntents } from "../application/profileClaimIntents";
 import { runAccountLifecycleMaintenance } from "../application/accountLifecycleMaintenance";
 import { runMediaCleanupMaintenance } from "../application/mediaCleanupMaintenance";
 import { resolveObjectStorage } from "../services/objectStorage";
@@ -71,7 +74,15 @@ export async function startCanonicalServer(
     const readiness = await checkMusicDatabaseReadiness(pool);
     if (!readiness.ready) throw new Error("Canonical identity schema is not ready");
     requesterSupport = await startRequesterSupport(environment);
-    const { app } = createCanonicalApp(pool, config, { appEnrichmentChoices, requesterSupport, instagramProvider: instagramProvider ?? undefined });
+    const pilot = maintenanceAdmission.paused ? null : resolveInstagramClaimPilot(environment, config.baseURL);
+    const claimIntents = pilot && createProfileClaimIntents(pool);
+    const claimAuthority = pilot && createProfileClaimAuthority(pool, pilot.pilotHandle);
+    const { app } = createCanonicalApp(pool, config, {
+      appEnrichmentChoices, requesterSupport, instagramProvider: instagramProvider ?? undefined,
+      profileClaimIdentity: claimIntents ?? undefined,
+      profileClaimActions: pilot && claimIntents && claimAuthority
+        ? createProfileClaimFlow(claimIntents, claimAuthority, pilot.provider) : undefined,
+    });
     const httpServer = createServer(app);
     const port = options.port ?? Number(environment.PORT ?? "5000");
     if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error("PORT must be a valid TCP port");

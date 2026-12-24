@@ -5,7 +5,7 @@ import type { createProfileClaimIntents } from "./profileClaimIntents";
 import { normalizeInstagramHandle } from "./instagramHandle";
 
 type ClaimSession = { userId: string; sessionId: string };
-type ClaimPublication = {
+export type ClaimPublication = {
   publicationId: string;
   accountId: string;
   revision: string;

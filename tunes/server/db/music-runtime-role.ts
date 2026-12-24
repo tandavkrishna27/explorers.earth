@@ -60,6 +60,7 @@ const expectedRuntimeTables = [
   "guest_creator_accounts",
   "guest_interactions",
   "guest_recommendations",
+  "guest_seed_claim_targets",
   "guide_collection_details",
   "guide_section_photos",
   "guide_sections",
@@ -164,6 +165,7 @@ const expectedRuntimeSequences = [
   "youtube_tokens_id_seq",
 ] as const;
 const expectedRuntimeFunctions = [
+  "confirm_seeded_profile_claim(bytea,text,text,text)",
   "app_enrichment_acceptance_admission()",
   "app_enrichment_acceptance_guard()",
   "app_enrichment_binding_identity()",
@@ -272,7 +274,7 @@ const expectedRuntimeFunctions = [
 // particular, ownership, signup, recovery and lifecycle stay available until
 // their respective cutovers. New objects are never added by a blanket regrant.
 function runtimeTableAccess(row: { object_name: string }): boolean[] {
-  if (["guest_collections", "guest_creator_accounts", "guest_recommendations"].includes(row.object_name)) {
+  if (["guest_collections", "guest_creator_accounts", "guest_recommendations", "guest_seed_claim_targets"].includes(row.object_name)) {
     return [true, false, false, false];
   }
   return ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
