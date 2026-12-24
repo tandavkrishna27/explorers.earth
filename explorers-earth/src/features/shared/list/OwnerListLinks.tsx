@@ -1,4 +1,4 @@
-import { useContext, useState } from "react";
+import { useContext, useState, type ComponentProps } from "react";
 import { QueryClientContext, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -34,23 +34,25 @@ export function showLinkToast(note: LinkToast) {
   else toast.success(note.message);
 }
 
-/** LNK-04/06/08, OWN-13. Manage → Linked lists: Attach (picker or create-and-attach), Detach with Undo, roles. */
-export function ManageLinkedLists({ collectionId, rolesEnabled }: { collectionId: string | null | undefined; rolesEnabled?: boolean }) {
+type LinkControls = Pick<ComponentProps<typeof LinkedListsPanel>,"rolesEnabled"|"title"|"renderListTitle"> & Pick<Parameters<typeof useListLinks>[0],"onChanged">;
+
+/** LNK-04/06/08, OWN-13. Owner link controls with attach, detach with Undo, and roles. */
+export function ManageLinkedLists({ collectionId, ...controls }: { collectionId: string | null | undefined } & LinkControls) {
   if (!useHasQueryClient() || !collectionId) return null;
-  return <Manage collectionId={collectionId} rolesEnabled={rolesEnabled} />;
+  return <Manage collectionId={collectionId} {...controls} />;
 }
-function Manage({ collectionId, rolesEnabled }: { collectionId: string; rolesEnabled?: boolean }) {
+function Manage({ collectionId, rolesEnabled, ...controls }: { collectionId: string } & LinkControls) {
   const state = useListLinkState(collectionId).data;
   if (!state) return null;
-  return <ManageLoaded state={state} rolesEnabled={rolesEnabled ?? state.category === "guides"} />;
+  return <ManageLoaded state={state} {...controls} rolesEnabled={rolesEnabled ?? state.category === "guides"} />;
 }
 
 type LoadedState = NonNullable<ReturnType<typeof useListLinkState>["data"]>;
-function ManageLoaded({ state, rolesEnabled }: { state: LoadedState; rolesEnabled: boolean }) {
+function ManageLoaded({ state, onChanged, ...controls }: { state: LoadedState } & LinkControls) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const username = useAuthStore((s) => s.user?.username ?? "");
-  const links = useListLinks({ collectionId: state.id, category: state.category, categoryRevision: state.categoryRevision, linkedLists: state.linkedLists });
+  const links = useListLinks({ collectionId: state.id, category: state.category, categoryRevision: state.categoryRevision, linkedLists: state.linkedLists, onChanged });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [creating, setCreating] = useState<CategoryKey | null>(null);
   const ownLists = useAllMyLists(pickerOpen);
@@ -77,13 +79,13 @@ function ManageLoaded({ state, rolesEnabled }: { state: LoadedState; rolesEnable
   };
   return (
     <>
-      <LinkedListsPanel linkedLists={state.linkedLists} links={links} onToast={showLinkToast} onAttach={() => setPickerOpen(true)} rolesEnabled={rolesEnabled} sample={state.isSample} />
+      <LinkedListsPanel linkedLists={state.linkedLists} links={links} onToast={showLinkToast} onAttach={() => setPickerOpen(true)} {...controls} sample={state.isSample} />
       <AttachListPicker open={pickerOpen} onOpenChange={setPickerOpen} lists={ownLists} isAttachable={links.isAttachable}
         onPick={(list) => void pick(list)} onCreateNew={(category) => { setPickerOpen(false); setCreating(category); }} />
       {creating && (
         <NewListDialog open category={creating} username={username} onClose={() => setCreating(null)} create={createAndAttach}
           // LNK-06: stay on the origin list; the new list shows up under Linked lists.
-          onCreated={() => { setCreating(null); void client.invalidateQueries({ queryKey: [LIST_LINKS_KEY] }); }} />
+          onCreated={() => { setCreating(null); void client.invalidateQueries({ queryKey: [LIST_LINKS_KEY] }).then(()=>onChanged?.()).catch(()=>undefined); }} />
       )}
     </>
   );

@@ -1,10 +1,19 @@
 import {cleanup, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
+import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GuidesClient, type GuideObservation} from '../../api/guidesClient';
 import {guideEmptySectionBlocks,guideReadableBlocksSchema} from '../../../../../../tunes/shared/explorersGuideContract';
-vi.mock('react-i18next', async () => (await import('./i18nMock')).i18nMock);
+import {explorersApiClient} from '../../../../lib/explorersApiClient';
+vi.mock('react-i18next',async()=>{
+ const {i18nMock}=await import('./i18nMock');
+ return {useTranslation:()=>{
+  const {t,i18n}=i18nMock.useTranslation();
+  return {i18n,t:(key:string,fallback?:string|Record<string,unknown>,values?:Record<string,unknown>)=>
+   t(key,typeof fallback==='string'?{...values,defaultValue:fallback}:fallback)};
+ }};
+});
 vi.mock('sonner', () => ({toast: {success: vi.fn(), error: vi.fn()}}));
 const section = (id: string, n: number) => ({id, collectionId: 'g1', title: '', description: null, displayOrder: n, blocks: guideEmptySectionBlocks,
  archived: false, createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString()});
@@ -24,15 +33,18 @@ vi.mock('@vis.gl/react-google-maps',()=>({
 vi.mock('../../../../components/controls/PublishPill', () => ({default: ({value}: {value: string}) => <button type="button">{`Status: ${value}`}</button>}));
 vi.mock('../../../../components/controls/BottomAddButton', () => ({default: ({label, onClick}: {label: string; onClick: () => void}) => <button type="button" onClick={onClick}>{label}</button>}));
 vi.mock('../../../shared/list/ShareTab', () => ({default: () => <div>share-tab</div>}));
-vi.mock('../../../shared/list/ManageTab', () => ({default: () => <div>manage-tab</div>}));
+vi.mock('../../../shared/list/ManageTab',()=>({default:({showLinkedLists=true}:{showLinkedLists?:boolean})=>
+ <div data-show-linked-lists={showLinkedLists}>manage-tab</div>}));
+vi.mock('../../../shared/lists/NewListDialog',()=>({default:()=>null}));
 vi.mock('../MyListsPanel', () => ({default: () => <aside>panel</aside>}));
-vi.mock('../../../shared/list/OwnerListLinks', () => ({LinkedListsUnderItems: ({collectionId, readOnly}: {collectionId: string; readOnly?: boolean}) =>
- <div>{`linked-lists ${collectionId} ${readOnly ? 'read-only' : 'editable'}`}</div>}));
 import GuideEditorPage from '../GuideEditorPage';
 afterEach(()=>{cleanup();vi.restoreAllMocks();ownerOverride.observation=undefined;mapFixture.usable=true;});
 // jsdom has no scrollIntoView; DayStrip jumps to the selected day with it.
 Element.prototype.scrollIntoView = vi.fn();
-const at = (path: string) => render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/recommendations/guides/:guideId" element={<GuideEditorPage />} /></Routes></MemoryRouter>);
+const at=(path:string,client?:QueryClient)=>{
+ const route=<MemoryRouter initialEntries={[path]}><Routes><Route path="/recommendations/guides/:guideId" element={<GuideEditorPage />} /></Routes></MemoryRouter>;
+ return render(client?<QueryClientProvider client={client}>{route}</QueryClientProvider>:route);
+};
 function stageVersionedPlan(sections:GuideObservation['aggregate']['sections']){
  let current={...ownerFixture,collectionRevision:5,legacyRevision:4,aggregate:{...ownerFixture.aggregate,sections}} as unknown as GuideObservation;
  ownerOverride.observation=current;
@@ -59,9 +71,47 @@ describe('GuideEditorPage', () => {
   await userEvent.click(screen.getByRole('tab', {name: 'Plan'}));
   expect(screen.getByRole('region', {name: 'Day 1'})).toBeVisible();
  });
- it('Plan shows the guide linked lists read-only (LNK-08)', () => {
-  at('/recommendations/guides/g1');
-  expect(screen.getByText('linked-lists g1 read-only')).toBeVisible();
+ it('attaches and removes a related list in Plan using observed revisions and keeping its owner link',async()=>{
+  const host='11111111-1111-4111-8111-111111111111',linked='22222222-2222-4222-8222-222222222222',linkId='33333333-3333-4333-8333-333333333333';
+  const list={id:linked,category:'products',title:'Packing checklist',slug:'packing',visibility:'private',publicationState:'draft',archived:false,coverMediaId:null};
+  const card={linkId,direction:'outgoing',role:null,displayOrder:0,collection:list};
+  const link={id:linkId,hostCollectionId:host,hostCategory:'guides' as const,linkedCollectionId:linked,linkedCategory:'products' as const,
+   role:null,displayOrder:0,createdAt:new Date(0).toISOString()};
+  const observation={...ownerFixture,collectionId:host,aggregate:{...ownerFixture.aggregate,collectionId:host}} as unknown as GuideObservation;
+  ownerOverride.observation=observation;
+  let attached=false,revision=12;
+  vi.spyOn(explorersApiClient,'getMyEditableCollection').mockImplementation(async id=>({detail:id===host
+   ?{id:host,category:'guides',title:'Goa in two days',categoryRevision:String(revision),linkedLists:attached?[card]:[]}
+   :{...list,categoryRevision:'10',linkedLists:[]}} as never));
+  vi.spyOn(explorersApiClient,'getAllMyCollections').mockImplementation(async({category})=>({items:category==='products'?[list]:[]} as never));
+  const attach=vi.spyOn(explorersApiClient,'attachMyListLink').mockImplementation(async()=>{
+   attached=true;revision+=1;return {link,attached:true,revisions:{guides:revision,products:11}};
+  });
+  const detach=vi.spyOn(explorersApiClient,'detachMyListLink').mockImplementation(async()=>{
+   attached=false;revision+=1;return {link,attached:false,revisions:{guides:revision,products:12}};
+  });
+  const reload=vi.spyOn(GuidesClient,'observeWholeGuide').mockResolvedValue(observation);
+  const user=userEvent.setup();
+  const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+  at('/recommendations/guides/'+host,client);
+  const related=within(await screen.findByRole('region',{name:'Related lists'}));
+  await user.click(related.getByRole('button',{name:'Attach'}));
+  await user.click(within(screen.getByRole('dialog',{name:'Attach a list'})).getByRole('button',{name:'Cancel'}));
+  expect(attach).not.toHaveBeenCalled();
+  await user.click(related.getByRole('button',{name:'Attach'}));
+  await user.click(await screen.findByRole('option',{name:'Packing checklist'}));
+  expect(await related.findByRole('link',{name:'Packing checklist'})).toHaveAttribute('href','/recommendations/products/'+linked);
+  expect(attach).toHaveBeenCalledWith(host,{linkedCollectionId:linked,expectedHostRevision:12,expectedLinkedRevision:10,role:null},expect.any(String));
+  expect(related.getByRole('combobox',{name:'Role for Packing checklist'})).toBeVisible();
+  const detachButton=related.getByRole('button',{name:'Detach Packing checklist'});
+  await waitFor(()=>expect(detachButton).toBeEnabled());
+  await user.click(detachButton);
+  await waitFor(()=>expect(related.queryByRole('link',{name:'Packing checklist'})).toBeNull());
+  expect(detach).toHaveBeenCalledWith(host,linkId,13,expect.any(String));
+  await waitFor(()=>expect(reload).toHaveBeenCalledTimes(2));
+  await user.click(screen.getByRole('tab',{name:'Manage'}));
+  expect(screen.getByText('manage-tab')).toHaveAttribute('data-show-linked-lists','false');
+  expect(screen.queryByRole('region',{name:'Related lists'})).toBeNull();
  });
  it('loads owner Trips and shows only Trips originating from the current Guide',async()=>{
   const fetchSpy=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({items:[

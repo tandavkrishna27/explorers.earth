@@ -4,7 +4,8 @@ import { explorersApiClient } from "../../../lib/explorersApiClient";
 import type { LinkedListCard, ListLinkCategory, ListLinkCommandResult } from "../../../../../tunes/shared/explorersListLinkContract";
 import { CATEGORY_KEYS } from "../category/categoryConfig";
 
-type Args = { collectionId: string; category: ListLinkCategory; categoryRevision: number; linkedLists: readonly LinkedListCard[] };
+type Args = { collectionId: string; category: ListLinkCategory; categoryRevision: number; linkedLists: readonly LinkedListCard[];
+  onChanged?: () => void | Promise<void> };
 const newKey = () => crypto.randomUUID();
 
 /** Every WP10 query key starts with this, so one invalidation refreshes both sides of a link. */
@@ -34,7 +35,7 @@ export function useListLinkState(collectionId: string | null | undefined) {
  * A link shows on both lists; for an incoming card the host is the other list, so detach and
  * role send the other list's category revision.
  */
-export function useListLinks({ collectionId, category, categoryRevision, linkedLists }: Args) {
+export function useListLinks({ collectionId, category, categoryRevision, linkedLists, onChanged }: Args) {
   const client = useQueryClient();
   const revisions = useRef<Record<string, number>>({});
   revisions.current[category] = Math.max(revisions.current[category] ?? 0, categoryRevision);
@@ -48,7 +49,8 @@ export function useListLinks({ collectionId, category, categoryRevision, linkedL
   const settle = useCallback(async (result: ListLinkCommandResult) => {
     for (const [cat, rev] of Object.entries(result.revisions)) if (rev !== undefined) revisions.current[cat] = Math.max(revisions.current[cat] ?? 0, rev);
     await client.invalidateQueries({ queryKey: [LIST_LINKS_KEY] });
-  }, [client]);
+    try { await onChanged?.(); } catch { /* The related view can refresh separately after a successful link write. */ }
+  }, [client, onChanged]);
 
   /** Attach from this page: this list is the host. Undo of an incoming link passes the other host. */
   const attach = useCallback(async (linked: { id: string; category: string }, role: string | null = null, position?: number,

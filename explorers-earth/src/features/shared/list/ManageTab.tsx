@@ -9,7 +9,7 @@ import { ManageLinkedLists } from "./OwnerListLinks";
 
 type ManagedList = NonNullable<ListPageAdapter["list"]>;
 
-export default function ManageTab({ adapter }: { adapter: ListPageAdapter }) {
+export default function ManageTab({ adapter, showLinkedLists = true }: { adapter: ListPageAdapter; showLinkedLists?: boolean }) {
   const { t } = useTranslation();
   const { list, loading, error, retry } = adapter;
   if (!list) return null;
@@ -21,12 +21,12 @@ export default function ManageTab({ adapter }: { adapter: ListPageAdapter }) {
       <button type="button" onClick={retry} className="justify-self-start underline">{t("dashboard.wp3b.retry", "Try again")}</button>
     </div>}
     {ready && <fieldset className="min-w-0" disabled={loading || !!error} aria-busy={loading}>
-      <ManageForm key={list.id} adapter={adapter} list={list} />
+      <ManageForm key={list.id} adapter={adapter} list={list} showLinkedLists={showLinkedLists} />
     </fieldset>}
   </>;
 }
 
-function ManageForm({ adapter, list }: { adapter: ListPageAdapter; list: ManagedList }) {
+function ManageForm({ adapter, list, showLinkedLists }: { adapter: ListPageAdapter; list: ManagedList; showLinkedLists: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const guide = (adapter.category as string) === "guides";
@@ -68,9 +68,8 @@ function ManageForm({ adapter, list }: { adapter: ListPageAdapter; list: Managed
         <button type="button" disabled={busy || slug === list.slug || !!slugError} onClick={() => run(() => adapter.rename({ slug }), t("dashboard.wp3b.urlSaved", "URL updated"))}
           className="justify-self-start min-h-11 rounded-xl border border-dashboard-border px-4 disabled:opacity-50">{t("dashboard.wp3b.saveUrl", "Save URL")}</button>
       </section>}
-      {/* LNK-08: link roles are a guide feature; the guide editor's Manage tab is this tab. */}
       <ListConnections key={list.id} collectionId={list.id} />
-      <ManageLinkedLists collectionId={list.id} rolesEnabled={(adapter.category as string) === "guides"} />
+      {showLinkedLists && <ManageLinkedLists collectionId={list.id} rolesEnabled={(adapter.category as string) === "guides"} />}
       <section className="grid gap-3 rounded-2xl border border-red-400/30 p-4">
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setConfirming("archive")} className="min-h-11 rounded-xl border border-dashboard-border px-4">{t("dashboard.wp3b.archiveList", "Archive list")}</button>

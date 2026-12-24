@@ -1,6 +1,6 @@
 import {request} from "../../Phase1/shareEntry";
 import {useCallback, useMemo, useState, useEffect, useRef} from 'react';
-import {useNavigate, useParams, useLocation} from 'react-router-dom';
+import {Link, useNavigate, useParams, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import PublishPill from '../../../components/controls/PublishPill';
@@ -22,11 +22,13 @@ import SmartAddBox from './SmartAddBox';
 import MyListsPanel from './MyListsPanel';
 import {loadMyListItems, loadMyListNames} from './myListsLoad';
 import PlanChips, {type PlanSection} from './PlanChips';
-import {LinkedListsUnderItems} from '../../shared/list/OwnerListLinks';
+import {LinkedListsUnderItems, ManageLinkedLists} from '../../shared/list/OwnerListLinks';
+import {linkedListPath} from '../../shared/list/linkRoles';
 import {dayChipLabel, guideContent, itemTitle, type GuideEditorItemInput} from './dayItems';
 import {guideListAdapter} from './guideListAdapter';
 import {useCollectionReview} from '../../Phase1/useCollectionReview';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
+import {withOrigin} from '../../../lib/navigation/originBack';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
 
 type Tab = 'plan' | 'map' | 'trips' | 'share' | 'manage';
@@ -173,7 +175,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const readOnly = sample.isSample || plan.incomplete;
  const {replace} = plan;
  const collectionId = initial.collectionId;
- const reread = useCallback(() => void GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
+ const reread = useCallback(() => GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
  const adapter = useMemo(() => guideListAdapter({guide, list, stopCount: stops, username, refresh, onWritten: reread}), [guide, list, stops, username, refresh, reread]);
  // Mounted only when visible (desktop column or open phone sheet), so the lists load on open.
  const panel = <MyListsPanel loadLists={loadMyListNames} loadItems={loadMyListItems} selectedDayName={dayName(index)} onAdd={add(selected)}
@@ -320,8 +322,10 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
       )}
       {!readOnly && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
        {t('dashboard.wp9.addDay', {defaultValue: '+ Add day'})}</button>}
-      {/* LNK-08: read-only on Plan; Attach, Detach and roles live in Manage. */}
-      <LinkedListsUnderItems collectionId={collectionId} originLabel={guide.Title} readOnly />
+      {readOnly?<LinkedListsUnderItems collectionId={collectionId} originLabel={guide.Title} readOnly />:
+       <ManageLinkedLists collectionId={collectionId} rolesEnabled title={t('dashboard.guides.relatedLists',{defaultValue:'Related lists'})} onChanged={reread}
+        renderListTitle={({collection})=>collection.archived?collection.title:
+         <Link to={linkedListPath(collection.category,collection.id)} state={withOrigin(location,guide.Title)} className="underline">{collection.title}</Link>} />}
      </div>
      {wide && !readOnly && <div className="hidden md:block">{panel}</div>}
     </div>
@@ -339,7 +343,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    <div hidden={tab !== 'share'}>{sample.hideSharing
     ? <p className="pt-3 text-sm text-gray-400">{t('samples.cannotShare', {defaultValue: "Samples can't be shared. Make it yours to publish and share it."})}</p>
     : <ShareTab adapter={adapter} active={tab === 'share'} />}</div>
-   <div hidden={tab !== 'manage'}><ManageTab adapter={adapter} /></div>
+   <div hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} /></div>
    <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className="mt-4">
     {originTripsFailed?<p role="alert">{t('dashboard.guides.tripsLoadFailed',{defaultValue:"Couldn't load Trips from this Guide."})}</p>
      :originTrips===null?<p role="status">{t('common.loading',{defaultValue:'Loading…'})}</p>
