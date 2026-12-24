@@ -1,5 +1,15 @@
-import {describe, expect, it} from 'vitest';
-import {guideSlug} from '../guideCreation';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {GUIDE_SECTION_BLOCK_V3,guideReadableBlocksSchema} from '../../../../../../tunes/shared/explorersGuideContract';
+import {createTripGuide,guideSlug} from '../guideCreation';
+
+const {request,createMyCollection,addMyGuideDay,observeWholeGuide,prepareIntent,writeDetails,run}=vi.hoisted(()=>({
+ request:vi.fn(),createMyCollection:vi.fn(),addMyGuideDay:vi.fn(),observeWholeGuide:vi.fn(),prepareIntent:vi.fn(),writeDetails:vi.fn(),run:vi.fn(),
+}));
+vi.mock('../../../Phase1/shareEntry',()=>({request}));
+vi.mock('../../../../lib/explorersApiClient',()=>({explorersApiClient:{createMyCollection,addMyGuideDay}}));
+vi.mock('../guidesClient',()=>({GuidesClient:{observeWholeGuide,prepareIntent,writeDetails,run}}));
+
+afterEach(()=>{vi.unstubAllEnvs();vi.resetAllMocks();});
 
 /**
  * Ticket 5.3. The guide slug.
@@ -61,5 +71,55 @@ describe('guide slug', () => {
  it('folds accents rather than stripping the whole word', () => {
   // NFKD then strip means "Café" keeps "cafe" instead of becoming "caf".
   expect(guideSlug('Café hopping')).toMatch(/^cafe-hopping-/);
+ });
+});
+
+describe('new Guide creation',()=>{
+ const itinerary={title:'India on foot',days:3,startDate:'2035-04-07',tags:['walking'],destination:null};
+ const commandKey='21a587f6-109d-4b51-84fe-e0d34253b145';
+
+ it.each([1,25,60])('creates all %d ordinary itinerary days as valid versioned sections in one command',async days=>{
+  vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
+  request.mockResolvedValue({collectionId:'created-guide'});
+  await expect(createTripGuide({...itinerary,days},undefined,commandKey)).resolves.toEqual({collectionId:'created-guide'});
+  expect(request).toHaveBeenCalledExactlyOnceWith('guides',expect.objectContaining({title:itinerary.title,details:expect.objectContaining({
+   guideType:'itinerary',numberOfDays:days,startDate:itinerary.startDate,tags:itinerary.tags,budgetEstimatePublic:false,
+  })}),undefined,'POST',commandKey);
+  const sections=request.mock.calls[0][1].sections;
+  expect(sections).toHaveLength(days);
+  for(const section of sections){
+   const blocks=guideReadableBlocksSchema.parse(section.blocks);
+   expect(blocks).toMatchObject({version:GUIDE_SECTION_BLOCK_V3,items:[]});
+  }
+  expect(createMyCollection).not.toHaveBeenCalled();
+ });
+
+ it('keeps a new Theme Guide free of itinerary days',async()=>{
+  vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
+  request.mockResolvedValue({collectionId:'theme-guide'});
+  await createTripGuide({...itinerary,theme:true,days:0},undefined,commandKey);
+  expect(request).toHaveBeenCalledExactlyOnceWith('guides',expect.objectContaining({sections:[],details:expect.objectContaining({
+   guideType:'collection',numberOfDays:null,
+  })}),undefined,'POST',commandKey);
+ });
+
+ it('keeps flag-disabled creation on the existing legacy detail and day writes',async()=>{
+  vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','false');
+  const observation={collectionId:'legacy-guide'};
+  const intent={collectionId:'legacy-guide',revision:7,commandKey:'legacy-command'};
+  createMyCollection.mockResolvedValue({id:'legacy-guide'});
+  observeWholeGuide.mockResolvedValue(observation);
+  writeDetails.mockResolvedValue(observation);
+  prepareIntent.mockReturnValue(intent);
+  run.mockImplementation(async (current,execute)=>{
+   await execute(current.collectionId,current.revision,current.commandKey,undefined);
+   return observation;
+  });
+  await expect(createTripGuide(itinerary,undefined,commandKey)).resolves.toEqual({collectionId:'legacy-guide'});
+  expect(request).not.toHaveBeenCalled();
+  expect(createMyCollection).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({category:'guides',title:itinerary.title}),expect.any(String),undefined);
+  expect(writeDetails).toHaveBeenCalledExactlyOnceWith(intent,expect.objectContaining({guideType:'itinerary',numberOfDays:3}),undefined);
+  expect(addMyGuideDay).toHaveBeenCalledTimes(3);
+  expect(addMyGuideDay).toHaveBeenCalledWith('legacy-guide',{revision:7},intent.commandKey,undefined);
  });
 });

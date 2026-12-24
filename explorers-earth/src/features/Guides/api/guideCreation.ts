@@ -1,5 +1,5 @@
 import {request} from "../../Phase1/shareEntry";
-import {guideEmptySectionBlocks,guideJourneySnapshotSchema} from "../../../../../tunes/shared/explorersGuideContract";
+import {GUIDE_SECTION_BLOCK_V3,guideEmptySectionBlocks,guideJourneySnapshotSchema} from "../../../../../tunes/shared/explorersGuideContract";
 import {explorersApiClient} from '../../../lib/explorersApiClient';
 import {GuidesClient, type GuideSectionDraft} from './guidesClient';
 import {toCanonicalSectionBlocks} from './guidesViewModel';
@@ -84,7 +84,7 @@ function routeSnapshot(route:NonNullable<NewTrip["route"]>){
   intermediateCities:route.slice(1,-1).map((entry,index)=>({...stop(entry),id:"route-"+(index+1),hasDate:false})),isMultiCity:true});
 }
 
-/** GD-03: collection (draft, private) → details → N empty days, each against the previous revision. */
+/** Create a private draft with the ordinary itinerary's empty days and selected metadata. */
 export async function createTripGuide(input: NewTrip, signal?: AbortSignal, commandKey:string=key()): Promise<CreatedGuide> {
  const route=input.route?.length?routeSnapshot(input.route):undefined;
  if(import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"){
@@ -96,7 +96,8 @@ export async function createTripGuide(input: NewTrip, signal?: AbortSignal, comm
     details:{guideType:input.theme?"collection":"itinerary",multiCity:!!route,numberOfDays:input.theme?null:input.days,estimatedBudget:null,
       budgetCurrency:null,budgetEstimatePublic:false,publicSections:{transport:true,stay:true,tips:true},budgetType:null,budgetTier:null,startDate:input.startDate,bestTimeToVisit:[],
       categories:[],tags:input.tags,tipsNotes:null,place:route??place,locationEntityId:null},
-    sections:Array.from({length:input.theme?0:input.days},()=>({title:"",description:null,blocks:guideEmptySectionBlocks})),
+    sections:Array.from({length:input.theme?0:input.days},()=>({title:"",description:null,
+      blocks:{...guideEmptySectionBlocks,version:GUIDE_SECTION_BLOCK_V3}})),
   },undefined,"POST",commandKey);
  }
  const collection = await explorersApiClient.createMyCollection({category: 'guides', title: input.title, slug: guideSlug(input.title)} as never, key(), signal);

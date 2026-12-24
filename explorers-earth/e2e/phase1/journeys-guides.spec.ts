@@ -3,7 +3,7 @@ import jsQR from "jsqr";
 import type {Response} from "@playwright/test";
 import {base,test,expect,command} from "./fixtures";
 import {itinerary,visit} from "./guide-seed";
-import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
+import {GUIDE_SECTION_BLOCK_V3} from "../../../tunes/shared/explorersGuideContract";
 
 test("[T01] atomic Guide creation and day boundaries on a phone",async({session})=>{
   const context=await session("owner");
@@ -52,7 +52,9 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
     }
     const plan=await context.request.get(base+"/collections/"+result.collectionId+"/guide/plan");
     expect(plan.ok()).toBeTruthy();
-    expect((await plan.json()).plan.sectionCount).toBe(days);
+    const stored=(await plan.json()).plan;
+    expect(stored.sectionCount).toBe(days);
+    expect(stored.sections.every((day:{blocks:{version:string}})=>day.blocks.version===GUIDE_SECTION_BLOCK_V3)).toBe(true);
   }
 
   const catalog=await context.request.get(base+"/experience-catalog?intent=recommend&q=Hampta");
@@ -62,14 +64,16 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   const replacement=catalogItems.find(item=>item.title==="Hampta course");
   expect(initialExperience).toBeDefined();
   expect(replacement).toBeDefined();
-  const blocks={...guideEmptySectionBlocks,version:"guide-section-blocks/v3"};
-  const note={kind:"note",localId:"guide-day-two-note",text:"Pack water",timeLabel:null};
-  const seeded=await command(context.request,"post","/guides",{title:"Typed Experience Guide",description:null,
-    details:{guideType:"itinerary",multiCity:false,numberOfDays:2,estimatedBudget:null,budgetCurrency:null,budgetType:null,bestTimeToVisit:[],
-      categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null},
-    sections:[{title:"Morning route",description:null,blocks},{title:"Other ideas",description:null,blocks:{...blocks,items:[note]}}]});
-  expect(seeded.ok(),await seeded.text()).toBeTruthy();
-  const {collectionId}=await seeded.json();
+  await page.goto("/recommendations/guides?new=1");
+  const experienceGuide=page.getByRole("dialog",{name:"New guide"});
+  await experienceGuide.getByLabel("Title").fill("Typed Experience Guide");
+  await experienceGuide.getByLabel("Days").fill("2");
+  const experienceGuideCreated=page.waitForResponse(response=>response.url().endsWith(base+"/guides")&&response.request().method()==="POST");
+  await experienceGuide.getByRole("button",{name:"Create guide"}).click();
+  const createdExperienceGuide=await experienceGuideCreated;
+  expect(createdExperienceGuide.ok(),await createdExperienceGuide.text()).toBeTruthy();
+  const {collectionId,affectedSectionIds}=await createdExperienceGuide.json();
+  expect(affectedSectionIds).toHaveLength(2);
   const apiPath=base+"/collections/"+collectionId+"/guide/plan";
   const isPlanWrite=(request:{method():string;url():string})=>request.method()==="PATCH"&&new URL(request.url()).pathname===apiPath;
   const readPlan=async()=>{
@@ -77,8 +81,10 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
     expect(response.ok()).toBeTruthy();
     return (await response.json()).plan;
   };
-  await page.goto("/recommendations/guides/"+collectionId);
+  await expect(page).toHaveURL(new RegExp("/recommendations/guides/"+collectionId+"$"));
   await expect(page.getByRole("heading",{level:1,name:"Typed Experience Guide"})).toBeVisible();
+  const initialPlan=await readPlan();
+  expect(initialPlan.sections.map((day:{blocks:{version:string}})=>day.blocks.version)).toEqual([GUIDE_SECTION_BLOCK_V3,GUIDE_SECTION_BLOCK_V3]);
   await page.getByTestId("bottom-add-bar").getByRole("button",{name:"Add to Day 1",exact:true}).click();
   await page.getByRole("combobox",{name:"Add to Day 1",exact:true}).fill("Hampta");
   const addedResponse=page.waitForResponse(response=>isPlanWrite(response.request()));
