@@ -57,6 +57,19 @@ it("shows an ended-early Trip while retaining confirmed attendee status",async()
   expect(screen.getByText("Trip ended early; participation history is retained.")).toBeVisible();
 });
 
+it("shows redacted confirmed Trip history without an active commitment or meeting action",async()=>{
+  fetchMock.mockImplementation((url:string)=>url.startsWith(alertsPath)
+    ?reply({items:[],nextCursor:null})
+    :reply({items:[{targetId:id,title:"Trip",status:"confirmed",roles:["attendee"],historicalTrip:true,endedEarly:true,
+      startsAt:null,endsAt:null,timeZone:null}],nextCursor:null}));
+  render(<MemoryRouter><Timeline/></MemoryRouter>);
+  expect(await screen.findByRole("heading",{name:"Trip"})).toBeVisible();
+  expect(screen.getByText("Previously confirmed")).toBeVisible();
+  expect(screen.getByText("Trip ended early; participation history is retained.")).toBeVisible();
+  expect(screen.queryByText("You’re going")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:"Meeting details"})).not.toBeInTheDocument();
+});
+
 it("marks only the notification read and rechecks the destination", async () => {
   const alert = { id, targetId: id, type: "approval", createdAt: date.startsAt, readAt: null };
   fetchMock.mockImplementation((url: string) => {

@@ -59,25 +59,33 @@ export async function timeline(pool: Pool, actor: CommandActor, options: Options
       [actor.userId,actor.sessionId,tripIds]);
     for(const state of states.rows)endedEarly.add(state.target_id);
   }
-  const items = pageRows.map(row => timelineItem.parse({
-    targetId: row.target_id,
-    // The SQL reader returns a generic Trip label for redacted archived history.
-    title: row.title ?? (row.cancelled || row.state === "cancelled" ? "Cancelled experience" : "Experience"),
-    status: row.cancelled ? "cancelled" : row.state ?? (row.invite_id && !row.organizer && !row.editor ? "invited" : "scheduled"),
-    roles: [
-      ...(row.organizer ? ["organizer"] : []),
-      ...(row.editor ? ["editor"] : []),
-      ...(row.viewer ? ["viewer"] : []),
-      ...(row.state ? ["attendee"] : []),
-      ...(row.invite_id ? ["invitee"] : []),
-    ],
-    startsAt: row.show_details ? row.starts_at.toISOString() : null,
-    endsAt: row.show_details ? row.ends_at.toISOString() : null,
-    timeZone: row.show_details ? row.zone : null,
-    ...(row.organizer && row.run_id ? (row.offering_id?{ offeringId: row.offering_id, runId: row.run_id }:{tripId:row.run_id}) : {}),
-    ...(endedEarly.has(row.target_id)?{endedEarly:true}:{}),
-    ...(row.invite_id && row.expires_at ? { invitation: { id: row.invite_id, expiresAt: row.expires_at.toISOString() } } : {}),
-  }));
+  const items = pageRows.map(row => {
+    // Only the policy reader's fixed labels can enter the redacted path.
+    const historicalTrip=!row.show_details&&row.title!==null&&
+      ["Cancelled Trip","Trip ended early","Completed Trip","Trip"].includes(row.title);
+    const endedEarlyBeforeArchive=historicalTrip&&row.title==="Trip ended early";
+    return timelineItem.parse({
+      targetId: row.target_id,
+      title: row.show_details||historicalTrip
+        ? (endedEarlyBeforeArchive ? "Trip" : row.title ?? "Experience")
+        : (row.cancelled || row.state === "cancelled" ? "Cancelled experience" : "Experience"),
+      status: row.cancelled ? "cancelled" : row.state ?? (row.invite_id && !row.organizer && !row.editor ? "invited" : "scheduled"),
+      roles: [
+        ...(row.organizer ? ["organizer"] : []),
+        ...(row.editor ? ["editor"] : []),
+        ...(row.viewer ? ["viewer"] : []),
+        ...(row.state ? ["attendee"] : []),
+        ...(row.invite_id ? ["invitee"] : []),
+      ],
+      startsAt: row.show_details ? row.starts_at.toISOString() : null,
+      endsAt: row.show_details ? row.ends_at.toISOString() : null,
+      timeZone: row.show_details ? row.zone : null,
+      ...(row.organizer && row.run_id ? (row.offering_id?{ offeringId: row.offering_id, runId: row.run_id }:{tripId:row.run_id}) : {}),
+      ...(historicalTrip?{historicalTrip:true}:{}),
+      ...(endedEarly.has(row.target_id)||endedEarlyBeforeArchive?{endedEarly:true}:{}),
+      ...(row.invite_id && row.expires_at ? { invitation: { id: row.invite_id, expiresAt: row.expires_at.toISOString() } } : {}),
+    });
+  });
   const last = rows[options.limit - 1];
   const nextCursor = rows.length > options.limit
     ? Buffer.from(JSON.stringify([now, last.bucket, last.sort_at.toISOString(), last.target_id])).toString("base64url")

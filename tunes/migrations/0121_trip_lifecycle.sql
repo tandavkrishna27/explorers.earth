@@ -108,7 +108,7 @@ BEGIN
   RETURN expected+1;
  ELSIF transition='complete' THEN
   IF tr.archived_at IS NOT NULL OR num_nonnulls(tr.completed_at,tr.cancelled_at,tr.ended_early_at)>0
-    OR tr.starts_at IS NULL OR stamp<greatest(tr.starts_at,(tr.end_date+1)::timestamp AT TIME ZONE tr.departure_zone)
+    OR tr.end_date IS NULL OR stamp<greatest(tr.starts_at,(tr.end_date+1)::timestamp AT TIME ZONE tr.departure_zone)
   THEN RAISE EXCEPTION 'Trip has not finished' USING ERRCODE='P4090'; END IF;
  ELSIF transition='archive' THEN
   IF tr.archived_at IS NOT NULL OR num_nonnulls(tr.completed_at,tr.cancelled_at,tr.ended_early_at)=0
@@ -336,7 +336,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg
    'items',itinerary.items)
    || CASE WHEN (p.scope->>'owner')::boolean AND NOT public_only THEN jsonb_build_object(
      'canComplete',tr.archived_at IS NULL AND num_nonnulls(tr.completed_at,tr.cancelled_at,tr.ended_early_at)=0
-       AND tr.starts_at IS NOT NULL AND statement_timestamp()>=greatest(tr.starts_at,(tr.end_date+1)::timestamp AT TIME ZONE tr.departure_zone),
+       AND tr.end_date IS NOT NULL AND statement_timestamp()>=greatest(tr.starts_at,(tr.end_date+1)::timestamp AT TIME ZONE tr.departure_zone),
      'restored',tr.archived_at IS NULL AND tr.first_archived_at IS NOT NULL,
      'canArchive',tr.archived_at IS NULL AND num_nonnulls(tr.completed_at,tr.cancelled_at,tr.ended_early_at)>0,
      'canRestore',tr.archived_at IS NOT NULL,
@@ -459,20 +459,22 @@ WITH login AS MATERIALIZED (
 ), dated AS (
   SELECT c.target_id, r.id AS run_id, r.offering_id, r.starts_at, r.ends_at, r.details->'start'->>'zone' AS zone,
     o.overrides->>'title' AS title,
-    r.cancelled_at IS NOT NULL AS cancelled,NULL::timestamptz AS first_archived_at
+    r.cancelled_at IS NOT NULL AS cancelled,NULL::timestamptz AS first_archived_at,
+    false AS trip_ended_early,false AS trip_completed
   FROM candidates c JOIN public.experience_runs r ON r.target_id = c.target_id
   JOIN public.experience_offerings o ON o.id = r.offering_id
   UNION ALL
   SELECT c.target_id, r.id, s.offering_id, s.starts_at, s.ends_at, s.details->'start'->>'zone',
     coalesce(s.details->>'title', o.overrides->>'title'),
-    s.cancelled_at IS NOT NULL OR r.cancelled_at IS NOT NULL,NULL::timestamptz
+    s.cancelled_at IS NOT NULL OR r.cancelled_at IS NOT NULL,NULL::timestamptz,false,false
   FROM candidates c JOIN public.experience_sessions s ON s.target_id = c.target_id
   JOIN public.experience_runs r ON r.id = s.run_id
   JOIN public.experience_offerings o ON o.id = s.offering_id
   UNION ALL
   SELECT c.target_id,tr.id,NULL::uuid,tr.starts_at,
     greatest(tr.starts_at,(tr.end_date+1)::timestamp AT TIME ZONE tr.departure_zone),
-    tr.departure_zone,tr.title,tr.cancelled_at IS NOT NULL,tr.first_archived_at
+    tr.departure_zone,tr.title,tr.cancelled_at IS NOT NULL,tr.first_archived_at,
+    tr.ended_early_at IS NOT NULL,tr.completed_at IS NOT NULL
   FROM candidates c JOIN public.trips tr ON tr.target_id=c.target_id
   WHERE tr.starts_at IS NOT NULL OR tr.first_archived_at IS NOT NULL
 ), scoped AS (
@@ -504,7 +506,8 @@ SELECT target_id, CASE WHEN organizer THEN run_id END, CASE WHEN organizer THEN 
   CASE WHEN show_details THEN starts_at END, CASE WHEN show_details THEN ends_at END,
   CASE WHEN show_details THEN zone END,
   CASE WHEN show_details THEN title WHEN first_archived_at IS NOT NULL THEN
-    CASE WHEN cancelled THEN 'Cancelled Trip' ELSE 'Trip' END END,
+    CASE WHEN cancelled THEN 'Cancelled Trip' WHEN trip_ended_early THEN 'Trip ended early'
+      WHEN trip_completed THEN 'Completed Trip' ELSE 'Trip' END END,
   cancelled, organizer, editor, viewer, state, invite_id, expires_at, show_details, bucket, sort_at
 FROM authorized
 WHERE $7::int IS NULL OR (bucket,sort_at,target_id) > ($7,$8::timestamptz,$9::uuid)

@@ -108,6 +108,9 @@ function TimelineCard({ item }: { item: TimelineItem }) {
     removed: t("timeline.removed", "Removed"), cancelled: t("timeline.cancelled", "Cancelled"),
   };
   const organizer = item.roles.includes("organizer");
+  const statusLabel=item.historicalTrip&&item.status==="confirmed"
+    ? t("timeline.previouslyConfirmed","Previously confirmed")
+    : states[item.status];
   async function viewLogistics() {
     setBusy(true); setFailed(false); setLogistics(undefined);
     try {
@@ -120,7 +123,7 @@ function TimelineCard({ item }: { item: TimelineItem }) {
   return <li className="grid min-w-0 gap-3 rounded-2xl border border-dashboard bg-dashboard-sidebar p-4 sm:p-5">
     <div className="flex items-start justify-between gap-3">
       <h2 className="break-words text-lg font-semibold">{item.title ?? t("timeline.date", "Activity date")}</h2>
-      <span className="rounded-lg bg-dashboard-muted px-2 py-1 text-sm">{states[item.status]}</span>
+      <span className="rounded-lg bg-dashboard-muted px-2 py-1 text-sm">{statusLabel}</span>
     </div>
     {item.endedEarly&&<p role="status" className="text-sm text-dashboard-muted">Trip ended early; participation history is retained.</p>}
     {item.startsAt && item.timeZone ? <div className="text-sm text-dashboard-muted">
@@ -138,7 +141,7 @@ function TimelineCard({ item }: { item: TimelineItem }) {
         {t("timeline.manageTrip","Manage trip")}</Link>}
       {organizer && item.offeringId && <Link className={button} to={"/recommendations?host=" + encodeURIComponent(item.offeringId) + (item.runId ? "&run=" + encodeURIComponent(item.runId) : "")}>
         {t("timeline.manage", "Manage experience")}</Link>}
-      {(item.status === "confirmed" || (organizer && item.status === "scheduled")) &&
+      {!item.historicalTrip&&(item.status === "confirmed" || (organizer && item.status === "scheduled")) &&
         <button type="button" className={button} disabled={busy} onClick={() => logistics ? setLogistics(undefined) : void viewLogistics()}>
           {logistics ? t("timeline.hideDetails", "Hide meeting details") : t("timeline.meetingDetails", "Meeting details")}
         </button>}
