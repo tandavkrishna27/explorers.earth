@@ -66,6 +66,30 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect(storedTheme.details.numberOfDays).toBeNull();
   expect(storedTheme.sectionCount).toBe(1);
   expect(storedTheme.sections[0].blocks).toMatchObject({version:"guide-section-blocks/v3",items:[{kind:"note",text:"Pack a field journal"}]});
+
+  const noteAction=page.getByRole("button",{name:"Actions for Pack a field journal",exact:true});
+  const editedNote=page.getByRole("form",{name:"Edit note"});
+  const openNote=async()=>{
+    await noteAction.click();
+    await page.getByRole("menuitem",{name:"Edit note",exact:true}).click();
+    await expect(editedNote.getByRole("textbox",{name:"Note",exact:true})).toBeFocused();
+  };
+  await openNote();
+  await editedNote.getByRole("textbox",{name:"Note",exact:true}).fill("Unsaved note edit");
+  await editedNote.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(noteAction).toBeFocused();
+  expect((await themePlan()).collectionRevision).toBe(storedTheme.collectionRevision);
+  await openNote();
+  const changedNote="Pack a weatherproof field journal";
+  await editedNote.getByRole("textbox",{name:"Note",exact:true}).fill(changedNote);
+  const noteSaved=page.waitForResponse(response=>new URL(response.url()).pathname===themePlanPath&&response.request().method()==="PATCH");
+  await editedNote.getByRole("button",{name:"Save note",exact:true}).click();
+  expect((await noteSaved).ok()).toBeTruthy();
+  await expect(page.getByRole("button",{name:"Actions for "+changedNote,exact:true})).toBeFocused();
+  const changedTheme=await themePlan();
+  expect(changedTheme.sections[0].blocks.items).toEqual([{...storedTheme.sections[0].blocks.items[0],text:changedNote}]);
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Actions for "+changedNote,exact:true})).toBeVisible();
   for(const days of [1,7,25,60]){
     await page.goto("/recommendations/guides?new=1");
     const dialog=page.getByRole("dialog",{name:"New guide"});
