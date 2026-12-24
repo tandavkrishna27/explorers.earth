@@ -20,6 +20,22 @@ CREATE TABLE instagram_connections (
 );
 
 REVOKE ALL ON instagram_oauth_states, instagram_connections FROM PUBLIC;
-GRANT SELECT, INSERT, DELETE ON instagram_oauth_states, instagram_connections TO music_runtime;
-GRANT UPDATE (state_digest, issued_at, expires_at, consumed_at) ON instagram_oauth_states TO music_runtime;
-GRANT UPDATE (provider_account_id, username, verified_at) ON instagram_connections TO music_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON instagram_oauth_states, instagram_connections TO music_runtime;
+
+CREATE FUNCTION reject_instagram_owner_key_change() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+BEGIN
+  RAISE EXCEPTION 'Instagram ownership keys are immutable' USING ERRCODE = 'check_violation';
+END;
+$$;
+REVOKE ALL ON FUNCTION reject_instagram_owner_key_change() FROM PUBLIC, music_runtime;
+
+CREATE TRIGGER instagram_oauth_state_owner_key_immutable
+  BEFORE UPDATE OF user_id, session_id ON instagram_oauth_states
+  FOR EACH ROW WHEN (NEW.user_id IS DISTINCT FROM OLD.user_id OR NEW.session_id IS DISTINCT FROM OLD.session_id)
+  EXECUTE FUNCTION reject_instagram_owner_key_change();
+
+CREATE TRIGGER instagram_connection_owner_key_immutable
+  BEFORE UPDATE OF user_id ON instagram_connections
+  FOR EACH ROW WHEN (NEW.user_id IS DISTINCT FROM OLD.user_id)
+  EXECUTE FUNCTION reject_instagram_owner_key_change();

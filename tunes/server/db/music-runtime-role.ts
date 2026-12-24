@@ -64,6 +64,8 @@ const expectedRuntimeTables = [
   "guide_section_photos",
   "guide_sections",
   "initial_account_bindings",
+  "instagram_connections",
+  "instagram_oauth_states",
   "media_assets",
   "media_objects",
   "movie_entity_details",
@@ -253,6 +255,7 @@ const expectedRuntimeFunctions = [
   "purge_explorers_account_content(uuid,uuid)",
   "refuse_person_suppression_audit_change()",
   "reject_account_music_identity_mutation()",
+  "reject_instagram_owner_key_change()",
   "reject_music_credential_revocation_history_mutation()",
   "reject_music_numeric_user_id_update()",
   "reject_music_publication_archive_mutation()",
@@ -322,6 +325,7 @@ function runtimeTableAccess(row: { object_name: string }): boolean[] {
 
 function runtimeCanExecute(row: { function_signature: string }): boolean {
   return row.function_signature !== "provision_music_runtime_login(name,text)"
+    && row.function_signature !== "reject_instagram_owner_key_change()"
     && !/^explorers_content_revision_(insert|update|delete|lifecycle)\(\)$/.test(row.function_signature)
     && !row.function_signature.startsWith("explorers_place")
     && !row.function_signature.startsWith("app_enrichment_")

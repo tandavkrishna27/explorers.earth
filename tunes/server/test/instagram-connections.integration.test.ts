@@ -1,12 +1,14 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createInstagramConnectionService, type InstagramSessionScope } from "../application/instagramConnection";
 import { ensureInitialAccount } from "../auth/initialAccount";
 import { InstagramLoginProviderError, type InstagramLoginIdentity } from "../auth/instagramLoginProvider";
+import { provisionMusicRuntimeLogin, verifyMusicRuntimeLogin } from "../db/music-runtime-role";
 
 let fixture: pg.Pool;
 let runtime: pg.Pool;
+const loginRole = `instagram_runtime_test_${process.pid}`;
 
 async function sessionFor(userId: string): Promise<InstagramSessionScope> {
   const sessionId = randomUUID();
@@ -36,14 +38,19 @@ function setup() {
 
 describe("ordinary Instagram connection persistence", () => {
   beforeAll(async () => {
-    const connectionString = process.env.DATABASE_URL_TEST;
-    fixture = new pg.Pool({ connectionString, max: 4 });
-    runtime = new pg.Pool({ connectionString, options: "-c role=music_runtime", max: 6 });
-    expect((await runtime.query("SELECT current_user")).rows[0].current_user).toBe("music_runtime");
+    const target = new URL(process.env.DATABASE_URL_TEST!);
+    fixture = new pg.Pool({ connectionString: target.href, max: 4 });
+    const password = randomBytes(32).toString("base64url");
+    await provisionMusicRuntimeLogin(fixture, { loginRole, password });
+    target.username = loginRole;
+    target.password = password;
+    runtime = new pg.Pool({ connectionString: target.href, max: 6 });
+    await verifyMusicRuntimeLogin(fixture, runtime, { loginRole });
   });
 
   afterAll(async () => {
-    await Promise.all([fixture?.end(), runtime?.end()]);
+    await runtime?.end();
+    await fixture?.end();
   });
 
   it("stores only a bounded digest and restricts a callback to the exact ordinary session", async () => {
@@ -58,6 +65,8 @@ describe("ordinary Instagram connection persistence", () => {
       FROM instagram_oauth_states WHERE session_id=$1`, [scope.sessionId])).rows[0];
     expect(stored).toEqual({ user_id: scope.userId, state_digest: createHash("sha256").update(state).digest(),
       ttl: expect.objectContaining({ minutes: 5 }), consumed_at: null });
+    await expect(runtime.query("UPDATE instagram_oauth_states SET user_id=$1 WHERE session_id=$2",
+      [otherUser.userId, scope.sessionId])).rejects.toMatchObject({ code: "23514" });
 
     for (const other of [otherSession, otherUser]) {
       await expect(service.complete(other, state, "code")).rejects.toMatchObject({ code: "invalid_state" });
@@ -68,6 +77,8 @@ describe("ordinary Instagram connection persistence", () => {
     expect(result).toEqual({ username: "verified.owner", verifiedAt: expect.any(String) });
     expect(await service.read(scope.userId)).toEqual(result);
     expect(await service.read(otherUser.userId)).toBeNull();
+    await expect(runtime.query("UPDATE instagram_connections SET user_id=$1 WHERE user_id=$2",
+      [otherUser.userId, scope.userId])).rejects.toMatchObject({ code: "23514" });
     await expect(service.complete(scope, state, "code")).rejects.toMatchObject({ code: "invalid_state" });
     expect(resolveIdentity).toHaveBeenCalledTimes(1);
   });
