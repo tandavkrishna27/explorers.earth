@@ -17,6 +17,10 @@ const toInput = (item: GuideDayItem): GuideDayItemInput => item.kind === 'place'
 export const touchesItemData = (section: Section | undefined, localId: string) => !!section && (
  section.blocks.budget.entries.some((e) => e.localId === localId)
  || section.blocks.transport.segments.some((s) => s.fromLocalId === localId || s.toLocalId === localId));
+const withoutItemLinks=(blocks:Section['blocks'],localId:string)=>({
+ transport:{segments:blocks.transport.segments.filter(segment=>segment.fromLocalId!==localId&&segment.toLocalId!==localId)},
+ budget:{...blocks.budget,entries:blocks.budget.entries.filter(entry=>entry.localId!==localId)},
+});
 /** The day commands restore a title and items only; anything else on the day would be lost by an Undo. */
 const onlyTitleAndItems = (section: Section) => {
  const b = section.blocks;
@@ -46,6 +50,9 @@ export function useGuidePlan(initial: GuideObservation) {
  const sections = () => current.current.aggregate.sections;
  const dayNumber = (sectionId: string) => sections().findIndex((s) => s.id === sectionId) + 1;
  const replace = useCallback((next: GuideObservation) => {current.current = next; setObservation(next); refreshRequired.current=Boolean(next.aggregate.nextCursor); setIncomplete(refreshRequired.current);}, []);
+ const errorMessage=useCallback((failure:unknown)=>failure instanceof ExplorersApiError&&failure.code==='MAPPED_STOP_REQUIRED'
+  ?tr.current('dashboard.guides.keepMappedStop',{defaultValue:'Keep at least one mapped stop or make this Guide a draft before saving.'})
+  :tr.current('dashboard.wp9.saveFailed',{defaultValue:"Couldn't save that change"}),[]);
 
  const send = useCallback((call: Call, done?: {message: string; undo?: () => void}): Promise<boolean> => {
   const next = queue.current.then(async () => {
@@ -73,14 +80,14 @@ export function useGuidePlan(initial: GuideObservation) {
      catch {setIncomplete(true);}
     }
     setObservation(current.current);
-    toast.error(tr.current('dashboard.wp9.saveFailed', {defaultValue: "Couldn't save that change"}),
+    toast.error(errorMessage(failure),
      {action: {label: tr.current('dashboard.wp9.retry', {defaultValue: 'Retry'}), onClick: () => void send(call, done)}});
     return false;
    }
   });
   queue.current = next;
   return next;
- }, [replace]);
+ }, [replace,errorMessage]);
 
  const sendPlan = useCallback((change: (live: Section[]) => any[], offerRetry = true) => {
   const next = queue.current.then(async () => {
@@ -109,14 +116,14 @@ export function useGuidePlan(initial: GuideObservation) {
      catch { setIncomplete(true); }
     }
     setObservation(current.current);
-    toast.error(tr.current('dashboard.wp9.saveFailed', {defaultValue: "Couldn't save that change"}), offerRetry
+    toast.error(errorMessage(failure), offerRetry
      ? {action: {label: tr.current('dashboard.wp9.retry', {defaultValue: 'Retry'}), onClick: () => void sendPlan(change)}} : undefined);
     return false;
    }
   });
   queue.current = next;
   return next;
- }, [replace]);
+ }, [replace,errorMessage]);
 
  const addDay = (at?: number) => isV3(sections()[0]) ? sendPlan(live => {
   const source=live[0]; if(!source) throw new ExplorersApiError(409,'CONFLICT','Guide has no section template');
@@ -177,9 +184,7 @@ export function useGuidePlan(initial: GuideObservation) {
   return sendPlan(live=>{
    const day=live.find(day=>day.id===sectionId);
    if(!day||JSON.stringify(day)!==JSON.stringify(original))throw new ExplorersApiError(409,'CONFLICT','This day changed. Review the latest guide before saving.');
-   const blocks={...day.blocks,items:day.blocks.items.map(entry=>entry.localId===localId?replacement:entry),
-    transport:{segments:day.blocks.transport.segments.filter(segment=>segment.fromLocalId!==localId&&segment.toLocalId!==localId)},
-    budget:{...day.blocks.budget,entries:day.blocks.budget.entries.filter(entry=>entry.localId!==localId)}};
+   const blocks={...day.blocks,...withoutItemLinks(day.blocks,localId),items:day.blocks.items.map(entry=>entry.localId===localId?replacement:entry)};
    return [{type:'section',sectionId,section:{title:day.title,description:day.description,blocks}}];
   },false);
  };
@@ -204,9 +209,19 @@ export function useGuidePlan(initial: GuideObservation) {
  };
  const setNoteText = (sectionId: string, localId: string, text: string) => isV3(sections().find(row=>row.id===sectionId)) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.map(item=>item.localId===localId&&item.kind==='note'?{...item,text}:item)}}}];}) :
   send((id, revision, key) => explorersApiClient.setMyGuideNoteText(id, sectionId, localId, {revision, text}, key));
- const removeItem = (sectionId: string, localId: string, origin: {index: number; item: GuidePlanSection['blocks']['items'][number]}) => {
-  if(isV3(sections().find(row=>row.id===sectionId))) return sendPlan(live=>{const row=live.find(item=>item.id===sectionId);return row?[{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:row.blocks.items.filter(item=>item.localId!==localId)}}}]:[];});
-  const lossy = touchesItemData(sections().find((s) => s.id === sectionId), localId);
+ const removeItem = (sectionId:string,localId:string,origin:{index:number;item:GuidePlanSection['blocks']['items'][number]},confirmLinks=false) => {
+  const original=sections().find(row=>row.id===sectionId);
+  const lossy=touchesItemData(original,localId);
+  if(original?.blocks.version==='guide-section-blocks/v3'){
+   if(lossy&&!confirmLinks)return Promise.resolve(false);
+   return sendPlan(live=>{
+    const row=live.find(day=>day.id===sectionId);
+    if(!row?.blocks.items.some(item=>item.localId===localId))return [];
+    if(JSON.stringify(row)!==JSON.stringify(original))throw new ExplorersApiError(409,'CONFLICT','This day changed. Review the latest guide before removing the item.');
+    const blocks={...row.blocks,...withoutItemLinks(row.blocks,localId),items:row.blocks.items.filter(item=>item.localId!==localId)};
+    return [{type:'section',sectionId,section:{title:row.title,description:row.description,blocks}}];
+   },!lossy);
+  }
   return send(
    (id, revision, key) => explorersApiClient.removeMyGuideDayItem(id, sectionId, localId, revision, key),
     {message: t('dashboard.wp9.removedFromGuide', {defaultValue: 'Removed from guide'}), ...(lossy || 'targetId' in origin.item ? {} : {undo: () => void addItem(sectionId, toInput(origin.item as GuideDayItem), origin.index)})});

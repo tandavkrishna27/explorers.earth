@@ -150,7 +150,7 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, .
       {item.kind === 'place' && a.onEditPlace && <MenuItem onClick={() => {setMenu('closed');a.onEditPlace?.(day.id,item.localId);}}>{t('dashboard.wp9.editPlace',{defaultValue:'Edit place'})}</MenuItem>}
       {item.kind === 'experience' && a.onEditExperience && <MenuItem onClick={()=>{setMenu('closed');a.onEditExperience?.(day.id,item.localId,trigger.current);}}>{t('dashboard.wp9.editExperience',{defaultValue:'Edit Experience'})}</MenuItem>}
       {item.kind === 'listItem' && <OpenSourceItem day={day.id} entry={item.localId} source={item.ref} onDone={() => setMenu('closed')} />}
-      <MenuItem onClick={() => {setMenu('closed'); a.onRemoveItem(day.id, item.localId, {index, item});}}>{t('dashboard.wp9.removeItem', {defaultValue: 'Remove from guide'})}</MenuItem>
+      <MenuItem onClick={() => {trigger.current?.focus();setMenu('closed');a.onRemoveItem(day.id,item.localId,{index,item});}}>{t('dashboard.wp9.removeItem', {defaultValue: 'Remove from guide'})}</MenuItem>
      </div>
     )}
     {menu === 'days' && (

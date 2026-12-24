@@ -5,6 +5,7 @@ import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import PublishPill from '../../../components/controls/PublishPill';
 import BottomAddButton from '../../../components/controls/BottomAddButton';
+import ConfirmationModal from '../../../components/ui/ConfirmationModal';
 import ShareTab from '../../shared/list/ShareTab';
 import ManageTab from '../../shared/list/ManageTab';
 import useAuthStore from '../../../store/store';
@@ -15,13 +16,13 @@ import PlanDetails from "./PlanDetails";
 import GuideRouteDetailsEditor from "./GuideRouteDetailsEditor";
 import {touchesItemData, useGuidePlan} from './useGuidePlan';
 import DayStrip from './DayStrip';
-import DayList from './DayList';
+import DayList, {type DayListActions} from './DayList';
 import SmartAddBox from './SmartAddBox';
 import MyListsPanel from './MyListsPanel';
 import {loadMyListItems, loadMyListNames} from './myListsLoad';
 import PlanChips, {type PlanSection} from './PlanChips';
 import {LinkedListsUnderItems} from '../../shared/list/OwnerListLinks';
-import {dayChipLabel, guideContent, type GuideEditorItemInput} from './dayItems';
+import {dayChipLabel, guideContent, itemTitle, type GuideEditorItemInput} from './dayItems';
 import {guideListAdapter} from './guideListAdapter';
 import {useCollectionReview} from '../../Phase1/useCollectionReview';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
@@ -108,6 +109,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  }, [returnDay, returnEntry]);
  const [adding, setAdding] = useState<string | null>(null);
  const [editingEntry,setEditingEntry]=useState<{sectionId:string;localId:string;trigger?:HTMLButtonElement|null}|null>(null);
+ const [pendingRemoval,setPendingRemoval]=useState<Parameters<DayListActions['onRemoveItem']>|null>(null);
+ const [removing,setRemoving]=useState(false);
  const closeExperience=()=>{
   const entry=editingEntry;
   setEditingEntry(null);
@@ -129,6 +132,22 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const meta = [place?.name || null, days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
  const isVersionedPlan = g.sections.some(day=>String(day.blocks.version)==='guide-section-blocks/v3');
  const add = (sectionId: string) => (item: GuideEditorItemInput) => void plan.addItem(sectionId, item);
+ const requestRemoval:DayListActions['onRemoveItem']=(...args)=>{
+  const [sectionId,localId]=args;
+  const day=g.sections.find(section=>section.id===sectionId);
+  if(day?.blocks.version==='guide-section-blocks/v3'&&touchesItemData(day,localId))setPendingRemoval(args);
+  else void plan.removeItem(...args);
+ };
+ const confirmRemoval=async()=>{
+  if(!pendingRemoval||removing)return;
+  setRemoving(true);
+  try{
+   if(await plan.removeItem(...pendingRemoval,true)){
+    setPendingRemoval(null);
+    requestAnimationFrame(()=>document.getElementById('guide-day-'+pendingRemoval[0])?.focus({preventScroll:true}));
+   }
+  }finally{setRemoving(false);}
+ };
  const filled = {
   stay: g.sections.some((s) => s.blocks.stay.accommodations.length > 0), transport: g.sections.some((s) => s.blocks.transport.segments.length > 0),
   budget: g.sections.some((s) => s.blocks.budget.entries.length > 0 || !!s.blocks.budget.standalone?.length),
@@ -182,6 +201,12 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  return (
   <div className="mx-auto max-w-6xl px-4 pb-28 text-dashboard">
    {access.dialog}
+   <ConfirmationModal isOpen={pendingRemoval!==null} isLoading={removing} isDanger
+    title={t('dashboard.wp9.removeLinkedItem',{defaultValue:'Remove {{title}}?',title:pendingRemoval?itemTitle(pendingRemoval[2].item):''})}
+    message={t('dashboard.wp9.removeLinkedItemDetails',{defaultValue:'Removing this item also removes its linked costs and transport legs.'})}
+    confirmText={t('dashboard.wp9.removeItem',{defaultValue:'Remove from guide'})}
+    cancelText={t('dashboard.wp9.cancel',{defaultValue:'Cancel'})}
+    onConfirm={()=>void confirmRemoval()} onClose={()=>setPendingRemoval(null)} />
    {plan.incomplete && <p role="status">{t("dashboard.guides.incomplete", {defaultValue:"The Guide changed while loading. Reload to continue editing."})}</p>}
    <BackToOrigin />
    {sample.isSample && <div className="mt-2"><SampleListBanner part="badge" collection={guide} listId={collectionId} /></div>}
@@ -264,7 +289,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
          return adding===id?<SmartAddBox dayName={name} onAdd={add(id)} allowTypedExperiences={day?.blocks.version==='guide-section-blocks/v3'} onClose={()=>setAdding(null)} />:null;
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
-        onRemoveItem={(...a) => void plan.removeItem(...a)} onEditNote={(...a) => void plan.setNoteText(...a)}
+        onRemoveItem={requestRemoval} onEditNote={(...a) => void plan.setNoteText(...a)}
         onEditPlace={isVersionedPlan?(sectionId,localId)=>{setAdding(null);setEditingEntry({sectionId,localId});}:undefined}
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}

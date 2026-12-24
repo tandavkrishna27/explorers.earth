@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import {MemoryRouter, Route, Routes} from 'react-router-dom';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {GuidesClient, type GuideObservation} from '../../api/guidesClient';
-import {guideEmptySectionBlocks} from '../../../../../../tunes/shared/explorersGuideContract';
+import {guideEmptySectionBlocks,guideReadableBlocksSchema} from '../../../../../../tunes/shared/explorersGuideContract';
 vi.mock('react-i18next', async () => (await import('./i18nMock')).i18nMock);
 vi.mock('sonner', () => ({toast: {success: vi.fn(), error: vi.fn()}}));
 const section = (id: string, n: number) => ({id, collectionId: 'g1', title: '', description: null, displayOrder: n, blocks: guideEmptySectionBlocks,
@@ -25,6 +25,21 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();ownerOverride.observation=undefine
 // jsdom has no scrollIntoView; DayStrip jumps to the selected day with it.
 Element.prototype.scrollIntoView = vi.fn();
 const at = (path: string) => render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/recommendations/guides/:guideId" element={<GuideEditorPage />} /></Routes></MemoryRouter>);
+function stageVersionedPlan(sections:GuideObservation['aggregate']['sections']){
+ let current={...ownerFixture,collectionRevision:5,legacyRevision:4,aggregate:{...ownerFixture.aggregate,sections}} as unknown as GuideObservation;
+ ownerOverride.observation=current;
+ vi.spyOn(GuidesClient,'preparePlanIntent').mockImplementation(observation=>({collectionId:'g1',collectionRevision:observation.collectionRevision!,legacyRevision:4,commandKey:'test'}));
+ const write=vi.spyOn(GuidesClient,'writePlan').mockImplementation(async(intent,changes)=>{
+  const [change]=changes;
+  if(change.type!=='section')throw new Error('Expected a single section change');
+  const blocks=guideReadableBlocksSchema.parse(change.section.blocks);
+  const revision=intent.collectionRevision+1;
+  current={...current,collectionRevision:revision,aggregate:{...current.aggregate,revision,
+   sections:current.aggregate.sections.map(day=>day.id===change.sectionId?{...day,...change.section,blocks}:day)}};
+  return current;
+ });
+ return {write,sections:()=>current.aggregate.sections};
+}
 describe('GuideEditorPage', () => {
  it('shows the header, Plan | Share | Manage and the draft pill; tabs do not remount the plan', async () => {
   at('/recommendations/guides/g1');
@@ -76,18 +91,7 @@ describe('GuideEditorPage', () => {
   const note={kind:'note' as const,localId:'keep-note',timeLabel:null,text:'Bring water'};
   const blocks={...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const};
   const later={...section('d2',1),blocks:{...blocks,items:[note]}};
-  let current={...ownerFixture,collectionRevision:5,legacyRevision:4,aggregate:{...ownerFixture.aggregate,
-   sections:[{...section('d1',0),blocks},later]}} as unknown as GuideObservation;
-  ownerOverride.observation=current;
-  vi.spyOn(GuidesClient,'preparePlanIntent').mockImplementation(observation=>({collectionId:'g1',collectionRevision:observation.collectionRevision!,legacyRevision:4,commandKey:'test'}));
-  const write=vi.spyOn(GuidesClient,'writePlan').mockImplementation(async(intent,changes)=>{
-   const [change]=changes;
-   if(change.type!=='section')throw new Error('Expected a single section change');
-   const revision=intent.collectionRevision+1;
-   current={...current,collectionRevision:revision,aggregate:{...current.aggregate,revision,
-    sections:current.aggregate.sections.map(day=>day.id===change.sectionId?{...day,...change.section}:day)}};
-   return current;
-  });
+  const plan=stageVersionedPlan([{...section('d1',0),blocks},later]);
   vi.spyOn(globalThis,'fetch').mockImplementation(async(url)=>{
    const path=String(url);
    return path.includes('/experience-catalog?')?Response.json({items:[path.includes('q=Sun')?kayak:mosaic],nextCursor:null}):Response.json({}, {status:404});
@@ -99,8 +103,8 @@ describe('GuideEditorPage', () => {
   await user.type(screen.getByRole('combobox',{name:'Add to Day 1'}),'Sun');
   await user.click(await screen.findByRole('option',{name:/Sunrise kayak/}));
   const firstAction=await screen.findByRole('button',{name:'Actions for Sunrise kayak'});
-  expect(write).toHaveBeenCalledTimes(1);
-  const [added]=current.aggregate.sections[0].blocks.items;
+  expect(plan.write).toHaveBeenCalledTimes(1);
+  const [added]=plan.sections()[0].blocks.items;
   expect(added).toMatchObject({kind:'experience',targetId:kayak.targetId,localId:expect.any(String)});
   const chooseReplacement=async()=>{
    await user.click(firstAction);
@@ -112,17 +116,46 @@ describe('GuideEditorPage', () => {
    expect(screen.getByRole('status')).toHaveTextContent('Selected: Glass mosaic');
   };
   await chooseReplacement();
-  expect(write).toHaveBeenCalledTimes(1);
+  expect(plan.write).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button',{name:'Cancel'}));
   await waitFor(()=>expect(firstAction).toHaveFocus());
-  expect(write).toHaveBeenCalledTimes(1);
+  expect(plan.write).toHaveBeenCalledTimes(1);
   await chooseReplacement();
   await user.click(screen.getByRole('button',{name:'Save Experience'}));
   expect(await screen.findByRole('button',{name:'Actions for Glass mosaic'})).toBeVisible();
-  expect(write.mock.calls.map(([intent])=>intent.collectionRevision)).toEqual([5,6]);
-  expect(current.aggregate.sections[0].blocks.items[0]).toMatchObject({kind:'experience',targetId:mosaic.targetId});
-  expect(current.aggregate.sections[0].blocks.items[0].localId).not.toBe(added.localId);
-  expect(current.aggregate.sections[1]).toEqual(later);
+  expect(plan.write.mock.calls.map(([intent])=>intent.collectionRevision)).toEqual([5,6]);
+  expect(plan.sections()[0].blocks.items[0]).toMatchObject({kind:'experience',targetId:mosaic.targetId});
+  expect(plan.sections()[0].blocks.items[0].localId).not.toBe(added.localId);
+  expect(plan.sections()[1]).toEqual(later);
+ });
+ it('asks before removing an Experience and its linked data, preserving other links on confirmation',async()=>{
+  const experience=(localId:string,title:string,targetId:string)=>({kind:'experience' as const,localId,timeLabel:null,targetId,snapshot:{title}});
+  const removed=experience('kayak','Sunrise kayak','11111111-1111-4111-8111-111111111111');
+  const kept=experience('mosaic','Glass mosaic','22222222-2222-4222-8222-222222222222');
+  const last=experience('trail','Guided trail','33333333-3333-4333-8333-333333333333');
+  const expense=(localId:string,name:string)=>({localId,placeId:localId,name,priceLevel:null,priceRange:null,customBudget:null,budgetAmount:'12',budgetCurrency:'USD'});
+  const keptExpense=expense(kept.localId,kept.snapshot.title);
+  const keptLeg={fromLocalId:kept.localId,toLocalId:last.localId,mode:'walk' as const,distanceKm:1,estimatedMinutes:12};
+  const blocks={...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const,items:[removed,kept,last],
+   budget:{entries:[expense(removed.localId,removed.snapshot.title),keptExpense]},transport:{segments:[{...keptLeg,fromLocalId:removed.localId,toLocalId:kept.localId},keptLeg]}};
+  const plan=stageVersionedPlan([{...section('d1',0),blocks}]);
+  const user=userEvent.setup();
+  at('/recommendations/guides/g1');
+  const action=screen.getByRole('button',{name:'Actions for Sunrise kayak'});
+  const askToRemove=async()=>{
+   await user.click(action);
+   await user.click(screen.getByRole('menuitem',{name:'Remove from guide'}));
+   return screen.findByRole('dialog',{name:'Remove Sunrise kayak?'});
+  };
+  const dialog=await askToRemove();
+  expect(dialog).toHaveTextContent('linked costs and transport legs');
+  await user.click(within(dialog).getByRole('button',{name:'Cancel'}));
+  await waitFor(()=>expect(action).toHaveFocus());
+  expect(plan.write).not.toHaveBeenCalled();
+  await user.click(within(await askToRemove()).getByRole('button',{name:'Remove from guide'}));
+  await waitFor(()=>expect(action).not.toBeInTheDocument());
+  expect(plan.write).toHaveBeenCalledTimes(1);
+  expect(plan.sections()[0].blocks).toEqual({...blocks,items:[kept,last],budget:{entries:[keptExpense]},transport:{segments:[keptLeg]}});
  });
  it('phone opens My lists in a bottom sheet from the header', async () => {
   // The shared setup's matchMedia matches nothing, i.e. a phone.
