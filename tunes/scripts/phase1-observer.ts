@@ -160,7 +160,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;
     const hosting=['E03','E04','E05','E06','E07','T06','T09','X08','X16','X17','X21','X22','X23'].includes(entry.id);
     const experienceRecommend=hosting||['E01','E02','R07'].includes(entry.id);
-    const experienceCatalog=hosting||['E01','E02','E03','E06','R07'].includes(entry.id);
+    const experienceCatalog=hosting||['E01','E02','E03','E06','R07','T01'].includes(entry.id);
     const explore=["X01","X02","X03","X04","X05","X06","X07","X08","X09","X11","X12","X14","X16","X17","X18","X19","X20","X21","X22","X23","X25","X26","X27","D01","D03","D05"].includes(entry.id);
     const saved=["R06","R07","R08","G03","G07","X01","X18","X22","T05"].includes(entry.id);
     const subjects=explore||saved||experienceCatalog||['R01','R02','R03','R04','R05'].includes(entry.id);
