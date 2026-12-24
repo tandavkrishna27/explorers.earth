@@ -25,6 +25,55 @@ afterEach(()=>{
   request.mockReset();
 });
 
+it("reads Trip summary cards first and saves the meeting from its own editor",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  const plan={tripId:"trip",targetId:"target",canManage:true,title:"Coastal Trip",sectionCount:2,nextOrder:null,
+    tripRevision:8,collectionRevision:13,startDate:"2035-01-10",endDate:"2035-01-11",timeZone:"Asia/Makassar",
+    sections:[],publicSections:{transport:true,stay:true,tips:true}};
+  const summary={targetId:"target",owner:true,revision:8,accessRevision:4,audience:"link",published:true,mode:"request",
+    capacity:8,destinationLabels:["Ubud","Amed"],overview:{summary:"Coastal walks",relatedPostUrl:null,
+      included:["Local guide"],excluded:[],optional:[]},meeting:{generalArea:"Central Ubud",detailAudience:"confirmed",
+      placeName:"Private gate",latitude:null,longitude:null,instructions:"See the organizer."}};
+  let saved=false;
+  request.mockImplementation(async(path:string)=>{
+    if(path==="trips/trip/plan")return saved?{...plan,tripRevision:9}:plan;
+    if(path==="trips/targets/target")return saved?{...summary,revision:9,meeting:{...summary.meeting,generalArea:"Amed"}}:summary;
+    if(path==="trips/trip"){saved=true;return {};}
+    throw new Error("Unexpected request: "+path);
+  });
+  const user=userEvent.setup();
+  renderTrip();
+  const workspace=await screen.findByRole("region",{name:"Trip",exact:true});
+  expect(await within(workspace).findByText("Coastal walks")).toBeVisible();
+  expect(within(workspace).getAllByRole("heading",{level:2}).map(heading=>heading.textContent)).toEqual([
+    "Trip summary","Departure","Meeting details","What to expect","Participation",
+  ]);
+  expect(screen.queryByLabelText("Overview summary")).not.toBeInTheDocument();
+  expect(screen.getByRole("heading",{name:"Coastal Trip"}).closest("header"))
+    .toContainElement(screen.getByRole("button",{name:"Trip visibility: Anyone with the link"}));
+  const edit=within(workspace).getByRole("button",{name:"Edit meeting details"});
+  await user.click(edit);
+  let dialog=screen.getByRole("dialog",{name:"Edit meeting details"});
+  await user.clear(within(dialog).getByLabelText("General area"));
+  await user.click(within(dialog).getByRole("button",{name:"Cancel"}));
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
+  await user.click(edit);
+  dialog=screen.getByRole("dialog",{name:"Edit meeting details"});
+  const area=within(dialog).getByLabelText("General area");
+  expect(area).toHaveValue("Central Ubud");
+  expect(within(dialog).queryByLabelText("Overview summary")).not.toBeInTheDocument();
+  await user.clear(area);
+  await user.type(area,"Amed");
+  await user.click(within(dialog).getByRole("button",{name:"Save meeting details"}));
+  expect(await within(workspace).findByText("Amed",{exact:true})).toBeVisible();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([[
+    "trips/trip",{title:plan.title,expectedTripRevision:8,expectedCollectionRevision:13,
+      schedule:{startDate:plan.startDate,endDate:plan.endDate,timeZone:plan.timeZone},
+      meeting:{...summary.meeting,generalArea:"Amed"}},undefined,"PATCH",expect.any(String),
+  ]]);
+  expect(within(workspace).getByText("Coastal walks")).toBeVisible();
+});
+
 it("edits the group departure area through the owner schedule without changing its dates or zone",async()=>{
   vi.stubEnv("VITE_PHASE1_TRIPS","true");
   const schedule={startDate:"2035-01-10",endDate:"2035-01-12",timeZone:"Asia/Makassar"};
@@ -41,13 +90,13 @@ it("edits the group departure area through the owner schedule without changing i
   const user=userEvent.setup();
   renderTrip();
   expect(await screen.findByText("Group departure from North Bali")).toBeVisible();
-  await user.click(screen.getByRole("button",{name:"Edit schedule"}));
+  await user.click(screen.getByRole("button",{name:"Edit departure"}));
   const area=screen.getByLabelText("Group departure area (optional)");
   expect(area).toHaveValue("North Bali");
   await user.clear(area);
   await user.click(screen.getByRole("button",{name:"Cancel",exact:true}));
   expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
-  await user.click(screen.getByRole("button",{name:"Edit schedule"}));
+  await user.click(screen.getByRole("button",{name:"Edit departure"}));
   expect(screen.getByLabelText("Group departure area (optional)")).toHaveValue("North Bali");
   await user.clear(screen.getByLabelText("Group departure area (optional)"));
   await user.click(screen.getByRole("button",{name:"Save schedule"}));
@@ -84,8 +133,8 @@ it("restores an archived Trip into an editable private summary with its original
   expect(await screen.findByText("This Trip is a private draft.")).toBeVisible();
   expect(screen.queryByText("Archived Trip")).not.toBeInTheDocument();
   await user.click(screen.getByRole("tab",{name:"Trip",exact:true}));
-  expect(screen.getByRole("button",{name:"Edit Trip title"})).toBeVisible();
-  expect(screen.queryByRole("button",{name:"Edit schedule"})).not.toBeInTheDocument();
+  expect(screen.getByRole("button",{name:"Edit Trip details"})).toBeVisible();
+  expect(screen.queryByRole("button",{name:"Edit departure"})).not.toBeInTheDocument();
   expect(screen.getByText("2035-01-10 – 2035-01-12 · Asia/Makassar")).toBeVisible();
   await user.click(screen.getByRole("tab",{name:"Guests",exact:true}));
   expect(await screen.findByText("Past guest")).toBeVisible();

@@ -550,7 +550,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(january.getByRole("list", { name: "Itinerary days" }).getByRole("heading", { level: 3 }).first()).toHaveText("Surf day");
   await expect(january.getByText(privateNote, { exact: true })).toHaveCount(0);
   await january.getByRole("tab", { name: "Trip" }).click();
-  await january.getByRole("button", { name: "Edit schedule" }).click();
+  await january.getByRole("button", { name: "Edit departure" }).click();
   await january.getByLabel("Departure time (optional)").fill("06:00");
   await january.getByRole("button", { name: "Save schedule" }).click();
   await expect(january.locator("time").first()).toHaveAttribute("datetime", /^2035-01-09T22:00:00/);
@@ -630,7 +630,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   const coverImage=february.getByRole("img",{name:"Trip cover image"});
   await expect(coverImage).toHaveAttribute("src",sourceCoverPath);
   await expect.poll(()=>coverImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
-  await february.getByRole("button",{name:"Edit schedule"}).click();
+  await february.getByRole("button",{name:"Edit departure"}).click();
   await february.getByLabel("Group departure area (optional)").fill("North Bali");
   await february.getByLabel("Departure time (optional)").fill("06:00");
   const originSave=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId
@@ -645,7 +645,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(originPlan.sections).toEqual(februaryAfterDuplicate.sections);
   expect((await tripPlan(jan)).groupOrigin).toBeNull();
 
-  const destinationsRegion=february.getByRole("region",{name:"Itinerary destinations"});
+  const destinationsRegion=february.getByRole("region",{name:"Trip summary"});
   const editDestinations=destinationsRegion.getByRole("button",{name:"Edit itinerary destinations"});
   const destinationsDialog=february.getByRole("dialog",{name:"Edit itinerary destinations"});
   await expect(destinationsRegion.getByText("Ubud → Amed",{exact:true})).toBeVisible();
@@ -962,13 +962,13 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   const receipt=await (await created).json();
   await expect(page.getByRole("heading",{name:"Bali sunrise"})).toBeVisible();
   expect((await (await owner.request.get(base+"/trips/"+receipt.tripId+"/plan")).json()).startsAt).toBeNull();
-  await page.getByRole("button",{name:"Edit schedule"}).click();
+  await page.getByRole("button",{name:"Edit departure"}).click();
   await page.getByLabel("Departure time (optional)").fill("06:00");
   await page.getByRole("button",{name:"Save schedule"}).click();
   await expect(page.locator("time").first()).toHaveAttribute("datetime",/^2035-01-09T22:00:00/);
-  await page.getByRole("button",{name:"Edit Trip title"}).last().click();
+  await page.getByRole("button",{name:"Edit Trip details"}).last().click();
   await page.getByRole("textbox",{name:"Trip title"}).fill("Bali sunrise with friends");
-  await page.getByRole("button",{name:"Save title"}).click();
+  await page.getByRole("button",{name:"Save Trip details"}).click();
   await expect(page.getByRole("heading",{name:"Bali sunrise with friends"})).toBeVisible();
   expect((await (await owner.request.get(base+"/trips/"+receipt.tripId+"/plan")).json()).startsAt).toMatch(/^2035-01-09T22:00:00/);
   await page.reload();
@@ -1080,7 +1080,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   await page.getByRole("button",{name:"Save itinerary as a new Guide"}).click();
   await expect(page).toHaveURL(new RegExp("/recommendations/guides/[0-9a-f-]+$"));
   await expect(page.getByRole("heading",{name:"Bali sunrise with friends",exact:true})).toBeVisible();
-  await expect(page.getByRole("button",{name:"Edit schedule"})).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Edit departure"})).toHaveCount(0);
 
   const guideId=new URL(page.url()).pathname.split("/").pop();
 
@@ -1196,11 +1196,18 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
 
   const february = await createTrip("February Bali departure", "2035-02-10");
   const january = await createTrip("January Bali departure", "2035-01-10");
+  await ownerPage.getByRole("button",{name:"Edit trip summary"}).click();
   await ownerPage.getByLabel("Overview summary").fill("A relaxed coastal trip with shared planning.");
   await ownerPage.getByLabel("Related post HTTPS URL").fill("https://example.invalid/coast-notes");
+  await ownerPage.getByRole("button",{name:"Save Trip overview"}).click();
+  await expect(ownerPage.getByRole("dialog",{name:"Edit trip summary"})).toHaveCount(0);
+  await ownerPage.getByRole("button",{name:"Edit what to expect"}).click();
   await ownerPage.getByLabel("Included",{exact:true}).fill("Local guide\nGround transport");
   await ownerPage.getByLabel("Excluded",{exact:true}).fill("International flights");
   await ownerPage.getByLabel("Optional",{exact:true}).fill("Surf lesson");
+  await ownerPage.getByRole("button",{name:"Save expectations"}).click();
+  await expect(ownerPage.getByRole("dialog",{name:"Edit what to expect"})).toHaveCount(0);
+  await ownerPage.getByRole("button",{name:"Edit meeting details"}).click();
   await ownerPage.getByLabel("General area").fill("Central Bali");
   await ownerPage.getByLabel("Exact details audience").selectOption("confirmed");
   await ownerPage.getByLabel("Meeting place name").fill("North gate");
@@ -1209,10 +1216,11 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await ownerPage.getByLabel("Instructions").fill("Use the staff entrance. Code 8132.");
   const januaryId=new URL(january).pathname.split("/").pop();
   const savedOverview=ownerPage.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+januaryId&&response.request().method()==="PATCH");
-  await ownerPage.getByRole("button",{name:"Save Trip overview"}).click();
+  await ownerPage.getByRole("button",{name:"Save meeting details"}).click();
   expect((await savedOverview).ok()).toBe(true);
+  await expect(ownerPage.getByRole("dialog",{name:"Edit meeting details"})).toHaveCount(0);
   await ownerPage.reload();
-  await expect(ownerPage.getByLabel("Overview summary")).toHaveValue("A relaxed coastal trip with shared planning.");
+  await expect(ownerPage.getByRole("region",{name:"Trip summary"})).toContainText("A relaxed coastal trip with shared planning.");
   const januaryPlanAfterReload=await (await owner.request.get(base+"/trips/"+januaryId+"/plan")).json();
   const ownerOverviewAfterReload=await (await owner.request.get(base+"/trips/targets/"+januaryPlanAfterReload.targetId)).json();
   expect(ownerOverviewAfterReload.overview).toMatchObject({included:["Local guide","Ground transport"],excluded:["International flights"],optional:["Surf lesson"]});
@@ -1279,7 +1287,7 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   const shiftedPlan=await (await owner.request.get(base+"/trips/"+januaryId+"/plan")).json();
   expect(shiftedPlan).toMatchObject({startDate:"2035-01-12",endDate:"2035-01-13",sectionCount:2});
   await ownerPage.getByRole("tab",{name:"Trip"}).click();
-  await ownerPage.getByRole("button", { name: "Edit schedule" }).last().click();
+  await ownerPage.getByRole("button", { name: "Edit departure" }).last().click();
   await ownerPage.getByLabel("Departure time (optional)").fill("06:00");
   await ownerPage.getByRole("button", { name: "Save schedule" }).click();
   await ownerPage.getByRole("tab", { name: "Manage" }).click();
@@ -1356,7 +1364,8 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   const tripLink = ownerPage.getByRole("link", { name: "Open public Trip" });
   await expect(tripLink).toBeVisible();
   const publicTripPath = await tripLink.getAttribute("href");
-  await ownerPage.getByRole("tab", { name: "Guests" }).click();
+  await ownerPage.getByRole("tab", { name: "Trip", exact: true }).click();
+  await ownerPage.getByRole("button", { name: "Edit participation" }).click();
   await ownerPage.getByRole("combobox", { name: "Participation", exact: true }).selectOption("instant");
   await ownerPage.getByLabel("Capacity", { exact: true }).fill("4");
   const participationSaved = ownerPage.waitForResponse(response =>
@@ -1452,7 +1461,7 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await ownerPage.getByLabel("Time zone").selectOption("Asia/Makassar");
   await ownerPage.getByRole("button", { name: "Create trip", exact: true }).click();
   await expect(ownerPage.getByRole("heading", { name: "Trip ended early", exact: true })).toBeVisible();
-  await ownerPage.getByRole("button", { name: "Edit schedule" }).last().click();
+  await ownerPage.getByRole("button", { name: "Edit departure" }).last().click();
   await ownerPage.getByLabel("Departure time (optional)").fill("06:00");
   const endingTripId=new URL(ownerPage.url()).pathname.split("/").at(-1);
   const endingSchedule=ownerPage.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+endingTripId

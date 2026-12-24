@@ -8,7 +8,7 @@ import {parseDestinationCoordinates} from "./components/destinationCoordinates";
 type Stop={id:number;name:string};
 type Draft={stops:Stop[];initialNames:string[];tripRevision:number;collectionRevision:number};
 type Props={
-  tripId:string;tripRevision:number;collectionRevision:number;destinations:string[];readOnly?:boolean;
+  tripId:string;tripRevision:number;collectionRevision:number;destinations:string[];readOnly?:boolean;actionOnly?:boolean;
   onSaved:(receipt:TripReceipt,destinations:string[])=>void;
 };
 
@@ -31,7 +31,7 @@ function DestinationNameInput({name,index,onChange,busy}:{name:string;index:numb
   </div>;
 }
 
-export default function TripDestinationsEditor({tripId,tripRevision,collectionRevision,destinations,readOnly,onSaved}:Props){
+export default function TripDestinationsEditor({tripId,tripRevision,collectionRevision,destinations,readOnly,actionOnly,onSaved}:Props){
   const [draft,setDraft]=useState<Draft>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -74,8 +74,10 @@ export default function TripDestinationsEditor({tripId,tripRevision,collectionRe
   }
 
   return <section aria-label="Itinerary destinations" className="grid gap-2">
-    <h2 className="font-semibold">Itinerary destinations</h2>
-    <p>{destinations.length?destinations.join(" → "):"No destinations added."}</p>
+    {!actionOnly&&<>
+      <h2 className="font-semibold">Itinerary destinations</h2>
+      <p>{destinations.length?destinations.join(" → "):"No destinations added."}</p>
+    </>}
     {!readOnly&&<button type="button" className="min-h-11 justify-self-start underline" onClick={open}>Edit itinerary destinations</button>}
     {draft&&<>
       <div className="fixed inset-0 z-[150] bg-black/50"/>

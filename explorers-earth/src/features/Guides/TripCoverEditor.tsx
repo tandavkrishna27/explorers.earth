@@ -1,8 +1,10 @@
 import {useRef,useState} from "react";
+import {createPortal} from "react-dom";
 import {explorersApiClient} from "../../lib/explorersApiClient";
 import {request} from "../Phase1/shareEntry";
 import DialogPanel from "../../components/ui/DialogPanel";
 import type {TripSummary} from "./PublicTrip";
+import {tripCoverAction} from "./TripWorkspacePresentation";
 
 type Props={
   tripId:string;tripRevision:number;collectionRevision:number;coverMediaId?:string|null;
@@ -43,21 +45,21 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
   }
 
   return <>
-    <div className="flex flex-wrap gap-3">
+    <div className="flex flex-wrap justify-end gap-2">
       <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only"
         disabled={busy} aria-label="Choose Trip cover image" onChange={event=>{
           const file=event.currentTarget.files?.[0];
           event.currentTarget.value="";
           if(file)void save({file});
         }}/>
-      <button type="button" disabled={busy} className="min-h-11 underline" onClick={()=>input.current?.click()}>
-        {busy?"Saving cover…":coverMediaId?"Change Trip cover":"Add Trip cover"}
+      <button type="button" disabled={busy} className={tripCoverAction} aria-label={coverMediaId?"Change Trip cover":"Add Trip cover"} onClick={()=>input.current?.click()}>
+        {busy?"Saving cover…":"Cover"}
       </button>
-      {coverMediaId&&<button type="button" disabled={busy} className="min-h-11 underline"
+      {coverMediaId&&<button type="button" disabled={busy} className={tripCoverAction}
         onClick={()=>{setError("");setRemoveOpen(true);}}>Remove Trip cover</button>}
     </div>
     {!removeOpen&&error&&<p role="alert">{error} {retry&&<button type="button" className="underline" onClick={()=>void save(retry)}>Retry</button>}</p>}
-    {removeOpen&&<>
+    {removeOpen&&createPortal(<>
       <div className="fixed inset-0 z-[150] bg-black/50"/>
       <DialogPanel ariaLabel="Remove Trip cover" onClose={()=>{if(!busy)setRemoveOpen(false);}}
         className="fixed inset-x-0 bottom-0 z-[151] mx-auto max-w-md space-y-3 rounded-t-2xl border border-dashboard bg-dashboard p-5 md:bottom-auto md:top-32 md:rounded-2xl">
@@ -71,6 +73,6 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
             onClick={()=>{setRemoveOpen(false);setRetry(undefined);setError("");}}>Cancel</button>
         </div>
       </DialogPanel>
-    </>}
+    </>,document.body)}
   </>;
 }
