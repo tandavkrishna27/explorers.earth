@@ -93,7 +93,9 @@ it("archives a cancelled Trip with only historical confirmations in Timeline and
   await get("public/trips/"+trip.targetId+"/plan").expect(404);
   await get(target(trip),a).expect(404);
   const history=(await timeline(f,trip,a).expect(200)).body.items[0];
-  expect(history).toMatchObject({targetId:trip.targetId,status:"cancelled",startsAt:null,endsAt:null,timeZone:null});
+  expect(history).toMatchObject({
+    targetId:trip.targetId,status:"cancelled",historicalTrip:true,startsAt:null,endsAt:null,timeZone:null,
+  });
   expect(history.title).not.toBe(tripTitle);
   expect(JSON.stringify(history)).not.toMatch(/Secret rendezvous|Private ferry code|115\.21/);
   await timeline(f,trip,b).expect(404);
@@ -169,7 +171,9 @@ it("archives an ended-early Trip by closing a pending request and keeping a conf
   const {rows:[pending]}=await sql.query("SELECT state FROM participations WHERE target_id=$1 AND user_id=$2",[trip.targetId,b.userId]);
   expect(pending.state).not.toBe("requested");
   const item=(await timeline(f,trip,a).expect(200)).body.items[0];
-  expect(item).toMatchObject({targetId:trip.targetId,status:"confirmed",endedEarly:true,startsAt:null,endsAt:null,timeZone:null});
+  expect(item).toMatchObject({
+    targetId:trip.targetId,status:"confirmed",historicalTrip:true,endedEarly:true,startsAt:null,endsAt:null,timeZone:null,
+  });
   expect(item.title).not.toBe("Early coastal return");
   await timeline(f,trip,b).expect(404);
 });
@@ -182,7 +186,7 @@ it("allows metadata edits only on a restored private Trip while keeping the reco
   const path="trips/"+trip.tripId;
   const lifecyclePath=target(trip)+"/lifecycle";
   const edit=async(status:number,changes:object={})=>{
-    const {body:current}=await get(path,host).expect(200);
+    const {body:current}=await get(path+"/plan",host).expect(200);
     return patch(path,host).send({
       title,expectedTripRevision:current.tripRevision,expectedCollectionRevision:current.collectionRevision,
       schedule,overview:{...emptyTripOverview,summary:"Notes for a future itinerary"},...changes,
@@ -201,6 +205,23 @@ it("allows metadata edits only on a restored private Trip while keeping the reco
   });
   await publish(f,trip,"public");
   await edit(409);
+});
+
+it("records completion for a date-only Trip after the end of its local calendar day",async()=>{
+  const f=await fixture();
+  const {host,post,sql}=f;
+  const {body:trip}=await post("trips",host).send({
+    title:"Date-only coast notes",source:{kind:"blank"},startDate:date,endDate:date,timeZone:zone,
+  }).expect(200) as {body:Trip};
+  const path=target(trip)+"/lifecycle";
+  expect(await summary(f,trip)).toMatchObject({startsAt:null,canComplete:false});
+  await post(path,host).send(await lifecycle(f,trip,"complete")).expect(409);
+  await sql.query(`WITH clock AS (SELECT timezone($2,clock_timestamp())::date AS today)
+    UPDATE trips SET start_date=clock.today-2,end_date=clock.today-1
+    FROM clock WHERE id=$1`,[trip.tripId,zone]);
+  expect(await summary(f,trip)).toMatchObject({startsAt:null,canComplete:true});
+  await post(path,host).send(await lifecycle(f,trip,"complete")).expect(200);
+  expect(await summary(f,trip)).toMatchObject({completed:true,canArchive:true,canComplete:false});
 });
 
 it("permanently deletes only an eligible clean private draft with a typed confirmation and replayable receipt",async()=>{
