@@ -1,15 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { workspaceDatabase } from "./workspaceDatabase";
 
-describe("Founder-only seed publication pilot SQL draft", () => {
+describe("Founder-only seed publication pilot", () => {
   const state = workspaceDatabase();
 
   it("publishes the exact founder-reviewed profile once and permits withdrawal after pausing", async () => {
     const { db, command, guest, reader, fixture } = state();
-    await db.query(readFileSync(new URL("../../../deployment/founder-seed-pilot-draft.sql", import.meta.url), "utf8"));
-    await db.query("GRANT EXECUTE ON FUNCTION ops.admin_seed_pilot(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb) TO ops_command");
     const founder = randomUUID();
     const session = randomUUID();
     const token = randomBytes(32);

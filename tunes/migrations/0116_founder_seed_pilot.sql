@@ -1,5 +1,3 @@
--- Review draft only. Register as a forward migration and grant only the entry
--- function to ops_command through the Admin role inventory before deployment.
 -- Owner-only configuration holds one reviewed first-party source. Run the shared
 -- handle validator during intake and qualify the public route before enabling.
 -- The founder command cannot change the designated source or reopen a withdrawal.

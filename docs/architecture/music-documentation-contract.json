@@ -142,9 +142,10 @@
     "0110_super_admin_inbox_operations",
     "0111_super_admin_profile_corrections",
     "0112_instagram_connections",
-      "0113_super_admin_hosted_seed_grants",
-      "0114_canonical_seed_publication",
-      "0115_profile_claim_intents"
+    "0113_super_admin_hosted_seed_grants",
+    "0114_canonical_seed_publication",
+    "0115_profile_claim_intents",
+    "0116_founder_seed_pilot"
   ],
   "nonHttpErrorCodes": [
     "RESOURCE_FORBIDDEN",

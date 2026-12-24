@@ -40,7 +40,7 @@ export function seedPilotEndpoints(command: Pick<Pool, "query">): AdminEndpoint[
       );
       result = rows[0]?.result;
     } catch (error) {
-      if ((error as { code?: string }).code === "28000") throw new AdminError(403, "forbidden");
+      if (["28000", "42501"].includes((error as { code?: string }).code ?? "")) throw new AdminError(403, "forbidden");
       throw new AdminError(503, "seeding_unavailable");
     }
     const error = z.object({ error: z.string() }).safeParse(result);

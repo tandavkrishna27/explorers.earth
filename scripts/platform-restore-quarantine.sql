@@ -27,5 +27,11 @@ BEGIN
     UPDATE ops.hosted_seed_mcp_settings SET paused = true;
     UPDATE ops.hosted_seed_mcp_grants SET revoked_at = greatest(issued_at, clock_timestamp()) WHERE revoked_at IS NULL;
   END IF;
+  IF to_regclass('ops.seed_pilot_source') IS NOT NULL THEN
+    UPDATE ops.seed_pilot_source SET paused = true WHERE NOT paused;
+  END IF;
+  IF to_regclass('public.profile_claim_intents') IS NOT NULL THEN
+    DELETE FROM public.profile_claim_intents;
+  END IF;
 END
 $quarantine$;

@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0115_profile_claim_intents" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0116_founder_seed_pilot" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -114,6 +114,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0112_instagram_connections",
   "0113_super_admin_hosted_seed_grants",
   "0114_canonical_seed_publication",
+  "0115_profile_claim_intents",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -233,6 +234,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0112_instagram_connections",
   "0113_super_admin_hosted_seed_grants",
   "0114_canonical_seed_publication",
+  "0115_profile_claim_intents",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

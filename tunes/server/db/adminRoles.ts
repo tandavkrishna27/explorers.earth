@@ -9,6 +9,7 @@ const functions = {
   "ops.admin_content_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.admin_recommendation_rating_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.admin_decision(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
+  "ops.admin_seed_pilot(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.founder_inbox_workspace(uuid,bigint,uuid,bigint,bytea,text,uuid,text,uuid,jsonb)": ["ops_command"],
   "ops.erase_deleted_support_account_notes()": [],
   "ops.expire_support_account_notes(integer)": ["ops_retention"],

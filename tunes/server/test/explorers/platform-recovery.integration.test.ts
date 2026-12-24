@@ -153,6 +153,8 @@ describePostgres("platform recovery round trip", () => {
       await db.query("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC");
       await provisionAdminRoles(db);
       await db.query("UPDATE ops.hosted_seed_mcp_settings SET paused=false");
+      await db.query(`UPDATE ops.seed_pilot_source SET paused=false,username='restore-pilot',
+        display_name='Restore Pilot',account_type='creator',instagram_handle='restore.pilot',attribution='Fixture'`);
       await db.query(`INSERT INTO ops.hosted_seed_mcp_grants (client_id,credential_digest,scopes,expires_at)
         VALUES ($1,$2,ARRAY['seed:read'],clock_timestamp()+interval '1 hour')`, [randomUUID(), randomBytes(32)]);
       await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled) VALUES($1,'test',true)", [seedClient]);
@@ -296,6 +298,7 @@ describePostgres("platform recovery round trip", () => {
       expect((await restoredPool.query(`SELECT s.paused, g.revoked_at IS NOT NULL AS revoked
         FROM ops.hosted_seed_mcp_settings s CROSS JOIN ops.hosted_seed_mcp_grants g`)).rows)
         .toEqual([{ paused: true, revoked: true }]);
+      expect((await restoredPool.query("SELECT paused FROM ops.seed_pilot_source")).rows).toEqual([{ paused: true }]);
 
       // Per-database ACLs are not included by pg_dump. Re-provision before
       // verification and demonstrate the actual role still cannot read a pin.
@@ -375,19 +378,19 @@ describePostgres("platform recovery round trip", () => {
       expect((await restored.query("SELECT to_regnamespace('ops') AS n")).rows[0].n).toBeNull();
       const before = await proveRestoredDatabase(restored, manifest);
       expect(before).toEqual({ rows: 71, currentId: "0071_explorers_samples",
-        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity", "0083_super_admin_seed_content", "0084_super_admin_seed_review", "0085_super_admin_content_browsing", "0086_super_admin_content_history", "0087_super_admin_content_actions", "0088_super_admin_content_publication", "0089_super_admin_activation_sources", "0090_super_admin_first_guest_publication", "0091_super_admin_daily_growth", "0092_super_admin_support_conversations", "0093_super_admin_growth_series", "0094_super_admin_live_support_associations", "0095_super_admin_support_history", "0096_super_admin_retained_activation", "0097_super_admin_support_timeline_preview", "0098_super_admin_games_rating_actions", "0099_super_admin_requester_conversation_preview", "0100_super_admin_requester_ordering_foundation", "0101_super_admin_live_requester_positions", "0102_super_admin_requester_conversation_pagination", "0103_super_admin_content_creation", "0104_super_admin_growth_breakdowns", "0105_super_admin_founder_draft_publication", "0106_super_admin_traffic_drilldown", "0107_super_admin_support_chat", "0108_super_admin_support_delivery", "0109_super_admin_activation_funnel", "0110_super_admin_inbox_operations", "0111_super_admin_profile_corrections", "0112_instagram_connections", "0113_super_admin_hosted_seed_grants", "0114_canonical_seed_publication", "0115_profile_claim_intents"] });
+        pending: ["0072_super_admin_foundation", "0073_super_admin_operations", "0074_super_admin_metrics", "0075_super_admin_auth", "0076_super_admin_workspace", "0077_super_admin_visibility", "0078_super_admin_reviews", "0079_super_admin_decisions", "0080_super_admin_moderation", "0081_super_admin_seeding", "0082_super_admin_seed_identity", "0083_super_admin_seed_content", "0084_super_admin_seed_review", "0085_super_admin_content_browsing", "0086_super_admin_content_history", "0087_super_admin_content_actions", "0088_super_admin_content_publication", "0089_super_admin_activation_sources", "0090_super_admin_first_guest_publication", "0091_super_admin_daily_growth", "0092_super_admin_support_conversations", "0093_super_admin_growth_series", "0094_super_admin_live_support_associations", "0095_super_admin_support_history", "0096_super_admin_retained_activation", "0097_super_admin_support_timeline_preview", "0098_super_admin_games_rating_actions", "0099_super_admin_requester_conversation_preview", "0100_super_admin_requester_ordering_foundation", "0101_super_admin_live_requester_positions", "0102_super_admin_requester_conversation_pagination", "0103_super_admin_content_creation", "0104_super_admin_growth_breakdowns", "0105_super_admin_founder_draft_publication", "0106_super_admin_traffic_drilldown", "0107_super_admin_support_chat", "0108_super_admin_support_delivery", "0109_super_admin_activation_funnel", "0110_super_admin_inbox_operations", "0111_super_admin_profile_corrections", "0112_instagram_connections", "0113_super_admin_hosted_seed_grants", "0114_canonical_seed_publication", "0115_profile_claim_intents", "0116_founder_seed_pilot"] });
 
       await migrateRestoredForward(url(targetName), migratorRole);
       const upgraded = await inspectMusicDatabase(restored);
       expect(upgraded.ready).toBe(true);
-      expect(upgraded.currentId).toBe("0115_profile_claim_intents");
+      expect(upgraded.currentId).toBe("0116_founder_seed_pilot");
       expect(upgraded.schemaChecksum).toMatch(/^[a-f0-9]{64}$/);
       expect(upgraded.schemaChecksum).not.toBe(manifest.schemaChecksum);
       const restoredJournal = await restored.query("SELECT schema_checksum FROM music_schema_migrations WHERE id=$1",
         [manifest.migrationMarker]);
       expect(restoredJournal.rows).toEqual([{ schema_checksum: manifest.schemaChecksum }]);
       const proof = await quarantinePrivateRestore(restored, { environment: "local", migratorRole });
-      expect(proof).toMatchObject({ migrationMarker: "0115_profile_claim_intents", keysVerified: true, unreconciled: 0 });
+      expect(proof).toMatchObject({ migrationMarker: "0116_founder_seed_pilot", keysVerified: true, unreconciled: 0 });
       await provisionMusicRuntimeLogin(restored, { loginRole, password });
       await restorePrivateRoles(restored, migratorRole);
       const runtime = new URL(url(targetName)); runtime.username = loginRole; runtime.password = password;
@@ -474,7 +477,7 @@ describePostgres("platform recovery round trip", () => {
         .toEqual([{ rolname: owner }]);
       const password = createHash("sha256").update(name).digest("base64url");
       await expect(quarantinePrivateRestore(ownerPool, { environment: "local", migratorRole: owner })).resolves.toMatchObject({
-        migrationMarker: "0115_profile_claim_intents", sessionsRemaining: 0, keysVerified: true,
+        migrationMarker: "0116_founder_seed_pilot", sessionsRemaining: 0, keysVerified: true,
       });
       await provisionMusicRuntimeLogin(ownerPool, { loginRole: login, password });
       await restorePrivateRoles(ownerPool, owner);

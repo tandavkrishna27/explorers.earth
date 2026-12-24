@@ -73,6 +73,7 @@ const versions = new Map([
   ["0113_super_admin_hosted_seed_grants", [hostedSeed, "bcf8b8744a1b0d287b04c40857718cf7e69b31bf11c170bcaca4970c19e8f9c1"]],
   ["0114_canonical_seed_publication", [hostedSeed, "db2bab883738a9f1ce2c07a30eff78315bdec37b500e1c534e28ad5438347e33"]],
   ["0115_profile_claim_intents", [hostedSeed, "db2bab883738a9f1ce2c07a30eff78315bdec37b500e1c534e28ad5438347e33"]],
+  ["0116_founder_seed_pilot", [[...hostedSeed, "seed_pilot_previews", "seed_pilot_source"], "0ea7ea3b4fba647127cde1a3b751af0ac2042eac0d1756e6abef2d37066abec2"]],
 ]);
 
 export function adminTables(marker) {
