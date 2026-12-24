@@ -134,7 +134,7 @@ it("writes a typed hosted Experience from its authorized source and hides it aft
 });
 
 it("writes the exact Experience catalog selection, keeps other pages stable and hides the item after catalog revocation",async()=>{
-  const {host,post,patch,get,sql,db}=await fixture();
+  const {host,post,patch,get,sql,db,targetId:otherTarget}=await fixture();
   const title="Glass mosaic fixture";
   const {rows:[entity]}=await sql.query("INSERT INTO entities(kind,title,origin) VALUES('experience',$1,'manual') RETURNING id",[title]);
   const {rows:[catalog]}=await sql.query("INSERT INTO experience_entity_details(entity_id,family,form,approved_at,source_ref) "+
@@ -169,10 +169,17 @@ it("writes the exact Experience catalog selection, keeps other pages stable and 
   await sql.query("UPDATE experience_entity_details SET archived_at=now() WHERE target_id=$1",[selected.targetId]);
   expect((await lookup().expect(200)).body.items).toEqual([]);
   expect(await view()).toEqual([]);
-  await write(saved,[{...entry,localId:"stale-picker-retry"}]).expect(404);
+  const laterNote={kind:"note",localId:"note-after-revoke",timeLabel:null,text:"Bring water"};
+  await write(saved,[expected,laterNote]).expect(200);
+  const retained=await read();
+  expect(retained.sections[0].blocks.items).toEqual([expected,laterNote]);
+  expect(await view()).toEqual([laterNote]);
+  await write(retained,[{...expected,snapshot:{title:"Tampered title"}},laterNote]).expect(404);
+  await write(retained,[{...entry,localId:"stale-picker-retry"},laterNote]).expect(404);
+  await write(retained,[{...entry,targetId:otherTarget},laterNote]).expect(422);
   const unchanged=await read();
-  expect(unchanged.collectionRevision).toBe(saved.collectionRevision);
-  expect(unchanged.sections[0].blocks.items).toEqual([expected]);
+  expect(unchanged.collectionRevision).toBe(retained.collectionRevision);
+  expect(unchanged.sections[0].blocks.items).toEqual([expected,laterNote]);
   await write(unchanged,[]).expect(200);
 });
 

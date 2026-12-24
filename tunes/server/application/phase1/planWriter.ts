@@ -122,6 +122,17 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
         await client.query("SELECT public.phase1_lock_experience($1)",[entry.targetId]);
         title=await readCatalogExperienceTitle(client,entry.targetId);
       }
+      if(!title&&saved&&existingId){
+        // Keep the trusted snapshot of an already authored catalog entry on unrelated edits.
+        // New references still require current eligibility and revoked items stay out of public views.
+        const {rows:[previous]}=await client.query(
+          "SELECT item FROM public.guide_sections s "+
+          "CROSS JOIN LATERAL jsonb_array_elements(s.blocks->'items') item "+
+          "JOIN public.content_targets t ON t.id=$3 AND t.kind='entity' "+
+          "JOIN public.entities e ON e.id=t.entity_id AND e.kind='experience' "+
+          "WHERE s.id=$1 AND item->>'localId'=$2",[existingId,entry.localId,entry.targetId]);
+        if(previous&&commandDigest(previous.item,{}).equals(commandDigest(entry,{}))) title=previous.item.snapshot.title;
+      }
     }else {
       const {rows:[row]}=await client.query("SELECT public.phase1_guide_catalog_title($1) AS title",[entry.targetId]);
       title=row?.title;
