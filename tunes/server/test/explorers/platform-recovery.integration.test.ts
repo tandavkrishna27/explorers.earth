@@ -157,6 +157,8 @@ describePostgres("platform recovery round trip", () => {
         display_name='Restore Pilot',account_type='creator',instagram_handle='restore.pilot',attribution='Fixture'`);
       await db.query(`INSERT INTO ops.hosted_seed_mcp_grants (client_id,credential_digest,scopes,expires_at)
         VALUES ($1,$2,ARRAY['seed:read'],clock_timestamp()+interval '1 hour')`, [randomUUID(), randomBytes(32)]);
+      await db.query(`INSERT INTO ops.hosted_seed_profile_target(client_id,enabled,instagram_handle)
+        SELECT client_id,true,'restore.pilot' FROM ops.hosted_seed_mcp_grants`);
       await db.query("INSERT INTO ops.seed_clients(id,environment,write_enabled) VALUES($1,'test',true)", [seedClient]);
       await db.query("SELECT ops.save_seed_draft($1,$2)", [seedClient,seedRequest]);
       await db.query(`INSERT INTO ops.seed_content(client_id,draft_id,revision,document)
@@ -299,6 +301,7 @@ describePostgres("platform recovery round trip", () => {
         FROM ops.hosted_seed_mcp_settings s CROSS JOIN ops.hosted_seed_mcp_grants g`)).rows)
         .toEqual([{ paused: true, revoked: true }]);
       expect((await restoredPool.query("SELECT paused FROM ops.seed_pilot_source")).rows).toEqual([{ paused: true }]);
+      expect((await restoredPool.query("SELECT enabled FROM ops.hosted_seed_profile_target")).rows).toEqual([{ enabled: false }]);
 
       // Per-database ACLs are not included by pg_dump. Re-provision before
       // verification and demonstrate the actual role still cannot read a pin.

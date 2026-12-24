@@ -165,7 +165,6 @@ const expectedRuntimeSequences = [
   "youtube_tokens_id_seq",
 ] as const;
 const expectedRuntimeFunctions = [
-  "confirm_seeded_profile_claim(bytea,text,text,text)",
   "app_enrichment_acceptance_admission()",
   "app_enrichment_acceptance_guard()",
   "app_enrichment_binding_identity()",
@@ -193,6 +192,7 @@ const expectedRuntimeFunctions = [
   "app_enrichment_worker_reuse_success(uuid,text)",
   "assert_music_venue_owned()",
   "assert_music_venue_owner_retained()",
+  "confirm_seeded_profile_claim(bytea,text,text,text)",
   "enforce_music_identity_immutability()",
   "enforce_music_identity_insert()",
   "enforce_music_lifecycle_operation_state()",

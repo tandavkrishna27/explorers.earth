@@ -27,8 +27,8 @@ CREATE TABLE ops.hosted_seed_profile_target (
 );
 
 CREATE TRIGGER hosted_seed_profile_target_binding BEFORE UPDATE ON ops.hosted_seed_profile_target
-  FOR EACH ROW WHEN ((NEW.singleton, NEW.client_id, NEW.instagram_handle, NEW.instagram_provider_id)
-    IS DISTINCT FROM (OLD.singleton, OLD.client_id, OLD.instagram_handle, OLD.instagram_provider_id))
+  FOR EACH ROW WHEN (NEW.singleton IS DISTINCT FROM OLD.singleton OR NEW.client_id IS DISTINCT FROM OLD.client_id
+    OR NEW.instagram_handle IS DISTINCT FROM OLD.instagram_handle OR NEW.instagram_provider_id IS DISTINCT FROM OLD.instagram_provider_id)
   EXECUTE FUNCTION ops.seed_history_guard();
 CREATE TRIGGER hosted_seed_profile_target_no_delete BEFORE DELETE ON ops.hosted_seed_profile_target
   FOR EACH ROW EXECUTE FUNCTION ops.seed_history_guard();
@@ -38,7 +38,7 @@ CREATE TABLE ops.hosted_seed_profile_submission (
   id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   request_key uuid NOT NULL,
   request_digest bytea NOT NULL CHECK (octet_length(request_digest) = 32),
-  display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 120
+  display_name text NOT NULL CHECK (char_length(display_name)>=1 AND char_length(display_name)<=120
     AND display_name = btrim(display_name) AND display_name !~ '[[:cntrl:]]'),
   account_type text NOT NULL CHECK (account_type IN ('personal', 'creator', 'business')),
   staged_at timestamptz NOT NULL DEFAULT clock_timestamp()

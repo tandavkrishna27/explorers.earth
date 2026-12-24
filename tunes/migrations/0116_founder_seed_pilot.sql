@@ -12,14 +12,14 @@ CREATE TABLE ops.seed_pilot_source (
   paused boolean NOT NULL DEFAULT true,
   configuration_version bigint NOT NULL DEFAULT 1 CHECK (configuration_version>0),
   username text CHECK (username ~ '^[a-z][a-z0-9-]{2,29}$' AND username !~ '--|-$'),
-  display_name text CHECK (length(display_name) BETWEEN 1 AND 120 AND display_name=btrim(display_name)),
+  display_name text CHECK (length(display_name)>=1 AND length(display_name)<=120 AND display_name=btrim(display_name)),
   account_type text CHECK (account_type IN ('personal','creator','business')),
-  bio text CHECK (length(bio) BETWEEN 1 AND 2000 AND bio=btrim(bio)),
+  bio text CHECK (length(bio)>=1 AND length(bio)<=2000 AND bio=btrim(bio)),
   instagram_handle text CHECK (instagram_handle ~ '^[a-z0-9._]{1,30}$' AND instagram_handle !~ '^[.]|[.]$|[.][.]'
     AND instagram_handle NOT IN ('about','accounts','api','developer','direct','directory','explore','legal',
       'p','privacy','reel','reels','share','stories','tv','web')),
   instagram_provider_id text CHECK (instagram_provider_id ~ '^[1-9][0-9]{0,30}$'),
-  attribution text CHECK (length(attribution) BETWEEN 1 AND 240 AND attribution=btrim(attribution)),
+  attribution text CHECK (length(attribution)>=1 AND length(attribution)<=240 AND attribution=btrim(attribution)),
   draft_id uuid UNIQUE REFERENCES ops.seed_drafts(id),
   CHECK (paused OR num_nonnulls(username,display_name,account_type,instagram_handle,attribution)=5)
 );
