@@ -830,7 +830,12 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(await siblingResponse.json()).toMatchObject({coverMediaId:sourceCoverId});
   await expect(january.getByRole("heading",{name:"January Bali surf copy",exact:true})).toBeVisible();
   await expect(january.getByRole("img",{name:"Trip cover image"})).toHaveAttribute("src",sourceCoverPath);
+  const lessonStatus=await other.request.get(base+"/participation/"+lessonId+"/status");
+  expect(lessonStatus.status(),"Saved hosted lesson attendance").toBe(200);
+  expect(await lessonStatus.json()).toMatchObject({targetId:lessonId,status:"confirmed"});
+  await lessonPage.bringToFront();
   await lessonPage.reload();
+  await expect(lessonPage.getByRole("heading",{name:lessonTitle,exact:true})).toBeVisible({timeout:25_000});
   await expect(attendance.getByRole("status")).toHaveText("You’re going.");
 });
 
