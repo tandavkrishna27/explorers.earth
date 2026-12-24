@@ -24,6 +24,10 @@ describe("hosted seed grant store on disposable PostgreSQL", () => {
     url.pathname = "/" + database;
     owner = new pg.Pool({ connectionString: url.href, max: 3 });
     await migrateMusicDatabase(owner);
+    // Match the PUBLIC boundary that runtime provisioning sets before the admin roles.
+    await owner.query(`REVOKE ALL ON DATABASE ${database} FROM PUBLIC`);
+    await owner.query("REVOKE ALL ON SCHEMA public FROM PUBLIC");
+    await owner.query("REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC");
     const client = await owner.connect();
     try { await provisionAdminRoles(client); } finally { client.release(); }
     const password = randomBytes(32).toString("base64url");
