@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import express from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ const origin = "https://explorers.test";
 const connectionPath = "/api/explorers/v1/instagram/connection";
 const session = { userId: "user-1", sessionId: "session-1", sessionVersion: 4 };
 const connection = { username: "explorers.earth.official", verifiedAt: "2026-12-24T01:00:00.000Z" };
+const state = "a".repeat(43);
 
 function fixture() {
   const app = express();
@@ -26,6 +28,14 @@ function fixture() {
 }
 
 describe("ordinary Instagram routes", () => {
+  it("keeps callback query credentials out of Nginx logs without disabling logs for the rest of the API", () => {
+    const config = readFileSync(new URL("../../../deploy/nginx/explorers.conf", import.meta.url), "utf8");
+    const callback = config.split(`location = ${instagramCallbackPath} {`)[1]?.split("}")[0];
+    expect(callback).toContain("access_log off;");
+    expect(callback).toContain("error_log /dev/null crit;");
+    expect(callback).toContain("proxy_pass http://127.0.0.1:5000;");
+  });
+
   it("provides only display-safe connection data and requires an ordinary session", async () => {
     const { app, requireSession, actions } = fixture();
     const result = await request(app).get(connectionPath).expect(200).expect("Cache-Control", "no-store");
@@ -49,14 +59,14 @@ describe("ordinary Instagram routes", () => {
 
   it("returns to Settings with a fixed outcome after completing or canceling", async () => {
     const { app, actions } = fixture();
-    await request(app).get(instagramCallbackPath).query({ code: "private-code", state: "opaque" })
+    await request(app).get(instagramCallbackPath).query({ code: "private-code", state })
       .expect(303).expect("Referrer-Policy", "no-referrer").expect("Location", "/settings?tab=account&instagram=connected");
-    expect(actions.complete).toHaveBeenCalledWith(session, "opaque", "private-code");
-    await request(app).get(instagramCallbackPath).query({ error: "access_denied", state: "canceled", error_description: "provider text" })
+    expect(actions.complete).toHaveBeenCalledWith(session, state, "private-code");
+    await request(app).get(instagramCallbackPath).query({ error: "access_denied", state, error_description: "provider text" })
       .expect(303).expect("Location", "/settings?tab=account&instagram=canceled");
-    expect(actions.cancel).toHaveBeenCalledWith(session, "canceled");
+    expect(actions.cancel).toHaveBeenCalledWith(session, state);
     actions.complete.mockRejectedValueOnce(new InstagramLoginProviderError("unsupported_account"));
-    await request(app).get(instagramCallbackPath).query({ code: "another-code", state: "another-state" })
+    await request(app).get(instagramCallbackPath).query({ code: "another-code", state })
       .expect(303).expect("Location", "/settings?tab=account&instagram=unsupported");
   });
 
@@ -64,7 +74,26 @@ describe("ordinary Instagram routes", () => {
     const { app, actions } = fixture();
     await request(app).get(instagramCallbackPath + "?state=a&state=b&code=one&returnTo=https://elsewhere.test")
       .expect(303).expect("Location", "/settings?tab=account&instagram=error");
-    await request(app).get(instagramCallbackPath).query({ code: "code", state: "state", error: "access_denied" })
+    await request(app).get(instagramCallbackPath).query({ code: "code", state, error: "access_denied" })
+      .expect(303).expect("Location", "/settings?tab=account&instagram=error");
+    expect(actions.complete).not.toHaveBeenCalled();
+    expect(actions.cancel).not.toHaveBeenCalled();
+  });
+
+  it("does not consume state for HEAD, alternate paths, malformed values or signed-out callbacks", async () => {
+    const { app, actions, requireSession } = fixture();
+    await request(app).head(instagramCallbackPath).query({ state, code: "code" }).expect(405).expect("Allow", "GET");
+    await request(app).get(instagramCallbackPath + "/").query({ state, code: "code" }).expect(404);
+    for (const query of [
+      { state, code: "" }, { state, code: "a".repeat(4097) }, { state: "bad state", code: "code" },
+      { state, error: "" }, { state, error: "not-the-denial-code" },
+    ]) {
+      await request(app).get(instagramCallbackPath).query(query)
+        .expect(303).expect("Location", "/settings?tab=account&instagram=error");
+    }
+    expect(requireSession).not.toHaveBeenCalled();
+    requireSession.mockRejectedValueOnce(new AuthorizationError(401, "UNAUTHENTICATED", "Sign in is required"));
+    await request(app).get(instagramCallbackPath).query({ state, code: "code" })
       .expect(303).expect("Location", "/settings?tab=account&instagram=error");
     expect(actions.complete).not.toHaveBeenCalled();
     expect(actions.cancel).not.toHaveBeenCalled();

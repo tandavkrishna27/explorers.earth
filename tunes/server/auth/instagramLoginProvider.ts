@@ -40,6 +40,10 @@ export class InstagramLoginProviderError extends Error {
   }
 }
 
+export function isInstagramAuthorizationCode(code: unknown): code is string {
+  return typeof code === "string" && /^[\x21-\x7e]{1,4096}$/.test(code) && !code.includes("#");
+}
+
 function isCallbackUri(uri: string): boolean {
   if (!/^https:\/\/[^/]/i.test(uri) || /[\s\\?#]/.test(uri)) return false;
   const parsed = URL.parse(uri);
@@ -115,7 +119,7 @@ export function createInstagramLoginProvider(
     },
 
     async resolveIdentity(code: string): Promise<InstagramLoginIdentity> {
-      if (typeof code !== "string" || !/^[\x21-\x7e]{1,4096}$/.test(code) || code.includes("#")) {
+      if (!isInstagramAuthorizationCode(code)) {
         throw new InstagramLoginProviderError("invalid_code");
       }
       const form = new FormData();

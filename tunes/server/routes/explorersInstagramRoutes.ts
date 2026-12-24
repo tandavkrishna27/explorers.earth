@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { instagramCallbackPath } from "../auth/instagramLoginConfig";
-import { InstagramLoginProviderError } from "../auth/instagramLoginProvider";
+import { InstagramLoginProviderError, isInstagramAuthorizationCode } from "../auth/instagramLoginProvider";
 import { AuthorizationError } from "../application/authorization";
 
 type InstagramSession = { userId: string; sessionId: string; sessionVersion: number };
@@ -74,16 +74,25 @@ export function setupExplorersInstagramRoutes(
 
   app.get(instagramCallbackPath, async (request, response) => {
     privateResponse(response);
+    if (request.path !== instagramCallbackPath) {
+      response.status(404).end();
+      return;
+    }
+    if (request.method !== "GET") {
+      response.set("Allow", "GET").status(405).end();
+      return;
+    }
     const { state, code, error } = request.query;
     let result = "error";
     try {
-      const session = await requireSession(request);
-      if (typeof state === "string" && typeof code === "string" && error === undefined) {
-        await connections.complete(session, state, code);
-        result = "connected";
-      } else if (typeof state === "string" && typeof error === "string" && code === undefined) {
-        await connections.cancel(session, state);
-        result = error === "access_denied" ? "canceled" : "error";
+      if (typeof state === "string" && /^[A-Za-z0-9_-]{43}$/.test(state)) {
+        if (isInstagramAuthorizationCode(code) && error === undefined) {
+          await connections.complete(await requireSession(request), state, code);
+          result = "connected";
+        } else if (error === "access_denied" && code === undefined) {
+          await connections.cancel(await requireSession(request), state);
+          result = "canceled";
+        }
       }
     } catch (failure) {
       if (failure instanceof InstagramLoginProviderError && failure.code === "unsupported_account") result = "unsupported";
