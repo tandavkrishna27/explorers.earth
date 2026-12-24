@@ -167,4 +167,42 @@ describe("ordinary Instagram connection persistence", () => {
       expect(await service.read(scope.userId)).toBeNull();
     }
   });
+
+  it("does not persist a callback whose state expires while waiting for the provider ID", async () => {
+    const scope = await owner();
+    const other = await owner();
+    const { service, begin, resolveIdentity } = setup();
+    const identity = { providerAccountId: "17841400000000006", username: "waiting.account" };
+    resolveIdentity.mockResolvedValue(identity);
+    const state = await begin(scope);
+    const holder = await fixture.connect();
+    let pending: ReturnType<typeof service.complete> | undefined;
+    let transactionOpen = false;
+    try {
+      await holder.query("BEGIN");
+      transactionOpen = true;
+      const { rows: [lock] } = await holder.query<{ pid: number }>("SELECT pg_backend_pid() AS pid");
+      await holder.query(`INSERT INTO instagram_connections(user_id,provider_account_id,username,verified_at)
+        VALUES($1,$2,$3,clock_timestamp())`, [other.userId, identity.providerAccountId, identity.username]);
+      await fixture.query(`UPDATE instagram_oauth_states SET expires_at=clock_timestamp()+interval '2 seconds'
+        WHERE session_id=$1`, [scope.sessionId]);
+      pending = service.complete(scope, state, "code");
+      void pending.catch(() => undefined);
+      await vi.waitFor(async () => {
+        const { rows: [waiting] } = await fixture.query<{ blocked: boolean }>(
+          "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))) AS blocked", [lock.pid]);
+        expect(waiting.blocked).toBe(true);
+      });
+      await fixture.query(`SELECT pg_sleep(GREATEST(0,EXTRACT(EPOCH FROM (expires_at-clock_timestamp())))::double precision)
+        FROM instagram_oauth_states WHERE session_id=$1`, [scope.sessionId]);
+      await holder.query("ROLLBACK");
+      transactionOpen = false;
+      await expect(pending).rejects.toMatchObject({ code: "invalid_state" });
+      expect(await service.read(scope.userId)).toBeNull();
+    } finally {
+      if (transactionOpen) await holder.query("ROLLBACK").catch(() => undefined);
+      holder.release();
+      await pending?.catch(() => undefined);
+    }
+  });
 });

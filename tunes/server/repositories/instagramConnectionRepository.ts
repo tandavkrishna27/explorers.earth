@@ -89,16 +89,24 @@ export class InstagramConnectionRepository {
     try {
       return await this.withinSession(scope, async (client) => {
         // Recheck after the provider call, including a disconnect or another begin during that call.
-        const completed = await client.query(`DELETE FROM instagram_oauth_states
+        const { rows: [completed] } = await client.query<{ expires_at: string }>(`DELETE FROM instagram_oauth_states
           WHERE session_id=$1 AND user_id=$2 AND state_digest=$3 AND consumed_at IS NOT NULL
-            AND expires_at>clock_timestamp()`, [scope.sessionId, scope.userId, stateDigest]);
-        if (!completed.rowCount) throw new InstagramConnectionError("invalid_state");
+            AND expires_at>clock_timestamp() RETURNING expires_at::text`, [scope.sessionId, scope.userId, stateDigest]);
+        if (!completed) throw new InstagramConnectionError("invalid_state");
 
         const result = await client.query<ConnectionRow>(`INSERT INTO instagram_connections
           (user_id,provider_account_id,username,verified_at) VALUES ($1,$2,$3,clock_timestamp())
           ON CONFLICT (user_id) DO UPDATE SET provider_account_id=EXCLUDED.provider_account_id,
             username=EXCLUDED.username,verified_at=EXCLUDED.verified_at RETURNING username,verified_at`,
         [scope.userId, identity.providerAccountId, identity.username]);
+        // The unique provider ID may have delayed the write until either lifetime elapsed.
+        const { rows: [valid] } = await client.query<{ active_session: boolean; active_state: boolean }>(`
+          SELECT EXISTS (SELECT FROM auth_session WHERE id=$1
+            AND expires_at>(clock_timestamp() AT TIME ZONE 'UTC')) AS active_session,
+            $2::timestamptz>clock_timestamp() AS active_state
+        `, [scope.sessionId, completed.expires_at]);
+        if (!valid.active_session) throw new InstagramConnectionError("invalid_session");
+        if (!valid.active_state) throw new InstagramConnectionError("invalid_state");
         return connection(result.rows[0]);
       });
     } catch (error) {
