@@ -1,5 +1,6 @@
 import {base,origin,test,expect,command} from "./fixtures";
-import type {Request} from "@playwright/test";
+import type {Request,Response} from "@playwright/test";
+import {ownerCollectionPageSchema} from "../../../tunes/shared/explorersOwnerContentContract";
 import {readFile} from "node:fs/promises";
 import jsQR from "jsqr";
 import {guideEmptySectionBlocks} from "../../../tunes/shared/explorersGuideContract";
@@ -145,9 +146,49 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
   expect(themeCopy.plan).toMatchObject({sourceGuideId:theme.collectionId,startDate:null,
     sections:[{blocks:{items:[expect.objectContaining({kind:"place"})]}}]});
   const otherGuide=await guide(traveler,"My itinerary","itinerary");
-  await page.goto(tripsPath);
-  await page.getByLabel("Start from one of my Guides").check();
-  await page.getByLabel("Choose a Guide").selectOption(otherGuide.collectionId);
+  const ownerGuideReads:Promise<unknown>[]=[];
+  const matchesOwnerGuideRead=(request:Request)=>{
+    const url=new URL(request.url());
+    return request.method()==="GET"&&url.pathname===base+"/collections"&&url.searchParams.get("category")==="guides";
+  };
+  const recordOwnerGuideRead=(response:Response)=>{
+    if(!matchesOwnerGuideRead(response.request())||ownerGuideReads.length>=12)return;
+    ownerGuideReads.push((async()=>{
+      const status=response.status();
+      const payload=await response.json().catch(()=>null);
+      if(status!==200){
+        const code=typeof payload?.error?.code==="string"&&/^[A-Z_]+$/.test(payload.error.code)?payload.error.code:undefined;
+        const retryAfter=response.headers()["retry-after"];
+        return {status,code,retryAfter:retryAfter&&/^\d+$/.test(retryAfter)?Number(retryAfter):undefined};
+      }
+      const parsed=ownerCollectionPageSchema.safeParse(payload);
+      return parsed.success?{status,count:parsed.data.items.length,next:!!parsed.data.nextCursor,
+        expectedOwner:parsed.data.items.every(list=>list.accountId===accounts.other.accountId),
+        hasExpectedGuide:parsed.data.items.some(list=>list.id===otherGuide.collectionId)}
+        :{status,issues:parsed.error.issues.slice(0,8).map(issue=>({path:issue.path,code:issue.code}))};
+    })().catch(()=>({status:response.status(),readFailed:true})));
+  };
+  const recordOwnerGuideFailure=(request:Request)=>{
+    if(matchesOwnerGuideRead(request)&&ownerGuideReads.length<12){
+      const error=request.failure()?.errorText;
+      ownerGuideReads.push(Promise.resolve({transportFailure:error&&/^net::[A-Z_]+$/.test(error)?error:"request failed"}));
+    }
+  };
+  page.on("response",recordOwnerGuideRead);
+  page.on("requestfailed",recordOwnerGuideFailure);
+  try {
+    await page.goto(tripsPath);
+    await page.getByLabel("Start from one of my Guides").check();
+    const guidePicker=page.getByLabel("Choose a Guide");
+    await expect(guidePicker.getByRole("option",{name:"My itinerary",exact:true})).toBeAttached();
+    await guidePicker.selectOption(otherGuide.collectionId);
+  }catch(error){
+    const evidence=await Promise.all(ownerGuideReads);
+    throw new Error("Second own Guide picker responses: "+JSON.stringify(evidence),{cause:error});
+  }finally{
+    page.off("response",recordOwnerGuideRead);
+    page.off("requestfailed",recordOwnerGuideFailure);
+  }
   expect((await create("My itinerary departure")).plan.sourceGuideId).toBe(otherGuide.collectionId);
 
   await page.goto(publicPath);

@@ -305,7 +305,7 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   const openCafe=async()=>{
     await cafeAction.click();
     await page.getByRole("menuitem",{name:"Edit place",exact:true}).click();
-    await expect(cafeForm.getByLabel("Place name")).toHaveFocus();
+    await expect(cafeForm.getByLabel("Place name")).toBeFocused();
   };
   await openCafe();
   await cafeForm.getByLabel("Address (optional)").fill("Unsaved entrance");
@@ -420,6 +420,9 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
   await create.getByLabel("Days").fill("1");
   await create.getByRole("button",{name:"Create guide"}).click();
   await expect(page.getByRole("heading",{name:"Bali expense plan",exact:true})).toBeVisible();
+  const collectionId=new URL(page.url()).pathname.split("/").at(-1);
+  const planPath=base+"/collections/"+collectionId+"/guide/plan";
+  const planWrite=(response:Response)=>response.request().method()==="PATCH"&&new URL(response.url()).pathname===planPath;
   async function openBudget(){
     await page.getByRole("tab",{name:/^(\+ )?Budget$/}).click();
     const budget=page.getByRole("region",{name:"Budget",exact:true});
@@ -430,11 +433,11 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
   await budget.getByLabel("Guide estimate", {exact:true}).fill("800");
   await budget.getByLabel("Estimate currency",{exact:true}).fill("JPY");
   await budget.getByRole("combobox",{name:/Estimate basis/}).selectOption("per-person");
-  const estimate=page.waitForResponse(response=>response.request().method()==="PUT"&&
-    new URL(response.url()).pathname.includes("/guide"));
+  const estimate=page.waitForResponse(planWrite);
   await budget.getByRole("button",{name:"Save estimate",exact:true}).click();
   const savedEstimate=await estimate;
   expect(savedEstimate.ok(),await savedEstimate.text()).toBe(true);
+  expect(savedEstimate.request().postDataJSON()).toMatchObject({changes:[{type:"details"}]});
   await page.reload();
   await openBudget();
   await expect(budget.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
@@ -442,11 +445,11 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
     await budget.getByLabel("Expense name",{exact:true}).fill(name);
     await budget.getByLabel("Expense amount",{exact:true}).fill(amount);
     await budget.getByLabel("Expense currency",{exact:true}).fill(currency);
-    const expense=page.waitForResponse(response=>response.request().method()==="PATCH"&&
-      new URL(response.url()).pathname.includes("/guide/sections/"));
+    const expense=page.waitForResponse(planWrite);
     await budget.getByRole("button",{name:"Add expense",exact:true}).click();
     const saved=await expense;
     expect(saved.ok(),await saved.text()).toBe(true);
+    expect(saved.request().postDataJSON()).toMatchObject({changes:[{type:"section"}]});
     await expect(budget.getByLabel(name+" name",{exact:true})).toHaveValue(name);
   }
   await expect(budget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
