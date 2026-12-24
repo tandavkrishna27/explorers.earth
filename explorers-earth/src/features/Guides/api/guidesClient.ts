@@ -25,7 +25,9 @@ export type GuideObservation = Readonly<{
  aggregate: ReadableGuideAggregate;
 }>;
 export type GuidePlanIntent=Readonly<{collectionId:string;collectionRevision:number;legacyRevision:number;commandKey:string}>;
+export type GuidePlanCoverAttempt=Readonly<{intent:GuidePlanIntent;mediaId:string}>;
 type GuidePlanChange={type:"details";details:GuideCollectionDetails}|{type:"section";sectionId:string;section:Pick<GuidePlanSection,"title"|"description"|"blocks">}|{type:"title";title:string;description:string|null}|
+ {type:"setCover";mediaId:string}|
  {type:"addOwnedListItem";sectionId:string;recommendationId:string;collectionId:string|null;timeLabel:GuidePlanSection["blocks"]["items"][number]["timeLabel"];at?:number}|
  {type:"sections";sections:{id?:string;copyFromId?:string;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
 export type GuideSectionDraft = {title: string; description: string | null; blocks: GuideSectionBlocks};
@@ -310,6 +312,19 @@ export const GuidesClient = {
   const result = await explorersApiClient.attachMyGuideCover(intent.collectionId, {revision: intent.revision, mediaId: media.id}, intent.commandKey, signal);
   currentIntent(scope, signal);
   return observeMutationResult(intent.collectionId,result,scope,signal);
+ },
+
+ async preparePlanCover(intent:GuidePlanIntent,file:File,signal?:AbortSignal):Promise<GuidePlanCoverAttempt>{
+  const scope=planIntents.get(intent);
+  if(!scope)fail();
+  currentIntent(scope,signal);
+  const media=await explorersApiClient.createMedia(file,'collection',signal);
+  currentIntent(scope,signal);
+  return freeze({intent,mediaId:media.id});
+ },
+
+ attachPlanCover(attempt:GuidePlanCoverAttempt,signal?:AbortSignal){
+  return GuidesClient.writePlan(attempt.intent,[{type:"setCover",mediaId:attempt.mediaId}],signal);
  },
 
  /** A section with every block present and empty, which is what a new day starts as. */

@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {explorersApiClient, ExplorersApiError} from '../../../../lib/explorersApiClient';
 import useAuthStore from '../../../../store/store';
 import {GuidesClient} from '../guidesClient';
@@ -8,7 +8,8 @@ import {guideEmptySectionBlocks, type GuideAggregateDto, type GuidePlanPage} fro
 vi.mock('../../../../lib/explorersApiClient', async importOriginal => {
  const actual = await importOriginal<typeof import('../../../../lib/explorersApiClient')>();
  return {...actual, explorersApiClient: {...actual.explorersApiClient,
-  readMyGuide: vi.fn(), readMyGuidePlan: vi.fn(), createMedia: vi.fn(), attachMyGuideCover: vi.fn(), deleteMedia: vi.fn()}};
+  readMyGuide: vi.fn(), readMyGuidePlan: vi.fn(), writeMyGuidePlan: vi.fn(),
+  createMedia: vi.fn(), attachMyGuideCover: vi.fn(), deleteMedia: vi.fn()}};
 });
 const aggregate = (revision = 7, coverMediaId: string | null = 'prior-cover'): GuideAggregateDto => ({
  collectionId: 'guide-a', revision, coverMediaId, sections: [], sectionCount: 0, nextCursor: null,
@@ -73,6 +74,64 @@ describe('Guides cover upload contract', () => {
   expect(explorersApiClient.attachMyGuideCover).toHaveBeenLastCalledWith('guide-a', {revision: 9, mediaId: 'retry-cover'}, fresh.intent.commandKey, undefined);
   expect(result.aggregate.coverMediaId).toBe('retry-cover'); expect(result.revision).toBe(10);
   expect(observation.aggregate.coverMediaId).toBe('prior-cover'); expect(explorersApiClient.deleteMedia).not.toHaveBeenCalled();
+ });
+});
+
+describe('versioned Guide cover upload',()=>{
+ const file=new File(['png'],'cover.png',{type:'image/png'});
+ const plan:GuidePlanPage={collectionId:'guide-a',collectionRevision:8,legacyRevision:7,details:aggregate().details,
+  coverMediaId:'prior-cover',sectionCount:1,nextCursor:null,sections:[{
+   id:'section-a',collectionId:'guide-a',title:'Day one',description:null,displayOrder:0,archived:false,
+   createdAt:'2035-01-01T00:00:00Z',updatedAt:'2035-01-01T00:00:00Z',
+   blocks:{...guideEmptySectionBlocks,version:'guide-section-blocks/v3'},
+  }],
+ };
+ const receipt={collectionId:'guide-a',revision:9,affectedSectionIds:[]};
+ const updated={...plan,collectionRevision:9,legacyRevision:8,coverMediaId:'fresh-cover'};
+
+ beforeEach(()=>{
+  vi.resetAllMocks();owner();
+  vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
+  vi.mocked(explorersApiClient.readMyGuide).mockRejectedValue(new ExplorersApiError(422,'UNSUPPORTED_GUIDE_VERSION','Use the current editor'));
+  vi.mocked(explorersApiClient.readMyGuidePlan).mockResolvedValueOnce(plan).mockResolvedValue(updated);
+  vi.mocked(explorersApiClient.createMedia).mockResolvedValue({id:'fresh-cover'} as never);
+  vi.mocked(explorersApiClient.writeMyGuidePlan).mockResolvedValue(receipt);
+ });
+ afterEach(()=>vi.unstubAllEnvs());
+
+ it('reuses the uploaded media and plan command key on an ambiguous attach retry',async()=>{
+  const observation=await GuidesClient.observeWholeGuide('guide-a');
+  const intent=GuidesClient.preparePlanIntent(observation);
+  const signal=new AbortController().signal;
+  const prepared=await GuidesClient.preparePlanCover(intent,file,signal);
+  expect(explorersApiClient.createMedia).toHaveBeenCalledExactlyOnceWith(file,'collection',signal);
+  expect(explorersApiClient.writeMyGuidePlan).not.toHaveBeenCalled();
+
+  const unavailable=new ExplorersApiError(503,'UNAVAILABLE','Connection interrupted');
+  vi.mocked(explorersApiClient.writeMyGuidePlan).mockRejectedValueOnce(unavailable);
+  await expect(GuidesClient.attachPlanCover(prepared,signal)).rejects.toBe(unavailable);
+  const resulting=await GuidesClient.attachPlanCover(prepared,signal);
+  expect(explorersApiClient.writeMyGuidePlan).toHaveBeenNthCalledWith(1,'guide-a',{
+   expectedRevision:8,expectedLegacyRevision:7,changes:[{type:'setCover',mediaId:'fresh-cover'}],
+  },intent.commandKey,signal);
+  expect(vi.mocked(explorersApiClient.writeMyGuidePlan).mock.calls[1]).toEqual(vi.mocked(explorersApiClient.writeMyGuidePlan).mock.calls[0]);
+  expect(explorersApiClient.createMedia).toHaveBeenCalledTimes(1);
+  expect(explorersApiClient.attachMyGuideCover).not.toHaveBeenCalled();
+  expect(resulting.aggregate.coverMediaId).toBe('fresh-cover');
+  expect(resulting.aggregate.sections).toEqual(observation.aggregate.sections);
+ });
+
+ it('refuses the owner intent after an account change during the upload',async()=>{
+  const intent=GuidesClient.preparePlanIntent(await GuidesClient.observeWholeGuide('guide-a'));
+  let release!:(result:never)=>void;
+  vi.mocked(explorersApiClient.createMedia).mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
+  const prepared=GuidesClient.preparePlanCover(intent,file);
+  const rejected=expect(prepared).rejects.toMatchObject({status:409,code:'CONFLICT'});
+  owner('owner-b');
+  release({id:'late-cover'} as never);
+  await rejected;
+  expect(explorersApiClient.writeMyGuidePlan).not.toHaveBeenCalled();
+  expect(explorersApiClient.attachMyGuideCover).not.toHaveBeenCalled();
  });
 });
 

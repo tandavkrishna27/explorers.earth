@@ -229,7 +229,8 @@ export async function createGuidePlan(pool:Pool,actor:CommandActor,input:Create,
 
 export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string,collectionId:string,expected:number,legacyExpected:number,changes:Change[],allowStandaloneExpenses=false){
   const {client}=tx;
-  if(changes.some(change=>change.type==="sections"||change.type==="addOwnedListItem")&&changes.length!==1)throw new CommandError("INVALID_INPUT");
+  if(changes.some(change=>change.type==="sections"||change.type==="addOwnedListItem"||change.type==="setCover")&&changes.length!==1)
+    throw new CommandError("INVALID_INPUT");
   const sectionChanges=changes.filter(change=>change.type==="section");
   if(new Set(sectionChanges.map(change=>change.sectionId)).size!==sectionChanges.length)throw new CommandError("INVALID_INPUT");
   if(await collectionRevision(client,accountId,collectionId)!==expected||await legacyRevision(client,accountId)!==legacyExpected)
@@ -251,6 +252,8 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
       await writeGuideDetails(client,collectionId,accountId,await legacyRevision(client,accountId),change.details,true,true);
     }else if(change.type==="title"){
       await client.query("UPDATE collections SET title=$2,description=$3 WHERE id=$1",[collectionId,change.title,change.description]);
+    }else if(change.type==="setCover"){
+      await attachGuideCover(client,collectionId,accountId,legacyExpected,change.mediaId,true);
     }else if(change.type==="addOwnedListItem"){
       const {rows:[row]}=await client.query<{title:string;description:string|null;blocks:unknown}>(
         "SELECT s.title,s.description,s.blocks FROM guide_sections s JOIN collections c ON c.id=s.collection_id "+

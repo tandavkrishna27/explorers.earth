@@ -115,6 +115,21 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect(saved.sections[0].blocks.items[0]).toMatchObject({kind:"experience",targetId:replacement?.targetId,snapshot:{title:"Hampta course"}});
   expect(saved.sections[0].blocks.items[0].localId).not.toBe(initial.localId);
   expect(saved.sections[1]).toEqual(added.sections[1]);
+
+  const coverPng=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==","base64");
+  const coverSaved=page.waitForResponse(response=>isPlanWrite(response.request()));
+  await page.getByLabel("Choose Guide cover image").setInputFiles({name:"guide-cover.png",mimeType:"image/png",buffer:coverPng});
+  const coverResponse=await coverSaved;
+  expect(coverResponse.ok(),await coverResponse.text()).toBeTruthy();
+  const attached=await readPlan();
+  expect(attached.coverMediaId).toBeTruthy();
+  expect(attached.sections).toEqual(saved.sections);
+  await page.reload();
+  await expect(page.getByRole("button",{name:"Actions for Hampta course",exact:true})).toBeVisible();
+  expect((await readPlan()).coverMediaId).toBe(attached.coverMediaId);
+  const coverBytes=await context.request.get(base+"/media/"+attached.coverMediaId+"/content");
+  expect(coverBytes.status()).toBe(200);
+  expect(await coverBytes.body()).toEqual(coverPng);
 });
 
 

@@ -11,7 +11,7 @@ import ManageTab from '../../shared/list/ManageTab';
 import useAuthStore from '../../../store/store';
 import type {CollectionObservation} from '../../../lib/explorersApiClient';
 import {useGuidesOwner} from '../hooks/useGuidesOwner';
-import {GuidesClient, type GuideObservation} from '../api/guidesClient';
+import {GuideRefreshRequired, GuidesClient, type GuideObservation, type GuidePlanCoverAttempt} from '../api/guidesClient';
 import PlanDetails from "./PlanDetails";
 import GuideRouteDetailsEditor from "./GuideRouteDetailsEditor";
 import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
@@ -198,7 +198,35 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const access = useCollectionReview(collectionId);
  const [copyingGuide,setCopyingGuide]=useState(false);
  const [coverBusy,setCoverBusy]=useState(false);
+ const [coverRetry,setCoverRetry]=useState<GuidePlanCoverAttempt>();
  const coverInput=useRef<HTMLInputElement>(null);
+ const saveCover=async(file?:File)=>{
+  if(coverBusy||plan.incomplete)return;
+  let prepared=file?undefined:coverRetry;
+  setCoverBusy(true);
+  setCoverRetry(undefined);
+  try{
+   if(file){
+    const latest=await GuidesClient.observeWholeGuide(collectionId);
+    if(latest.collectionRevision===undefined){
+     replace(await GuidesClient.attachCover(GuidesClient.prepareIntent(latest),file));
+     refresh();
+     return;
+    }
+    prepared=await GuidesClient.preparePlanCover(GuidesClient.preparePlanIntent(latest),file);
+   }
+   if(!prepared)return;
+   replace(await GuidesClient.attachPlanCover(prepared));
+   refresh();
+  }catch(failure){
+   const status=(failure as {status?:number}|null)?.status;
+   if(failure instanceof GuideRefreshRequired)void reread();
+   else if(prepared&&(status===undefined||status>=500))setCoverRetry(prepared);
+   toast.error(failure instanceof Error?failure.message:t("guides.coverFailed",{defaultValue:"Couldn’t update the Guide cover. Try again."}));
+  }finally{
+   setCoverBusy(false);
+  }
+ };
  const copyAttempt=useRef<{input:{sourceId:string;revision:number;legacyRevision:number};key:string}|undefined>(undefined);
  const setStatus = async (next: 'draft' | 'public'): Promise<void | false> => {
   if (!adapter.list || sample.publishDisabled || plan.incomplete) return false;
@@ -238,20 +266,19 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     </div>
     {!sample.isSample&&<>
      <input ref={coverInput} type="file" accept="image/*" className="sr-only" aria-label={t("guides.coverFile",{defaultValue:"Choose Guide cover image"})}
-      onChange={async event=>{
-       const file=event.currentTarget.files?.[0];event.currentTarget.value="";if(!file)return;
-       setCoverBusy(true);
-       try{
-        const latest=await GuidesClient.observeWholeGuide(collectionId);
-        replace(await GuidesClient.attachCover(GuidesClient.prepareIntent(latest),file));
-        refresh();
-       }catch(failure){toast.error(failure instanceof Error?failure.message:t("guides.coverFailed",{defaultValue:"Couldn’t update the Guide cover. Try again."}));}
-       finally{setCoverBusy(false);}
+      onChange={event=>{
+       const file=event.currentTarget.files?.[0];
+       event.currentTarget.value="";
+       if(file)void saveCover(file);
       }}/>
      <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>coverInput.current?.click()}
       className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2" aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
       {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.changeCover",{defaultValue:"Change cover"})}
      </button>
+     {coverRetry&&<button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>void saveCover()}
+      className="min-h-[44px] rounded-lg border border-dashboard px-3 py-2">
+      {t("guides.retryCover",{defaultValue:"Retry cover"})}
+     </button>}
     </>}
     {!wide && tab === 'plan' && !readOnly && <button type="button" onClick={() => setSheet(true)} className="min-h-[44px] rounded-full border border-dashboard px-3 text-sm text-dashboard md:hidden">
      {t('dashboard.wp9.myLists', {defaultValue: 'My lists'})}</button>}
