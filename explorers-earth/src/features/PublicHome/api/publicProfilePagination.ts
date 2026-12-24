@@ -58,8 +58,10 @@ export function mergePublicPage(previous: PublicPagePayload, next: PublicPagePay
   });
   if (!detail) return { ...previous, [root]: rows };
   const parent = documentRow(previous[root][0]);
-  if (parent.documentId !== documentRow(next[root][0]).documentId) return invalid();
-  return { ...previous, [root]: [{ ...parent, [child]: rows }] };
+  const fresh = documentRow(next[root][0]);
+  if (parent.documentId !== fresh.documentId) return invalid();
+  const guideHosts = category === "guides" && Array.isArray(fresh.hosts) ? { hosts: fresh.hosts } : {};
+  return { ...previous, [root]: [{ ...parent, ...guideHosts, [child]: rows }] };
 }
 
 function placeParent(data: PublicPagePayload): Record<string, unknown> & {documentId:string} {

@@ -27,6 +27,7 @@ import TripPublicShare from "./TripPublicShare";
 import TripCoverImage from "./TripCoverImage";
 import TripCoverEditor from "./TripCoverEditor";
 import TripDestinationsEditor from "./TripDestinationsEditor";
+import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
@@ -274,6 +275,7 @@ export default function TripsPage(){
     {tripId ? plan ? <>
       <header className="space-y-3">
       <h1 className="text-2xl font-semibold">{plan.title}</h1>
+      {ownerSummary?.owner&&<PublicJourneyHost hosts={ownerSummary.hosts} surface="workspace"/>}
       <TripCoverImage mediaId={ownerSummary?.coverMediaId}/>
       {ownerSummary?.owner&&!ownerSummary.cancelled&&!ownerSummary.endedEarly&&<TripCoverEditor
         key={plan.tripId} tripId={plan.tripId} tripRevision={plan.tripRevision} collectionRevision={plan.collectionRevision}

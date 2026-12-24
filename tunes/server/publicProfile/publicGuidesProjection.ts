@@ -3,6 +3,7 @@ import type {Pool, PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {catalogRecommendationGate} from '../application/phase1/catalog';
 import {publicProfileCursorStart} from './publicProfileContract';
+import {publicJourneyHostsSql} from './publicJourneyHosts';
 import {type GuideDayPlace, GUIDE_SECTION_BLOCK_V3, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
 
 /**
@@ -218,6 +219,16 @@ const GUIDE_JOIN = `FROM collections c
  LEFT JOIN collection_media cm ON cm.collection_id=c.id AND cm.account_id=c.account_id AND cm.slot='cover' AND EXISTS(SELECT 1 FROM media_assets m WHERE m.id=cm.media_id AND m.account_id=cm.account_id AND m.status='ready')
  LEFT JOIN guide_collection_details d ON d.collection_id=c.id AND d.account_id=c.account_id`;
 
+const guideHosts=publicJourneyHostsSql('c.account_id',"(public.phase1_policy('collection',c.id,NULL,NULL,NULL)->>'targetId')::uuid");
+
+async function currentGuideHosts(db:Pick<Pool,'query'>,id:string){
+ const {rows:[row]}=await db.query(`SELECT ${guideHosts} AS hosts FROM collections c
+  JOIN creator_accounts a ON a.id=c.account_id
+  JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category
+  WHERE c.id=$1 AND c.category='guides' AND ${gate} AND ${guideGate}`,[id]);
+ return row?.hosts;
+}
+
 /**
  * The public guides of one creator, or one guide by slug.
  *
@@ -233,12 +244,13 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
  let result: any;
  let refs:{ids:string[];visibility:EntryVisibility[]}|undefined;
  let credit:{id:string;value:Awaited<ReturnType<typeof guideSourceCredit>>}|undefined;
+ let hosts:{id:string;value:unknown[]}|undefined;
  try {
   await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await db.query("SET LOCAL statement_timeout='2000ms'");
   observed = await scope(db, username);
   if (!observed) {await db.query('COMMIT'); return undefined;}
-  const rows = (await db.query(`SELECT ${GUIDE_COLUMNS} ${GUIDE_JOIN}
+  const rows = (await db.query(`SELECT ${GUIDE_COLUMNS}${slug?`,${guideHosts} AS hosts`:''} ${GUIDE_JOIN}
    WHERE a.id=$1 AND c.category='guides' AND ${gate} AND ${guideGate} AND ($2::text IS NULL OR ${listSlugPredicate('c','$2')})
    ORDER BY c.pin_order NULLS LAST,c.display_order,c.id LIMIT $3 OFFSET $4`,
    [observed.id, slug ?? null, slug ? 1 : limit + 1, slug ? 0 : offset])).rows;
@@ -251,9 +263,11 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
    const page = slug ? await sections(db, observed.id, row.id, 12, offset,row.public_sections??{transport:true,stay:true,tips:true}) : {sections: [],ids:[],visibility:[],nextCursor: null};
    if(page.ids.length) refs=page;
    if(slug)credit={id:row.id,value:await guideSourceCredit(db,row.id)};
+   if(slug&&Array.isArray(row.hosts))hosts={id:row.id,value:row.hosts};
    guides.push({
     ...projectGuide(row, observed),
     ...(credit?.value?{Source_Credit:credit.value}:{}),
+    ...(hosts?{hosts:hosts.value}:{}),
     guide_sections: page.sections,
     guide_sections_next_cursor: page.nextCursor,
     // Strapi kept a parent-level summary; it is derived here rather than stored twice.
@@ -272,5 +286,6 @@ export async function publicGuidesProjection(pool: Pool, username: string, limit
  if(!sameScope(observed,await scope(pool,username))) return undefined;
  if(refs&&JSON.stringify(refs.visibility)!==JSON.stringify(await entryVisibility(pool,refs.ids))) return undefined;
  if(credit&&JSON.stringify(credit.value)!==JSON.stringify(await guideSourceCredit(pool,credit.id))) return undefined;
+ if(hosts?.value.length&&JSON.stringify(hosts.value)!==JSON.stringify(await currentGuideHosts(pool,hosts.id))) return undefined;
  return result;
 }

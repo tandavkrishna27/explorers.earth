@@ -6,6 +6,7 @@ import {readTrip} from "./tripCopy";
 import {resolveSchedule} from "./schedule";
 import {prepareGuideSectionBudget} from "../../repositories/guideRepository";
 import {RecommendationFailure} from "../../repositories/explorersRecommendationRepository";
+import {publicJourneyHostsSql} from "../../publicProfile/publicJourneyHosts";
 
 export async function updateTrip(pool:Pool,actor:CommandActor,tripId:string,patch:TripUpdate,requestId:string){
   await readTrip(pool,actor,tripId);
@@ -46,7 +47,11 @@ export async function updateTrip(pool:Pool,actor:CommandActor,tripId:string,patc
 }
 
 export async function tripSummary(pool:Pick<Pool,"query">,target:string,actor?:Pick<CommandActor,"userId"|"sessionId">){
-  const {rows:[row]}=await pool.query("SELECT public.phase1_trip_summary($1,$2,$3,NULL,$4) AS trip",
+  const {rows:[row]}=await pool.query(`WITH authorized AS MATERIALIZED (
+    SELECT public.phase1_trip_summary($1,$2,$3,NULL,$4) AS trip
+  ) SELECT trip||jsonb_build_object('hosts',${publicJourneyHostsSql("(access.scope->>'ownerId')::uuid","$1::uuid")}) AS trip
+    FROM authorized CROSS JOIN LATERAL (SELECT public.phase1_policy('target',$1,$2,$3,NULL) scope OFFSET 0) access
+    WHERE authorized.trip IS NOT NULL`,
     [target,actor?.userId??null,actor?.sessionId??null,!actor]);
   if(!row?.trip)throw new CommandError("NOT_FOUND");
   return row.trip;

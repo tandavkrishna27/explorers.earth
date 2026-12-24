@@ -59,6 +59,16 @@ describe("PublicTrip place details",()=>{
     expect(screen.queryByRole("img",{name:"Trip cover image"})).toBeNull();
   });
 
+  it("renders the projected Trip hosts inside the cover",async()=>{
+    const hosts=[{handle:"guide",displayName:"Maya Rivera",avatarMediaId:null},
+      {handle:"guest-host",displayName:"Ari Moon",avatarMediaId:null}];
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,hosts}:plan));
+    render(tree());
+    const cover=within(await screen.findByRole("banner",{name:"Trip cover"}));
+    expect(cover.getByRole("link",{name:"Hosted by @guide"})).toHaveAccessibleDescription("Maya Rivera");
+    expect(cover.getByRole("link",{name:"Ari Moon (@guest-host)"})).toHaveAttribute("href","/guest-host");
+  });
+
   it("shows the projected group departure area separately from the public meetup area",async()=>{
     const meeting={generalArea:"Coastal village",placeName:null,latitude:null,longitude:null,instructions:null};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,groupOrigin:"North Bali",meeting}:plan));

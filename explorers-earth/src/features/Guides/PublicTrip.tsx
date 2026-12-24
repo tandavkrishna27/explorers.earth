@@ -18,6 +18,7 @@ import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 import {publicJourneyDestinations,publicJourneyDuration,publicTripDepartureRange} from "../shared/publicJourneyCoverMetadata";
 import {revealHorizontally} from "../shared/revealHorizontally";
 import type {TripOverview,TripMeeting} from "../../../../tunes/shared/phase1/trips";
+import type {PublicJourneyHost as CreditedHost} from "../../../../tunes/shared/phase1/journeyHosts";
 import TripCoverImage from "./TripCoverImage";
 
 export type TripSummary={
@@ -31,6 +32,7 @@ export type TripSummary={
   restoresSourceCoverOnRemove?:boolean;
   groupOrigin?:string|null;
   destinationLabels?:string[];
+  hosts?:CreditedHost[];
   durationDays?:number|null;
 };
 
@@ -293,7 +295,7 @@ function PublicTrip(){
         {[destinations.join(" → "),duration].filter(Boolean).join(" · ")}
       </p>}
       {trip.coverMediaId&&<div className="mt-4"><TripCoverImage mediaId={trip.coverMediaId}/></div>}
-      <div className="mt-3"><PublicJourneyHost handle={trip.handle}/></div>
+      <div className="mt-3"><PublicJourneyHost handle={trip.handle} hosts={trip.hosts}/></div>
       {trip.groupOrigin&&<p className="mt-3 text-sm">Group departure from {trip.groupOrigin}</p>}
       {trip.overview?.summary&&<p className="mt-5 max-w-prose whitespace-pre-wrap">{trip.overview.summary}</p>}
       {trip.overview?.relatedPostUrl&&<a className="mt-3 inline-block underline" href={trip.overview.relatedPostUrl} target="_blank" rel="noreferrer">Related post</a>}

@@ -66,6 +66,32 @@ describe('PublicGuideDetailPage photo boundary', () => {
     );
   });
 
+  it('uses only the credited hosts in the current Guide projection',async()=>{
+    state.data=freeze({guides:[{...payload([]).guides[0],hosts:[
+      {handle:'reader',displayName:'Maya Reader',avatarMediaId:media},
+      {handle:'coast-host',displayName:'Ari Moon',avatarMediaId:null},
+    ]}]});
+    render(tree());
+    const author=await screen.findByRole('link',{name:'Hosted by @reader'});
+    expect(author).toHaveAccessibleDescription('Maya Reader');
+    expect(author.querySelector('img')).toHaveAttribute('src',`/api/explorers/v1/media/${media}/content`);
+    expect(screen.getByRole('link',{name:'Ari Moon (@coast-host)'})).toHaveAttribute('href','/coast-host');
+  });
+
+  it('removes a revoked host when continuing a Guide with a fresh credit list',async()=>{
+    const owner={handle:'reader',displayName:'Maya Reader',avatarMediaId:null};
+    const credited={handle:'coast-host',displayName:'Ari Moon',avatarMediaId:null};
+    const before={guides:[{...payload([section('one',1)]).guides[0],hosts:[owner,credited]}]};
+    state.data=freeze(before);
+    const view=render(tree());
+    expect(await screen.findByRole('link',{name:'Ari Moon (@coast-host)'})).toBeVisible();
+    const next={guides:[{...payload([section('two',2)]).guides[0],hosts:[owner]}]};
+    state.data=freeze(mergePublicPage(before,next,'guides',true));
+    view.rerender(tree());
+    expect(screen.queryByRole('link',{name:'Ari Moon (@coast-host)'})).not.toBeInTheDocument();
+    expect(screen.getByRole('link',{name:'Hosted by @reader'})).toHaveAccessibleDescription('Maya Reader');
+  });
+
   it('exposes centered icon navigation and explicit day selection while preserving URL state', async () => {
     state.data = freeze(payload([section('first', 1), section('second', 2)]));
     render(tree('/reader/guides/fixture?keep=theme&day=day-2'));

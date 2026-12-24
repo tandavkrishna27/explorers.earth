@@ -814,7 +814,7 @@ const PublicGuideDetailPage = memo(() => {
                 </div>
 
                 {username && <div className="mb-3">
-                  <PublicJourneyHost handle={username} />
+                  <PublicJourneyHost handle={username} hosts={guide.hosts} />
                 </div>}
 
                 {/* Location Names - Enhanced Premium Design */}

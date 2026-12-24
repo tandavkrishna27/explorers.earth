@@ -85,7 +85,9 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
   const copies=[];
   for(const [month,date] of [["January","2035-01-15"],["February","2035-02-15"]]){
     await page.goto(publicPath);
-    await expect(page.getByRole("link",{name:"Hosted by @"+accounts.owner.handle})).toHaveAttribute("href","/"+accounts.owner.handle);
+    const publicGuideHost=page.getByRole("link",{name:"Hosted by @"+accounts.owner.handle});
+    await expect(publicGuideHost).toHaveAttribute("href","/"+accounts.owner.handle);
+    await expect(publicGuideHost).toHaveAccessibleDescription("Phase One");
     await expect(page.getByRole("button",{name:"Transport",exact:true})).toHaveCount(0);
     await expect(page.getByText(/1\.5 km|18 min/)).toHaveCount(0);
     await page.getByRole("link",{name:"Create Trip from Guide"}).click();
@@ -518,12 +520,14 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(coverImage).toBeVisible();
   const coverTarget="/targets/"+feb.targetId+"/access";
   const coverOwner=await (await owner.request.get(base+"/trips/targets/"+feb.targetId)).json();
+  await expect(february.getByRole("link",{name:"Hosted by @"+accounts.owner.handle})).toHaveAccessibleDescription("Phase One");
   const publishedCover=await command(owner.request,"patch",coverTarget,{expectedRevision:coverOwner.accessRevision,audience:"public"});
   expect(publishedCover.ok(),await publishedCover.text()).toBe(true);
   const publicCoverPage=await guest.newPage();
   await publicCoverPage.goto("/"+accounts.owner.handle+"/guides/trips/"+feb.targetId);
   const publicImage=publicCoverPage.getByRole("img",{name:"Trip cover image"});
   await expect(publicImage).toBeVisible();
+  await expect(publicCoverPage.getByRole("link",{name:"Hosted by @"+accounts.owner.handle})).toHaveAccessibleDescription("Phase One");
   await expect(publicCoverPage.getByRole("main").getByText("Group departure from North Bali",{exact:true})).toBeVisible();
   await expect(publicCoverPage.getByRole("main").getByText("Ubud → Sidemen → Amed · 2 Days",{exact:true})).toBeVisible();
   await expect.poll(()=>publicImage.evaluate((image:HTMLImageElement)=>image.naturalWidth)).toBeGreaterThan(0);
