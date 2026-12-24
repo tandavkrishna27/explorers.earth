@@ -47,7 +47,12 @@ export function hostedSeedHttpsHandler(config: HostedSeedConfig) {
     return async (_request: Request) => hidden();
   }
 
-  const access = createSeedAccess(config.access);
+  let access: SeedAccess;
+  try {
+    access = createSeedAccess(config.access);
+  } catch {
+    return async (_request: Request) => hidden();
+  }
   const { execute } = config;
   return async (request: Request): Promise<Response> => {
     if (request.url !== endpoint.href) return hidden();

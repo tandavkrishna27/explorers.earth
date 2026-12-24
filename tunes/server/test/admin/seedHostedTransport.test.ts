@@ -66,6 +66,19 @@ describe("hosted seed MCP transport", () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+  it("keeps the endpoint closed when the quota limit is missing or invalid", async () => {
+    const { token, config, lookup, reserve } = fixture();
+    const missingLimit = undefined as unknown as number;
+    for (const limitPerMinute of [missingLimit, 0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      const handler = hostedSeedHttpsHandler({ ...config, access: { ...config.access, limitPerMinute } });
+      const response = await handler(post(token));
+      expect(response.status).toBe(404);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(lookup).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
   it("allows explicit hosted configuration outside tests while keeping fixture entry points closed", async () => {
     const { config, execute, token, lookup } = fixture();
     const { reserve, ...fixtureAccess } = config.access;
