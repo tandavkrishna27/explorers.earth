@@ -1,5 +1,6 @@
 import request from "supertest";
 import {expect,it} from "vitest";
+import {emptyTripOverview, type TripLifecycleAction} from "../../../shared/phase1/trips";
 import {attendanceAuthConfig,attendanceSuite} from "./attendanceFixture";
 
 const fixture=attendanceSuite();
@@ -23,7 +24,7 @@ const accessPath=(trip:Trip)=>"targets/"+trip.targetId+"/access";
 const attendancePath=(trip:Trip)=>"participation/"+trip.targetId;
 const summary=async(f:Fixture,trip:Trip)=>(await f.get(target(trip),f.host).expect(200)).body;
 const revisions=(value:{revision:number;accessRevision:number})=>({expectedRevision:value.revision,expectedAccessRevision:value.accessRevision});
-const lifecycle=async(f:Fixture,trip:Trip,action:string,confirmation?:string)=>
+const lifecycle=async(f:Fixture,trip:Trip,action:TripLifecycleAction,confirmation?:string)=>
   ({action,confirm:true,...revisions(await summary(f,trip)),...(confirmation===undefined?{}:{confirmation})});
 const timeline=(f:Fixture,trip:Trip,actor:Fixture["host"])=>
   f.get("viewer/timeline?targetId="+trip.targetId,actor);
@@ -161,6 +162,9 @@ it("archives an ended-early Trip by closing a pending request and keeping a conf
   await post(target(trip)+"/end-early",host).send({
     confirm:true,...revisions(await summary(f,trip)),
   }).expect(200);
+  await f.patch(accessPath(trip),host).send({
+    expectedRevision:(await summary(f,trip)).accessRevision,audience:"private",published:false,
+  }).expect(409);
   await post(target(trip)+"/lifecycle",host).send(await lifecycle(f,trip,"archive")).expect(200);
   const {rows:[pending]}=await sql.query("SELECT state FROM participations WHERE target_id=$1 AND user_id=$2",[trip.targetId,b.userId]);
   expect(pending.state).not.toBe("requested");
@@ -168,6 +172,35 @@ it("archives an ended-early Trip by closing a pending request and keeping a conf
   expect(item).toMatchObject({targetId:trip.targetId,status:"confirmed",endedEarly:true,startsAt:null,endsAt:null,timeZone:null});
   expect(item.title).not.toBe("Early coastal return");
   await timeline(f,trip,b).expect(404);
+});
+
+it("allows metadata edits only on a restored private Trip while keeping the recorded departure",async()=>{
+  const f=await fixture();
+  const {host,get,post,patch}=f;
+  const title="Private restored Trip";
+  const trip=await makeTrip(f,title,{scheduled:true});
+  const path="trips/"+trip.tripId;
+  const lifecyclePath=target(trip)+"/lifecycle";
+  const edit=async(status:number,changes:object={})=>{
+    const {body:current}=await get(path,host).expect(200);
+    return patch(path,host).send({
+      title,expectedTripRevision:current.tripRevision,expectedCollectionRevision:current.collectionRevision,
+      schedule,overview:{...emptyTripOverview,summary:"Notes for a future itinerary"},...changes,
+    }).expect(status);
+  };
+  await post(target(trip)+"/cancel",host).send({confirm:true,...revisions(await summary(f,trip))}).expect(200);
+  await edit(409);
+  await post(lifecyclePath,host).send(await lifecycle(f,trip,"archive")).expect(200);
+  await edit(409);
+  await post(lifecyclePath,host).send(await lifecycle(f,trip,"restore")).expect(200);
+  await edit(409,{schedule:{...schedule,departure:{...schedule.departure,time:"08:00"}}});
+  await edit(200,{title:"Restored coastal notes"});
+  expect(await summary(f,trip)).toMatchObject({
+    title:"Restored coastal notes",cancelled:true,restored:true,audience:"private",published:false,
+    overview:{summary:"Notes for a future itinerary"},openForParticipation:false,
+  });
+  await publish(f,trip,"public");
+  await edit(409);
 });
 
 it("permanently deletes only an eligible clean private draft with a typed confirmation and replayable receipt",async()=>{
