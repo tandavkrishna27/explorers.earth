@@ -53,6 +53,7 @@ import { resolveTrustedProxy, setupCanonicalTerminator } from "../middleware/can
 import { setupCanonicalRetiredSurfaces } from "../routes/canonicalRetiredSurfaceRoutes";
 import { setupExplorersSeoRoutes } from "../routes/explorersSeoRoutes";
 import { SharePageService, setupExplorersSharePageRoutes } from "../routes/explorersSharePageRoutes";
+import { setupHostedSeedMcpRoute, type HostedSeedMcpOptions } from "../routes/hostedSeedMcpRoute";
 import { checkMusicDatabaseReadiness } from "../db/readiness";
 import { logServerErrorResponses } from "../http/unexpectedError";
 
@@ -60,8 +61,27 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
   res.status(status).json({ error: { code, message, requestId: randomUUID() } } satisfies ApiError);
 }
 
+type CanonicalHostedSeedMcp = { enabled: false }
+  | Pick<Extract<HostedSeedMcpOptions, { enabled: true }>, "enabled" | "access" | "execute">;
+
+type CanonicalAppOptions = {
+  requesterSupport?: Omit<SupportOptions, "origin">;
+  mediaStorage?: ObjectStorage;
+  bookCatalog?: BookCatalog;
+  bookCoverFetcher?: BookCoverFetcher;
+  movieCatalog?: MovieCatalog;
+  movieImageFetcher?: MovieImageFetcher;
+  appEnrichmentChoices?: readonly AppSourceChoice[];
+  placesNearby?: Pick<PlacesNearbyService, "nearby">;
+  linkPreviewService?: LinkPreviewService;
+  instagramProvider?: ReturnType<typeof createInstagramLoginProvider>;
+  profileClaimIdentity?: ProfileClaimIdentity;
+  profileClaimActions?: ProfileClaimActions;
+  hostedSeedMcp?: CanonicalHostedSeedMcp;
+};
+
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { requesterSupport?: Omit<SupportOptions,"origin">; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService; instagramProvider?: ReturnType<typeof createInstagramLoginProvider>; profileClaimIdentity?: ProfileClaimIdentity; profileClaimActions?: ProfileClaimActions } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: CanonicalAppOptions = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -70,10 +90,16 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   // shifts no positional index. Set on actualApp: the custody view
   // (canonicalHandlerCustody.ts:63) overrides only route-registration methods,
   // so `app.set` would work too; actualApp makes that independence explicit.
-  actualApp.set("trust proxy", resolveTrustedProxy(process.env));
+  const trustProxy = resolveTrustedProxy(process.env);
+  actualApp.set("trust proxy", trustProxy);
   // PROD-06. First, so every 5xx below is logged with its request id.
   if(!instrument)app.use(logServerErrorResponses);
   if(admission)app.use(admission.beforeDispatch);
+  if (options.hostedSeedMcp?.enabled === true) {
+    const { access, execute } = options.hostedSeedMcp;
+    // The hosted transport owns the raw request stream and uses the canonical proxy trust boundary.
+    setupHostedSeedMcpRoute(app, { enabled: true, origin: config.baseURL, isTrustedProxy: trustProxy || undefined, access, execute });
+  }
   const auth = createExplorersAuth(pool, config, appsInput?{appsReadOnlySessionFixture:true}:undefined, options.profileClaimIdentity);
 
   // Better Auth must consume the original request stream before Express body parsers.
