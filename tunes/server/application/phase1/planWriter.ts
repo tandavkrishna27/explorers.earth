@@ -128,8 +128,7 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
         const {rows:[previous]}=await client.query(
           "SELECT item FROM public.guide_sections s "+
           "CROSS JOIN LATERAL jsonb_array_elements(s.blocks->'items') item "+
-          "JOIN public.content_targets t ON t.id=$3 AND t.kind='entity' "+
-          "JOIN public.entities e ON e.id=t.entity_id AND e.kind='experience' "+
+          "JOIN public.experience_entity_details d ON d.target_id=$3 "+
           "WHERE s.id=$1 AND item->>'localId'=$2",[existingId,entry.localId,entry.targetId]);
         if(previous&&commandDigest(previous.item,{}).equals(commandDigest(entry,{}))) title=previous.item.snapshot.title;
       }
