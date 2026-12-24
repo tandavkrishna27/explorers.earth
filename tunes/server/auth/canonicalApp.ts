@@ -13,11 +13,13 @@ import express, { type Express, type Request, type Response } from "express";
 import cookieParser from "cookie-parser";
 import { fromNodeHeaders, toNodeHandler } from "#auth-runtime";
 import type { Pool } from "pg";
-import { ensureInitialAccount } from "./initialAccount";
+import { ensureInitialAccount, InitialAccountClaimPending } from "./initialAccount";
 import { createExplorersAuth, type ExplorersAuthConfig } from "./betterAuth";
+import type { ProfileClaimIdentity } from "./claimOAuth";
 import type { createInstagramLoginProvider } from "./instagramLoginProvider";
 import { createInstagramConnectionService } from "../application/instagramConnection";
 import { setupExplorersInstagramRoutes } from "../routes/explorersInstagramRoutes";
+import { setupExplorersProfileClaimRoutes, type ProfileClaimActions } from "../routes/explorersProfileClaimRoutes";
 import { accountDtoSchema, type ApiError } from "../../shared/explorersContract";
 import { createRecoveryIntent, recoveryCookieOptions, recoveryIntentCookie, recoveryProofCookie,
   recoveryProofCookieOptions } from "./recoveryCallback";
@@ -59,7 +61,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { requesterSupport?: Omit<SupportOptions,"origin">; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService; instagramProvider?: ReturnType<typeof createInstagramLoginProvider> } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { requesterSupport?: Omit<SupportOptions,"origin">; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService; instagramProvider?: ReturnType<typeof createInstagramLoginProvider>; profileClaimIdentity?: ProfileClaimIdentity; profileClaimActions?: ProfileClaimActions } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -72,7 +74,7 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   // PROD-06. First, so every 5xx below is logged with its request id.
   if(!instrument)app.use(logServerErrorResponses);
   if(admission)app.use(admission.beforeDispatch);
-  const auth = createExplorersAuth(pool, config, appsInput?{appsReadOnlySessionFixture:true}:undefined);
+  const auth = createExplorersAuth(pool, config, appsInput?{appsReadOnlySessionFixture:true}:undefined, options.profileClaimIdentity);
 
   // Better Auth must consume the original request stream before Express body parsers.
   const authHandler = toNodeHandler(auth);
@@ -171,12 +173,15 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
       const existing = await pool.query<{ status: string }>(`SELECT a.status FROM initial_account_bindings b
         JOIN creator_accounts a ON a.id=b.account_id WHERE b.user_id=$1`, [userId]);
       if (existing.rows[0] && existing.rows[0].status !== "active") return await unavailable();
-      const { accountId } = await ensureInitialAccount(pool, userId);
+      const { accountId } = await ensureInitialAccount(pool, userId, options.profileClaimIdentity?.hasPendingClaim);
       const actor = await requireActor(request, auth, pool);
       if (actor.accountId !== accountId) throw new AuthorizationError(404, "NOT_FOUND", "Account is unavailable");
       const account = await new ProfileService(pool).getMyProfile(actor);
       response.json({ account: accountDtoSchema.parse(account) });
     } catch (error) {
+      if (error instanceof InitialAccountClaimPending) {
+        return errorResponse(response, 409, "CONFLICT", "A profile claim is in progress");
+      }
       sendActorError(request, response, error);
     }
   });
@@ -197,6 +202,15 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
       }
       return { userId, sessionId: credential.sessionId, sessionVersion: credential.sessionVersion };
     }, createInstagramConnectionService(pool, options.instagramProvider));
+  }
+  if (options.profileClaimIdentity && options.profileClaimActions) {
+    setupExplorersProfileClaimRoutes(app, config, async request => {
+      if (request.headers.authorization || request.headers["x-account-id"] || request.headers["x-user-id"]) {
+        throw new AuthorizationError(401, "UNAUTHENTICATED", "Ambiguous credentials");
+      }
+      const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+      return session?.user?.id && session.session?.id ? { userId: session.user.id, sessionId: session.session.id } : null;
+    }, options.profileClaimActions);
   }
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();

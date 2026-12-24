@@ -27,7 +27,7 @@ export function createClaimIntent(secret: string, now = Date.now()): { intentId:
   return { intentId, value: `${payload}.${signIntent(payload, secret)}` };
 }
 
-function readClaimIntent(cookie: unknown, secret: string, now: number): string | null {
+export function readClaimIntent(cookie: unknown, secret: string, now = Date.now()): string | null {
   if (typeof cookie !== "string") return null;
   const match = /^([A-Za-z0-9_-]{43})\.(0|[1-9][0-9]{0,15})\.([A-Za-z0-9_-]{43})$/.exec(cookie);
   if (!match || match[0] !== cookie) return null;
