@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createCanonicalApp } from "../auth/canonicalApp";
 import { startCanonicalServer } from "../auth/canonicalStartup";
 import { resolveExplorersAuthConfig } from "../auth/betterAuth";
+import { instagramCallbackPath } from "../auth/instagramLoginConfig";
 
 const config = resolveExplorersAuthConfig({
   EXPLORERS_PUBLIC_ORIGIN: "http://127.0.0.1:51474",
@@ -15,8 +16,8 @@ const config = resolveExplorersAuthConfig({
 let pool: pg.Pool;
 let composed: ReturnType<typeof createCanonicalApp>;
 
-async function signedSession(userId: string): Promise<string> {
-  const authContext = await composed.auth.$context;
+async function signedSession(userId: string, authority = composed): Promise<string> {
+  const authContext = await authority.auth.$context;
   const session = await authContext.internalAdapter.createSession(userId, false);
   const signature = createHmac("sha256", config.secret).update(session.token).digest("base64");
   return `${authContext.authCookies.sessionToken.name}=${session.token}.${signature}`;
@@ -34,8 +35,47 @@ describe("canonical Google session application", () => {
     try {
       expect((await request(composed.app).get("/api/auth/ok")).status).toBe(200);
       expect((await request(composed.app).get("/api/explorers/v1/me")).status).toBe(401);
+      expect((await request(composed.app).get("/api/explorers/v1/instagram/connection")).status).toBe(404);
       expect(network).not.toHaveBeenCalled();
     } finally { network.mockRestore(); }
+  });
+
+  it("binds the optional Instagram flow to the originating ordinary user session", async () => {
+    const resolveIdentity = vi.fn(async () => ({ providerAccountId: "741258963", username: "explorers.earth.official" }));
+    const configured = createCanonicalApp(pool, config, {
+      instagramProvider: {
+        authorizationUrl: state => `https://www.instagram.com/oauth/authorize?state=${state}`,
+        resolveIdentity,
+      },
+    });
+    async function provisionOwner() {
+      const id = `instagram-route-${randomUUID()}`;
+      await pool.query("INSERT INTO auth_user(id,name,email) VALUES ($1,'Creator',$2)", [id, `${id}@example.invalid`]);
+      await pool.query("INSERT INTO auth_account(id,account_id,provider_id,user_id,updated_at) VALUES ($1,$2,'google',$3,now())",
+        [randomUUID(), `google-${id}`, id]);
+      const cookie = await signedSession(id, configured);
+      await request(configured.app).get("/api/explorers/v1/me").set("Cookie", cookie).expect(200);
+      return { id, cookie };
+    }
+    const owner = await provisionOwner();
+    const otherOwner = await provisionOwner();
+    const sameOwnerOtherSession = await signedSession(owner.id, configured);
+    const start = await request(configured.app).post("/api/explorers/v1/instagram/connection/start")
+      .set("Cookie", owner.cookie).set("Origin", config.baseURL).expect(200);
+    const state = new URL(start.body.authorizationUrl).searchParams.get("state");
+    const callback = (cookie: string) => request(configured.app).get(instagramCallbackPath).set("Cookie", cookie)
+      .query({ state, code: "fixture-code" });
+    for (const cookie of [otherOwner.cookie, sameOwnerOtherSession]) {
+      await callback(cookie).expect(303).expect("Location", "/settings?tab=account&instagram=error");
+    }
+    expect(resolveIdentity).not.toHaveBeenCalled();
+    await callback(owner.cookie).expect(303).expect("Location", "/settings?tab=account&instagram=connected");
+    expect(resolveIdentity).toHaveBeenCalledExactlyOnceWith("fixture-code");
+    const current = await request(configured.app).get("/api/explorers/v1/instagram/connection").set("Cookie", owner.cookie).expect(200);
+    expect(current.body.connection.username).toBe("explorers.earth.official");
+    expect(current.body.connection).not.toHaveProperty("providerAccountId");
+    await request(configured.app).get("/api/explorers/v1/instagram/connection").set("Cookie", otherOwner.cookie)
+      .expect(200, { connection: null });
   });
 
   it("starts the API with no legacy Music or Strapi configuration", async () => {

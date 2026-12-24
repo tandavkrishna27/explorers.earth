@@ -7,6 +7,7 @@ import { checkMusicDatabaseReadiness } from "../db/readiness";
 import { startRequesterSupport } from "../config/requesterSupport";
 import { createCanonicalApp } from "./canonicalApp";
 import { resolveExplorersAuthConfig } from "./betterAuth";
+import { resolveInstagramLoginProvider } from "./instagramLoginConfig";
 import { runAccountLifecycleMaintenance } from "../application/accountLifecycleMaintenance";
 import { runMediaCleanupMaintenance } from "../application/mediaCleanupMaintenance";
 import { resolveObjectStorage } from "../services/objectStorage";
@@ -47,6 +48,7 @@ export async function startCanonicalServer(
 ): Promise<{ httpServer: Server; shutdown: () => Promise<void> }> {
   const maintenanceAdmission = resolveMaintenanceAdmission(environment);
   const config = resolveExplorersAuthConfig(environment);
+  const instagramProvider = resolveInstagramLoginProvider(environment, config.baseURL);
   const appEnrichmentChoices=resolveAppProviderOwnerChoices(environment);
   process.env.TZ = "UTC";
   let pool = options.pool;
@@ -69,7 +71,7 @@ export async function startCanonicalServer(
     const readiness = await checkMusicDatabaseReadiness(pool);
     if (!readiness.ready) throw new Error("Canonical identity schema is not ready");
     requesterSupport = await startRequesterSupport(environment);
-    const { app } = createCanonicalApp(pool, config,{appEnrichmentChoices,requesterSupport});
+    const { app } = createCanonicalApp(pool, config, { appEnrichmentChoices, requesterSupport, instagramProvider: instagramProvider ?? undefined });
     const httpServer = createServer(app);
     const port = options.port ?? Number(environment.PORT ?? "5000");
     if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error("PORT must be a valid TCP port");

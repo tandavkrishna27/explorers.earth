@@ -15,6 +15,9 @@ import { fromNodeHeaders, toNodeHandler } from "#auth-runtime";
 import type { Pool } from "pg";
 import { ensureInitialAccount } from "./initialAccount";
 import { createExplorersAuth, type ExplorersAuthConfig } from "./betterAuth";
+import type { createInstagramLoginProvider } from "./instagramLoginProvider";
+import { createInstagramConnectionService } from "../application/instagramConnection";
+import { setupExplorersInstagramRoutes } from "../routes/explorersInstagramRoutes";
 import { accountDtoSchema, type ApiError } from "../../shared/explorersContract";
 import { createRecoveryIntent, recoveryCookieOptions, recoveryIntentCookie, recoveryProofCookie,
   recoveryProofCookieOptions } from "./recoveryCallback";
@@ -56,7 +59,7 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
 }
 
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { requesterSupport?: Omit<SupportOptions,"origin">; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: { requesterSupport?: Omit<SupportOptions,"origin">; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService; instagramProvider?: ReturnType<typeof createInstagramLoginProvider> } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -185,6 +188,15 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
       if (!session.user?.id || !session.session?.token) throw new Error("Invalid requester session");
       return { userId: session.user.id, sessionToken: session.session.token };
     });
+  }
+  if (options.instagramProvider) {
+    setupExplorersInstagramRoutes(app, config.baseURL, async request => {
+      const { userId, credential } = await requireActor(request, auth, pool);
+      if (credential.kind !== "web-session") {
+        throw new AuthorizationError(401, "UNAUTHENTICATED", "An ordinary web session is required");
+      }
+      return { userId, sessionId: credential.sessionId, sessionVersion: credential.sessionVersion };
+    }, createInstagramConnectionService(pool, options.instagramProvider));
   }
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();
