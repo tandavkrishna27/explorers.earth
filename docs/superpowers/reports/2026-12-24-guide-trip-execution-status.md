@@ -41,6 +41,14 @@ The M5 run at `a5482d1cc88ca5936c9a195ed9c9953708260fb2` passed all **14** regis
 - **Client.** The integrated Guide, Trip and reader selection passed 343/343 across 54 files with TypeScript. After the browser locator fix the Trip day-order and Related lists selection passed 10/10 with TypeScript.
 - **Still in progress.** Migration 0120 enables a versioned Guide's owner-only My Lists authoring. The existing cover attachment path rejects versioned Guides, so versioned cover editing and selection from the normal New Guide dialog are tracked separately. Existing Guide records are not silently promoted.
 
+## Integrated 0120 checkpoint
+
+- **Guide authoring.** Migration 0120 adds a private My Lists action on the versioned owner Plan. The server resolves the exact owner recommendation and any requested list membership. Unrelated saves preserve the stored selection. Public Guide reads and Guide/Trip copies omit the private entry and its dependent costs or travel links. Local API tests cover stale revisions, idempotent replay, wrong owner/list, tampering, real anonymous Guide projection and copies. The versioned owner interface passed 53 client tests and TypeScript in the Guide lane.
+- **Disposable PostgreSQL.** The combined runtime-role, Phase 1 schema, Guide My Lists and Trip inheritance suite passed 126/126 with cleanup on exact source `566e8cd5`. This rerun resolves the trigger-inventory failures seen on the earlier isolated Trip lane. The migration, manifest, restore and recovery contract selection passed 145/145.
+- **Feature-data recovery.** The owned 0120 backup/restore run returned receipt `39d49facd5112b68437ac4b2e83b0489`. It seeded Guide sections, a Guide list relationship, a Trip and an inherited related-list row through the normal owner API, then matched rows across 175 tables and both media hashes. Restored publisher and login-only sessions both authenticated with the flags-disabled boot. Source, restore database and containers cleaned. The preceding independent 0119 seeded receipt is `3e4fec2ce30018a91ff308ebf80ab430`.
+- **Broader client verification.** 1,174/1,174 tests passed across 127 Guide, Trip, public profile, Saved, authentication and participation files with client TypeScript on the 0119 branch. It exposed a repeated provider accommodation key collision. Both Guide Stay views now use occurrence identity, with four focused tests green. The full server TypeScript command reports 137 diagnostics in the existing repository state, with none in the checked changed Guide, Trip, runtime or migration paths.
+- **Next Guide work.** Fresh normal Itinerary creation remains behind tests for versioned cover editing. The existing themed Guide create path still produces zero sections. Its first Add item flow needs an explicit item-only UI that works before any section exists, preserves legacy data, and keeps cancel write-free.
+
 ## Remaining work by plan task
 
 | Task | State and next evidence | Owner |
