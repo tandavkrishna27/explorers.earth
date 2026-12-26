@@ -540,7 +540,7 @@ export default function TripsPage(){
         trip={plan} selection={dayReorder} onClose={()=>setDayReorder(undefined)} onSaved={setPlan}/>}
       {plan.nextOrder!==null&&<>
         <p role="status">{t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}</p>
-        <button className="underline" type="button" disabled={loadingDays} onClick={()=>void loadDays(plan)}>
+        <button className="min-h-11 rounded px-2 underline focus-visible:outline" type="button" disabled={loadingDays} onClick={()=>void loadDays(plan)}>
           {t("trips.moreDays","Load more days")}
         </button>
       </>}

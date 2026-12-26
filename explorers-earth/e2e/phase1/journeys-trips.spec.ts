@@ -876,7 +876,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(attendance.getByRole("status")).toHaveText("You’re going.");
 });
 
-test("[T07] recover a 25-day Trip copy after source and page changes", async ({ session }) => {
+test("[T07] recover a 25-day Trip copy after source and page changes", async ({ session },testInfo) => {
   const owner = await session("owner");
   const guest = await session("guest");
   const page = await owner.newPage();
@@ -947,10 +947,16 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
   await expect(showing).toBeVisible();
 
   const planPath = "/trips/" + trip.tripId + "/plan";
-  await page.route(url => url.pathname === base + planPath && url.searchParams.has("afterOrder"),
-    route => route.abort(), { times: 1 });
-  await loadMore.click();
+  const continuation=(url:URL)=>url.pathname===base+planPath&&url.searchParams.has("afterOrder");
+  const activateLoadMore=async()=>{
+    await loadMore.evaluate(button=>button.scrollIntoView({block:"center",behavior:"instant"}));
+    if(testInfo.project.name.endsWith("-touch"))await loadMore.tap();
+    else await loadMore.click();
+  };
+  await page.route(continuation,route=>route.abort(),{times:1});
+  await activateLoadMore();
   await expect(page.getByRole("alert").filter({ hasText: "Couldn’t load more days. Try again." })).toBeVisible();
+  await page.unroute(continuation);
   await expect(showing).toBeVisible();
   await expect(page.getByRole("heading", { name: "Bali stage 25 revised" })).toHaveCount(0);
 
@@ -963,13 +969,13 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
   await firstDay.getByRole("button", { name: "Save day", exact: true }).click();
   await expect(editor.getByRole("heading", { name: "Bali stage 1 revised" })).toBeVisible();
 
-  const conflict = page.waitForResponse(response => new URL(response.url()).pathname === base + planPath &&
-    new URL(response.url()).searchParams.has("afterOrder"));
-  await loadMore.click();
-  expect((await conflict).status()).toBe(409);
+  const [conflict]=await Promise.all([
+    page.waitForResponse(response=>continuation(new URL(response.url()))),activateLoadMore(),
+  ]);
+  expect(conflict.status()).toBe(409);
   await expect(page.getByText("This itinerary changed. The first page has been reloaded.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Bali stage 1 revised" })).toBeVisible();
-  await loadMore.click();
+  await activateLoadMore();
   await expect(page.getByRole("heading", { name: "Bali stage 25 revised" })).toBeVisible();
   const expected = days.map(day => day.title);
   expected[0] = "Bali stage 1 revised";

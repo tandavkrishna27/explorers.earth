@@ -133,12 +133,17 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
       const getOrder=async()=> (await (await context.request.get(planPath)).json()).plan.sections.map((row:{id:string})=>row.id);
       const original=await getOrder();
       const source=page.getByRole("button",{name:"Reorder Day 1",exact:true});
-      await source.dragTo(page.getByRole("region",{name:"Day 3",exact:true}));
+      const target=page.getByRole("region",{name:"Day 3",exact:true}).getByRole("heading",{name:"Day 3",exact:true});
+      await page.setViewportSize({width:1280,height:900});
+      await target.scrollIntoViewIfNeeded();
+      await source.click({trial:true});
+      await source.dragTo(target,{sourcePosition:{x:10,y:18},targetPosition:{x:10,y:8}});
       const move=page.getByRole("dialog",{name:"Move to day",exact:true});
       await expect(move.getByRole("list",{name:"Proposed Guide day order"}).getByRole("listitem")).toHaveCount(3);
       await move.getByRole("button",{name:"Cancel",exact:true}).click();
       await expect(source).toBeFocused();
       expect(await getOrder()).toEqual(original);
+      await page.setViewportSize({width:390,height:844});
       const dayOptions=page.getByRole("button",{name:"Day 1 options",exact:true});
       await dayOptions.click();
       await page.getByRole("menuitem",{name:"Swap with another day",exact:true}).click();
