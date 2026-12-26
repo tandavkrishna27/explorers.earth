@@ -296,6 +296,11 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
         await hasOwnerSession() ? { user: { id: fixtureUser.id, email: fixtureUser.email }, session: { id: sessionId } } : null,
       ) });
     }
+    // These navigation fixtures run with ordinary Instagram connections disabled.
+    if (url.origin === origin && url.pathname === '/api/explorers/v1/instagram/connection' && url.search === '' && request.method() === 'GET') {
+      expectedHttpErrors.set(request.url(), 404);
+      return route.fulfill({ status: 404, contentType: 'application/json', body: '{}' });
+    }
     // Signing out is a canonical same-origin command and ends the session by expiring the
     // cookie, exactly as the server does, so a later get-session reports signed out.
     // Without this branch the deny-by-default guard records it as an unexpected request;
