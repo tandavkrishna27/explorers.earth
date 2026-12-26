@@ -1,4 +1,4 @@
-import {cleanup, fireEvent, render, screen, within} from '@testing-library/react';
+import {cleanup, fireEvent, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 vi.mock('react-i18next', async () => (await import('./i18nMock')).i18nMock);
@@ -10,9 +10,33 @@ const note = (localId: string, timeLabel: GuideDayItem['timeLabel'] = null): Gui
 const day = (id: string, items: GuideDayItem[]) => ({id, title: '', items, blocks: {...guideEmptySectionBlocks, items}});
 const days = [day('d1', [note('a'), note('b'), note('c')]), day('d2', [note('x', 'morning')])];
 const actions = () => ({onMoveItem: vi.fn(), onSetTimeLabel: vi.fn(), onRemoveItem: vi.fn(), onEditNote: vi.fn(), onOpenAdd: vi.fn(),
- onInsertDay: vi.fn(), onDuplicateDay: vi.fn(), onClearDay: vi.fn(), onDeleteDay: vi.fn(), onMoveDay: vi.fn()});
+ onInsertDay: vi.fn(), onDuplicateDay: vi.fn(), onClearDay: vi.fn(), onDeleteDay: vi.fn(), onReorderDay: vi.fn().mockResolvedValue(true)});
 
 describe('DayList', () => {
+ it('previews a dragged day and cancels without writing before confirming a two-day swap',async()=>{
+  const a=actions(),user=userEvent.setup();
+  render(<DayList days={[...days,day('d3',[])]} startDate={null} allowDaySwap {...a}/>);
+  const first=screen.getByRole('button',{name:'Reorder Day 1'});
+  const third=screen.getByRole('region',{name:'Day 3'});
+  const data=new Map<string,string>();
+  const transfer={setData:(type:string,value:string)=>data.set(type,value),getData:(type:string)=>data.get(type)??''};
+  fireEvent.dragStart(first,{dataTransfer:transfer});
+  fireEvent.drop(third,{dataTransfer:transfer});
+  const move=screen.getByRole('dialog',{name:'Move to day'});
+  expect(within(move).getByRole('combobox',{name:'Destination day'})).toHaveValue('d3');
+  expect(within(move).getByRole('list',{name:'Proposed Guide day order'}).children).toHaveLength(3);
+  await user.click(within(move).getByRole('button',{name:'Cancel'}));
+  expect(a.onReorderDay).not.toHaveBeenCalled();
+  await waitFor(()=>expect(first).toHaveFocus());
+  await user.click(screen.getByRole('button',{name:'Day 1 options'}));
+  await user.click(screen.getByRole('menuitem',{name:'Swap with another day'}));
+  const swap=screen.getByRole('dialog',{name:'Swap with another day'});
+  await user.selectOptions(within(swap).getByRole('combobox',{name:'Destination day'}),'d3');
+  expect(within(swap).getByRole('list',{name:'Proposed Guide day order'}).children).toHaveLength(2);
+  await user.click(within(swap).getByRole('button',{name:'Apply day order'}));
+  expect(a.onReorderDay).toHaveBeenCalledExactlyOnceWith('d1','d3','swap',['d1','d2','d3']);
+ });
+
  it('numbers an unlabelled day and heads a labelled one', () => {
   render(<DayList days={days} startDate={null} {...actions()} />);
   const first = screen.getByRole('region', {name: 'Day 1'});

@@ -155,6 +155,29 @@ export function useGuidePlan(initial: GuideObservation) {
  }) : send(
   (id, revision, key) => explorersApiClient.moveMyGuideDay(id, sectionId, {revision, toIndex}, key),
   {message: movedTo(toIndex + 1), undo: () => void moveDay(sectionId, fromIndex, toIndex)});
+ const reorderDays = (sourceId:string,targetId:string,kind:'move'|'swap',originalOrder:readonly string[]) => {
+  const assertOrder=(live:Section[])=>{
+   if(live.length!==originalOrder.length||live.some((row,index)=>row.id!==originalOrder[index]))
+    throw new ExplorersApiError(409,'CONFLICT','Review the latest Guide day order before saving.');
+  };
+  const from=originalOrder.indexOf(sourceId),to=originalOrder.indexOf(targetId);
+  if(from<0||to<0||from===to)return Promise.resolve(false);
+  if(isV3(sections()[0]))return sendPlan(live=>{
+   assertOrder(live);
+   const rows=[...live];
+   if(kind==='swap') [rows[from],rows[to]]=[rows[to],rows[from]];
+   else {
+    const [source]=rows.splice(from,1);
+    rows.splice(to,0,source);
+   }
+   return [{type:'sections',sections:rows.map(row=>({id:row.id,title:row.title,description:row.description,blocks:row.blocks}))}];
+  },false);
+  if(kind==='swap')return Promise.resolve(false);
+  return send((id,revision,key)=>{
+   assertOrder(sections());
+   return explorersApiClient.moveMyGuideDay(id,sourceId,{revision,toIndex:to},key);
+  },{message:movedTo(to+1),undo:()=>void moveDay(sourceId,from,to)},false);
+ };
  const renameDay = (sectionId:string,title:string):Promise<boolean> => {
   const trimmed=title.trim();
   if(!trimmed)return Promise.resolve(false);
@@ -312,5 +335,5 @@ export function useGuidePlan(initial: GuideObservation) {
    return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
   });
  };
- return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addFirstThemeItem, addDay, moveDay, renameDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
+ return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addFirstThemeItem, addDay, reorderDays, renameDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
 }

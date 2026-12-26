@@ -24,15 +24,20 @@ describe('DayNavigationView entry photos', () => {
   });
   it.each(['overview','day-1'])('opens and returns to the exact versioned visit in %s',async selectedDay=>{
     const user=userEvent.setup();
+    const mediaId='26be9d3c-1e2e-4ab6-99ea-fbc5cedc24e3';
     const visit=(localId:string,name:string)=>({
       kind:'place',localId,timeLabel:null,
-      place:{localId,placeId:'same-provider',name,formattedAddress:'Fixture street',photos:[photo(localId)]},
+      place:{localId,placeId:'same-provider',name,formattedAddress:'Fixture street',geometry:null,types:[],tips:null,
+        photos:[{mediaId,fileName:'harbor.jpg',width:800,height:600,aspectRatio:'4:3'}],priceLevel:null,priceRange:null,
+        source:'manual',verified:false},
     });
     const day={...section([]),Plan_Items:[visit('morning','Harbor'),visit('return','Harbor return'),
       {kind:'note',localId:'note',text:'Pack water'}]};
     render(<DayNavigationView sections={[day]} guide={{}} selectedDay={selectedDay}/>);
     const first=screen.getByRole('button',{name:'View details for Harbor',exact:true});
     const second=screen.getByRole('button',{name:'View details for Harbor return',exact:true});
+    expect(second).toHaveTextContent('Fixture street');
+    expect(second.querySelector('img')).toHaveAttribute('src','/api/explorers/v1/media/'+mediaId+'/content');
     expect(screen.queryByRole('button',{name:/Pack water/})).toBeNull();
     first.focus();
     await user.tab();

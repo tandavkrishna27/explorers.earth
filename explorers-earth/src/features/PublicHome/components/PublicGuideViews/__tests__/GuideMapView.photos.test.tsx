@@ -33,6 +33,20 @@ describe('GuideMapView entry photos', () => {
     expect(screen.getByRole('img', { name: 'Map fixture' })).toHaveAttribute('src', '/fixture/last');
   });
 
+  it('uses versioned Place photos and addresses in the same map and viewer', async () => {
+    const mediaId='26be9d3c-1e2e-4ab6-99ea-fbc5cedc24e3';
+    const entry={kind:'place',localId:'versioned-stop',timeLabel:null,place:{
+      localId:'versioned-stop',placeId:'versioned-provider',name:'Versioned harbor',formattedAddress:'1 Harbor Road',
+      geometry:{location:{lat:15,lng:74}},types:[],tips:null,
+      photos:[{mediaId,fileName:'harbor.jpg',width:800,height:600,aspectRatio:'4:3'}],priceLevel:null,priceRange:null,
+      source:'manual',verified:false,
+    }};
+    render(<GuideMapView sections={[{Sequence:1,Plan_Items:[entry]}]} guide={{}} isMapView onCloseMap={vi.fn()} />);
+    expect(screen.getByRole('img',{name:'Versioned harbor'})).toHaveAttribute('src','/api/explorers/v1/media/'+mediaId+'/content');
+    fireEvent.click(screen.getByTestId('map-marker'));
+    expect(await screen.findByRole('dialog',{name:'Versioned harbor'})).toBeVisible();
+  });
+
   it('keeps repeated provider visits distinct and returns focus after nested Place Escape', async () => {
     const selected = vi.fn();
     const repeated = (localId: string, name: string) => ({ ...place([]), localId, name });

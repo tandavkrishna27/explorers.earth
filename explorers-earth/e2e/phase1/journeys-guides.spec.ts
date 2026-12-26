@@ -128,6 +128,30 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
     const stored=(await plan.json()).plan;
     expect(stored.sectionCount).toBe(days);
     expect(stored.sections.every((day:{blocks:{version:string}})=>day.blocks.version===GUIDE_SECTION_BLOCK_V3)).toBe(true);
+    if(days===7){
+      const planPath=base+"/collections/"+result.collectionId+"/guide/plan";
+      const getOrder=async()=> (await (await context.request.get(planPath)).json()).plan.sections.map((row:{id:string})=>row.id);
+      const original=await getOrder();
+      const source=page.getByRole("button",{name:"Reorder Day 1",exact:true});
+      await source.dragTo(page.getByRole("region",{name:"Day 3",exact:true}));
+      const move=page.getByRole("dialog",{name:"Move to day",exact:true});
+      await expect(move.getByRole("list",{name:"Proposed Guide day order"}).getByRole("listitem")).toHaveCount(3);
+      await move.getByRole("button",{name:"Cancel",exact:true}).click();
+      await expect(source).toBeFocused();
+      expect(await getOrder()).toEqual(original);
+      const dayOptions=page.getByRole("button",{name:"Day 1 options",exact:true});
+      await dayOptions.click();
+      await page.getByRole("menuitem",{name:"Swap with another day",exact:true}).click();
+      const swap=page.getByRole("dialog",{name:"Swap with another day",exact:true});
+      await swap.getByRole("combobox",{name:"Destination day"}).selectOption(original[2]);
+      await expect(swap.getByRole("list",{name:"Proposed Guide day order"}).getByRole("listitem")).toHaveCount(2);
+      const ordered=page.waitForResponse(response=>response.request().method()==="PATCH"&&new URL(response.url()).pathname===planPath);
+      await swap.getByRole("button",{name:"Apply day order",exact:true}).click();
+      const orderResponse=await ordered;
+      expect(orderResponse.ok(),await orderResponse.text()).toBe(true);
+      await expect(swap).toHaveCount(0);
+      expect(await getOrder()).toEqual([original[2],original[1],original[0],...original.slice(3)]);
+    }
   }
 
   const catalog=await context.request.get(base+"/experience-catalog?intent=recommend&q=Hampta");

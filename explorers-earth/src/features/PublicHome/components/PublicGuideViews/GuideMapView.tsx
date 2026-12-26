@@ -1,4 +1,4 @@
-import { selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel";
+import { convertPlace, selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel";
 import { usePublicCategoryThemeStyles } from "../PublicCategoryThemeContext";
 import React, { memo, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
@@ -196,8 +196,8 @@ const GuideMapView = memo(({
   const [infoWindowPlace, setInfoWindowPlace] = useState<PlaceWithCoords | null>(null);
   const markerClickRef = useRef<boolean>(false);
 
-  const allPlacesWithCoords = useMemo(() => guideStops(sections).map((stop, index) => ({
-    ...stop, dayNumber: stop.day, sequence: index + 1,
+  const allPlacesWithCoords = useMemo<PlaceWithCoords[]>(() => guideStops(sections).map((stop, index) => ({
+    ...stop, place: convertPlace(stop.place) ?? stop.place, dayNumber: stop.day, sequence: index + 1,
   })), [sections]);
 
   // Filter places based on selected day

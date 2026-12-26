@@ -1,4 +1,4 @@
-import { selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel";
+import { convertPlace, selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel";
 import { memo, useState, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { parseTimeline } from "../../../Guides/utils/guideDataParser";
@@ -54,17 +54,27 @@ function OrderedDay({day,dayNumber,transportVisible,onOpenPlace}:{
     {items.length?<ol className="mt-4 grid gap-3">{items.map((item:any)=>{
       const title=item.kind==="note"?item.text:item.kind==="place"?item.place?.name:item.snapshot?.title;
       if(typeof title!=="string"||!title.trim())return null;
-      const place=item.kind==="place"&&item.place;
-      const openable=place&&typeof place.placeId==="string"&&place.placeId.length>0;
-      const label=<>{item.timeLabel&&<span className="mr-2 text-sm">{item.timeLabel}</span>}<span>{title}</span></>;
-      return <li key={item.localId} className="rounded-lg bg-[var(--category-card,#111827)] p-3">
-        {openable?<button type="button" aria-label={"View details for "+title}
-          className="min-h-11 w-full rounded-md text-left font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--category-focus,#60a5fa)] active:brightness-90 motion-safe:transition-opacity motion-safe:hover:opacity-80"
-          onClick={event=>onOpenPlace({...place,localId:item.localId,place_id:place.placeId,formatted_address:place.formattedAddress},event.currentTarget)}>
+      const place=item.kind==="place"?convertPlace(item.place):undefined;
+      const photo=place?.photos?.[0];
+      const label=<>
+        {item.timeLabel&&<span className="mr-2 text-sm">{item.timeLabel}</span>}
+        <span className="font-medium">{title}</span>
+      </>;
+      const leg=legByVisit.get(item.localId);
+      return <li key={item.localId}>
+        {place?<button type="button" aria-label={"View details for "+title}
+          className="flex min-h-11 w-full items-center gap-3 rounded-lg bg-[var(--category-card,#111827)] p-3 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--category-focus,#60a5fa)] active:brightness-90 motion-safe:transition-opacity motion-safe:hover:opacity-80"
+          onClick={event=>onOpenPlace(place,event.currentTarget)}>
+          {photo&&<img alt="" src={photo.url} className="size-14 shrink-0 rounded-md object-cover" loading="lazy"/>}
+          <span>
+            {label}
+            {place.formatted_address&&<span className="block text-sm text-[var(--category-muted,#9CA3AF)]">{place.formatted_address}</span>}
+          </span>
+        </button>:<div className="rounded-lg bg-[var(--category-card,#111827)] p-3">
           {label}
-        </button>:label}
-        {typeof item.tip==="string"&&item.tip&&<p className="mt-1 text-sm whitespace-pre-line">{item.tip}</p>}
-        {item.kind==="place"&&legByVisit.has(item.localId)&&<p className="mt-2 text-sm text-[var(--category-muted,#9CA3AF)]">{legByVisit.get(item.localId)!.label}</p>}
+          {typeof item.tip==="string"&&item.tip&&<p className="mt-1 text-sm whitespace-pre-line">{item.tip}</p>}
+        </div>}
+        {leg&&<p className="mt-2 text-sm text-[var(--category-muted,#9CA3AF)]">{leg.label}</p>}
       </li>;
     })}</ol>:<p className="mt-3 text-sm">No itinerary entries for this day.</p>}
   </section>;

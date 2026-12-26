@@ -340,7 +340,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         {addingFirstTheme&&<SmartAddBox dayName={themeItemsLabel} themed ownerListItems allowTypedExperiences onSaveItem={saveFirstTheme}
          onClose={()=>closeFirstTheme()} />}
        </div>}
-       <DayList themed={themedPlan} days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder
+       <DayList themed={themedPlan} days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder allowDaySwap={g.sections[0]?.blocks.version==='guide-section-blocks/v3'}
         addBox={(id) => {
          const day=g.sections.find(row=>row.id===id);
          const editing=editingEntry?.sectionId===id?day?.blocks.items.find(item=>item.localId===editingEntry.localId):undefined;
@@ -364,7 +364,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
         onRenameDay={plan.renameDay} onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}
-        onDeleteDay={(id) => void plan.deleteDay(id)} onMoveDay={(id, to, from) => void plan.moveDay(id, to, from)} />
+        onDeleteDay={(id) => void plan.deleteDay(id)} onReorderDay={plan.reorderDays} />
        </div>
       ) : (
        <>
