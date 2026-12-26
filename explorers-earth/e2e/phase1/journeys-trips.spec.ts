@@ -90,6 +90,7 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
   await listingTabs.getByRole("link",{name:"Trips"}).click();
   await expect(listingTabs.getByRole("link",{name:"Trips"})).toHaveAttribute("aria-current","page");
   await expect(page.getByRole("region",{name:"Trip Top Picks"})).toBeVisible();
+  await page.locator('[aria-label="Guide and Trip actions"]').getByRole("link",{name:"Create Trip",exact:true}).click();
   const blank=await create("From scratch");
   expect(blank.plan.sections[0].blocks.items).toEqual([]);
   const copies=[];
@@ -146,7 +147,7 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
     ]}}]});
   expect(tripPosts).toBe(postsBeforeResume+1);
 
-  await page.goto(tripsPath);
+  await page.goto(tripsPath+"?new=1");
   await page.getByLabel("Start from one of my Guides").check();
   await page.getByLabel("Choose a Guide").selectOption(theme.collectionId);
   const themeCopy=await create("Reef Theme departure");
@@ -184,7 +185,7 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
   page.on("response",recordOwnerGuideRead);
   page.on("requestfailed",recordOwnerGuideFailure);
   try {
-    await page.goto(tripsPath);
+    await page.goto(tripsPath+"?new=1");
     await page.getByLabel("Start from one of my Guides").check();
     const guidePicker=page.getByLabel("Choose a Guide");
     await expect(guidePicker.getByRole("option",{name:"My itinerary",exact:true})).toBeAttached();
@@ -201,7 +202,7 @@ test("[T05] create private Trips from blank, Guides and Saved",async({accounts,s
   await page.goto(publicPath);
   await page.getByRole("button",{name:"Save Guide",exact:true}).click();
   await expect(page.getByRole("link",{name:"View saved"})).toBeVisible();
-  await page.goto(tripsPath);
+  await page.goto(tripsPath+"?new=1");
   await page.getByLabel("Start from Saved").check();
   await page.getByRole("checkbox",{name:new RegExp(publicTitle)}).check();
   const saved=await create("From my Saved shelf");
@@ -444,7 +445,9 @@ test("[T06] keep January and February Trip copies independent", async ({ account
     const receipt = await response.json();
     await expect(page).toHaveURL(new RegExp(tripsPath + "/" + receipt.tripId + "$"));
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
-    await expect(page.getByText("2035-" + month + "-10 – 2035-" + month + "-11 · Asia/Makassar")).toBeVisible();
+    const departure = page.getByRole("region", {name:"Departure",exact:true});
+    await expect(departure.getByText("2035-" + month + "-10 to 2035-" + month + "-11")).toBeVisible();
+    await expect(departure.getByText("Asia/Makassar",{exact:true})).toBeVisible();
     return receipt;
   }
 
@@ -452,7 +455,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await january.getByRole("link", { name: "Create trip", exact: true }).click();
   const jan = await copy(january, "January Bali surf copy", "01");
   await january.getByRole("tab", { name: "Plan" }).click();
-  await february.goto(tripsPath);
+  await february.goto(tripsPath+"?new=1");
   await february.getByLabel("Start from one of my Guides").check();
   const picker = february.getByLabel("Choose a Guide");
   await expect(picker.locator("option", { hasText: "Bali surf template" })).toHaveCount(1);
@@ -967,7 +970,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   const owner=await session("owner");
   const page=await owner.newPage();
   await page.setViewportSize({width:390,height:844});
-  await page.goto("/recommendations/guides/trips");
+  await page.goto("/recommendations/guides/trips?new=1");
   await page.getByLabel("Trip title").fill("Bali sunrise");
   await page.getByLabel("Start date").fill("2035-01-10");
   await page.getByLabel("End date").fill("2035-01-11");
@@ -1107,7 +1110,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
 
   const guideId=new URL(page.url()).pathname.split("/").pop();
 
-  await page.goto("/recommendations/guides/trips");
+  await page.goto("/recommendations/guides/trips?new=1");
   await page.getByLabel("Trip title").fill("Return to Bali");
   await page.getByLabel("Start from one of my Guides").check();
   const picker=page.getByLabel("Choose a Guide");
@@ -1139,7 +1142,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   }}));
   await page.getByRole("searchbox",{name:"Find a mapped place"}).fill("Bali mapped stop");
   await page.getByRole("button",{name:"Add mapped place"}).click();
-  await expect(page.getByText("Bali mapped stop",{exact:true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"Plan",exact:true}).getByText("Bali mapped stop",{exact:true})).toBeVisible();
   const mapped=(await (await owner.request.get(base+"/trips/"+tripId+"/plan")).json()).sections[0].blocks.items
     .find((item:{kind:string})=>item.kind==="place");
   expect(mapped.place.geometry.location).toEqual({lat:0,lng:115});
@@ -1207,7 +1210,7 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   const tripsPath = "/recommendations/guides/trips";
 
   async function createTrip(title: string, date: string) {
-    await ownerPage.goto(tripsPath);
+    await ownerPage.goto(tripsPath+"?new=1");
     await ownerPage.getByLabel("Trip title").fill(title);
     await ownerPage.getByLabel("Start date").fill(date);
     await ownerPage.getByLabel("End date").fill(date);
@@ -1485,7 +1488,7 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
     expect(reset).toBeLessThanOrEqual(60);
     await new Promise(resolve=>setTimeout(resolve,(reset+1)*1000));
   }
-  await ownerPage.goto(tripsPath);
+  await ownerPage.goto(tripsPath+"?new=1");
   await ownerPage.getByLabel("Trip title").fill("Trip ended early");
   await ownerPage.getByLabel("Start date").fill("2020-01-10");
   await ownerPage.getByLabel("End date").fill("2020-01-11");

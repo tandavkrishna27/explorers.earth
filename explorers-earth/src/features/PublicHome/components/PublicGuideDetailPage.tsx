@@ -118,6 +118,15 @@ const PublicGuideDetailPage = memo(() => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const mainTabsRef = useRef<HTMLDivElement>(null);
   const mapTrigger=useRef<HTMLButtonElement>(null);
+  const restoreMapFocus=useRef(false);
+  useEffect(()=>{
+    if(isMapView||!restoreMapFocus.current)return;
+    const frame=requestAnimationFrame(()=>{
+      restoreMapFocus.current=false;
+      mapTrigger.current?.focus({preventScroll:true});
+    });
+    return ()=>cancelAnimationFrame(frame);
+  },[isMapView]);
   const coverImageRef = useRef<HTMLDivElement>(null);
   const dayTabsRef = useRef<HTMLElement | null>(null);
   const tabsScrollRef = useRef<HTMLDivElement | null>(null);
@@ -1132,7 +1141,7 @@ const PublicGuideDetailPage = memo(() => {
             isMapView={isMapView}
             initialDay={mapDay}
             onSelection={(day, id) => updateSelection(day, id, true)}
-            onCloseMap={() => {updateSelection(selectedDay,highlightedPlaceId,false);requestAnimationFrame(()=>mapTrigger.current?.focus({preventScroll:true}));}}
+            onCloseMap={() => {restoreMapFocus.current=true;updateSelection(selectedDay,highlightedPlaceId,false);}}
             highlightedPlaceId={highlightedPlaceId}
           />
         </PublicGuideControlPortal>

@@ -42,7 +42,8 @@ export default function TopPicksHero({ category, state, picks, onOpenPick, onMan
       </section>
     );
   }
-  const pick = picks[Math.min(index, picks.length - 1)];
+  const activeIndex=Math.min(index,picks.length-1);
+  const pick=picks[activeIndex];
   return (
     <section aria-label={title} className="relative flex min-h-[240px] flex-col justify-between overflow-hidden rounded-[18px] bg-black px-5 py-[18px]">
       {pick.imageUrl && <img src={pick.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-60" />}
@@ -57,9 +58,9 @@ export default function TopPicksHero({ category, state, picks, onOpenPick, onMan
           <span className="flex-1" />
           <div className="flex gap-1.5">
             {picks.map((item, i) => (
-              <button key={item.id} type="button" aria-label={t("dashboard.wp3a.topPicks.show", { name: item.title })} aria-pressed={i === index}
+              <button key={item.id} type="button" aria-label={t("dashboard.wp3a.topPicks.show", { name: item.title })} aria-pressed={i === activeIndex}
                 onClick={() => setIndex(i)}
-                className={`h-10 w-[62px] overflow-hidden rounded-md ${i === index ? "border-2 border-white" : "border border-white/40"}`}>
+                className={`h-10 w-[62px] overflow-hidden rounded-md ${i === activeIndex ? "border-2 border-white" : "border border-white/40"}`}>
                 {item.imageUrl && <img src={item.imageUrl} alt="" className="h-full w-full object-cover" />}
               </button>
             ))}

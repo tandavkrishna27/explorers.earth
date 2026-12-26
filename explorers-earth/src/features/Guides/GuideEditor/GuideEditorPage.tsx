@@ -329,10 +329,10 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} themed={themedPlan} /></div>
     {!themedPlan&&section==='itinerary'&&<DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected}
      onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />}
-    <div className="mt-4 grid gap-4">
+    <div className="mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {section === 'itinerary' ? (
        <div ref={themedPlan?themeItems:undefined} tabIndex={themedPlan?-1:undefined} role={themedPlan?'group':undefined} aria-label={themedPlan?themeItemsLabel:undefined}>
-       {!themedPlan&&<div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">Itinerary</h2>
+       {!themedPlan&&<div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Itinerary</h2>
         {!readOnly&&<button type="button" className="min-h-11 rounded-lg bg-blue-700 px-4 text-white" onClick={()=>void plan.addDay()}>+ Add day</button>}</div>}
        {emptyTheme&&!readOnly&&<div className="mb-4">
         <button ref={firstThemeTrigger} type="button" aria-expanded={addingFirstTheme} onClick={()=>setAddingFirstTheme(true)}

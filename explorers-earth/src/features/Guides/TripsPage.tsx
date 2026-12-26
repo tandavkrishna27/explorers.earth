@@ -117,8 +117,9 @@ export default function TripsPage(){
   },[workspaceTab,stopToFocus,dayToFocus]);
   const [items,setItems]=useState<OwnedTripCard[]>([]);
   const [listLoading,setListLoading]=useState(!tripId);
+  const [listFailed,setListFailed]=useState(false);
   const [listReload,setListReload]=useState(0);
-  const createTitle=useRef<HTMLInputElement>(null);
+  const createOpen=!tripId&&(query.get("new")==="1"||!!linkedGuideId||!!publicGuideId);
   const [busy,setBusy]=useState(false);
   const [loadingDays,setLoadingDays]=useState(false);
   const [dayNotice,setDayNotice]=useState<"error"|"changed">();
@@ -131,19 +132,16 @@ export default function TripsPage(){
     setPlan(undefined);
     setOwnerSummary(undefined);
     setFailed(false);
-    if(!tripId)setListLoading(true);
+    if(!tripId){setListLoading(true);setListFailed(false);}
     request(tripId?"trips/"+encodeURIComponent(tripId)+"/plan":"trips").then(data=>{
       if(current){
         if(tripId)setPlan(data);
         else {setItems(data.items);setListLoading(false); }
       }
-    },()=>{if(current){setFailed(true);if(!tripId)setListLoading(false);}});
+    },()=>{if(current){if(tripId)setFailed(true);else {setListLoading(false);setListFailed(true);}}});
     return ()=>{current=false;};
   },[tripId,listReload]);
 
-  useEffect(()=>{
-    if(!tripId&&query.get("new")==="1")createTitle.current?.focus();
-  },[tripId,query]);
 
   useEffect(()=>{
     if(!tripId||!plan){setOwnerSummary(undefined);return;}
@@ -297,6 +295,13 @@ export default function TripsPage(){
     }
   }
 
+  const closeCreation=()=>{
+    if(busy)return;
+    setTitle("");setStart("");setEnd("");setZone(browserTimeZone());setSelectedGuideId("");
+    setShowGuidePicker(false);setShowSavedPicker(false);setSavedSelection([]);setFailed(false);
+    navigate(path,{replace:true});
+  };
+
   if(!tripsEnabled())return null;
   const archived=ownerSummary?.archived===true;
   const outcome=ownerSummary?.cancelled||ownerSummary?.endedEarly||ownerSummary?.completed;
@@ -428,7 +433,7 @@ export default function TripsPage(){
         activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"}
         onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}
         onDeleted={()=>navigate(path,{replace:true})}/>}
-      {plan.canManage&&(workspaceTab==="map"||mapVisitedFor===plan.tripId)&&<div hidden={workspaceTab!=="map"}><TripOwnerMap stops={tripMapStops}
+      {plan.canManage&&(workspaceTab==="map"||mapVisitedFor===plan.tripId)&&<div hidden={workspaceTab!=="map"}><TripOwnerMap stops={tripMapStops} onBackToPlan={()=>selectWorkspaceTab("plan")}
         hasMore={plan.nextOrder!==null} loadingMore={loadingDays} loadError={dayNotice==="error"} onLoadMore={()=>void loadDays(plan)}
         onViewInPlan={(dayId,localId)=>{
           const next=new URLSearchParams(query);next.set("tab","plan");next.set("stop",localId);next.set("stopDay",dayId);setQuery(next,{replace:true});
@@ -542,8 +547,9 @@ export default function TripsPage(){
       {dayNotice==="changed"&&<p role="status">{t("trips.daysChanged","This itinerary changed. The first page has been reloaded.")}</p>}
       </section>
     </> : !failed&&<p role="status">{t("trips.loading","Loading trip…")}</p> : <>
-      <TripListingCards items={items} loading={listLoading} error={failed} onRetry={()=>setListReload(value=>value+1)}/>
-      <h2 className="text-lg font-semibold">{t("trips.create","Create trip")}</h2>
+      <TripListingCards items={items} loading={listLoading} error={listFailed} onRetry={()=>setListReload(value=>value+1)}/>
+      {createOpen&&<TripEditorDialog title="Create Trip" onClose={closeCreation}>
+      {failed&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
       {(guideId||publicSource)&&<p>{publicSource
         ?t("trips.independentNamedCopy","Start with an independent copy of {{title}}.",{title:publicSource.title})
         :t("trips.independentCopy","Start with an independent copy of this Guide.")}</p>}
@@ -552,7 +558,7 @@ export default function TripsPage(){
         <button type="button" className="underline" onClick={()=>setSourceReload(value=>value+1)}>{t("trips.retrySource","Retry")}</button>
       </div>}
       <form className="grid gap-4" onSubmit={event=>{event.preventDefault();void create();}}>
-        <label>{t("trips.title","Trip title")}<input ref={createTitle} className="block w-full rounded border border-dashboard bg-dashboard-input p-2 text-dashboard" value={title} onChange={event=>setTitle(event.target.value)} required maxLength={200}/></label>
+        <label>{t("trips.title","Trip title")}<input className={tripField} value={title} onChange={event=>setTitle(event.target.value)} required maxLength={200}/></label>
         {!linkedGuideId&&!publicGuideId&&<div className="grid gap-2">
           <label>
             <input type="checkbox" checked={showGuidePicker} onChange={event=>{
@@ -595,15 +601,18 @@ export default function TripsPage(){
           {showSavedPicker&&savedLoaded&&!savedChoices.length&&<p>{t("trips.noSaved","No available Saved items.")}</p>}
           {showSavedPicker&&savedPageFailed&&<p role="alert">{t("trips.savedPageError","Couldn’t load more Saved items. Try again.")}</p>}
         </div>}
-        <label>{t("trips.start","Start date")}<input className="block rounded border border-dashboard p-2" type="date" value={start} onChange={event=>setStart(event.target.value)}/></label>
+        <label>{t("trips.start","Start date")}<input className={tripField} type="date" value={start} onChange={event=>setStart(event.target.value)}/></label>
         {!!start&&<>
-          <label>{t("trips.end","End date")}<input className="block rounded border border-dashboard p-2" type="date" min={start} value={end} onChange={event=>setEnd(event.target.value)} required/></label>
-          <label>{t("trips.zone","Time zone")}<select className="block rounded border border-dashboard p-2" value={zone} onChange={event=>setZone(event.target.value)} required>
+          <label>{t("trips.end","End date")}<input className={tripField} type="date" min={start} value={end} onChange={event=>setEnd(event.target.value)} required/></label>
+          <label>{t("trips.zone","Time zone")}<select className={tripField} value={zone} onChange={event=>setZone(event.target.value)} required>
             {tripTimeZoneOptions(zone).map(value=><option key={value} value={value}>{value}</option>)}
           </select></label>
         </>}
-        <button disabled={busy||!canCreate} className="justify-self-start rounded-lg bg-blue-700 px-4 py-2 text-white" type="submit">{t("trips.create","Create trip")}</button>
-      </form>
+        <div className="flex justify-end gap-2">
+          <button type="button" className={tripAction} disabled={busy} onClick={closeCreation}>Cancel</button>
+          <button disabled={busy||!canCreate} className="min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-white" type="submit">{t("trips.create","Create trip")}</button>
+        </div>
+      </form></TripEditorDialog>}
     </>}
   </main>;
 }

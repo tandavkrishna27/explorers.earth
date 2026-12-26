@@ -36,7 +36,12 @@ function MapBody({stops,onViewInPlan,mapLabel,stopsLabel,pagination}:MapProps){
   const group=selectedPoint?groups.get(selectedPoint):undefined;
   const keyOf=(stop:OwnerMapStop)=>stop.dayId+":"+stop.localId;
   const active=stops.find(stop=>keyOf(stop)===selected);
-  if(!stops.length)return <p role="status">No mapped itinerary stops yet.</p>;
+  const continuation=<>
+    {pagination?.loadError&&<p role="alert">Couldn’t load more mapped stops. Try again.</p>}
+    {pagination?.hasMore&&<button type="button" className="min-h-11 justify-self-start underline" disabled={pagination.loadingMore}
+      onClick={pagination.onLoadMore}>{pagination.loadingMore?"Loading stops…":"Load more stops"}</button>}
+  </>;
+  if(!stops.length)return <div className="grid gap-2"><p role="status">No mapped itinerary stops yet.</p>{continuation}</div>;
   return <div className="grid gap-3">
     {usable?<><div className="flex justify-end"><button className="min-h-11 rounded-lg border border-dashboard px-3" type="button" onClick={()=>setFit(value=>value+1)}>Fit stops</button></div><GoogleMap aria-label={mapLabel} mapId="tripOwnerMap" defaultCenter={{lat:0,lng:0}} defaultZoom={2}
       gestureHandling="greedy" style={{height:"min(60vh,38rem)",minHeight:"20rem",width:"100%"}}>
@@ -66,9 +71,7 @@ function MapBody({stops,onViewInPlan,mapLabel,stopsLabel,pagination}:MapProps){
           onClick={()=>{setSelected(keyOf(stop));setSelectedPoint(undefined);}}>{stop.dayTitle||"Day "+(stop.dayOrder+1)} · {stop.name}</button>
       </li>)}
     </ol>
-    {pagination?.loadError&&<p role="alert">Couldn’t load more mapped stops. Try again.</p>}
-    {pagination?.hasMore&&<button type="button" className="min-h-11 justify-self-start underline" disabled={pagination.loadingMore}
-      onClick={pagination.onLoadMore}>{pagination.loadingMore?"Loading stops…":"Load more stops"}</button>}
+    {continuation}
   </div>;
 }
 
@@ -76,7 +79,7 @@ export function OwnerItineraryMap(props:MapProps){
   return <GoogleMapsProvider><MapBody {...props}/></GoogleMapsProvider>;
 }
 
-export default function TripOwnerMap({stops,onViewInPlan,...pagination}:Pick<MapProps,"stops"|"onViewInPlan">&Pagination){
+export default function TripOwnerMap({stops,onViewInPlan,onBackToPlan,...pagination}:Pick<MapProps,"stops"|"onViewInPlan">&Pagination&{onBackToPlan?:()=>void}){
   const [day,setDay]=useState("");
   const days=[...new Map(stops.map(stop=>[stop.dayId,stop])).values()];
   const selected=days.some(stop=>stop.dayId===day)?day:"";
@@ -89,5 +92,6 @@ export default function TripOwnerMap({stops,onViewInPlan,...pagination}:Pick<Map
         {days.map(stop=><option key={stop.dayId} value={stop.dayId}>Day {stop.dayOrder+1} · {stop.dayTitle}</option>)}
       </select></label>}
     <OwnerItineraryMap stops={visible} onViewInPlan={onViewInPlan} mapLabel="Trip map" stopsLabel="Mapped Trip stops" pagination={pagination}/>
+    {!stops.length&&onBackToPlan&&<button type="button" className="min-h-11 justify-self-start underline" onClick={onBackToPlan}>Back to Plan</button>}
   </div>;
 }

@@ -373,7 +373,7 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await openSection("Budget");
   await expect(budget.getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
 
-  await page.getByLabel("Itinerary day",{exact:true}).selectOption({label:"Day 2"});
+  await page.getByRole("combobox",{name:"Itinerary day",exact:true}).selectOption({label:"Day 2"});
   await expect(budget.getByText("Day subtotal", {exact: false})).toHaveCount(0);
   await openSection("Tips");
   await expect(tips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");

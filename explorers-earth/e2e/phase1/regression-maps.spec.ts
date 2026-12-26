@@ -43,6 +43,7 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  await expect(fullscreen).toHaveCount(0);
  await expect(pins).toHaveAttribute('data-selected', 'true');
  await map.getByRole('button', {name: 'List View'}).click();
+ await expect(launch).toBeFocused();
  await launch.click();
  await page.reload();
  await expect(pins).toHaveAttribute('data-selected', 'true');
