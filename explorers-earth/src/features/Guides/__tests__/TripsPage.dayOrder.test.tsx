@@ -111,6 +111,7 @@ it("reads Trip summary cards first and saves the meeting from its own editor",as
   const workspace=await screen.findByRole("region",{name:"Trip",exact:true});
   expect(await within(workspace).findByText("Coastal walks")).toBeVisible();
   expect(within(workspace).getByText("2 confirmed · 1 pending")).toBeVisible();
+  expect(within(workspace).queryByText(/^;$/)).toBeNull();
   expect(within(workspace).getAllByRole("heading",{level:2}).map(heading=>heading.textContent)).toEqual([
     "Trip summary","Departure","Meeting details","What to expect","Participation",
   ]);

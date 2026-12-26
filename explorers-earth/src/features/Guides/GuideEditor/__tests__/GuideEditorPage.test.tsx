@@ -250,6 +250,7 @@ describe('GuideEditorPage', () => {
    {tripId:'t2',title:'Other Guide',startDate:null,endDate:null,sourceGuideId:'g2',cancelled:true},
   ]}),{status:200,headers:{'Content-Type':'application/json'}}));
   at('/recommendations/guides/g1');
+  expect(screen.queryByText('Trips from this Guide')).toBeNull();
   await userEvent.click(screen.getByRole('tab',{name:'Trips'}));
   expect(await screen.findByRole('link',{name:'Goa weekend'})).toHaveAttribute('href','/recommendations/guides/trips/t1');
   const tripLink=screen.getByRole('link',{name:'Goa weekend'});

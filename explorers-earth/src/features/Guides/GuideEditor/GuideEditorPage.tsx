@@ -442,7 +442,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     ? <p className="pt-3 text-sm text-gray-400">{t('samples.cannotShare', {defaultValue: "Samples can't be shared. Make it yours to publish and share it."})}</p>
     : <ShareTab adapter={adapter} active={tab === 'share'} guide onVisibilityRefresh={reloadAudience} />}</div>
    <div className="mt-4" hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} guideLifecycle /></div>
-   <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className={"mt-4 grid gap-3 p-4 sm:p-5 "+tripPanel}>
+   {tab==='trips'&&<div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} className={"mt-4 grid gap-3 p-4 sm:p-5 "+tripPanel}>
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold sm:text-xl">Trips from this Guide</h2>
      {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white focus-visible:outline-2" to={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>Create Trip</Link>}</div>
     {originTripsFailed?<p role="alert">{t('dashboard.guides.tripsLoadFailed',{defaultValue:"Couldn't load Trips from this Guide."})}</p>
@@ -461,7 +461,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
        <span aria-hidden="true" className={tripAction}>Open</span>
       </Link>
      </li>)}</ul>}
-   </div>
+   </div>}
   </div>
  );
 }

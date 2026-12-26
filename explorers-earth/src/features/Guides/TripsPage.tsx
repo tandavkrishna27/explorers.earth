@@ -69,7 +69,7 @@ function TripTimeZoneField({label,value,onChange,searchable=false,disabled=false
       <input type="search" className={tripField} value={search} disabled={disabled} onChange={event=>setSearch(event.currentTarget.value)} placeholder="City or region"/>
     </label>}
     <label className="grid gap-1 text-sm">{label}
-      <select className={tripField} value={value} required disabled={disabled} onChange={event=>{onChange(event.currentTarget.value);setSearch("");}}>
+      <select aria-label={label} className={tripField} value={value} required disabled={disabled} onChange={event=>{onChange(event.currentTarget.value);setSearch("");}}>
         {options.map(zone=><option key={zone} value={zone}>{zone}</option>)}
       </select>
     </label>
@@ -554,10 +554,12 @@ export default function TripsPage(){
                 onDragEnd={()=>{draggedDay.current=undefined;setDragTarget(undefined);}}>
                 <GripVertical size={18} aria-hidden="true"/>
               </button>}
-              <h3 aria-label={day.title||undefined} aria-describedby={day.title?"trip-day-label-"+day.id:undefined}
-                className="min-w-0 break-words text-lg font-semibold leading-snug sm:text-xl">
-                <span id={"trip-day-label-"+day.id}>{dayLabel}</span>{day.title&&<> · <span>{day.title}</span></>}
-              </h3>
+              <div className="min-w-0 break-words text-lg font-semibold leading-snug sm:text-xl">
+                {day.title?<>
+                  <span id={"trip-day-label-"+day.id}>{dayLabel}</span><span aria-hidden="true"> · </span>
+                  <h3 aria-describedby={"trip-day-label-"+day.id} className="inline">{day.title}</h3>
+                </>:<h3 aria-label={dayNumber}>{dayLabel}</h3>}
+              </div>
               {itinerary&&!readOnlyPlan&&<TripDayOptions>{closeOptions=><>
                   <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={updated=>{setPlan(updated);closeOptions();}}/>
                   {plan.canManage&&day.displayOrder===0&&plan.startDate&&plan.endDate&&plan.timeZone&&
@@ -1156,7 +1158,7 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
     setTime(trip.departureTime??"");setOffset(trip.departureOffset??"");setConfirmChange(false);setReview(false);setError("");setEditing(true);
   }}>
     {t("trips.editDeparture","Edit departure")}
-  </button>;
+  </button>
   {editing&&<TripEditorDialog title={review?"Review departure change":"Edit departure"} onClose={()=>{if(!busy)setEditing(false);}}>
     {review?<div className="grid gap-3">
       <TripField label="Current departure">{scheduleLabel(trip.startDate,trip.endDate,trip.departureTime,trip.timeZone)}</TripField>

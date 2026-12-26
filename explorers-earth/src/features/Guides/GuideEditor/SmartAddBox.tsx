@@ -153,7 +153,7 @@ export default function SmartAddBox({dayName,onAdd,onSaveItem,onClose,chooseSour
  return (
   <div className={chooseSource?"grid gap-3":"mt-3 rounded-xl border border-white/10 bg-white/5 p-3"} onKeyDown={(e)=>{if(e.key==='Escape'&&!saving&&!chooseSource)onClose();}}>
    {chooseSource&&<label className="grid gap-1 text-sm">Add
-    <select className={tripField} value={source} disabled={saving} onChange={event=>{
+    <select aria-label="Add" className={tripField} value={source} disabled={saving} onChange={event=>{
      setSource(event.currentTarget.value as Source);setQuery('');setHits([]);setExperiences(undefined);
      setManualOpen(false);setManualError('');setItemError(false);
     }}>

@@ -219,6 +219,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   };
   await expect(page).toHaveURL(new RegExp("/recommendations/guides/"+collectionId+"$"));
   await expect(page.getByRole("heading",{level:1,name:"Typed Experience Guide"})).toBeVisible();
+  await expect(page.getByText("Trips from this Guide",{exact:true})).toHaveCount(0);
   const narrowDay=page.getByRole("region",{name:"Day 1",exact:true});
   const narrowAdd=narrowDay.getByRole("button",{name:"+ Add to Day 1",exact:true});
   await page.setViewportSize({width:320,height:740});
@@ -237,7 +238,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect(initialPlan.sections.map((day:{blocks:{version:string}})=>day.blocks.version)).toEqual([GUIDE_SECTION_BLOCK_V3,GUIDE_SECTION_BLOCK_V3]);
   await narrowAdd.click();
   const addDialog=page.getByRole("dialog",{name:"Add to Day 1",exact:true});
-  await addDialog.getByLabel("Add",{exact:true}).selectOption("manual");
+  await addDialog.getByRole("combobox",{name:"Add",exact:true}).selectOption("manual");
   await addDialog.getByLabel("Place name",{exact:true}).fill("Discarded stop");
   await page.keyboard.press("Escape");
   await expect(addDialog).toHaveCount(0);
@@ -245,7 +246,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect((await readPlan()).collectionRevision).toBe(initialPlan.collectionRevision);
   await page.setViewportSize({width:390,height:844});
   await narrowAdd.click();
-  await addDialog.getByLabel("Add",{exact:true}).selectOption("experiences");
+  await addDialog.getByRole("combobox",{name:"Add",exact:true}).selectOption("experiences");
   await page.getByRole("combobox",{name:"Add to Day 1",exact:true}).fill("Hampta");
   const addedResponse=page.waitForResponse(response=>isPlanWrite(response.request()));
   await page.getByRole("option",{name:/Hampta Pass/}).click();
