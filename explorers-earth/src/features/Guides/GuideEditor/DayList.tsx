@@ -217,7 +217,7 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
    {groups.map((group, g) => (
     <div key={g}>
      {group.heading && <h4 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-gray-400">{group.heading}</h4>}
-     <ol className="divide-y divide-dashboard-border">{group.items.map(item)}</ol>
+     <ol className="divide-y divide-[var(--dash-border)]">{group.items.map(item)}</ol>
     </div>
    ))}
    {addEditor}

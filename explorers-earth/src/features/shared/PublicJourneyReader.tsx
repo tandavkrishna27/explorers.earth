@@ -3,7 +3,7 @@ import { useState, type ReactNode, type Ref } from "react";
 export const readerBorderClass = "border-[var(--category-border,#374151)]";
 const readerFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--category-focus,#60A5FA)]";
 
-export const readerArticleClass = "mx-auto grid w-full min-w-0 max-w-5xl gap-4 px-4 text-[var(--category-text,#F9FAFB)] sm:gap-6 sm:px-6";
+export const readerArticleClass = "mx-auto grid w-full min-w-0 max-w-[74.25rem] gap-4 px-4 text-[var(--category-text,#F9FAFB)] sm:gap-6 sm:px-6";
 export const readerDetailsCardClass = `rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-4 sm:p-6`;
 export const readerCoverActionClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-white/30 bg-slate-950/85 px-3 text-sm font-medium text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 export const readerStopCardClass = `block w-full min-w-0 overflow-hidden rounded-xl border ${readerBorderClass} bg-[var(--category-card,#111827)] text-left`;

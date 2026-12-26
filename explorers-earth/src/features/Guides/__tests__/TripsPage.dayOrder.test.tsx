@@ -5,6 +5,7 @@ import {MemoryRouter,Route,Routes} from "react-router-dom";
 import {afterEach,expect,it,vi} from "vitest";
 import {guideEmptySectionBlocks} from "../../../../../tunes/shared/explorersGuideContract";
 import TripsPage from "../TripsPage";
+import {publicTripDepartureRange} from "../../shared/publicJourneyCoverMetadata";
 
 const {request,getAllMyCollections}=vi.hoisted(()=>({request:vi.fn(),getAllMyCollections:vi.fn()}));
 vi.mock("../../Phase1/shareEntry",()=>({request}));
@@ -199,7 +200,7 @@ it("restores an archived Trip into an editable private summary with its original
   await user.click(screen.getByRole("tab",{name:"Trip",exact:true}));
   expect(screen.getByRole("button",{name:"Edit Trip details"})).toBeVisible();
   expect(screen.queryByRole("button",{name:"Edit departure"})).not.toBeInTheDocument();
-  expect(within(screen.getByRole("region",{name:"Departure",exact:true})).getByText("2035-01-10 to 2035-01-12")).toBeVisible();
+  expect(within(screen.getByRole("region",{name:"Departure",exact:true})).getByText(publicTripDepartureRange("2035-01-10","2035-01-12")!)).toBeVisible();
   await user.click(screen.getByRole("tab",{name:"Guests",exact:true}));
   expect(await screen.findByText("Past guest")).toBeVisible();
   expect(screen.queryByRole("button",{name:"Invite participant"})).not.toBeInTheDocument();

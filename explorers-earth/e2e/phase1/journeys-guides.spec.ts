@@ -140,7 +140,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
       const source=page.getByRole("button",{name:"Reorder Day 1",exact:true});
       const target=page.getByRole("region",{name:"Day 3",exact:true}).getByRole("heading",{name:"Day 3",exact:true});
       await page.setViewportSize({width:1280,height:900});
-      await page.getByRole("region",{name:"Day 2",exact:true}).evaluate(day=>day.scrollIntoView({block:"center"}));
+      await page.getByRole("region",{name:"Day 2",exact:true}).evaluate(day=>day.scrollIntoView({block:"center",behavior:"instant"}));
       await expect(source).toBeInViewport();
       await expect(target).toBeInViewport();
       const from=await source.boundingBox(),to=await target.boundingBox();

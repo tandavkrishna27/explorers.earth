@@ -464,7 +464,8 @@ test("[T06] keep January and February Trip copies independent", async ({ account
     await expect(page).toHaveURL(new RegExp(tripsPath + "/" + receipt.tripId + "$"));
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     const departure = page.getByRole("region", {name:"Departure",exact:true});
-    await expect(departure.getByText("2035-" + month + "-10 to 2035-" + month + "-11")).toBeVisible();
+    const label=month==="01"?"Jan":"Feb";
+    await expect(departure.getByText(label+" 10 – "+label+" 11, 2035",{exact:true})).toBeVisible();
     await expect(departure.getByText("Asia/Makassar",{exact:true})).toBeVisible();
     return receipt;
   }

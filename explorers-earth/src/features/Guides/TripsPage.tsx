@@ -567,7 +567,7 @@ export default function TripsPage(){
           <p className="mt-1 text-sm text-dashboard-muted">{day.blocks.items.length} {day.blocks.items.length===1?"entry":"entries"}</p>
           {day.description&&<p className="mt-2 whitespace-pre-line text-sm">{day.description}</p>}
         </>}
-        {readOnlyPlan?<ol className="mt-2 divide-y divide-dashboard-border">{day.blocks.items.map(item=><TripItineraryRow key={item.localId} dayId={day.id} item={item}/>)}</ol>
+        {readOnlyPlan?<ol className="mt-2 divide-y divide-[var(--dash-border)]">{day.blocks.items.map(item=><TripItineraryRow key={item.localId} dayId={day.id} item={item}/>)}</ol>
           :<TripDayContent trip={plan} day={day} panel={planPanel} onSaved={setPlan}
             active={!plan.canManage||workspaceTab==="plan"} adding={addingToDay===day.id} closeAdd={()=>setAddingToDay(undefined)}/>}
       </li>;})}</ol>
@@ -1445,7 +1445,7 @@ function TripDayContent({trip,day,onSaved,panel,active,adding,closeAdd}:{
       {!day.blocks.items.length&&<p className="rounded-xl border border-dashed border-dashboard-border px-3 py-4 text-sm text-dashboard-muted">
         Add a place, an Experience, a recommendation or a note.
       </p>}
-      <ol className="divide-y divide-dashboard-border">{day.blocks.items.map((item,index)=>{
+      <ol className="divide-y divide-[var(--dash-border)]">{day.blocks.items.map((item,index)=>{
         const hosted=item.kind==="experience"?(trip.hostedDates??[]).find(row=>row.sectionId===day.id&&row.localId===item.localId):undefined;
         const conflict=hosted?tripDateConflict(trip,hosted,day.displayOrder):null;
         return <TripItineraryRow key={item.localId} dayId={day.id} item={item}
