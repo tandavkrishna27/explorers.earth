@@ -5,6 +5,7 @@ import {SharePanel} from "../Phase1/SharePanel";
 import {Roster} from "../Participation/Roster";
 import type {TripSummary} from "./PublicTrip";
 import {ScheduledStart} from "../shared/ScheduledStart";
+import {publicTripDepartureRange} from "../shared/publicJourneyCoverMetadata";
 import {moveWorkspaceTabFocus} from "../shared/workspaceTabKeys";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
@@ -72,7 +73,7 @@ export default function TripsPage(){
   const navigation=useCategoryNavigation();
   const {tripId}=useParams();
   const [query,setQuery]=useSearchParams();
-  const {t}=useTranslation();
+  const {t,i18n}=useTranslation();
   const navigate=useNavigate();
   const categoryVisible=navigation.snapshot?.visibility.public_guides==="Yes";
   const linkedGuideId=query.get("guide");
@@ -100,7 +101,7 @@ export default function TripsPage(){
   const [detailsFor,setDetailsFor]=useState<string>();
   const [planPanel,setPlanPanel]=useState<TripPlanPanel>("itinerary");
   const [addingToDay,setAddingToDay]=useState<string>();
-  const [dayReorder,setDayReorder]=useState<(TripDayReorderSelection&{planKey:string})>();
+  const [dayReorder,setDayReorder]=useState<(TripDayReorderSelection&{planKey:string;closeOptions?:()=>void})>();
   const [dragTarget,setDragTarget]=useState<string>();
   const draggedDay=useRef<{dayId:string;planKey:string}|undefined>(undefined);
   const planKey=plan?plan.tripId+":"+plan.tripRevision+":"+plan.collectionRevision:"";
@@ -332,7 +333,7 @@ export default function TripsPage(){
   const meeting=ownerSummary?.meeting??emptyTripMeeting;
   const dateCount=plan?.startDate&&plan.endDate?(Date.parse(plan.endDate)-Date.parse(plan.startDate))/86400000+1:undefined;
   const hasScheduleConflict=plan?.hostedDates?.some(session=>tripDateConflict(plan,session));
-  const dates=plan?.startDate&&plan.endDate?[...new Set([plan.startDate,plan.endDate])].join(" to "):null;
+  const dates=publicTripDepartureRange(plan?.startDate,plan?.endDate,i18n?.resolvedLanguage);
   const syncWorkspace=async(targetId:string,id:string)=>{
     const [freshPlan,freshSummary]=await Promise.all([request("trips/"+id+"/plan"),request("trips/targets/"+targetId)]);
     setPlan(current=>current?.tripId===id&&current.tripRevision<=freshPlan.tripRevision&&
@@ -532,35 +533,31 @@ export default function TripsPage(){
                 <h3 className="break-words font-semibold">{dayTitle}</h3>
                 {dayMeta&&<p className="text-sm text-dashboard-muted">{dayMeta}</p>}
               </div>
-              {itinerary&&!readOnlyPlan&&<details className="relative z-10">
-                <summary className={tripAction+" cursor-pointer list-none"}>
-                  Day options <ChevronDown size={14} aria-hidden="true" className="ml-1"/>
-                </summary>
-                <div className={tripPanel+" relative mt-2 grid gap-1 p-3 sm:absolute sm:left-0 sm:top-full sm:w-52"}>
-                  <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>
+              {itinerary&&!readOnlyPlan&&<TripDayOptions>{closeOptions=><>
+                  <TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={updated=>{setPlan(updated);closeOptions();}}/>
                   {plan.canManage&&day.displayOrder===0&&plan.startDate&&plan.endDate&&plan.timeZone&&
-                    <TripChangeDayOne trip={plan} onSaved={setPlan}/>}
+                    <TripChangeDayOne trip={plan} onSaved={updated=>{setPlan(updated);closeOptions();}}/>}
                   <button type="button" className={tripDayOption} disabled={busy||day.displayOrder===0} onClick={()=>{
                     const prior=plan.sections.find(row=>row.displayOrder===day.displayOrder-1);
                     const fixed=(plan.hostedDates??[]).some(hosted=>hosted.sectionId===day.id||hosted.sectionId===prior?.id);
                     if(fixed&&!window.confirm("Move these itinerary days? Fixed Experience event times and attendance stay unchanged; the Trip may show a date conflict."))return;
+                    closeOptions();
                     void changeDay(plan,day.id,"up");
                   }}>Move day up</button>
                   {day.displayOrder<plan.sectionCount-1&&<button type="button" className={tripDayOption} disabled={busy} onClick={()=>{
                     const next=tripDayMoveDownTarget(plan,day.id,message=>window.confirm(message));
-                    if(next)void changeDay(plan,next,"up");
+                    if(next){closeOptions();void changeDay(plan,next,"up");}
                   }}>Move day down</button>}
                   {plan.canManage&&plan.sectionCount>1&&<>
-                    <button type="button" className={tripDayOption} disabled={busy} onClick={()=>setDayReorder({planKey,dayId:day.id,action:"move"})}>Move to day…</button>
-                    <button type="button" className={tripDayOption} disabled={busy} onClick={()=>setDayReorder({planKey,dayId:day.id,action:"swap"})}>Swap with another day…</button>
+                    <button type="button" className={tripDayOption} disabled={busy} onClick={()=>setDayReorder({planKey,dayId:day.id,action:"move",closeOptions})}>Move to day…</button>
+                    <button type="button" className={tripDayOption} disabled={busy} onClick={()=>setDayReorder({planKey,dayId:day.id,action:"swap",closeOptions})}>Swap with another day…</button>
                   </>}
                   {plan.canManage&&plan.sectionCount<60&&<button type="button" className={tripDayOption} disabled={busy}
-                    onClick={()=>setDayReorder({planKey,dayId:day.id,action:"duplicate"})}>Duplicate day…</button>}
+                    onClick={()=>setDayReorder({planKey,dayId:day.id,action:"duplicate",closeOptions})}>Duplicate day…</button>}
                   <button type="button" className={tripDayOption} disabled={busy||plan.sectionCount<=1} onClick={()=>{
-                    if(window.confirm("Remove this day from the Trip?"))void changeDay(plan,day.id,"remove");
+                    if(window.confirm("Remove this day from the Trip?")){closeOptions();void changeDay(plan,day.id,"remove");}
                   }}>Remove day</button>
-                </div>
-              </details>}
+              </>}</TripDayOptions>}
             </div>
             {itinerary&&!readOnlyPlan&&<button type="button" className={tripAction} onClick={()=>setAddingToDay(day.id)}>
               <Plus size={16} aria-hidden="true" className="mr-1"/>Add to {dayNumber}
@@ -575,7 +572,7 @@ export default function TripsPage(){
             active={!plan.canManage||workspaceTab==="plan"} adding={addingToDay===day.id} closeAdd={()=>setAddingToDay(undefined)}/>}
       </li>;})}</ol>
       {workspaceTab==="plan"&&plan.canManage&&!readOnlyPlan&&dayReorder?.planKey===planKey&&<TripReorderDay key={planKey}
-        trip={plan} selection={dayReorder} onClose={()=>setDayReorder(undefined)} onSaved={setPlan}/>}
+        trip={plan} selection={dayReorder} onClose={()=>setDayReorder(undefined)} onSaved={updated=>{setPlan(updated);dayReorder.closeOptions?.();}}/>}
       {plan.nextOrder!==null&&<>
         <p role="status">{t("trips.daysShown","Showing {{count}} of {{total}} days",{count:plan.sections.length,total:plan.sectionCount})}</p>
         <button className="min-h-11 rounded px-2 underline focus-visible:outline" type="button" disabled={loadingDays} onClick={()=>void loadDays(plan)}>
@@ -676,7 +673,7 @@ export default function TripsPage(){
               :inferredEnd?"End date follows the itinerary: "+inferredEnd
               :"The end date will follow the itinerary when it is loaded."}
           </p>
-          <label>{t("trips.zone","Time zone")}<select className={tripField} value={zone} disabled={busy} onChange={event=>setZone(event.target.value)} required>
+          <label>{t("trips.zone","Time zone")}<select aria-label={t("trips.zone","Time zone")} className={tripField} value={zone} disabled={busy} onChange={event=>setZone(event.target.value)} required>
             {tripTimeZoneOptions(zone).map(value=><option key={value} value={value}>{value}</option>)}
           </select></label>
         </>}
@@ -970,6 +967,39 @@ function TripReorderDay({trip,selection,onClose,onSaved}:{
     </form>
    </DialogPanel>
   </>,document.body);
+}
+
+function TripDayOptions({children}:{children:(close:()=>void)=>React.ReactNode}){
+  const details=useRef<HTMLDetailsElement>(null);
+  const summary=useRef<HTMLElement>(null);
+  const [opened,setOpened]=useState(false);
+  useEffect(()=>{
+    if(!opened)return;
+    const dismiss=(event:PointerEvent)=>{
+      const target=event.target;
+      if(target instanceof Element&&!details.current?.contains(target)&&!target.closest('[role="dialog"]')&&details.current){
+        details.current.open=false;
+      }
+    };
+    document.addEventListener("pointerdown",dismiss);
+    return ()=>document.removeEventListener("pointerdown",dismiss);
+  },[opened]);
+  function close(){
+    if(details.current)details.current.open=false;
+    summary.current?.focus({preventScroll:true});
+  }
+  return <details ref={details} className="relative z-10" onToggle={event=>setOpened(event.currentTarget.open)}
+    onKeyDown={event=>{
+      if(event.key==="Escape"&&opened&&event.target instanceof Node&&details.current?.contains(event.target)){
+        event.stopPropagation();
+        close();
+      }
+    }}>
+    <summary ref={summary} className={tripAction+" cursor-pointer list-none"}>
+      Day options <ChevronDown size={14} aria-hidden="true" className="ml-1"/>
+    </summary>
+    <div className={tripPanel+" relative mt-2 grid gap-1 p-3 sm:absolute sm:left-0 sm:top-full sm:w-52"}>{children(close)}</div>
+  </details>;
 }
 
 function TripChangeDayOne({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>void}){

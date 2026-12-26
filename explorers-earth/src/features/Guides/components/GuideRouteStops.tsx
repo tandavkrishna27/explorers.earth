@@ -43,7 +43,7 @@ function StopEditor({stop,index,count,onChange,onRemove,onMove,single=false}:{st
 export default function GuideRouteStops({stops,onChange,single=false}:{stops:GuideRouteStop[];onChange:(stops:GuideRouteStop[])=>void;single?:boolean}){
  return <div className="space-y-2">
   <ol aria-label={single?"Single destination":"Ordered destinations"} className="grid gap-2">{stops.slice(0,single?1:undefined).map((stop,index)=><StopEditor key={index} stop={stop} index={index} count={stops.length} single={single}
-   onChange={next=>onChange(stops.map((value,i)=>i===index?next:value))}
+   onChange={next=>onChange(stops.map((value,i)=>i===index?{...value,...next}:value))}
    onRemove={()=>onChange(stops.filter((_,i)=>i!==index))}
    onMove={delta=>{const next=[...stops],to=index+delta;[next[index],next[to]]=[next[to],next[index]];onChange(next);}} />)}</ol>
   {!single&&<button type="button" className="min-h-[40px] rounded border border-dashboard px-3" onClick={()=>onChange([...stops,{name:"",address:null,placeId:null,lat:null,lng:null}])}>Add route destination</button>}

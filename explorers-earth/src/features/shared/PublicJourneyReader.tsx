@@ -1,12 +1,12 @@
 import { useState, type ReactNode, type Ref } from "react";
 
-const readerBorder = "border-[var(--category-control-border,#374151)]";
+export const readerBorderClass = "border-[var(--category-border,#374151)]";
 const readerFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--category-focus,#60A5FA)]";
 
 export const readerArticleClass = "mx-auto grid w-full min-w-0 max-w-5xl gap-4 px-4 text-[var(--category-text,#F9FAFB)] sm:gap-6 sm:px-6";
-export const readerDetailsCardClass = `rounded-2xl border ${readerBorder} bg-[var(--category-card,#111827)] p-4 sm:p-6`;
+export const readerDetailsCardClass = `rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-4 sm:p-6`;
 export const readerCoverActionClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-white/30 bg-slate-950/85 px-3 text-sm font-medium text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
-export const readerStopCardClass = `block w-full min-w-0 overflow-hidden rounded-xl border ${readerBorder} bg-[var(--category-card,#111827)] text-left`;
+export const readerStopCardClass = `block w-full min-w-0 overflow-hidden rounded-xl border ${readerBorderClass} bg-[var(--category-card,#111827)] text-left`;
 export const readerStopActionClass = `min-h-11 active:bg-[var(--category-panel,#1F2937)] motion-safe:transition-colors motion-safe:hover:bg-[var(--category-panel,#1F2937)] ${readerFocus}`;
 
 type CoverProps = {
@@ -24,7 +24,7 @@ type CoverProps = {
 
 export function PublicJourneyCover({ kind, title, label, date, metadata, image, hosts, actions, notice, coverRef }: CoverProps) {
   return <header ref={coverRef} aria-label={`${kind} cover`} data-public-category-artwork
-    className={`relative isolate grid min-h-[22rem] min-w-0 content-between gap-16 overflow-hidden rounded-2xl border ${readerBorder} bg-[var(--category-card,#111827)] p-4 text-white sm:min-h-[clamp(24rem,43vw,32.5rem)] sm:p-6 lg:p-8`}>
+    className={`relative isolate grid min-h-[22rem] min-w-0 content-between gap-16 overflow-hidden rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-4 text-white sm:min-h-[clamp(24rem,43vw,32.5rem)] sm:p-6 lg:p-8`}>
     <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-slate-700/40 to-slate-950/80">
       {image}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(3,10,18,.65),transparent_36%,rgba(3,10,18,.3)_53%,rgba(3,10,18,.96))]" />
@@ -61,7 +61,7 @@ type RailItem<Id extends string> = { id: Id; label: string; icon?: ReactNode };
 export function PublicJourneySectionRail<Id extends string>({ label, items, selected, onSelect }: {
   label: string; items: readonly RailItem<Id>[]; selected: Id; onSelect: (id: Id) => void;
 }) {
-  return <nav aria-label={label} className={`min-w-0 overflow-x-auto border-b ${readerBorder} scrollbar-hide`}>
+  return <nav aria-label={label} className={`min-w-0 overflow-x-auto border-b ${readerBorderClass} scrollbar-hide`}>
     <div className="mx-auto flex w-max max-w-none gap-1 px-1 sm:gap-3">
       {items.map(item=><button key={item.id} type="button" aria-pressed={item.id===selected} onClick={()=>onSelect(item.id)}
         className={`flex min-h-14 min-w-12 shrink-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-t-lg border-b-2 border-transparent px-2 text-xs font-medium text-[var(--category-muted,#9CA3AF)] hover:text-[var(--category-text,#F9FAFB)] aria-pressed:border-[var(--category-accent,#60A5FA)] aria-pressed:text-[var(--category-text,#F9FAFB)] sm:min-w-[4.5rem] sm:px-3 ${readerFocus}`}>
@@ -76,7 +76,7 @@ export function PublicJourneyDayRail({ items, selected, onSelect, scrollRef, chi
   items: readonly RailItem<string>[]; selected: string; onSelect: (id: string) => void;
   scrollRef?: Ref<HTMLDivElement>; children?: ReactNode;
 }) {
-  return <div ref={scrollRef} className={`mx-auto w-max max-w-full snap-x overflow-x-auto rounded-xl border ${readerBorder} bg-[var(--category-card,#111827)] scrollbar-hide`}>
+  return <div ref={scrollRef} className={`mx-auto w-max max-w-full snap-x overflow-x-auto rounded-xl border ${readerBorderClass} bg-[var(--category-card,#111827)] scrollbar-hide`}>
     <div className="flex w-max gap-1 p-1">
       {[{ id: "overview", label: "Overview" },...items].map(item=><button key={item.id} type="button" data-reader-day={item.id}
         aria-pressed={item.id===selected} onClick={()=>onSelect(item.id)}

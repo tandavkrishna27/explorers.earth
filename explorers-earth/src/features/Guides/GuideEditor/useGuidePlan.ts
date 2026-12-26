@@ -8,6 +8,7 @@ import type {GuideEditorItemInput, GuideExperienceChoice} from './dayItems';
 
 type Call = (id: string, revision: number, key: string) => Promise<unknown>;
 type Section = GuidePlanSection;
+export const guideDetailsRevision=(observation:GuideObservation)=>`${observation.collectionRevision??""}/${observation.legacyRevision}`;
 const isV3 = (section: Section | undefined) => section?.blocks.version === 'guide-section-blocks/v3';
 const toInput = (item: GuideDayItem): GuideDayItemInput => item.kind === 'place' ? {kind: 'place', timeLabel: item.timeLabel, place: item.place}
  : item.kind === 'note' ? {kind: 'note', timeLabel: item.timeLabel, text: item.text}
@@ -327,10 +328,11 @@ export function useGuidePlan(initial: GuideObservation) {
    return explorersApiClient.writeMyGuideSection(id,sectionId,{revision,title:live.title,description:live.description,blocks:blocks as GuideSectionBlocks},key);
   });
  };
- const saveDetails=(details:GuideCollectionDetails,options?:{identity?:{title:string;description:string|null}})=>{
+ const saveDetails=(details:GuideCollectionDetails,options?:{identity?:{title:string;description:string|null};expectedVersion?:string})=>{
   const original=JSON.stringify(current.current.aggregate.details);
   if(current.current.collectionRevision!==undefined||isV3(sections()[0])) return sendPlan(()=>{
-   if(JSON.stringify(current.current.aggregate.details)!==original)
+   if((options?.expectedVersion!==undefined&&guideDetailsRevision(current.current)!==options.expectedVersion)
+     ||JSON.stringify(current.current.aggregate.details)!==original)
     throw new ExplorersApiError(409,"CONFLICT","Guide details changed. Review your edits before trying again.");
    return [{type:'details',details},...(options?.identity?[{type:'title',...options.identity}]:[])];
   },!options);

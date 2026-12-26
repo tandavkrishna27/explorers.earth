@@ -82,3 +82,36 @@ it("keeps the title, description and metadata input after a split failure and re
   {title:"Three coastal days",description:"New description"});
  expect(screen.getByRole("button",{name:"Edit Guide details"})).toHaveFocus();
 });
+
+it("preserves the ID and date of an existing intermediate stop when editing its place",async()=>{
+ const toPlace=(name:string)=>({Place_Id:name,Place_Name:name,Place_Address:"",Geometry:null});
+ const dated={...details,multiCity:true,place:{isMultiCity:true as const,starting:toPlace("Goa"),ending:toPlace("Kochi"),
+  intermediateCities:[{...toPlace("Udupi"),id:"legacy-stop",hasDate:true,date:"2026-05-21"}]}};
+ const saveDetails=vi.fn().mockResolvedValue(true);
+ render(<GuideRouteDetailsEditor details={dated} identity={identity} saveDetails={saveDetails}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ fireEvent.change(screen.getAllByLabelText("Destination")[1],{target:{value:"Malpe"}});
+ fireEvent.click(screen.getByRole("button",{name:"Save Guide details"}));
+ await waitFor(()=>expect(saveDetails).toHaveBeenCalledWith(expect.objectContaining({
+  startDate:details.startDate,
+  place:expect.objectContaining({intermediateCities:[expect.objectContaining({
+   id:"legacy-stop",hasDate:true,date:"2026-05-21",Place_Name:"Malpe",
+  })]}),
+ }),identity));
+});
+
+it("keeps a drafted name after the guide revision changes and disables stale submission",()=>{
+ const saveDetails=vi.fn().mockResolvedValue(true);
+ const view=render(<GuideRouteDetailsEditor details={details} identity={identity} version="4/2" saveDetails={saveDetails}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ fireEvent.change(screen.getByLabelText("Guide name"),{target:{value:"My draft title"}});
+ view.rerender(<GuideRouteDetailsEditor details={details} identity={{...identity,description:"A more recent note"}}
+  version="5/2" saveDetails={saveDetails}/>);
+ expect(screen.getByLabelText("Guide name")).toHaveValue("My draft title");
+ expect(screen.getByRole("alert")).toHaveTextContent("The Guide changed");
+ expect(screen.getByRole("button",{name:"Save Guide details"})).toBeDisabled();
+ expect(saveDetails).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
+ fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ expect(screen.getByLabelText("Description")).toHaveValue("A more recent note");
+});

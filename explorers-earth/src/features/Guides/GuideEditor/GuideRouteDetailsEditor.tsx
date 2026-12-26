@@ -27,13 +27,18 @@ function routeSnapshot(stops:DraftStop[]){
   intermediateCities:stops.slice(1,-1).map(value=>({...stop(value),...(value.timing??{id:crypto.randomUUID(),hasDate:false})})),isMultiCity:true});
 }
 
-export default function GuideRouteDetailsEditor({details,identity,saveDetails,buttonClass=tripAction}:{
+export default function GuideRouteDetailsEditor({details,identity,saveDetails,version,buttonClass=tripAction}:{
  details:GuideCollectionDetails;
  identity:GuideIdentity;
  saveDetails:(details:GuideCollectionDetails,identity:GuideIdentity)=>Promise<boolean>;
  buttonClass?:string;
+ version?:string;
 }){
  const [open,setOpen]=useState(false);
+ const [openedVersion,setOpenedVersion]=useState(version);
+ const [openedIdentity,setOpenedIdentity]=useState(identity);
+ const outdated=version!==undefined&&(openedVersion!==version||openedIdentity.title!==identity.title||
+  (openedIdentity.description??"")!==(identity.description??""));
  const [title,setTitle]=useState(identity.title),[description,setDescription]=useState(identity.description??"");
  const [routeMode,setRouteMode]=useState(details.multiCity),[stops,setStops]=useState<DraftStop[]>(()=>stopsFrom(details));
  const [categories,setCategories]=useState(details.categories.join(", ")),[tags,setTags]=useState(details.tags.join(", ")),[months,setMonths]=useState(details.bestTimeToVisit.join(", "));
@@ -61,11 +66,12 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,bu
  };
  return <>
   <button type="button" className={buttonClass} onClick={()=>{
+   setOpenedVersion(version);setOpenedIdentity(identity);
    setTitle(identity.title);setDescription(identity.description??"");setRouteMode(details.multiCity);setStops(stopsFrom(details));
    setCategories(details.categories.join(", "));setTags(details.tags.join(", "));setMonths(details.bestTimeToVisit.join(", "));setMessage("");setOpen(true);
   }}>Edit Guide details</button>
   {open&&<WorkspaceEditorDialog title="Edit Guide details" onClose={close}>
-   <form onSubmit={event=>{event.preventDefault();if(valid&&!busy)void save();}}>
+   <form onSubmit={event=>{event.preventDefault();if(valid&&!busy&&!outdated)void save();}}>
     <fieldset disabled={busy} className="grid gap-3">
      <label className="grid gap-1 text-sm">Guide name
       <input data-autofocus required value={title} maxLength={200} onChange={e=>setTitle(e.currentTarget.value)}
@@ -81,10 +87,12 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,bu
      <label className="grid gap-1 text-sm">Tags <input value={tags} onChange={event=>setTags(event.currentTarget.value)} placeholder="Coast, Family" className={tripField}/></label>
      <p className="text-xs text-dashboard-muted">Separate categories, months and tags with commas.</p>
     </fieldset>
-    {message&&<p role="alert" className="mt-3 text-sm">{message}</p>}
+    {(outdated||message)&&<p role="alert" className="mt-3 text-sm">{outdated
+      ?"The Guide changed. Close and reopen Guide details to review the latest version."
+      :message}</p>}
     <div className="mt-4 flex justify-end gap-2">
      <button type="button" disabled={busy} onClick={close} className={tripAction}>Cancel</button>
-     <button type="submit" disabled={busy||!valid} className={tripAction}>{busy?"Saving…":"Save Guide details"}</button>
+     <button type="submit" disabled={busy||!valid||outdated} className={tripAction}>{busy?"Saving…":"Save Guide details"}</button>
     </div>
    </form>
   </WorkspaceEditorDialog>}

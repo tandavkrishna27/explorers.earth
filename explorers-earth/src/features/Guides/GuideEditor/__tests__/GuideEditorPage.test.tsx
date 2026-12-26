@@ -82,6 +82,9 @@ describe('GuideEditorPage', () => {
    sections:[{...section('d1',0),blocks:{...guideEmptySectionBlocks,version:'guide-section-blocks/v3'}}],
   }} as unknown as GuideObservation;
   ownerOverride.observation=original;
+  vi.spyOn(explorersApiClient,'getMyEditableCollection').mockResolvedValue({detail:{
+   title:'Goa in two days',description:'A quiet weekend on the coast.',
+  }} as never);
   vi.spyOn(GuidesClient,'preparePlanIntent').mockReturnValue({collectionId:'g1',collectionRevision:5,legacyRevision:4,commandKey:'details'});
   const write=vi.spyOn(GuidesClient,'writePlan').mockImplementation(async(_intent,[change])=>{
    if(change.type!=='details')throw new Error('Expected Guide details');

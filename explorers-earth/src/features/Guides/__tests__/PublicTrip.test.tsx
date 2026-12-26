@@ -444,7 +444,7 @@ describe("PublicTrip place details",()=>{
     expect(cover.className).toContain("bg-[var(--category-card,#111827)]");
     const days=await screen.findByRole("navigation",{name:"Trip itinerary days"});
     const day=within(days).getByRole("button",{name:"Day one"});
-    expect(day.closest(".overflow-x-auto")?.className).toContain("border-[var(--category-control-border,#374151)]");
+    expect(day.closest(".overflow-x-auto")?.className).toContain("border-[var(--category-border,#374151)]");
     expect(day.className).toContain("aria-pressed:bg-[var(--category-accent,#374151)]");
     fireEvent.click(await screen.findByRole("button",{name:"Open trip map"}));
     const map=await screen.findByRole("dialog",{name:"Trip map"});

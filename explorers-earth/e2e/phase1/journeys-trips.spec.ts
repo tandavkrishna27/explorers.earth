@@ -1357,6 +1357,7 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await dateDialog.getByLabel("Day 1 date").fill("2035-01-12");
   await dateDialog.getByRole("button",{name:"Save new Day 1 date"}).click();
   await expect(ownerPage.getByRole("dialog",{name:"Change Day 1 date"})).toHaveCount(0);
+  await expect(dayOne.getByRole("button",{name:"Change Day 1 date"})).toHaveCount(0);
   await expect(dayOne.getByText("Fixed hosted session falls outside the Trip dates. Its event time and attendance stay unchanged.",{exact:true})).toBeVisible();
   expect(accounts.secondLessonTargetId,"A second eligible hosted date for the replacement journey").toBeTruthy();
   await dayOne.getByRole("button",{name:"Choose replacement"}).click();

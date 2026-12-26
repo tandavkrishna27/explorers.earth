@@ -9,7 +9,7 @@ vi.mock('../../../../lib/explorersApiClient', () => ({explorersApiClient: api, E
 vi.mock('../../api/guidesClient', () => ({GuideRefreshRequired:class extends Error {},GuidesClient: {prepareIntent: (g: {revision: number}) => ({collectionId: 'g', revision: g.revision, commandKey: 'k'}),preparePlanIntent,writePlan,run, observeWholeGuide}}));
 import {ExplorersApiError} from '../../../../lib/explorersApiClient';
 import {guideEmptySectionBlocks, type GuideDayItem} from '../../../../../../tunes/shared/explorersGuideContract';
-import {useGuidePlan} from '../useGuidePlan';
+import {guideDetailsRevision,useGuidePlan} from '../useGuidePlan';
 import {GuideRefreshRequired} from '../../api/guidesClient';
 
 const obs = (revision: number, sections: unknown[]) => ({collectionId: 'g', revision, aggregate: {collectionId: 'g', revision, sections}}) as never;
@@ -112,6 +112,22 @@ describe('useGuidePlan', () => {
   expect(api.addMyGuideDayItem).not.toHaveBeenCalled();
   expect(run).not.toHaveBeenCalled();
   expect(toast.error).toHaveBeenCalledWith(expect.any(String),expect.objectContaining({action:expect.objectContaining({label:'Retry'})}));
+ });
+ it('prevents a v3 details draft from writing again after a stale revision is refreshed',async()=>{
+  const details={categories:['Coastal']} as Parameters<ReturnType<typeof useGuidePlan>['saveDetails']>[0];
+  const before=planObs(4,[]),fresh=planObs(5,[]);
+  const expectedVersion=guideDetailsRevision(before);
+  const options={expectedVersion,identity:{title:'Draft title',description:'Old description'}};
+  writePlan.mockRejectedValueOnce(new ExplorersApiError(409,'CONFLICT' as never,'stale' as never));
+  observeWholeGuide.mockResolvedValue(fresh);
+  const {result}=renderHook(()=>useGuidePlan(before));
+  await act(async()=>{expect(await result.current.saveDetails(details,options)).toBe(false);});
+  expect(result.current.guide.revision).toBe(5);
+  await act(async()=>{expect(await result.current.saveDetails(details,options)).toBe(false);});
+  expect(writePlan).toHaveBeenCalledTimes(1);
+  expect(writePlan).toHaveBeenCalledWith(expect.objectContaining({collectionRevision:4}),[
+   {type:'details',details},{type:'title',...options.identity},
+  ]);
  });
  it('adds a My Lists selection through the v3 revisioned resolver and displays its saved snapshot',async()=>{
   const blocks={...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const};

@@ -8,7 +8,7 @@ import ConfirmationModal from '../../../components/ui/ConfirmationModal';
 import ShareTab from '../../shared/list/ShareTab';
 import ManageTab from '../../shared/list/ManageTab';
 import useAuthStore from '../../../store/store';
-import type {CollectionObservation} from '../../../lib/explorersApiClient';
+import {explorersApiClient,type CollectionObservation} from '../../../lib/explorersApiClient';
 import {invalidateGuides,useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation, type GuidePlanCoverAttempt} from '../api/guidesClient';
 import {mediaContentUrl} from '../api/guidesViewModel';
@@ -17,7 +17,7 @@ import {tripAction,tripPanel} from '../TripWorkspacePresentation';
 import PlanDetails,{GuidePracticalDay} from "./PlanDetails";
 import GuideRouteDetailsEditor,{type GuideIdentity} from "./GuideRouteDetailsEditor";
 import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
-import {touchesItemData, useGuidePlan} from './useGuidePlan';
+import {guideDetailsRevision,touchesItemData,useGuidePlan} from './useGuidePlan';
 import DayStrip from './DayStrip';
 import DayList, {type DayListActions} from './DayList';
 import GuideNoteEditor from './GuideNoteEditor';
@@ -196,7 +196,19 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   const changedIdentity=next.title!==identity.title||(next.description??"")!==(identity.description??"");
   if(!changedDetails&&!changedIdentity)return true;
   if(isVersionedPlan){
-   if(!await plan.saveDetails(details,{identity:changedIdentity?next:undefined}))return false;
+   const expectedVersion=guideDetailsRevision(plan.observation);
+   if(changedIdentity){
+    const {detail:current}=await explorersApiClient.getMyEditableCollection(collectionId);
+    if(current.title!==identity.title||(current.description??"")!==(identity.description??"")){
+     setSavedIdentity({title:current.title,description:current.description??null});
+     void reread();
+     throw new Error("The Guide name or description changed. Close and reopen Guide details to review the latest version.");
+    }
+   }
+   if(!await plan.saveDetails(details,{identity:changedIdentity?next:undefined,expectedVersion})){
+    refresh();
+    return false;
+   }
   }else{
    if(changedDetails&&!await plan.saveDetails(details,{}))return false;
    if(changedIdentity){
@@ -333,7 +345,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
       {t("guides.retryCover",{defaultValue:"Retry cover"})}
      </button>}
     </>}
-    {!readOnly&&<GuideRouteDetailsEditor details={g.details} identity={identity} saveDetails={saveGuideDetails} buttonClass={coverAction}/>}
+    {!readOnly&&<GuideRouteDetailsEditor details={g.details} identity={identity} saveDetails={saveGuideDetails} buttonClass={coverAction}
+      version={isVersionedPlan?guideDetailsRevision(plan.observation):undefined}/>}
     {adapter.list&&!sample.isSample?<CollectionAccess key={visibilityEpoch} list={adapter.list} summaryOnly>{current=>
      current.published&&(current.audience==='link'||current.audience==='invited')
      ?<button type="button" className={coverAction} onClick={()=>setTab('share')}>{current.audience==='link'?'Link only':'Invited only'}</button>
