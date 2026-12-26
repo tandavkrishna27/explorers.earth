@@ -268,12 +268,16 @@ test("[T05] return to the same public Guide before saving",async({accounts,sessi
     geometry:{location:{lat:-8.65,lng:115.20}},types:[],tips:null,photos:[],priceLevel:null,priceRange:null,
     customBudget:null,budgetAmount:null,budgetCurrency:null,source:"manual",verified:false,
   }};
+  const returnVisit={...place,localId:"coastal-return",place:{
+    ...place.place,localId:"coastal-return",name:"Coastal lookout return",
+  }};
+  const version="guide-section-blocks/v3";
   const created=await command(owner.request,"post","/guides",{title,description:null,details:{
     guideType:"itinerary",numberOfDays:2,multiCity:false,estimatedBudget:null,budgetCurrency:null,budgetType:null,
     bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null,
   },sections:[
-    {title:"Coastal lookout",description:null,blocks:{...guideEmptySectionBlocks,items:[place]}},
-    {title:"Forest morning",description:null,blocks:{...guideEmptySectionBlocks,items:[{
+    {title:"Coastal lookout",description:null,blocks:{...guideEmptySectionBlocks,version,items:[place,returnVisit]}},
+    {title:"Forest morning",description:null,blocks:{...guideEmptySectionBlocks,version,items:[{
       ...place,localId:"forest-trail",timeLabel:"morning",place:{...place.place,localId:"forest-trail",
         placeId:"forest-trail",name:"Forest trail",tips:"Visit before the midday heat."},
     }]}},
@@ -285,7 +289,11 @@ test("[T05] return to the same public Guide before saving",async({accounts,sessi
   });
   expect(published.ok(),await published.text()).toBe(true);
   const {slug}=(await published.json()).collection;
-  const path="/"+accounts.owner.handle+"/guides/"+slug+"?day=day-2&section=tips";
+  const guidePath="/"+accounts.owner.handle+"/guides/"+slug;
+  const path=guidePath+"?day=day-2&section=tips";
+  const projected=await guest.request.get(base+"/profiles/"+accounts.owner.handle+"/recommendations/guides/"+slug);
+  expect(projected.ok(),await projected.text()).toBe(true);
+  expect((await projected.json()).guides[0].guide_sections[0].Plan_Items).toHaveLength(2);
   const savedPath=base+"/viewer/saved";
   const savedWrites:{path:string;kind:string;scope?:string;hasViewerIntent:boolean}[]=[];
   const page=await guest.newPage();
@@ -310,6 +318,16 @@ test("[T05] return to the same public Guide before saving",async({accounts,sessi
   };
   const save=page.getByRole("button",{name:"Save Guide",exact:true});
   const confirm=page.getByRole("button",{name:"Confirm save",exact:true});
+
+  await page.goto(guidePath+"?day=day-1");
+  const returnButton=page.getByRole("button",{name:"View details for Coastal lookout return",exact:true});
+  await returnButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog",{name:"Coastal lookout return",exact:true})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(returnButton).toBeFocused();
+  await expect(page.getByRole("navigation",{name:"Guide itinerary days"})
+    .getByRole("button",{name:"Day 1",exact:true})).toHaveAttribute("aria-pressed","true");
 
   await page.goto(path);
   await readerContext();
