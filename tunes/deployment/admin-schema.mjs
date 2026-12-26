@@ -26,6 +26,8 @@ const supportDelivery = [...supportChat, "support_chat_delivery"];
 
 const inboxOperations = [...supportDelivery, "support_account_notes"];
 const hostedSeed = [...inboxOperations, "hosted_seed_mcp_audit", "hosted_seed_mcp_grants", "hosted_seed_mcp_settings"];
+const hostedSeedProfilePilot = [...hostedSeed, "seed_pilot_previews", "seed_pilot_source",
+  "hosted_seed_profile_target", "hosted_seed_profile_submission"];
 
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
@@ -74,8 +76,7 @@ const versions = new Map([
   ["0114_canonical_seed_publication", [hostedSeed, "db2bab883738a9f1ce2c07a30eff78315bdec37b500e1c534e28ad5438347e33"]],
   ["0115_profile_claim_intents", [hostedSeed, "db2bab883738a9f1ce2c07a30eff78315bdec37b500e1c534e28ad5438347e33"]],
   ["0116_founder_seed_pilot", [[...hostedSeed, "seed_pilot_previews", "seed_pilot_source"], "d4737078ddfe37ff55203a38c64a1bee2fdb8f822d11bec2960757b21a537692"]],
-  ["0117_hosted_seed_profile_pilot", [[...hostedSeed, "seed_pilot_previews", "seed_pilot_source",
-    "hosted_seed_profile_target", "hosted_seed_profile_submission"], "73c19d7e02bd27478df23978f3a93c3807aa3ad8d7b3db224780dc1cb147bfb4"]],
+  ["0117_hosted_seed_profile_pilot", [hostedSeedProfilePilot, "73c19d7e02bd27478df23978f3a93c3807aa3ad8d7b3db224780dc1cb147bfb4"]],
 ]);
 
 export function adminTables(marker) {
