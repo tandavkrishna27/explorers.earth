@@ -15,7 +15,7 @@ it("saves and reloads ordered Guide destinations through complete details",async
  const saveDetails=vi.fn<(details:GuideCollectionDetails,identity:{title:string;description:string|null})=>Promise<boolean>>().mockResolvedValue(true);
  const view=render(<GuideRouteDetailsEditor details={details} identity={identity} saveDetails={saveDetails}/>);
  fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
- fireEvent.click(screen.getByRole("checkbox",{name:"Ordered multi-destination route"}));
+ fireEvent.change(screen.getByRole("combobox",{name:"Destination type"}),{target:{value:"route"}});
  fireEvent.click(screen.getByRole("button",{name:"Add route destination"}));
  fireEvent.change(screen.getAllByLabelText("Destination")[1],{target:{value:"Kochi"}});
  fireEvent.click(screen.getByRole("button",{name:"Save Guide details"}));

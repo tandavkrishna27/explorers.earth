@@ -13,7 +13,7 @@ import {invalidateGuides,useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation, type GuidePlanCoverAttempt} from '../api/guidesClient';
 import {mediaContentUrl} from '../api/guidesViewModel';
 import GuideTripWorkspaceCover from '../GuideTripWorkspaceCover';
-import {tripAction,tripPanel} from '../TripWorkspacePresentation';
+import {WorkspaceEditorDialog,tripAction,tripPanel,workspaceLine} from '../TripWorkspacePresentation';
 import PlanDetails,{GuidePracticalDay} from "./PlanDetails";
 import GuideRouteDetailsEditor,{type GuideIdentity} from "./GuideRouteDetailsEditor";
 import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
@@ -32,6 +32,7 @@ import {useCollectionReview} from '../../Phase1/useCollectionReview';
 import {CollectionAccess} from '../../Phase1/CollectionAccess';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
 import {withOrigin} from '../../../lib/navigation/originBack';
+import {publicTripDepartureRange} from '../../shared/publicJourneyCoverMetadata';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
 
 type Tab = 'plan' | 'map' | 'trips' | 'share' | 'manage';
@@ -105,6 +106,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   row?.scrollIntoView?.({block: "center"});
  }, [returnDay, returnEntry]);
  const [adding, setAdding] = useState<string | null>(null);
+ const [savingAdd,setSavingAdd]=useState(false);
  const [addingFirstTheme,setAddingFirstTheme]=useState(false);
  const firstThemeTrigger=useRef<HTMLButtonElement>(null);
  const themeItems=useRef<HTMLDivElement>(null);
@@ -152,6 +154,18 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const meta = [destinations, themedPlan ? t('guides.themeLabel',{defaultValue:'Theme Guide'}) : days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
  const isVersionedPlan = plan.observation.collectionRevision!==undefined||g.sections.some(day=>day.blocks.version==='guide-section-blocks/v3');
  const add = (sectionId: string) => (item: GuideEditorItemInput) => void plan.addItem(sectionId, item);
+ const closeAdd=(id:string)=>{
+  setAdding(null);
+  requestAnimationFrame(()=>document.getElementById('guide-add-'+id)?.focus({preventScroll:true}));
+ };
+ const saveNewEntry=async(id:string,item:GuideEditorItemInput)=>{
+  setSavingAdd(true);
+  try{
+   const saved=await plan.addItem(id,item);
+   if(saved)closeAdd(id);
+   return saved;
+  }finally{setSavingAdd(false);}
+ };
  const closeFirstTheme=(saved=false)=>{
   setAddingFirstTheme(false);
   requestAnimationFrame(()=>(saved?themeItems.current:firstThemeTrigger.current)?.focus({preventScroll:true}));
@@ -357,10 +371,10 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    {sample.isSample && <div className="mt-3"><SampleListBanner part="bar" collection={guide} listId={collectionId} listTitle={guide.Title}
     itemsLabel={t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})}
     onChanged={() => {refresh(); reread();}} onDeleted={() => navigate('/recommendations/guides')} /></div>}
-   <div role="tablist" aria-label={t('dashboard.wp9.guideWorkspace',{defaultValue:'Guide workspace'})} className="mt-4 flex justify-center gap-4 border-b border-dashboard sm:gap-6" onKeyDown={moveWorkspaceTabFocus}>
+   <div role="tablist" aria-label={t('dashboard.wp9.guideWorkspace',{defaultValue:'Guide workspace'})} className={"mt-4 flex flex-wrap gap-x-2 border-b sm:gap-x-5 "+workspaceLine} onKeyDown={moveWorkspaceTabFocus}>
     {(['plan','map','trips','share','manage'] as const).map((k) => (
      <button key={k} ref={k==='map'?mapTab:undefined} type="button" role="tab" aria-selected={tab === k} tabIndex={tab===k?0:-1} onClick={() => {if(k==='map')setMapVisited(true);setTab(k);}}
-      className={`min-h-[44px] px-1 text-sm ${tab === k ? 'border-b-2 border-current font-semibold text-dashboard' : 'text-dashboard-muted'}`}>
+      className={`min-h-11 shrink-0 border-b-2 px-2 text-sm focus-visible:outline-2 ${tab === k ? 'border-blue-400 font-semibold text-dashboard' : 'border-transparent text-dashboard-muted'}`}>
       {t(`dashboard.wp9.tab.${k}`, {defaultValue: k === 'plan' ? 'Plan' : k === 'map' ? 'Map' : k === 'share' ? 'Share' : k === 'manage' ? 'Manage' : 'Trips'})}</button>
     ))}
    </div>
@@ -369,13 +383,13 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     <GuideOwnerMap stops={mapStops} sections={g.sections} label={mapLabel} selectedDay={mapDay} theme={g.details.guideType==='collection'} onSelectDay={setMapDay} onViewInPlan={viewInPlan} onBackToPlan={()=>setTab('plan')} />}</div>}
    <div hidden={tab !== 'plan'}>
     <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} themed={themedPlan} /></div>
-    {!themedPlan&&section==='itinerary'&&<DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected}
-     onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />}
     <div className="mt-4 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
       {section === 'itinerary' ? (
        <div ref={themedPlan?themeItems:undefined} tabIndex={themedPlan?-1:undefined} role={themedPlan?'group':undefined} aria-label={themedPlan?themeItemsLabel:undefined}>
        {!themedPlan&&<div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Itinerary</h2>
         {!readOnly&&<button type="button" className="min-h-11 rounded-lg bg-blue-700 px-4 text-white" onClick={()=>void plan.addDay()}>+ Add day</button>}</div>}
+       {!themedPlan&&days.length>1&&<div className="mb-3"><DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected}
+        onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} /></div>}
        {emptyTheme&&!readOnly&&<div className="mb-4">
         <button ref={firstThemeTrigger} type="button" aria-expanded={addingFirstTheme} onClick={()=>setAddingFirstTheme(true)}
          className="min-h-11 rounded-lg border border-dashboard-border px-4 text-sm text-dashboard">{themeItemLabel}</button>
@@ -394,11 +408,12 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
          if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} onClose={closeEntry}
           experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>plan.replaceExperience(id,editing.localId,choice)}} />;
          const versioned=day?.blocks.version==='guide-section-blocks/v3';
-         return adding===id?<SmartAddBox dayName={name} themed={themedPlan} onAdd={add(id)} allowTypedExperiences={versioned} ownerListItems={versioned}
-          onClose={()=>{
-           setAdding(null);
-           requestAnimationFrame(()=>document.getElementById('guide-add-'+id)?.focus({preventScroll:true}));
-          }} />:null;
+         if(adding!==id||tab!=='plan')return null;
+         const close=()=>{if(!savingAdd)closeAdd(id);};
+         return <WorkspaceEditorDialog title={themedPlan?'Add item':'Add to '+name} onClose={close}>
+          <SmartAddBox dayName={name} themed={themedPlan} onSaveItem={item=>saveNewEntry(id,item)}
+           chooseSource allowTypedExperiences={versioned} ownerListItems={versioned} onClose={close} />
+         </WorkspaceEditorDialog>;
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={requestRemoval} onEditNote={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
@@ -429,16 +444,22 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    <div className="mt-4" hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} guideLifecycle /></div>
    <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className={"mt-4 grid gap-3 p-4 sm:p-5 "+tripPanel}>
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold sm:text-xl">Trips from this Guide</h2>
-     {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className={tripAction} to={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>Create Trip</Link>}</div>
+     {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white focus-visible:outline-2" to={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>Create Trip</Link>}</div>
     {originTripsFailed?<p role="alert">{t('dashboard.guides.tripsLoadFailed',{defaultValue:"Couldn't load Trips from this Guide."})}</p>
      :originTrips===null?<p role="status">{t('common.loading',{defaultValue:'Loading…'})}</p>
      :originTrips.length===0?<p>{t('dashboard.guides.noTripsFromGuide',{defaultValue:'No Trips have been created from this Guide yet.'})}</p>
-     :<ul className="space-y-2">{originTrips.map(trip=><li key={trip.tripId} className="rounded-xl border border-dashboard-border p-3">
-      <a className="font-medium underline" href={'/recommendations/guides/trips/'+encodeURIComponent(trip.tripId)}>{trip.title}</a>
-      <p className="text-sm text-dashboard-muted">{trip.archived?t('trips.archived',{defaultValue:'Archived'}):
+     :<ul>{originTrips.map(trip=><li key={trip.tripId} className={"border-t py-2 "+workspaceLine}>
+      <Link className="flex min-h-11 items-center justify-between gap-3 rounded-lg py-1 focus-visible:outline-2"
+       aria-label={trip.title} to={'/recommendations/guides/trips/'+encodeURIComponent(trip.tripId)}>
+       <div className="min-w-0">
+        <p className="break-words font-semibold">{trip.title}</p>
+        <p className="break-words text-sm text-dashboard-muted">{trip.archived?t('trips.archived',{defaultValue:'Archived'}):
         trip.cancelled?t('trips.cancelled',{defaultValue:'Cancelled'}):trip.endedEarly?'Ended early':
         trip.completed?t('trips.completed',{defaultValue:'Completed'}):t('trips.planned',{defaultValue:'Planned'})}
-       {trip.startDate&&trip.endDate?` · ${trip.startDate} – ${trip.endDate}`:''}</p>
+        {trip.startDate&&trip.endDate?` · ${publicTripDepartureRange(trip.startDate,trip.endDate,i18n.language)}`:''}</p>
+       </div>
+       <span aria-hidden="true" className={tripAction}>Open</span>
+      </Link>
      </li>)}</ul>}
    </div>
   </div>

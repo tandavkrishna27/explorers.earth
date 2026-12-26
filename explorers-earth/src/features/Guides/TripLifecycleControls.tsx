@@ -4,6 +4,7 @@ import type { TripLifecycleAction, TripLifecycleInput } from "../../../../tunes/
 import DialogPanel from "../../components/ui/DialogPanel";
 import { request } from "../Phase1/shareEntry";
 import type { TripSummary } from "./PublicTrip";
+import {tripAction} from "./TripWorkspacePresentation";
 
 const actions = [
   { action: "complete", permitted: "canComplete", label: "Record completion",
@@ -59,9 +60,11 @@ export default function TripLifecycleControls({ summary, onSaved, onConflict }: 
     onSaved(action);
   }
 
-  return <div className="grid gap-2">
-    {actions.filter(option => summary[option.permitted]).map(option =>
-      <button key={option.action} type="button" className="min-h-11 justify-self-start underline" disabled={busy}
+  const available=actions.filter(option=>summary[option.permitted]);
+  if(!available.length&&!pending&&!error)return null;
+  return <div className="flex flex-wrap gap-2">
+    {available.map(option =>
+      <button key={option.action} type="button" className={tripAction} disabled={busy}
         onClick={() => {
           setError("");
           setTyped("");

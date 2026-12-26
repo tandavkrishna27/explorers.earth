@@ -73,10 +73,15 @@ describe("Archived Trip access and attendance",()=>{
     const trip=await makeTrip(f,tripTitle,{scheduled:true,meeting});
     await publish(f,trip,"public");
     await configure(f,trip,"request");
+    expect((await summary(f,trip)).guestCounts).toEqual({confirmed:0,pending:0});
     await participate(f,trip,a,"request");
     await participate(f,trip,b,"request");
     await approve(f,trip,a);
-    expect((await get(target(trip),a).expect(200)).body.meeting).toMatchObject(meeting);
+    expect((await summary(f,trip)).guestCounts).toEqual({confirmed:1,pending:1});
+    const confirmedView=(await get(target(trip),a).expect(200)).body;
+    expect(confirmedView.meeting).toMatchObject(meeting);
+    expect(confirmedView).not.toHaveProperty("guestCounts");
+    expect((await get("public/trips/"+trip.targetId).expect(200)).body).not.toHaveProperty("guestCounts");
     const {body:invited}=await post("targets/"+trip.targetId+"/invitations",host).send({
       expectedRevision:(await summary(f,trip)).accessRevision,role:"participant",email:c.userId+"@example.invalid",
     }).expect(200);
@@ -110,6 +115,7 @@ describe("Archived Trip access and attendance",()=>{
 
     await post(path,host).send(await lifecycle(f,trip,"restore")).expect(200);
     expect(await summary(f,trip)).toMatchObject({audience:"private",published:false,openForParticipation:false});
+    expect((await summary(f,trip)).guestCounts).toEqual({confirmed:0,pending:0});
     await get("public/trips/"+trip.targetId).expect(404);
     expect((await timeline(f,trip,a).expect(200)).body.items[0]).toMatchObject({
       targetId:trip.targetId,status:"cancelled",startsAt:null,endsAt:null,timeZone:null,

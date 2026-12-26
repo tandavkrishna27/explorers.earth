@@ -2,6 +2,8 @@ import {useEffect,useId,useMemo,useRef,useState} from "react";
 import {AdvancedMarker,Map as GoogleMap,Pin,useMap} from "@vis.gl/react-google-maps";
 import {GoogleMapsProvider} from "../../components/GoogleMapsProvider";
 import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
+import {List,Maximize,Minus,Plus} from "lucide-react";
+import {tripPanel,workspaceLine} from "./TripWorkspacePresentation";
 
 export type OwnerMapStop={dayId:string;dayTitle:string;dayOrder:number;localId:string;name:string;lat:number;lng:number;tips:string|null};
 export type TripMapStop=OwnerMapStop;
@@ -10,7 +12,8 @@ type DayFilter={label:string;allLabel:string;value:string;options:{id:string;lab
 type MapProps={stops:OwnerMapStop[];onViewInPlan:(dayId:string,localId:string)=>void;
   mapLabel:string;stopsLabel:string;filter?:DayFilter;pagination?:Pagination};
 
-const mapControl="min-h-11 min-w-11 rounded-lg border border-dashboard-border bg-[var(--dash-search-bg,#121827)] px-3 text-[color:var(--dash-text,#F9FAFB)] focus-visible:outline-2";
+const mapControl="min-h-11 min-w-11 rounded-lg border bg-[var(--dash-search-bg,#121827)] px-3 text-sm text-[color:var(--dash-text,#F9FAFB)] focus-visible:outline-2 "+workspaceLine;
+const mapIcon=mapControl+" grid size-11 place-items-center px-0";
 
 function ZoomControls({onFit}:{onFit:()=>void}){
   const map=useMap();
@@ -19,9 +22,9 @@ function ZoomControls({onFit}:{onFit:()=>void}){
     if(zoom!==undefined)map?.setZoom(zoom+step);
   }
   return <div className="pointer-events-auto grid gap-1">
-    <button type="button" className={mapControl} aria-label="Zoom in" onClick={()=>zoomBy(1)}>+</button>
-    <button type="button" className={mapControl} aria-label="Zoom out" onClick={()=>zoomBy(-1)}>−</button>
-    <button type="button" className={mapControl} onClick={onFit}>Fit stops</button>
+    <button type="button" className={mapIcon} title="Zoom in" aria-label="Zoom in" onClick={()=>zoomBy(1)}><Plus size={18}/></button>
+    <button type="button" className={mapIcon} title="Zoom out" aria-label="Zoom out" onClick={()=>zoomBy(-1)}><Minus size={18}/></button>
+    <button type="button" className={mapIcon} title="Fit stops" aria-label="Fit stops" onClick={onFit}><Maximize size={17}/></button>
   </div>;
 }
 
@@ -107,18 +110,21 @@ function MapBody({stops,onViewInPlan,mapLabel,stopsLabel,filter,pagination}:MapP
     <button type="button" className="min-h-11 underline" onClick={()=>onViewInPlan(active.dayId,active.localId)}>View in Plan</button>
   </section>:null;
 
-  if(!stops.length)return <div className="grid gap-2 justify-items-start">{filter&&<FilterControl filter={filter}/>}
+  if(!stops.length)return <div className={tripPanel+" grid gap-2 justify-items-start p-4"}>
+    <h2 className="text-lg font-semibold">{mapLabel}</h2>{filter&&<FilterControl filter={filter}/>}
     <p role="status">No mapped itinerary stops for this selection.</p>{continuation}</div>;
-  return <div className="grid gap-3">
-    {usable?<div className="relative isolate overflow-hidden rounded-2xl border border-dashboard-border bg-[var(--dash-search-bg,#121827)]">
+  return <div className={tripPanel+" grid min-w-0 gap-3 p-3 sm:p-4"}>
+    <h2 className="text-lg font-semibold">{mapLabel}</h2>
+    {usable?<div className={"relative isolate overflow-hidden rounded-xl border bg-[var(--dash-search-bg,#121827)] "+workspaceLine}>
       <GoogleMap aria-label={mapLabel} mapId="tripOwnerMap" defaultCenter={{lat:0,lng:0}} defaultZoom={2}
         gestureHandling="cooperative" zoomControl={false} style={{height:"clamp(22rem,57vh,38rem)",width:"100%"}}>
         <Camera stops={stops} fit={fit}/>
         <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-wrap gap-2">
             {filter&&<FilterControl filter={filter}/>}
-            <button type="button" ref={stopListToggle} className={mapControl+" pointer-events-auto"} aria-expanded={showStops}
-              aria-controls={listId} onClick={()=>setShowStops(value=>!value)}>{showStops?"Hide stop list":"Show stop list"}</button>
+            <button type="button" ref={stopListToggle} className={mapControl+" pointer-events-auto flex items-center gap-1.5"} aria-expanded={showStops}
+              title={showStops?"Hide stop list":"Show stop list"} aria-label={showStops?"Hide stop list":"Show stop list"}
+              aria-controls={listId} onClick={()=>setShowStops(value=>!value)}><List size={17}/><span aria-hidden="true" className="hidden sm:inline">{showStops?"Hide stops":"Stops"}</span></button>
           </div>
           <ZoomControls onFit={()=>setFit(value=>value+1)}/>
         </div>

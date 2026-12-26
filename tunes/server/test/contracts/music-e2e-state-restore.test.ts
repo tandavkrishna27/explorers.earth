@@ -249,6 +249,7 @@ describe("Music E2E transactional state restore", () => {
       "0120_guide_owner_list_items",
       "0121_trip_lifecycle",
       "0122_trip_listing_cards",
+      "0123_trip_owner_guest_counts",
     ]);
     const expectedTriggers: Array<{table:string;name:string;enabled:string;type:number;function?:string}> = [
       {"table":"participations","name":"phase1_record_trip_confirmation","enabled":"O","type":23},

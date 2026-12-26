@@ -1,6 +1,6 @@
 import {useState} from "react";
 import {guideCollectionDetailsSchema,guideJourneySnapshotSchema,type GuideCollectionDetails} from "../../../../../tunes/shared/explorersGuideContract";
-import GuideRouteStops,{type GuideRouteStop} from "../components/GuideRouteStops";
+import GuideRouteStops,{GuideDestinationMode,type GuideRouteStop} from "../components/GuideRouteStops";
 import {WorkspaceEditorDialog,tripAction,tripField} from "../TripWorkspacePresentation";
 
 export type GuideIdentity = {title: string; description: string | null};
@@ -79,8 +79,7 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
      <label className="grid gap-1 text-sm">Description
       <textarea value={description} maxLength={5000} rows={3} onChange={e=>setDescription(e.currentTarget.value)}
        placeholder="What does this Guide help people explore?" className={tripField}/></label>
-     <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={routeMode}
-      onChange={event=>setRouteMode(event.currentTarget.checked)}/>Ordered multi-destination route</label>
+     <GuideDestinationMode ordered={routeMode} onChange={setRouteMode}/>
      <GuideRouteStops stops={stops} onChange={setStops} single={!routeMode}/>
      <label className="grid gap-1 text-sm">Categories <input value={categories} onChange={event=>setCategories(event.currentTarget.value)} placeholder="Hiking, Food" className={tripField}/></label>
      <label className="grid gap-1 text-sm">Best time to visit <input value={months} onChange={event=>setMonths(event.currentTarget.value)} placeholder="October, November" className={tripField}/></label>

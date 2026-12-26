@@ -3,10 +3,10 @@ import {useTranslation} from 'react-i18next';
 import {GUIDE_TIME_LABELS, normalizeTimeLabel, type GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
 import {timeLabelText} from './dayItems';
 
-type Props = {value: GuideTimeLabel | null; onChange: (value: GuideTimeLabel | null) => void};
+type Props = {value: GuideTimeLabel | null; onChange: (value: GuideTimeLabel | null) => void; compact?: boolean};
 
 /** GD-23: "+ time" when unset, "🕒 Morning" when set; four words, an exact time, or clear. */
-export default function TimeLabelChip({value, onChange}: Props) {
+export default function TimeLabelChip({value, onChange, compact}: Props) {
  const {t} = useTranslation();
  const [open, setOpen] = useState(false);
  const [draft, setDraft] = useState('');
@@ -23,7 +23,7 @@ export default function TimeLabelChip({value, onChange}: Props) {
  return (
   <span className="relative inline-flex">
    <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-    className="min-h-[44px] rounded-full border border-dashed border-white/20 px-3 text-xs text-gray-300 hover:bg-white/10">
+    className={compact?"min-h-8 min-w-11 rounded text-left text-xs text-dashboard-muted underline decoration-dotted underline-offset-2 focus-visible:outline-2":"min-h-[44px] rounded-full border border-dashed border-white/20 px-3 text-xs text-gray-300 hover:bg-white/10"}>
     {value === null ? t('dashboard.wp9.addTime', {defaultValue: '+ time'}) : `🕒 ${timeLabelText(value)}`}
    </button>
    {open && (

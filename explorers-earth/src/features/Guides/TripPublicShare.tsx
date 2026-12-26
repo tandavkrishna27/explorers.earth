@@ -1,7 +1,7 @@
 import {useRef,useState} from "react";
 import {QRCodeSVG} from "qrcode.react";
 import {exportElementPng,savePng} from "../../utils/exportElementPng";
-import {tripField} from "./TripWorkspacePresentation";
+import {tripAction,tripField,workspaceLine} from "./TripWorkspacePresentation";
 
 export default function TripPublicShare({url}:{url:string}){
  const qr=useRef<HTMLDivElement>(null);
@@ -21,20 +21,20 @@ export default function TripPublicShare({url}:{url:string}){
   }
  }
 
- return <div className="grid justify-items-start gap-3 rounded-xl border border-dashboard bg-dashboard-sidebar p-4 sm:grid-cols-[auto_1fr]">
+ return <div className={"grid min-w-0 justify-items-start gap-3 border-t pt-4 sm:grid-cols-[auto_1fr] "+workspaceLine}>
   <label className="grid w-full min-w-0 gap-1 text-sm font-semibold sm:col-span-2">
    Trip URL
    <input type="url" className={tripField+" min-w-0 font-normal"}
     value={url} readOnly/>
   </label>
-  <button type="button" className="min-h-11 justify-self-start rounded-xl border border-dashboard px-4" onClick={async()=>{
+  <button type="button" className={tripAction+" bg-blue-700 text-white"} onClick={async()=>{
    try{await navigator.clipboard.writeText(url);setStatus("Copied");}catch{setStatus("Couldn’t copy the link.");}
   }}>Copy link</button>
-  <a className="inline-flex min-h-11 items-center underline" href={url}>Open public Trip</a>
+  <a className={tripAction} href={url}>Open public Trip</a>
   <div ref={qr} className="w-fit rounded-lg bg-white p-3 sm:col-span-2">
    <QRCodeSVG value={url} size={144} title="Public Trip link QR code"/>
   </div>
-  <button type="button" className="min-h-11 rounded-xl border border-dashboard px-4 disabled:opacity-50"
+  <button type="button" className={tripAction}
    onClick={()=>void download()} disabled={downloading}>Download QR</button>
   {status&&<p role="status" className="sm:col-span-2">{status}</p>}
  </div>;

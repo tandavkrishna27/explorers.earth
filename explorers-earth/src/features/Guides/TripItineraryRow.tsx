@@ -16,15 +16,15 @@ export function TripItineraryRow({dayId,item,actions,children}:{dayId:string;ite
     item.kind==="note"?[NotebookPen,"Note"]:[List,item.kind==="list"?"List":"Recommendation"];
   return <li id={"trip-stop-"+dayId+"-"+item.localId} tabIndex={-1}
     className="min-w-0 rounded-sm py-2 focus-visible:outline focus-visible:outline-offset-2">
-    <div className="flex min-w-0 items-start gap-2 sm:gap-3">
-      <div className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--dash-search-bg)] text-dashboard-muted">
+    <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+      <div className="grid h-10 w-12 shrink-0 place-items-center overflow-hidden rounded-md bg-[var(--dash-search-bg)] text-dashboard-muted sm:w-16">
         {mediaId&&mediaId!==failedPhoto?<img alt="" loading="lazy" className="size-full object-cover"
           src={"/api/explorers/v1/media/"+encodeURIComponent(mediaId)+"/content"} onError={()=>setFailedPhoto(mediaId)}/>
           :<Icon size={19} aria-hidden="true"/>}
       </div>
       <div className="min-w-0 grow self-center">
-        <p className="break-words font-medium">{tripEntryTitle(item)}</p>
-        <p className="break-words text-sm text-dashboard-muted">{[item.timeLabel,label,address].filter(Boolean).join(" · ")}</p>
+        <p className="break-words text-sm font-semibold">{tripEntryTitle(item)}</p>
+        <p className="break-words text-xs text-dashboard-muted">{[item.timeLabel,label,address].filter(Boolean).join(" · ")}</p>
       </div>
       {actions}
     </div>

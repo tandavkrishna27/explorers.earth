@@ -1,19 +1,20 @@
 import {useTranslation} from 'react-i18next';
 import {dayChipLabel} from './dayItems';
+import {moveWorkspaceTabFocus} from '../../shared/workspaceTabKeys';
 
 export type StripDay = {id: string; items: readonly unknown[]};
 type Props = {days: StripDay[]; startDate: string | null; selectedId: string; onSelect: (id: string) => void; /** Omitted for a sample guide (WP11): no "+ Day" chip. */ onAddDay?: () => void;
  onDropItem?: (fromSectionId: string, localId: string, toSectionId: string, fromIndex: number) => void};
 export const DRAG_TYPE = 'application/x-guide-item';
 
-/** GD-20: sticky chips; tap selects and jumps; "+ Day" appends; drop an item on a chip to append it there (GD-27). */
+/** Tap selects and jumps. Dropping an item on a chip appends it to that day. */
 export default function DayStrip({days, startDate, selectedId, onSelect, onAddDay, onDropItem}: Props) {
  const {t, i18n} = useTranslation();
  return (
-  <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-white/10 bg-slate-900/95 px-4 py-2 backdrop-blur">
-   <div className="flex min-w-0 grow gap-2 overflow-x-auto" role="tablist" aria-label={t('dashboard.wp9.days', {defaultValue: 'Days'})}>
+  <div className="flex min-w-0 items-center gap-2">
+   <div className="flex min-w-0 grow gap-1 overflow-x-auto scrollbar-hide" role="tablist" onKeyDown={moveWorkspaceTabFocus} aria-label={t('dashboard.wp9.days', {defaultValue: 'Days'})}>
    {days.map((day, index) => (
-    <button key={day.id} type="button" role="tab" aria-selected={day.id === selectedId}
+    <button key={day.id} type="button" role="tab" tabIndex={day.id===selectedId?0:-1} aria-selected={day.id === selectedId}
      onClick={() => {onSelect(day.id); document.getElementById(`guide-day-${day.id}`)?.scrollIntoView({behavior: 'smooth', block: 'start'});}}
      onDragOver={(e) => e.preventDefault()}
      onDrop={(e) => {
@@ -21,7 +22,7 @@ export default function DayStrip({days, startDate, selectedId, onSelect, onAddDa
       const raw = e.dataTransfer.getData(DRAG_TYPE) || e.dataTransfer.getData('text/plain');
       try {const {sectionId, localId, index: fromIndex} = JSON.parse(raw); if (sectionId && localId) onDropItem?.(sectionId, localId, day.id, fromIndex);} catch {/* not a guide item */}
      }}
-     className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-full px-4 text-sm ${day.id === selectedId ? 'bg-blue-400 text-gray-900' : 'bg-white/5 text-gray-300 hover:bg-white/10'}`}>
+     className={`min-h-11 shrink-0 whitespace-nowrap rounded-lg border px-3 text-sm focus-visible:outline-2 ${day.id === selectedId ? 'border-blue-400/70 bg-blue-500/15 font-semibold text-dashboard' : 'border-dashboard-border text-dashboard-muted hover:bg-[var(--dash-search-bg)]'}`}>
      {dayChipLabel(index, startDate, i18n.language)}
     </button>
    ))}

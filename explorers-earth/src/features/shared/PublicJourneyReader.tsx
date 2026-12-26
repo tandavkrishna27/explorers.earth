@@ -6,7 +6,7 @@ const readerFocus = "focus-visible:outline focus-visible:outline-2 focus-visible
 export const readerArticleStyle: CSSProperties = { maxWidth: "74.25rem", gridTemplateColumns: "minmax(0, 1fr)" };
 export const readerArticleClass = "mx-auto grid w-full min-w-0 gap-4 px-4 text-[var(--category-text,#F9FAFB)] sm:gap-6 sm:px-6";
 export const readerDetailsCardClass = `rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-4 sm:p-6`;
-export const readerCoverActionClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-white/30 bg-slate-950/85 px-3 text-sm font-medium text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+export const readerCoverActionClass = "inline-flex min-h-11 max-w-full items-center justify-center gap-1.5 rounded-full border border-white/30 bg-slate-950/85 px-2.5 text-center text-xs font-medium leading-tight text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-3 sm:text-sm";
 export const readerStopCardClass = `block w-full min-w-0 overflow-hidden rounded-xl border ${readerBorderClass} bg-[var(--category-card,#111827)] text-left`;
 export const readerStopActionClass = `min-h-11 active:bg-[var(--category-panel,#1F2937)] motion-safe:transition-colors motion-safe:hover:bg-[var(--category-panel,#1F2937)] ${readerFocus}`;
 
@@ -25,14 +25,14 @@ type CoverProps = {
 
 export function PublicJourneyCover({ kind, title, label, date, metadata, image, hosts, actions, notice, coverRef }: CoverProps) {
   return <header ref={coverRef} aria-label={`${kind} cover`} data-public-category-artwork
-    className={`relative isolate grid min-h-[22rem] min-w-0 content-between gap-16 overflow-hidden rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-4 text-white sm:min-h-[clamp(24rem,43vw,32.5rem)] sm:p-6 lg:p-8`}>
+    className={`relative isolate grid min-h-[22rem] min-w-0 content-between gap-10 overflow-hidden rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-3 text-white sm:min-h-[clamp(24rem,43vw,32.5rem)] sm:gap-16 sm:p-6 lg:p-8`}>
     <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-slate-700/40 to-slate-950/80">
       {image}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(3,10,18,.65),transparent_36%,rgba(3,10,18,.3)_53%,rgba(3,10,18,.96))]" />
     </div>
     <div className="flex min-w-0 items-start justify-between gap-2 sm:gap-4">
-      <div className="min-w-[min(37%,5.75rem)]">{hosts}</div>
-      {actions&&<div className="flex min-w-0 max-w-[76%] shrink flex-wrap items-start justify-end gap-2 text-right sm:max-w-[68%]">{actions}</div>}
+      <div className="min-w-0 flex-1">{hosts}</div>
+      {actions&&<div className="flex min-w-0 max-w-[68%] flex-wrap items-start justify-end gap-1.5 text-right sm:gap-2">{actions}</div>}
     </div>
     <div className="min-w-0">
       {label&&<p className="mb-2 text-sm font-medium text-slate-200">{label}</p>}

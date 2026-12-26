@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { z } from "zod";
 import { request } from "../Phase1/shareEntry";
+import DialogPanel from "../../components/ui/DialogPanel";
+import {createPortal} from "react-dom";
 
 const actionSchema = z.enum(["approve", "decline", "remove"]);
 type Action = z.infer<typeof actionSchema>;
@@ -25,13 +27,16 @@ type Page = z.infer<typeof pageSchema>;
 type Person = Page["items"][number];
 const button = "min-h-11 rounded-lg border border-dashboard px-3 py-2 text-sm disabled:opacity-50";
 
-export function Roster({ targetId, accessRevision, readOnly }: { targetId: string; accessRevision: number; readOnly?: boolean }) {
+export function Roster({ targetId, accessRevision, readOnly, tripWorkspace=false, onRosterChange }: {
+  targetId:string;accessRevision:number;readOnly?:boolean;tripWorkspace?:boolean;onRosterChange?:()=>void;
+}) {
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [invitations, setInvitations] = useState<Invitation[]>();
   const [moreInvites, setMoreInvites] = useState(false);
   const [email, setEmail] = useState("");
+  const [inviting,setInviting]=useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [confirmation, setConfirmation] = useState<{ person: Person; action: Action; key: string }>();
@@ -102,6 +107,7 @@ export function Roster({ targetId, accessRevision, readOnly }: { targetId: strin
       if (epoch.current === current) {
         setNotice("Participation updated.");
         setRefresh(value => value + 1);
+        onRosterChange?.();
       }
     });
   }
@@ -139,14 +145,30 @@ export function Roster({ targetId, accessRevision, readOnly }: { targetId: strin
       if (epoch.current === current) {
         setNotice("Invitation created.");
         setEmail("");
+        setInviting(false);
         if(invitations) await loadInvitations();
       }
     });
   }
 
-  return <section aria-label="Participant roster" className="grid gap-3 rounded-xl border border-dashboard p-4">
-    <h2 className="text-lg font-semibold">{readOnly ? "Participant history" : "Manage participants"}</h2>
-    {error && <p role="alert">{error}</p>}
+  const closeInvite=()=>{if(!busy){setInviting(false);setEmail("");setError("");}};
+  const inviteForm=<form className="grid gap-3" onSubmit={invite}>
+    <label className="grid gap-1">Invite by email
+      <input type="email" autoComplete="off" data-autofocus required value={email} maxLength={254}
+        onChange={event=>setEmail(event.target.value)} className="min-h-11 rounded-lg border border-dashboard bg-transparent px-3 py-2" />
+    </label>
+    {tripWorkspace&&error&&<p role="alert">{error}</p>}
+    <div className={"flex flex-wrap gap-2 "+(tripWorkspace?"justify-end":"")}>
+      {tripWorkspace&&<button type="button" className={button} disabled={busy} onClick={closeInvite}>Cancel</button>}
+      <button className={button} disabled={busy||!email.trim()} type="submit">Invite participant</button>
+    </div>
+  </form>;
+  return <section aria-label="Participant roster" className={tripWorkspace?"grid min-w-0 gap-3":"grid gap-3 rounded-xl border border-dashboard p-4"}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold">{readOnly ? "Participant history" : tripWorkspace?"Roster":"Manage participants"}</h2>
+      {tripWorkspace&&!readOnly&&<button type="button" className={button+" bg-blue-700 text-white"} onClick={()=>{setEmail("");setError("");setInviting(true);}}>Invite guest</button>}
+    </div>
+    {error && !inviting && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {page?.items.length === 0 && <p>No participants yet.</p>}
     {page && <ul className="grid gap-2">
@@ -164,13 +186,15 @@ export function Roster({ targetId, accessRevision, readOnly }: { targetId: strin
       <button type="button" className={button} disabled={busy} onClick={() => setConfirmation(undefined)}>Back</button>
     </div>}
     {page?.nextCursor && <button type="button" className={button} disabled={busy} onClick={loadMore}>Load more participants</button>}
-    {!readOnly && <><form className="grid gap-2" onSubmit={invite}>
-      <label className="grid gap-1">Invite by email
-        <input type="email" autoComplete="off" required value={email} maxLength={254}
-          onChange={event => setEmail(event.target.value)} className="rounded-lg border border-dashboard bg-transparent px-3 py-2" />
-      </label>
-      <button className={button} disabled={busy || !email.trim()} type="submit">Invite participant</button>
-    </form>
+    {!readOnly && <>
+    {tripWorkspace?(inviting&&createPortal(<>
+      <div aria-hidden="true" className="fixed inset-0 z-[150] bg-black/60"/>
+      <DialogPanel ariaLabel="Invite guest" onClose={closeInvite}
+        className="fixed inset-x-4 top-1/2 z-[151] mx-auto max-h-[calc(100dvh-2rem)] max-w-md -translate-y-1/2 overflow-auto rounded-xl border border-dashboard bg-dashboard p-5 text-dashboard">
+        <h3 className="mb-3 text-xl font-semibold">Invite guest</h3>
+        {inviteForm}
+      </DialogPanel>
+    </>,document.body)):inviteForm}
     {!invitations && <button type="button" className={button} disabled={busy} onClick={() => void run(loadInvitations)}>Manage invitations</button>}
     {invitations && <>
       {invitations.length===0 && <p>No invitations yet.</p>}

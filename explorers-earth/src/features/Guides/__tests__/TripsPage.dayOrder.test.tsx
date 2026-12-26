@@ -93,10 +93,10 @@ it("passes a reviewed public Guide identity without inventing an explicit end da
 it("reads Trip summary cards first and saves the meeting from its own editor",async()=>{
   vi.stubEnv("VITE_PHASE1_TRIPS","true");
   const plan={tripId:"trip",targetId:"target",canManage:true,title:"Coastal Trip",sectionCount:2,nextOrder:null,
-    tripRevision:8,collectionRevision:13,startDate:"2035-01-10",endDate:"2035-01-11",timeZone:"Asia/Makassar",
+    tripRevision:8,collectionRevision:13,startDate:"2035-01-10",endDate:"2035-01-11",timeZone:"Asia/Makassar",startsAt:"2035-01-10T02:00:00Z",
     sections:[],publicSections:{transport:true,stay:true,tips:true}};
   const summary={targetId:"target",owner:true,revision:8,accessRevision:4,audience:"link",published:true,mode:"request",
-    capacity:8,destinationLabels:["Ubud","Amed"],overview:{summary:"Coastal walks",relatedPostUrl:null,
+    capacity:8,guestCounts:{confirmed:2,pending:1},destinationLabels:["Ubud","Amed"],overview:{summary:"Coastal walks",relatedPostUrl:null,
       included:["Local guide"],excluded:[],optional:[]},meeting:{generalArea:"Central Ubud",detailAudience:"confirmed",
       placeName:"Private gate",latitude:null,longitude:null,instructions:"See the organizer."}};
   let saved=false;
@@ -110,6 +110,7 @@ it("reads Trip summary cards first and saves the meeting from its own editor",as
   renderTrip();
   const workspace=await screen.findByRole("region",{name:"Trip",exact:true});
   expect(await within(workspace).findByText("Coastal walks")).toBeVisible();
+  expect(within(workspace).getByText("2 confirmed · 1 pending")).toBeVisible();
   expect(within(workspace).getAllByRole("heading",{level:2}).map(heading=>heading.textContent)).toEqual([
     "Trip summary","Departure","Meeting details","What to expect","Participation",
   ]);
@@ -300,7 +301,7 @@ it.each([
   renderTrip("?tab=plan");
   let opener:HTMLElement;
   if(via==="menu"){
-    await user.click(await screen.findByText("Day options",{exact:true}));
+    await user.click(await screen.findByRole("button",{name:"Day options",exact:true}));
     opener=screen.getByRole("button",{name:title+"…"});
   }else{
     opener=await screen.findByRole("button",{name:"Reorder "+days[from].title});
@@ -344,6 +345,9 @@ it.each([
     "trips/trip/days/day-"+from+"/order",{expectedRevision:8,expectedPlanRevision:13,change,...(change!=="duplicate"&&{toOrder:to})},
     undefined,"POST",expect.any(String),
   ]]);
-  expect(within(screen.getByRole("list",{name:"Itinerary days"})).getAllByRole("heading",{level:3}).map(heading=>heading.textContent))
-    .toEqual(expected.map(source=>days[source].title));
+  const savedHeading=within(screen.getByRole("list",{name:"Itinerary days"})).getAllByRole("heading",{level:3});
+  expected.forEach((source,index)=>{
+    expect(savedHeading[index]).toHaveAccessibleName(days[source].title);
+    expect(savedHeading[index]).toHaveAccessibleDescription(new RegExp("Day "+(index+1)+" ·"));
+  });
 });

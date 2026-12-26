@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { slugProblem } from "./slugRules";
 import type { ListPageAdapter } from "./listPageAdapter";
 import { ManageLinkedLists } from "./OwnerListLinks";
+import {tripPanel,workspaceLine} from "../../Guides/TripWorkspacePresentation";
 
 type ManagedList = NonNullable<ListPageAdapter["list"]>;
 
@@ -48,7 +49,8 @@ function ManageForm({ adapter, list, showLinkedLists, guideLifecycle }: { adapte
   const field = "w-full rounded-lg border border-dashboard-border bg-dashboard-muted px-3 py-2 text-sm";
   const backToCategory = () => navigate(`/recommendations/${adapter.category}`);
   return (
-    <div className="grid gap-4 pt-3 text-dashboard">
+    <div className={guideLifecycle?tripPanel+" grid gap-4 p-4 text-dashboard sm:p-5":"grid gap-4 pt-3 text-dashboard"}>
+      {guideLifecycle&&<h2 className="text-xl font-semibold">Manage Guide</h2>}
       {problem && <p role="alert" className="rounded-lg border border-red-400/40 p-3 text-sm text-red-300">{problem}</p>}
       {!guideLifecycle&&<section className="grid gap-3 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4">
         <label className="grid gap-1 text-xs">{guide ? t("dashboard.wp3b.guideName", "Guide name") : t("dashboard.wp3b.listName", "List name")}
@@ -60,7 +62,7 @@ function ManageForm({ adapter, list, showLinkedLists, guideLifecycle }: { adapte
       </section>}
       {adapter.renderManageExtras?.()}
       {/* WP11: a sample has no public URL to rename until it is made yours. */}
-      {!list.isSample && <section className="grid gap-2 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4">
+      {!list.isSample && <section className={guideLifecycle?"grid gap-2 border-t pt-4 "+workspaceLine:"grid gap-2 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4"}>
         <label className="grid gap-1 text-xs">{guideLifecycle?"Guide URL":t("dashboard.wp3b.listUrl", "List URL")}
           <input className={field} value={slug} onChange={(e) => setSlug(e.target.value.trim())} aria-invalid={!!slugError} /></label>
         {slugError ? <p className="text-xs text-red-300">{slugError}</p>
@@ -70,7 +72,7 @@ function ManageForm({ adapter, list, showLinkedLists, guideLifecycle }: { adapte
       </section>}
       <ListConnections key={list.id} collectionId={list.id} />
       {showLinkedLists && <ManageLinkedLists collectionId={list.id} rolesEnabled={(adapter.category as string) === "guides"} />}
-      <section className="grid gap-3 rounded-2xl border border-red-400/30 p-4">
+      <section className={guideLifecycle?"grid gap-3 border-t pt-4 "+workspaceLine:"grid gap-3 rounded-2xl border border-red-400/30 p-4"}>
         {guideLifecycle&&<><h2 className="font-semibold">Guide lifecycle</h2><p className="text-sm">Archiving pauses sharing. Trips already copied from this Guide keep their own itinerary.</p></>}
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setConfirming("archive")} className="min-h-11 rounded-xl border border-dashboard-border px-4">{guideLifecycle?"Archive Guide":t("dashboard.wp3b.archiveList", "Archive list")}</button>

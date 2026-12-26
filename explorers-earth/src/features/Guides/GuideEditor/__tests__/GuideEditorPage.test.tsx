@@ -252,7 +252,9 @@ describe('GuideEditorPage', () => {
   at('/recommendations/guides/g1');
   await userEvent.click(screen.getByRole('tab',{name:'Trips'}));
   expect(await screen.findByRole('link',{name:'Goa weekend'})).toHaveAttribute('href','/recommendations/guides/trips/t1');
-  expect(screen.getByText('Planned · 2035-01-02 – 2035-01-04')).toBeVisible();
+  const tripLink=screen.getByRole('link',{name:'Goa weekend'});
+  expect(tripLink).toHaveTextContent(/Planned · Jan 2.*Jan 4, 2035/);
+  expect(within(tripLink).getByText('Open')).toBeVisible();
   expect(screen.queryByText('Other Guide')).toBeNull();
   expect(fetchSpy).toHaveBeenCalledWith('/api/explorers/v1/trips',expect.objectContaining({method:'GET',credentials:'include'}));
  });
@@ -272,8 +274,12 @@ describe('GuideEditorPage', () => {
   await userEvent.click(screen.getByRole('tab', {name: 'Day 2'}));
   await userEvent.click(within(screen.getByRole('region',{name:'Day 2'})).getByRole('button',{name:'+ Add to Day 2'}));
   expect(screen.getByRole('combobox', {name: 'Add to Day 2'})).toHaveFocus();
+  const dialog=screen.getByRole('dialog',{name:'Add to Day 2'});
+  await userEvent.selectOptions(within(dialog).getByLabelText('Add',{exact:true}),'manual');
+  await userEvent.type(within(dialog).getByLabelText('Place name'),'Unsaved stop');
   await userEvent.keyboard('{Escape}');
-  expect(screen.queryByRole('combobox', {name: 'Add to Day 2'})).toBeNull();
+  expect(screen.queryByRole('dialog', {name: 'Add to Day 2'})).toBeNull();
+  expect(screen.queryByText('Unsaved stop')).toBeNull();
   await waitFor(()=>expect(within(screen.getByRole('region',{name:'Day 2'})).getByRole('button',{name:'+ Add to Day 2'})).toHaveFocus());
  });
  it('cancels a v3 Note edit without writing and retries a stale save against the refreshed Plan',async()=>{

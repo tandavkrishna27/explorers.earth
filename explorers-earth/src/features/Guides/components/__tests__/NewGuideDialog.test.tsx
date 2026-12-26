@@ -38,7 +38,7 @@ describe('NewGuideDialog (GD-03/04/05)', () => {
  it('allows an undated Theme draft with no destination even after exploring route mode',async()=>{
   vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
   render(<MemoryRouter><NewGuideDialog open onOpenChange={()=>{}} defaultTitle="Coastal ideas" /></MemoryRouter>);
-  await userEvent.click(screen.getByRole('checkbox',{name:'Ordered multi-destination route'}));
+  await userEvent.selectOptions(screen.getByRole('combobox',{name:'Destination type'}),'route');
   await userEvent.click(screen.getByRole('radio',{name:'Theme'}));
   expect(screen.getByLabelText('Destination (optional)')).toHaveValue('');
   expect(screen.queryByLabelText('Days')).not.toBeInTheDocument();
@@ -89,7 +89,7 @@ describe('NewGuideDialog (GD-03/04/05)', () => {
   createTripGuide.mockClear();
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
   await userEvent.type(screen.getByLabelText('Guide name'),'Coast to coast');
-  await userEvent.click(screen.getByRole('checkbox',{name:'Ordered multi-destination route'}));
+  await userEvent.selectOptions(screen.getByRole('combobox',{name:'Destination type'}),'route');
   const destinations=screen.getAllByLabelText('Destination');
   expect(screen.getByRole('button',{name:'Create guide'})).toBeDisabled();
   await userEvent.type(destinations[0],'Goa');
