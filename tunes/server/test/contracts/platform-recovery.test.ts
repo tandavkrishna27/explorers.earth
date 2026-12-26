@@ -656,7 +656,7 @@ describe("role bootstrap", () => {
       .toThrow(/not a permitted restore role/);
     expect(PERMITTED_RESTORE_ROLES).toEqual(["music_runtime", "app_enrichment_worker",
       "app_enrichment_worker_owner", "app_enrichment_retention", "app_enrichment_retention_owner",
-      "ops_reader", "ops_command", "ops_support", "ops_retention"]);
+      "ops_reader", "ops_command", "ops_support", "ops_retention", "ops_seed_mcp"]);
   });
 
   const adminRoles = ["ops_reader", "ops_command", "ops_support", "ops_retention"];
@@ -669,6 +669,25 @@ describe("role bootstrap", () => {
     for (const role of adminRoles) {
       expect(plan.statements).toContain(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`);
     }
+  });
+
+  it("requires the hosted seed capability from 0113 and excludes its login on restore", () => {
+    const role = "ops_seed_mcp";
+    const login = `${role}_login`;
+    const options = { existingRoles: [] };
+    const hostedManifest = { ...privateManifest, migrationMarker: "0113_super_admin_hosted_seed_grants", roles: [...privateManifest.roles, role] };
+    const hostedGlobals = `${privateGlobals}
+CREATE ROLE ${role};
+ALTER ROLE ${role} WITH NOSUPERUSER NOINHERIT NOCREATEROLE NOCREATEDB NOLOGIN NOREPLICATION NOBYPASSRLS;
+CREATE ROLE ${login};
+ALTER ROLE ${login} WITH NOSUPERUSER INHERIT NOCREATEROLE NOCREATEDB LOGIN NOREPLICATION NOBYPASSRLS;
+GRANT ${role} TO ${login};`;
+    expect(planRoleBootstrap(hostedGlobals, privateManifest, options).create).not.toContain(role);
+    const plan = planRoleBootstrap(hostedGlobals, hostedManifest, options);
+    expect(plan.create).toContain(role);
+    expect(plan.statements.join("\n")).not.toContain(login);
+    expect(() => planRoleBootstrap(privateGlobals, hostedManifest, options)).toThrow(/absent from the globals capture/);
+    expect(() => planRoleBootstrap(hostedGlobals + `\nGRANT ops_reader TO ${login};`, hostedManifest, options)).toThrow(/private role/);
   });
 
   it("refuses missing private roles even when both manifest and globals omit one", () => {
@@ -949,7 +968,7 @@ import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-
 describe("private backup evidence", () => {
   const marker = "0111_super_admin_profile_corrections";
   const makePrivate = () => ({
-    ...manifest(), migrationMarker: marker, roles: [...PERMITTED_RESTORE_ROLES],
+    ...manifest(), migrationMarker: marker, roles: PERMITTED_RESTORE_ROLES.filter(role => role !== "ops_seed_mcp"),
     privateSchema: {
       version: "ops/v1" as const, schemaChecksum: expectedAdminFingerprint(marker)!,
       tableRowCounts: Object.fromEntries(adminTables(marker).map(name => [`ops.${name}`, 0])),

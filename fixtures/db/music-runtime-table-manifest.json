@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0111_super_admin_profile_corrections",
+    "expectedId": "0117_hosted_seed_profile_pilot",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -114,7 +114,13 @@
       "0108_super_admin_support_delivery.sql",
       "0109_super_admin_activation_funnel.sql",
       "0110_super_admin_inbox_operations.sql",
-      "0111_super_admin_profile_corrections.sql"
+      "0111_super_admin_profile_corrections.sql",
+      "0112_instagram_connections.sql",
+      "0113_super_admin_hosted_seed_grants.sql",
+      "0114_canonical_seed_publication.sql",
+      "0115_profile_claim_intents.sql",
+      "0116_founder_seed_pilot.sql",
+      "0117_hosted_seed_profile_pilot.sql"
     ],
     "controlTables": [
       "music_schema_migrations",
@@ -474,6 +480,18 @@
       "lifecycle": "retain-tombstone-binding"
     },
     {
+      "name": "instagram_connections",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "identity",
+      "lifecycle": "strip-on-deletion"
+    },
+    {
+      "name": "instagram_oauth_states",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "identity-credential",
+      "lifecycle": "expire-delete"
+    },
+    {
       "name": "media_assets",
       "managedBy": "drizzle",
       "family": "media",
@@ -604,6 +622,12 @@
       "managedBy": "drizzle",
       "family": "user-content",
       "lifecycle": "strip-on-deletion"
+    },
+    {
+      "name": "profile_claim_intents",
+      "managedBy": "unmanaged-raw-sql",
+      "family": "security-audit",
+      "lifecycle": "revoke-delete"
     },
     {
       "name": "profile_feed_items",

@@ -4,6 +4,8 @@ import { APIError, addOAuthServerContext, createAuthMiddleware, deleteSessionCoo
 import { issueRecoveryProof } from "./recoveryProof";
 import type { ExplorersAuthConfig } from "./betterAuth";
 
+export type OAuthHookContext = Parameters<Parameters<typeof createAuthMiddleware>[0]>[0];
+
 export const recoveryIntentCookie = "explorers_recovery_intent";
 export const recoveryProofCookie = "explorers_recovery_proof";
 const intentLifetimeMs = 5 * 60_000;
@@ -45,7 +47,7 @@ export function createRecoveryOAuthHooks(pool: Pool, config: ExplorersAuthConfig
       }
       await addOAuthServerContext({ explorersRecoveryIntent: intentId });
     }),
-    after: createAuthMiddleware(async (ctx) => {
+    after: async (ctx: OAuthHookContext) => {
       if (ctx.path !== "/callback/:id" || ctx.params?.id !== "google") return;
       const state = await getOAuthState();
       const stateIntent = state?.serverContext?.explorersRecoveryIntent;
@@ -84,6 +86,6 @@ export function createRecoveryOAuthHooks(pool: Pool, config: ExplorersAuthConfig
         await ctx.context.internalAdapter.deleteSession(pending.session.token).catch(() => undefined);
         throw ctx.redirect(`${config.baseURL}/reactivate-confirm?error=recovery_unavailable`);
       }
-    }),
+    },
   };
 }

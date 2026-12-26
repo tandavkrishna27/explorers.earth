@@ -1,3 +1,5 @@
+import { normalizeInstagramHandle } from "./instagramHandle";
+
 export type SeedIdentity = {
   platform: "instagram" | "tiktok";
   handle: string;
@@ -12,11 +14,6 @@ export type Observation = Omit<SeedIdentity, "url"> & {
   historical: boolean;
 };
 
-const instagramRoutes = new Set([
-  "about", "accounts", "api", "developer", "direct", "directory", "explore", "legal",
-  "p", "privacy", "reel", "reels", "share", "stories", "tv", "web",
-]);
-
 function canonicalHandle(value: string) {
   return value.trim().replace(/^@/, "").toLowerCase();
 }
@@ -29,10 +26,10 @@ export function normalizeIdentity(input: SeedIdentity): SeedIdentity {
   }
   const instagram = input.platform === "instagram";
   const providerId = input.providerId?.trim();
-  const handle = canonicalHandle(input.handle);
-  if (!/^@?[A-Za-z0-9._]+$/.test(input.handle.trim()) ||
-      handle.length > (instagram ? 30 : 24) || handle.endsWith(".") ||
-      (instagram && (handle.startsWith(".") || handle.includes("..") || instagramRoutes.has(handle))) ||
+  const handle = instagram
+    ? normalizeInstagramHandle(input.handle)
+    : (/^@?[A-Za-z0-9._]{1,24}$/.test(input.handle.trim()) ? canonicalHandle(input.handle) : null);
+  if (handle === null || (!instagram && handle.endsWith(".")) ||
       (providerId !== undefined && !/^[\x21-\x7e]{1,255}$/.test(providerId))) {
     throw new TypeError("invalid_input");
   }

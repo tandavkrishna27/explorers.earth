@@ -98,6 +98,14 @@ test('Music descriptor fixture recognizes the canonical account but denies forei
   assert.deepEqual(await request('/__localtunes/api/music/public-profile/22222222-2222-4222-8222-222222222222'), { aborted: 'blockedbyclient' });
 });
 
+test('navigation fixture reports Instagram unavailable and denies connection changes', async () => {
+  const { request } = await harness();
+  const path = '/api/explorers/v1/instagram/connection';
+  assert.equal((await request(path)).status, 404);
+  assert.deepEqual(await request(path, 'DELETE'), { aborted: 'blockedbyclient' });
+  assert.deepEqual(await request(path + '/start', 'POST'), { aborted: 'blockedbyclient' });
+});
+
 test('first Books collection page establishes its snapshot without a preissued token', async () => {
   const { request } = await harness();
   const response = await request('/api/explorers/v1/collections?category=books&status=active&limit=100');

@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import * as authSchema from "../../shared/authSchema";
 import { createRecoveryOAuthHooks } from "./recoveryCallback";
+import { createClaimOAuthHooks, type ProfileClaimIdentity } from "./claimOAuth";
 
 type Environment = Record<string, string | undefined>;
 
@@ -65,9 +66,10 @@ const redactingAuthLogger = { log: (level: string, message: string, ...args: unk
   console.error(JSON.stringify({ event: "auth_log", level, message: String(message).split(/\r?\n/)[0].slice(0, 200), pgCode: code }));
 } };
 
-export function createExplorersAuth(pool: Pool, config: ExplorersAuthConfig, fixtureOptions?: ExplorersAuthFixtureOptions) {
+export function createExplorersAuth(pool: Pool, config: ExplorersAuthConfig, fixtureOptions?: ExplorersAuthFixtureOptions, claims?: ProfileClaimIdentity) {
   const database = drizzle(pool, { schema: authSchema });
   const recoveryHooks = createRecoveryOAuthHooks(pool, config);
+  const claimHooks = createClaimOAuthHooks(config, claims);
   return betterAuth({
     baseURL: config.baseURL,
     basePath: "/api/auth",
@@ -103,9 +105,11 @@ export function createExplorersAuth(pool: Pool, config: ExplorersAuthConfig, fix
             throw new APIError("FORBIDDEN", { message: "Auth return URL is not allowed" });
           }
         }
-        await recoveryHooks.before(context);
+        if (!(await claimHooks.before(context))) await recoveryHooks.before(context);
       }),
-      after: recoveryHooks.after,
+      after: createAuthMiddleware(async context => {
+        if (!(await claimHooks.after(context))) await recoveryHooks.after(context);
+      }),
     },
   });
 }

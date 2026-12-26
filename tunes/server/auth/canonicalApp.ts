@@ -13,8 +13,13 @@ import express, { type Express, type Request, type Response } from "express";
 import cookieParser from "cookie-parser";
 import { fromNodeHeaders, toNodeHandler } from "#auth-runtime";
 import type { Pool } from "pg";
-import { ensureInitialAccount } from "./initialAccount";
+import { ensureInitialAccount, InitialAccountClaimPending } from "./initialAccount";
 import { createExplorersAuth, type ExplorersAuthConfig } from "./betterAuth";
+import type { ProfileClaimIdentity } from "./claimOAuth";
+import type { createInstagramLoginProvider } from "./instagramLoginProvider";
+import { createInstagramConnectionService } from "../application/instagramConnection";
+import { setupExplorersInstagramRoutes } from "../routes/explorersInstagramRoutes";
+import { setupExplorersProfileClaimRoutes, type ProfileClaimActions } from "../routes/explorersProfileClaimRoutes";
 import { accountDtoSchema, type ApiError } from "../../shared/explorersContract";
 import { createRecoveryIntent, recoveryCookieOptions, recoveryIntentCookie, recoveryProofCookie,
   recoveryProofCookieOptions } from "./recoveryCallback";
@@ -48,6 +53,8 @@ import { resolveTrustedProxy, setupCanonicalTerminator } from "../middleware/can
 import { setupCanonicalRetiredSurfaces } from "../routes/canonicalRetiredSurfaceRoutes";
 import { setupExplorersSeoRoutes } from "../routes/explorersSeoRoutes";
 import { SharePageService, setupExplorersSharePageRoutes } from "../routes/explorersSharePageRoutes";
+import { setupHostedSeedMcpRoute, type HostedSeedMcpOptions } from "../routes/hostedSeedMcpRoute";
+import type { HostedSeedExecution } from "../mcp/seedTransport";
 import { checkMusicDatabaseReadiness } from "../db/readiness";
 import { logServerErrorResponses } from "../http/unexpectedError";
 
@@ -55,8 +62,27 @@ function errorResponse(res: Response, status: number, code: ApiError["error"]["c
   res.status(status).json({ error: { code, message, requestId: randomUUID() } } satisfies ApiError);
 }
 
+type CanonicalHostedSeedMcp = { enabled: false }
+  | (Pick<Extract<HostedSeedMcpOptions, { enabled: true }>, "enabled" | "access"> & HostedSeedExecution);
+
+type CanonicalAppOptions = {
+  requesterSupport?: Omit<SupportOptions, "origin">;
+  mediaStorage?: ObjectStorage;
+  bookCatalog?: BookCatalog;
+  bookCoverFetcher?: BookCoverFetcher;
+  movieCatalog?: MovieCatalog;
+  movieImageFetcher?: MovieImageFetcher;
+  appEnrichmentChoices?: readonly AppSourceChoice[];
+  placesNearby?: Pick<PlacesNearbyService, "nearby">;
+  linkPreviewService?: LinkPreviewService;
+  instagramProvider?: ReturnType<typeof createInstagramLoginProvider>;
+  profileClaimIdentity?: ProfileClaimIdentity;
+  profileClaimActions?: ProfileClaimActions;
+  hostedSeedMcp?: CanonicalHostedSeedMcp;
+};
+
 function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
-  options: { requesterSupport?: Omit<SupportOptions,"origin">; mediaStorage?: ObjectStorage; bookCatalog?:BookCatalog; bookCoverFetcher?:BookCoverFetcher;movieCatalog?:MovieCatalog;movieImageFetcher?:MovieImageFetcher;appEnrichmentChoices?:readonly AppSourceChoice[];placesNearby?:Pick<PlacesNearbyService,'nearby'>;linkPreviewService?:LinkPreviewService } = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
+  options: CanonicalAppOptions = {}, custodyMode=false,appsInput?:Omit<AppsCanonicalAdmissionOptions,'pool'>,
   ) {
   const admission=appsInput?createAppsCanonicalAdmission({pool,...appsInput}):undefined;
   const actualApp = express(), instrument=custodyMode?createCanonicalHandlerCustody(actualApp,admission):undefined;
@@ -65,11 +91,16 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
   // shifts no positional index. Set on actualApp: the custody view
   // (canonicalHandlerCustody.ts:63) overrides only route-registration methods,
   // so `app.set` would work too; actualApp makes that independence explicit.
-  actualApp.set("trust proxy", resolveTrustedProxy(process.env));
+  const trustProxy = resolveTrustedProxy(process.env);
+  actualApp.set("trust proxy", trustProxy);
   // PROD-06. First, so every 5xx below is logged with its request id.
   if(!instrument)app.use(logServerErrorResponses);
   if(admission)app.use(admission.beforeDispatch);
-  const auth = createExplorersAuth(pool, config, appsInput?{appsReadOnlySessionFixture:true}:undefined);
+  if (options.hostedSeedMcp?.enabled === true) {
+    // The hosted transport owns the raw request stream and uses the canonical proxy trust boundary.
+    setupHostedSeedMcpRoute(app, { ...options.hostedSeedMcp, origin: config.baseURL, isTrustedProxy: trustProxy || undefined });
+  }
+  const auth = createExplorersAuth(pool, config, appsInput?{appsReadOnlySessionFixture:true}:undefined, options.profileClaimIdentity);
 
   // Better Auth must consume the original request stream before Express body parsers.
   const authHandler = toNodeHandler(auth);
@@ -168,12 +199,15 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
       const existing = await pool.query<{ status: string }>(`SELECT a.status FROM initial_account_bindings b
         JOIN creator_accounts a ON a.id=b.account_id WHERE b.user_id=$1`, [userId]);
       if (existing.rows[0] && existing.rows[0].status !== "active") return await unavailable();
-      const { accountId } = await ensureInitialAccount(pool, userId);
+      const { accountId } = await ensureInitialAccount(pool, userId, options.profileClaimIdentity?.hasPendingClaim);
       const actor = await requireActor(request, auth, pool);
       if (actor.accountId !== accountId) throw new AuthorizationError(404, "NOT_FOUND", "Account is unavailable");
       const account = await new ProfileService(pool).getMyProfile(actor);
       response.json({ account: accountDtoSchema.parse(account) });
     } catch (error) {
+      if (error instanceof InitialAccountClaimPending) {
+        return errorResponse(response, 409, "CONFLICT", "A profile claim is in progress");
+      }
       sendActorError(request, response, error);
     }
   });
@@ -185,6 +219,24 @@ function constructCanonicalApp(pool: Pool, config: ExplorersAuthConfig,
       if (!session.user?.id || !session.session?.token) throw new Error("Invalid requester session");
       return { userId: session.user.id, sessionToken: session.session.token };
     });
+  }
+  if (options.instagramProvider) {
+    setupExplorersInstagramRoutes(app, config.baseURL, async request => {
+      const { userId, credential } = await requireActor(request, auth, pool);
+      if (credential.kind !== "web-session") {
+        throw new AuthorizationError(401, "UNAUTHENTICATED", "An ordinary web session is required");
+      }
+      return { userId, sessionId: credential.sessionId, sessionVersion: credential.sessionVersion };
+    }, createInstagramConnectionService(pool, options.instagramProvider));
+  }
+  if (options.profileClaimIdentity && options.profileClaimActions) {
+    setupExplorersProfileClaimRoutes(app, config, async request => {
+      if (request.headers.authorization || request.headers["x-account-id"] || request.headers["x-user-id"]) {
+        throw new AuthorizationError(401, "UNAUTHENTICATED", "Ambiguous credentials");
+      }
+      const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+      return session?.user?.id && session.session?.id ? { userId: session.user.id, sessionId: session.session.id } : null;
+    }, options.profileClaimActions);
   }
   setupCanonicalTerminator(app);
   instrument?.completeRegistration();

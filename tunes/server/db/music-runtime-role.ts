@@ -60,10 +60,13 @@ const expectedRuntimeTables = [
   "guest_creator_accounts",
   "guest_interactions",
   "guest_recommendations",
+  "guest_seed_claim_targets",
   "guide_collection_details",
   "guide_section_photos",
   "guide_sections",
   "initial_account_bindings",
+  "instagram_connections",
+  "instagram_oauth_states",
   "media_assets",
   "media_objects",
   "movie_entity_details",
@@ -97,6 +100,7 @@ const expectedRuntimeTables = [
   "playlists",
   "product_entity_details",
   "product_recommendation_context",
+  "profile_claim_intents",
   "profile_feed_items",
   "profile_media",
   "recommendation_app_screenshots",
@@ -188,6 +192,7 @@ const expectedRuntimeFunctions = [
   "app_enrichment_worker_reuse_success(uuid,text)",
   "assert_music_venue_owned()",
   "assert_music_venue_owner_retained()",
+  "confirm_seeded_profile_claim(bytea,text,text,text)",
   "enforce_music_identity_immutability()",
   "enforce_music_identity_insert()",
   "enforce_music_lifecycle_operation_state()",
@@ -253,6 +258,7 @@ const expectedRuntimeFunctions = [
   "purge_explorers_account_content(uuid,uuid)",
   "refuse_person_suppression_audit_change()",
   "reject_account_music_identity_mutation()",
+  "reject_instagram_owner_key_change()",
   "reject_music_credential_revocation_history_mutation()",
   "reject_music_numeric_user_id_update()",
   "reject_music_publication_archive_mutation()",
@@ -268,7 +274,7 @@ const expectedRuntimeFunctions = [
 // particular, ownership, signup, recovery and lifecycle stay available until
 // their respective cutovers. New objects are never added by a blanket regrant.
 function runtimeTableAccess(row: { object_name: string }): boolean[] {
-  if (["guest_collections", "guest_creator_accounts", "guest_recommendations"].includes(row.object_name)) {
+  if (["guest_collections", "guest_creator_accounts", "guest_recommendations", "guest_seed_claim_targets"].includes(row.object_name)) {
     return [true, false, false, false];
   }
   return ["app_enrichment_source_approvals","app_enrichment_jobs","app_enrichment_job_candidates","app_enrichment_worker_runs","app_enrichment_worker_run_authorities","app_enrichment_retention_policy"].includes(row.object_name)
@@ -322,6 +328,7 @@ function runtimeTableAccess(row: { object_name: string }): boolean[] {
 
 function runtimeCanExecute(row: { function_signature: string }): boolean {
   return row.function_signature !== "provision_music_runtime_login(name,text)"
+    && row.function_signature !== "reject_instagram_owner_key_change()"
     && !/^explorers_content_revision_(insert|update|delete|lifecycle)\(\)$/.test(row.function_signature)
     && !row.function_signature.startsWith("explorers_place")
     && !row.function_signature.startsWith("app_enrichment_")

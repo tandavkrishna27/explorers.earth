@@ -106,6 +106,8 @@ explorers-earth/src/features/People/*
 explorers-earth/src/features/Products/*
 !explorers-earth/src/features/Profile/
 explorers-earth/src/features/Profile/*
+!explorers-earth/src/features/ProfileClaim/
+explorers-earth/src/features/ProfileClaim/*
 !explorers-earth/src/features/PublicHome/
 explorers-earth/src/features/PublicHome/*
 !explorers-earth/src/features/Settings/
@@ -388,6 +390,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/admin/ProfileEditor.tsx
 !explorers-earth/src/admin/RenewReview.tsx
 !explorers-earth/src/admin/Search.tsx
+!explorers-earth/src/admin/SeedPilot.tsx
 !explorers-earth/src/admin/SeedReview.tsx
 !explorers-earth/src/admin/Seeding.tsx
 !explorers-earth/src/admin/Settings.tsx
@@ -980,6 +983,10 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/Profile/types/themeTypes.ts
 !explorers-earth/src/features/Profile/types/types.ts
 !explorers-earth/src/features/Profile/utils/bio.ts
+!explorers-earth/src/features/ProfileClaim/ProfileClaimContinue.tsx
+!explorers-earth/src/features/ProfileClaim/ProfileClaimScreen.tsx
+!explorers-earth/src/features/ProfileClaim/PublicProfileClaimAction.tsx
+!explorers-earth/src/features/ProfileClaim/claimApi.ts
 !explorers-earth/src/features/PublicHome/api/PublicAccountIdentityProvider.tsx
 !explorers-earth/src/features/PublicHome/api/publicAccountShellContext.ts
 !explorers-earth/src/features/PublicHome/api/publicProfileGatewayClient.ts
@@ -1040,8 +1047,10 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/features/PublicHome/utils/publicProfileContent.ts
 !explorers-earth/src/features/Settings/Settings.tsx
 !explorers-earth/src/features/Settings/accountDeactivationCoordinator.ts
+!explorers-earth/src/features/Settings/api/instagramConnection.ts
 !explorers-earth/src/features/Settings/api/mutation.ts
 !explorers-earth/src/features/Settings/components/AccountDeletionLifecyclePanel.tsx
+!explorers-earth/src/features/Settings/components/InstagramConnectionSettings.tsx
 !explorers-earth/src/features/Settings/components/LanguageSelector.tsx
 !explorers-earth/src/features/Settings/components/ProfileAccountSettings.tsx
 !explorers-earth/src/features/Settings/components/UnpublishCategoryDialog.tsx
@@ -1272,6 +1281,7 @@ explorers-earth/src/features/Guides/components/GuideDetails/SectionDetailModal/V
 !explorers-earth/src/utils/googleMapsDirections.ts
 !explorers-earth/src/utils/guideDescriptionText.ts
 !explorers-earth/src/utils/imageFileValidation.ts
+!explorers-earth/src/utils/instagramAuthorizationUrl.ts
 !explorers-earth/src/utils/keyboardActivation.ts
 !explorers-earth/src/utils/listShareUrls.ts
 !explorers-earth/src/utils/mapAddress.ts

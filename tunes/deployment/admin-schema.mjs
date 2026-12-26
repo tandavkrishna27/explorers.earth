@@ -25,6 +25,9 @@ const supportChat = [...requesterOrdering, "support_chat_threads", "support_chat
 const supportDelivery = [...supportChat, "support_chat_delivery"];
 
 const inboxOperations = [...supportDelivery, "support_account_notes"];
+const hostedSeed = [...inboxOperations, "hosted_seed_mcp_audit", "hosted_seed_mcp_grants", "hosted_seed_mcp_settings"];
+const hostedSeedProfilePilot = [...hostedSeed, "seed_pilot_previews", "seed_pilot_source",
+  "hosted_seed_profile_target", "hosted_seed_profile_submission"];
 
 // Reviewed PostgreSQL 15 structures. Never learn a fingerprint from the database being checked.
 const versions = new Map([
@@ -68,6 +71,12 @@ const versions = new Map([
   ["0109_super_admin_activation_funnel", [supportDelivery, "c8ed0e8b458d80d9175245fdb32248d7e747e6487706156cf87e062b647d0ec9"]],
   ["0110_super_admin_inbox_operations", [inboxOperations, "3c7dcf3f48d2a29f23ad9c1780691687c435d37607f0525dac8505df973b1d82"]],
   ["0111_super_admin_profile_corrections", [inboxOperations, "73647d30211242c807c71b252eb50d6e0ca2a3c71a04fa0be5402098e428d373"]],
+  ["0112_instagram_connections", [inboxOperations, "73647d30211242c807c71b252eb50d6e0ca2a3c71a04fa0be5402098e428d373"]],
+  ["0113_super_admin_hosted_seed_grants", [hostedSeed, "bcf8b8744a1b0d287b04c40857718cf7e69b31bf11c170bcaca4970c19e8f9c1"]],
+  ["0114_canonical_seed_publication", [hostedSeed, "db2bab883738a9f1ce2c07a30eff78315bdec37b500e1c534e28ad5438347e33"]],
+  ["0115_profile_claim_intents", [hostedSeed, "db2bab883738a9f1ce2c07a30eff78315bdec37b500e1c534e28ad5438347e33"]],
+  ["0116_founder_seed_pilot", [[...hostedSeed, "seed_pilot_previews", "seed_pilot_source"], "d4737078ddfe37ff55203a38c64a1bee2fdb8f822d11bec2960757b21a537692"]],
+  ["0117_hosted_seed_profile_pilot", [hostedSeedProfilePilot, "73c19d7e02bd27478df23978f3a93c3807aa3ad8d7b3db224780dc1cb147bfb4"]],
 ]);
 
 export function adminTables(marker) {

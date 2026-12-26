@@ -20,7 +20,7 @@ name: explorers-canonical
 # migration chain this image bundles (EXPECTED_MUSIC_MIGRATION_ID in
 # tunes/shared/music-migration-contract.ts): the gate refuses any other value, and
 # production-compose.test.ts fails until the two agree.
-x-migration-marker: &migration-marker 0111_super_admin_profile_corrections
+x-migration-marker: &migration-marker 0117_hosted_seed_profile_pilot
 
 x-logging: &logging
   driver: json-file
@@ -99,6 +99,16 @@ services:
       EXPLORERS_AUTH_SECRET: ${EXPLORERS_AUTH_SECRET:?EXPLORERS_AUTH_SECRET is required}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:?GOOGLE_CLIENT_SECRET is required}
+      EXPLORERS_INSTAGRAM_LOGIN_ENABLED: ${EXPLORERS_INSTAGRAM_LOGIN_ENABLED:-false}
+      EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE: ${EXPLORERS_PROFILE_CLAIMS_PILOT_HANDLE:-}
+      EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED: ${EXPLORERS_HOSTED_SEED_PROFILE_PILOT_ENABLED:-false}
+      INSTAGRAM_LOGIN_MODE: ${INSTAGRAM_LOGIN_MODE:-standalone}
+      INSTAGRAM_APP_ID: ${INSTAGRAM_APP_ID:-}
+      INSTAGRAM_APP_SECRET: ${INSTAGRAM_APP_SECRET:-}
+      META_APP_ID: ${META_APP_ID:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      META_INSTAGRAM_CONFIG_ID: ${META_INSTAGRAM_CONFIG_ID:-}
+      INSTAGRAM_REDIRECT_URI: ${INSTAGRAM_REDIRECT_URI:-}
       # The peer address host nginx reaches the published port from. Unset means
       # trust nobody, and every visitor then shares one rate-limit bucket.
       EXPLORERS_TRUSTED_PROXY_IP: ${EXPLORERS_TRUSTED_PROXY_IP:?EXPLORERS_TRUSTED_PROXY_IP is required}
@@ -126,6 +136,12 @@ services:
       - "127.0.0.1:5000:5000"
     volumes:
       - ${DB_RUNTIME_PASSWORD_FILE_HOST:?DB_RUNTIME_PASSWORD_FILE_HOST is required}:/run/secrets/db-runtime:ro
+      - type: bind
+        source: ${HOSTED_SEED_PROFILE_PILOT_PASSWORD_FILE_HOST:-/dev/null}
+        target: /run/secrets/ops-seed-mcp
+        read_only: true
+        bind:
+          create_host_path: false
     networks:
       - internal
       - egress

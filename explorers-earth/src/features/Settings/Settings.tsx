@@ -15,6 +15,7 @@ import PasswordInput from "../../components/ui/PasswordInput";
 import { useTranslation } from "react-i18next";
 import LanguageSelector, { LANGUAGES } from "./components/LanguageSelector";
 import ProfileAccountSettings from "./components/ProfileAccountSettings";
+import InstagramConnectionSettings from "./components/InstagramConnectionSettings";
 import { createCanonicalAccountLifecycleService, type CanonicalAccountLifecycleDto } from "../../services/accountLifecycleService";
 import AccountDeletionLifecyclePanel from "./components/AccountDeletionLifecyclePanel";
 import { useAccountLifecycleIdentity } from "../../services/useAccountLifecycleIdentity";
@@ -448,6 +449,12 @@ const IdentitySettings = ({ lifecycleIdentity }: { lifecycleIdentity: ReturnType
                 className="w-full bg-transparent text-xs text-dashboard font-poppins outline-none border-none"
               />
             </div>
+
+            {user?.documentId && <InstagramConnectionSettings
+              userId={user.documentId}
+              isCurrent={lifecycleIdentity.isCurrent}
+              visible={matchesSearch(t("settings.connectedAccounts.search"))}
+            />}
 
             {/* ── QUICK ACCESS section ── */}
             {((data?.usersPermissionsUser?.provider !== 'google' && matchesSearch("change password security last changed")) ||

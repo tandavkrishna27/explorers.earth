@@ -1,10 +1,10 @@
 {
   "fixtures/db/music-runtime-table-manifest.json": {
     "memberships": [
-      177
+      183
     ],
     "bindings": [
-      471
+      477
     ]
   },
   "scripts/replatform-local.ts": {
@@ -27,7 +27,7 @@
   "tunes/deployment/admin-schema.mjs": {
     "memberships": [],
     "bindings": [
-      114
+      123
     ]
   },
   "tunes/migrations/0022_explorers_identity.sql": {
@@ -151,6 +151,26 @@
     ],
     "bindings": []
   },
+  "tunes/migrations/0115_profile_claim_intents.sql": {
+    "memberships": [
+      39,
+      91,
+      105
+    ],
+    "bindings": [
+      40,
+      90,
+      106
+    ]
+  },
+  "tunes/migrations/0116_founder_seed_pilot.sql": {
+    "memberships": [
+      146
+    ],
+    "bindings": [
+      147
+    ]
+  },
   "tunes/scripts/apps-browser-fixture.ts": {
     "memberships": [],
     "bindings": [
@@ -239,9 +259,37 @@
     ],
     "bindings": []
   },
+  "tunes/server/application/canonicalSeedMaterializer.ts": {
+    "memberships": [
+      28
+    ],
+    "bindings": [
+      29
+    ]
+  },
+  "tunes/server/application/initialClaimBinding.ts": {
+    "memberships": [
+      47,
+      53,
+      57
+    ],
+    "bindings": [
+      46,
+      54,
+      58
+    ]
+  },
+  "tunes/server/application/profileClaimAuthority.ts": {
+    "memberships": [
+      23
+    ],
+    "bindings": [
+      22
+    ]
+  },
   "tunes/server/application/seedPublication.ts": {
     "memberships": [
-      95
+      105
     ],
     "bindings": []
   },
@@ -254,17 +302,16 @@
   "tunes/server/auth/canonicalApp.ts": {
     "memberships": [],
     "bindings": [
-      168
+      199
     ]
   },
   "tunes/server/auth/initialAccount.ts": {
     "memberships": [
-      22
+      41
     ],
     "bindings": [
-      13,
-      23,
-      37
+      9,
+      42
     ]
   },
   "tunes/server/auth/recoveryProof.ts": {
@@ -278,9 +325,9 @@
       12
     ],
     "bindings": [
-      66,
-      311,
-      823
+      67,
+      317,
+      830
     ]
   },
   "tunes/server/middleware/explorersPrincipal.ts": {
@@ -289,6 +336,14 @@
     ],
     "bindings": [
       21
+    ]
+  },
+  "tunes/server/repositories/instagramConnectionRepository.ts": {
+    "memberships": [
+      39
+    ],
+    "bindings": [
+      37
     ]
   },
   "tunes/server/test/admin/D2.integration.test.ts": {
@@ -367,6 +422,12 @@
       43
     ]
   },
+  "tunes/server/test/admin/founderSeedPilot.integration.test.ts": {
+    "memberships": [
+      79
+    ],
+    "bindings": []
+  },
   "tunes/server/test/admin/lifecycleInventory.integration.test.ts": {
     "memberships": [
       49
@@ -389,9 +450,17 @@
   },
   "tunes/server/test/admin/seedPublication.integration.test.ts": {
     "memberships": [
-      142
+      193,
+      219,
+      391
     ],
     "bindings": []
+  },
+  "tunes/server/test/admin/seedVerifiedClaim.integration.test.ts": {
+    "memberships": [],
+    "bindings": [
+      65
+    ]
   },
   "tunes/server/test/contracts/app-enrichment-api.test.ts": {
     "memberships": [
@@ -491,11 +560,13 @@
   },
   "tunes/server/test/explorers-account-provision.integration.test.ts": {
     "memberships": [
-      20
+      20,
+      44
     ],
     "bindings": [
       19,
-      29
+      45,
+      62
     ]
   },
   "tunes/server/test/explorers-analytics-events.integration.test.ts": {
@@ -507,7 +578,7 @@
   "tunes/server/test/explorers-auth.integration.test.ts": {
     "memberships": [],
     "bindings": [
-      100
+      143
     ]
   },
   "tunes/server/test/explorers-authorization.integration.test.ts": {
@@ -517,10 +588,26 @@
     ],
     "bindings": []
   },
+  "tunes/server/test/explorers-claim-oauth.integration.test.ts": {
+    "memberships": [],
+    "bindings": [
+      69
+    ]
+  },
+  "tunes/server/test/explorers-initial-claim-binding.integration.test.ts": {
+    "memberships": [
+      54,
+      66,
+      81
+    ],
+    "bindings": [
+      67
+    ]
+  },
   "tunes/server/test/explorers-lifecycle.integration.test.ts": {
     "memberships": [],
     "bindings": [
-      1081
+      1085
     ]
   },
   "tunes/server/test/explorers-owner-content.integration.test.ts": {
@@ -560,12 +647,12 @@
   },
   "tunes/server/test/explorers/platform-recovery.integration.test.ts": {
     "memberships": [
-      344,
-      393
+      359,
+      408
     ],
     "bindings": [
-      344,
-      395
+      359,
+      410
     ]
   },
   "tunes/server/test/explorers/publicVisibility.integration.test.ts": {
@@ -601,10 +688,16 @@
     ],
     "bindings": []
   },
+  "tunes/server/test/profile-claim-intents.integration.test.ts": {
+    "memberships": [],
+    "bindings": [
+      43
+    ]
+  },
   "tunes/server/test/uat/canonicalSeedPilot.ts": {
     "memberships": [
-      34,
-      61
+      44,
+      72
     ],
     "bindings": []
   },
@@ -633,9 +726,17 @@
   },
   "tunes/server/test/uat/seeding.integration.test.ts": {
     "memberships": [
-      278
+      299
     ],
     "bindings": []
+  },
+  "tunes/server/test/uat/verifiedSeedClaim.ts": {
+    "memberships": [
+      51
+    ],
+    "bindings": [
+      53
+    ]
   },
   "tunes/shared/explorersSchema.ts": {
     "memberships": [
