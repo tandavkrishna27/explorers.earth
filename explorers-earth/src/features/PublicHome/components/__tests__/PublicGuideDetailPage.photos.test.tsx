@@ -131,8 +131,8 @@ describe('PublicGuideDetailPage photo boundary', () => {
     expect(cover).toBeInTheDocument();
     const day=screen.getByRole('button',{name:'Day 2'});
     expect(day).toHaveAttribute('aria-pressed','true');
-    expect(day.className).toContain('from-[var(--category-accent');
-    expect(day.className).toContain('focus-visible:!outline-[var(--category-focus)]');
+    expect(day.className).toContain('aria-pressed:bg-[var(--category-accent');
+    expect(day.className).toContain('focus-visible:outline-[var(--category-focus');
   });
 
   it('does not expose itemized or per-stop costs in a public Budget tab', async () => {
@@ -147,6 +147,37 @@ describe('PublicGuideDetailPage photo boundary', () => {
     await freshChild('journey', initialJourneyCount);
     expect(screen.queryByText('Budget')).toBeNull();
     expect(screen.queryByText(/Private fare|Private stay/)).toBeNull();
+  });
+
+  it('keeps the consented Guide estimate in Details and returns to the selected day', async () => {
+    state.data = freeze({ guides: [{ ...payload([section('one', 1), section('two', 2)]).guides[0],
+      Estimated_Budget: 125, Estimated_Budget_Currency: 'JPY', Estimated_Budget_Basis: 'per-person',
+    }] });
+    render(tree('/reader/guides/fixture?day=day-2'));
+    const map = screen.getByRole('region', { name: 'Itinerary map preview' });
+    const sections = screen.getByRole('navigation', { name: 'Guide sections' });
+    expect(map.compareDocumentPosition(sections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Guide estimate' })).toBeNull();
+    fireEvent.click(within(sections).getByRole('button', { name: 'Details' }));
+    expect(screen.getByRole('region', { name: 'Guide estimate' })).toHaveTextContent('125 per person');
+    expect(screen.queryByRole('navigation', { name: 'Guide itinerary days' })).toBeNull();
+    expect(screen.getByTestId('guide-location')).toHaveTextContent('day=day-2&section=details');
+    fireEvent.click(within(sections).getByRole('button', { name: 'Journey' }));
+    expect(screen.getByRole('button', { name: 'Day 2' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('requires a projected estimate currency and a public Guide for the cover share action', async () => {
+    const fixture = payload([]).guides[0];
+    state.data = freeze({ guides: [{ ...fixture, Estimated_Budget: 925, Visibility: false }] });
+    const view = render(tree('/reader/guides/fixture?section=details'));
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
+    expect(screen.queryByText('925')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Share Guide' })).toBeNull();
+    state.data = freeze({ guides: [{ ...fixture, Visibility: true }] });
+    view.rerender(tree());
+    fireEvent.click(screen.getByRole('button', { name: 'Share Guide' }));
+    const share = screen.getByRole('dialog', { name: 'Share Guide' });
+    expect(within(share).getByLabelText('Page link')).toHaveValue(window.location.origin+'/reader/guides/fixture');
   });
 
   it('hydrates first and accumulated continuation sections before all public views receive them', async () => {

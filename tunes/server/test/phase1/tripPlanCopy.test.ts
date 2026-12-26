@@ -2,7 +2,7 @@ import {tripDateConflict} from "../../../shared/phase1/trips";
 import {randomUUID} from "node:crypto";
 import {expect,it} from "vitest";
 import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
-import {tripInput} from "../../../shared/phase1/trips";
+import {tripEndFromDayCount,tripInput} from "../../../shared/phase1/trips";
 import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "../../application/phase1/tripPlanCopy";
 
 const sourceItem=randomUUID();
@@ -76,6 +76,9 @@ it("produces genuinely independent blank days and checks date-only input",()=>{
     {startDate:"2030-02-30",endDate:"2030-03-02",timeZone:"Asia/Makassar"}
   ]) expect(tripInput.safeParse({...base,...dates}).success).toBe(false);
   expect(tripInput.safeParse({...base,startDate:"2030-01-10",endDate:"2030-01-10",timeZone:"Asia/Makassar"}).success).toBe(true);
+  expect(tripInput.safeParse({...base,startDate:"2030-01-10",timeZone:"Asia/Makassar"}).success).toBe(true);
+  expect(tripEndFromDayCount("2036-02-28",3)).toBe("2036-03-01");
+  expect(tripEndFromDayCount("9999-12-31",2)).toBeNull();
 });
 
 it("compares public hosted dates in the Trip zone, including midnight and a different itinerary day",()=>{

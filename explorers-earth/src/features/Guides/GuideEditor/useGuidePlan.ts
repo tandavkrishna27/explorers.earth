@@ -327,18 +327,18 @@ export function useGuidePlan(initial: GuideObservation) {
    return explorersApiClient.writeMyGuideSection(id,sectionId,{revision,title:live.title,description:live.description,blocks:blocks as GuideSectionBlocks},key);
   });
  };
- const saveDetails=(details:GuideCollectionDetails)=>{
+ const saveDetails=(details:GuideCollectionDetails,options?:{identity?:{title:string;description:string|null}})=>{
   const original=JSON.stringify(current.current.aggregate.details);
   if(current.current.collectionRevision!==undefined||isV3(sections()[0])) return sendPlan(()=>{
    if(JSON.stringify(current.current.aggregate.details)!==original)
     throw new ExplorersApiError(409,"CONFLICT","Guide details changed. Review your edits before trying again.");
-   return [{type:'details',details}];
-  });
+   return [{type:'details',details},...(options?.identity?[{type:'title',...options.identity}]:[])];
+  },!options);
   return send((id,revision,key)=>{
    if(JSON.stringify(current.current.aggregate.details)!==original)
     throw new ExplorersApiError(409,"CONFLICT","Guide details changed. Review your edits before trying again.");
    return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
-  });
+  },undefined,!options);
  };
  return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addFirstThemeItem, addDay, reorderDays, renameDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
 }

@@ -37,6 +37,7 @@ it("inherits a public Guide cover across accounts only while both scopes authori
   await guideAudience("public");
   expect(await media.isPublicAttachment(sourceCover)).toBe(true);
   const {body:source}=await get(guideSource,a).expect(200);
+  expect(source.dayCount).toBe(1);
   const {body:trip}=await post("trips",a).send({title:"Trip from another owner's Guide",source:{
     kind:"guide",guideId,expectedRevision:source.expectedRevision,expectedLegacyRevision:source.expectedLegacyRevision,
   }}).expect(200);

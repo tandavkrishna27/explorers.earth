@@ -1,14 +1,16 @@
-import {useRef, useState} from 'react';
-import {WorkspaceEditorDialog,tripField} from '../TripWorkspacePresentation';
+import {useEffect,useRef,useState,type RefObject} from 'react';
+import {CalendarDays,Ellipsis,GripVertical,List,MapPin,NotebookPen,PencilLine} from 'lucide-react';
+import {WorkspaceEditorDialog,tripField,tripPanel} from '../TripWorkspacePresentation';
 import {previewTripDayOrder} from '../tripDayOrder';
 import {useTranslation} from 'react-i18next';
 import {useLocation, useNavigate} from 'react-router-dom';
 import type {GuideDayItem, GuidePlanSection, GuideTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
 import {sourceItemPath} from '../../../lib/navigation/categoryRoutes';
 import TimeLabelChip from './TimeLabelChip';
+import {mediaContentUrl} from '../api/guidesViewModel';
 import {DRAG_TYPE} from './DayStrip';
 import {NEW_ITEM_DRAG_TYPE} from './MyListsPanel';
-import {dayChipLabel, groupByTimeLabel, itemSourceText, itemTitle, timeLabelText, type ReadableGuideItem} from './dayItems';
+import {dayChipLabel, groupByTimeLabel, itemTitle, timeLabelText, type ReadableGuideItem} from './dayItems';
 
 export type PlanDay = {id: string; title: string; items: ReadableGuideItem[]; ownerListItems?: boolean};
 type OrderChange = 'move' | 'swap';
@@ -37,7 +39,19 @@ type Props = DayListActions & {days: PlanDay[]; startDate: string | null; addBox
  /** A saved item dragged in from My lists; the page maps it to addItem(sectionId, {kind:'listItem', timeLabel:null, ref}, toIndex). */
  onDropNew?: (sectionId: string, toIndex: number, ref: NewItemRef) => void};
 
-const menuPanel = 'absolute right-0 z-30 rounded-lg border border-white/10 bg-slate-800 p-1 text-white shadow-lg';
+const menuPanel = 'absolute top-full z-30 max-h-[55dvh] overflow-y-auto rounded-xl border border-dashboard-border bg-dashboard-modal p-1 text-dashboard shadow-xl';
+const dayControl = 'inline-grid size-11 shrink-0 place-items-center rounded-lg text-dashboard-muted hover:bg-[var(--dash-search-bg)] focus-visible:outline-2 focus-visible:outline-offset-2';
+
+function usePointerDismiss(ref:RefObject<HTMLSpanElement>,open:boolean,close:()=>void){
+ useEffect(()=>{
+  if(!open)return;
+  const dismiss=(event:PointerEvent)=>{
+   if(event.target instanceof Node&&!ref.current?.contains(event.target))close();
+  };
+  document.addEventListener('pointerdown',dismiss);
+  return ()=>document.removeEventListener('pointerdown',dismiss);
+ },[ref,open,close]);
+}
 
 export default function DayList({days, startDate, addBox, onDropNew, readOnly, allowReorder = true, themed = false, ...a}: Props) {
  const {i18n}=useTranslation();
@@ -75,7 +89,7 @@ export default function DayList({days, startDate, addBox, onDropNew, readOnly, a
   }finally{setSaving(false);}
  };
  const title=pending?.change==='swap'?'Swap with another day':'Move to day';
- return <div className="space-y-6">{days.map((day,index)=><DayCard key={day.id} day={day} index={index} days={days}
+ return <div className={themed?"space-y-4":"relative space-y-5 border-l border-dashboard-border pl-3 sm:pl-6"}>{days.map((day,index)=><DayCard key={day.id} day={day} index={index} days={days}
   startDate={startDate} addBox={addBox} onDropNew={onDropNew} readOnly={readOnly} allowReorder={allowReorder}
   onOrder={available?requestOrder:undefined} themed={themed} {...a}/>)}
   {pending&&<WorkspaceEditorDialog title={title} onClose={()=>{if(!saving)close();}}>
@@ -105,6 +119,8 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
  const {t, i18n} = useTranslation();
  const [menu, setMenu] = useState(false);
  const trigger = useRef<HTMLButtonElement>(null);
+ const dayActions=useRef<HTMLSpanElement>(null);
+ usePointerDismiss(dayActions,menu,()=>setMenu(false));
  const name = themed
   ? (day.title || (days.length === 1
     ? t('dashboard.guides.items', {defaultValue: 'Items'})
@@ -145,16 +161,18 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
   return <ItemRow key={it.localId} item={it} index={at} day={day} days={days} startDate={startDate} onDrop={allowReorder ? dropAt(at) : undefined} number={headed ? undefined : at + 1} readOnly={readOnly} themed={themed} {...a} />;
  };
  return (
-  <section id={`guide-day-${day.id}`} tabIndex={-1} aria-label={name} className="rounded-xl border border-white/10 bg-white/5 p-4 text-white"
+  <section id={`guide-day-${day.id}`} tabIndex={-1} aria-label={name} className={tripPanel+" relative scroll-mt-20 p-3 text-dashboard sm:p-5"}
    onDragOver={allowReorder ? (e) => e.preventDefault() : undefined} onDrop={allowReorder ? dropAt(day.items.length) : undefined}>
-   <header className="mb-3 flex flex-wrap items-center gap-2">
+   {!themed&&<span aria-hidden="true" className="absolute left-[-1.125rem] top-7 size-2.5 rounded-full border border-dashboard-border bg-dashboard sm:left-[-1.875rem]"/>}
+   <header className="relative mb-3 flex flex-wrap items-start justify-between gap-2">
+    <div className="min-w-0 flex-1">
+    <div className="flex min-w-0 items-center gap-1">
     {onOrder&&<button id={'guide-day-order-'+day.id} type="button" draggable aria-label={'Reorder '+name}
-     className="min-h-11 min-w-9 cursor-grab rounded focus-visible:outline"
+     className={dayControl+" cursor-grab"}
      onClick={event=>onOrder({dayId:day.id,change:'move',opener:event.currentTarget})}
-     onDragStart={event=>{event.dataTransfer.setData(DAY_DRAG_TYPE,day.id);event.dataTransfer.effectAllowed='move';}}>⠿</button>}
-    <h3 className="font-semibold">{name}</h3>
-    {!themed && day.title && <span className="truncate text-gray-400" title={day.title}>{day.title}</span>}
-    {!readOnly && !themed && <span className="relative ml-auto" onKeyDown={event => {
+     onDragStart={event=>{event.dataTransfer.setData(DAY_DRAG_TYPE,day.id);event.dataTransfer.effectAllowed='move';}}><GripVertical size={18} aria-hidden="true"/></button>}
+    <h3 aria-label={!themed&&day.title?name+", "+day.title:undefined} className="min-w-0 break-words text-base font-semibold sm:text-lg">{name}{!themed&&day.title&&<span className="block text-sm font-normal text-dashboard-muted sm:inline"> <span aria-hidden="true" className="hidden sm:inline">· </span><span>{day.title}</span></span>}</h3>
+    {!readOnly && !themed && <span ref={dayActions} className="shrink-0 sm:relative" onKeyDown={event => {
      if (!menu || event.key !== "Escape") return;
      event.preventDefault();
      event.stopPropagation();
@@ -162,9 +180,9 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
      trigger.current?.focus();
     }}>
      <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={t('dashboard.wp9.dayOptions', {defaultValue: '{{day}} options', day: name})}
-      onClick={event => {event.currentTarget.focus(); setMenu(v => !v);}} className="min-h-[44px] min-w-[44px] rounded text-gray-300 hover:bg-white/10">⋯</button>
+      onClick={event => {event.currentTarget.focus(); setMenu(v => !v);}} className={dayControl}><PencilLine size={17} aria-hidden="true"/></button>
      {menu && (
-      <div role="menu" className={`${menuPanel} w-52`} onClick={() => setMenu(false)}>
+      <div role="menu" className={`${menuPanel} left-0 w-52 max-w-full sm:max-w-none`} onClick={() => setMenu(false)}>
        {a.onRenameDay&&<MenuItem onClick={()=>setRename(true)}>Rename day</MenuItem>}
        <MenuItem onClick={() => a.onInsertDay(index)}>{t('dashboard.wp9.insertBefore', {defaultValue: 'Insert day before'})}</MenuItem>
        <MenuItem onClick={() => a.onInsertDay(index + 1)}>{t('dashboard.wp9.insertAfter', {defaultValue: 'Insert day after'})}</MenuItem>
@@ -180,7 +198,10 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
       </div>
      )}
     </span>}
-    {!readOnly&&!addEditor&&<button id={"guide-add-"+day.id} type="button" onClick={()=>a.onOpenAdd(day.id)} className="ml-auto min-h-11 rounded-lg bg-blue-700 px-3 text-sm text-white">
+    </div>
+    <p className="text-xs text-dashboard-muted">{day.items.length} {day.items.length===1?"entry":"entries"}</p>
+    </div>
+    {!readOnly&&!addEditor&&<button id={"guide-add-"+day.id} type="button" onClick={()=>a.onOpenAdd(day.id)} className="ml-auto min-h-11 shrink-0 rounded-lg bg-blue-700 px-3 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2">
      {themed?t('dashboard.guides.addItem',{defaultValue:'Add item'}):t('dashboard.wp9.addToDay',{defaultValue:'+ Add to {{day}}',day:name})}</button>}
    </header>
    {rename&&a.onRenameDay&&<form className="mb-3 flex flex-wrap items-end gap-2" aria-label="Rename day" onSubmit={async event=>{
@@ -192,11 +213,11 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
     <button disabled={savingName} className="min-h-11 underline">Save title</button>
     <button type="button" disabled={savingName} className="min-h-11 underline" onClick={()=>{setRename(false);requestAnimationFrame(()=>trigger.current?.focus());}}>Cancel</button>
    </form>}
-   <p className="mb-2 text-xs text-gray-300">{day.items.length} {day.items.length===1?"entry":"entries"}</p>
+   {!day.items.length&&!addEditor&&<p className="rounded-xl border border-dashed border-dashboard-border px-3 py-4 text-sm text-dashboard-muted">Add a place, an experience, a recommendation, or a note.</p>}
    {groups.map((group, g) => (
     <div key={g}>
      {group.heading && <h4 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-gray-400">{group.heading}</h4>}
-     <ol className="space-y-1">{group.items.map(item)}</ol>
+     <ol className="divide-y divide-dashboard-border">{group.items.map(item)}</ol>
     </div>
    ))}
    {addEditor}
@@ -209,28 +230,41 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, t
  const trigger = useRef<HTMLButtonElement>(null);
  const [menu, setMenu] = useState<'closed' | 'main' | 'days'>('closed');
  const [held, setHeld] = useState<number | null>(null);
+ const itemActions=useRef<HTMLSpanElement>(null);
+ usePointerDismiss(itemActions,menu!=='closed',()=>setMenu('closed'));
  const title = itemTitle(item);
+ const photo=item.kind==='place'&&item.place.photos[0]?.mediaId;
+ const [unavailablePhoto,setUnavailablePhoto]=useState<string>();
+ const kindLabel=item.kind==='place'?'Place':item.kind==='note'?'Note':item.kind==='experience'?'Experience':
+  day.ownerListItems?t('dashboard.guides.ownerOnly',{defaultValue:'Owner only'}):'From '+('collectionTitle' in item.snapshot?item.snapshot.collectionTitle??'my lists':'my lists');
+ const detail=item.kind==='place'?item.place.formattedAddress:null;
+ const Icon=item.kind==='place'?MapPin:item.kind==='experience'?CalendarDays:item.kind==='note'?NotebookPen:List;
  return (
   <li id={"guide-entry-" + day.id + "-" + item.localId} tabIndex={-1} draggable={!!onDrop} onDragStart={onDrop ? (e) => {const v = JSON.stringify({sectionId: day.id, localId: item.localId, index}); e.dataTransfer.setData(DRAG_TYPE, v); e.dataTransfer.setData('text/plain', v); e.dataTransfer.effectAllowed = 'move';} : undefined}
    onDragOver={onDrop ? (e) => e.preventDefault() : undefined} onDrop={onDrop}
-   className={`flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-white/5 ${held !== null ? 'ring-2 ring-blue-400' : ''}`}>
+   className={`flex min-w-0 items-center gap-1 rounded-lg py-2 focus-visible:outline-2 sm:gap-3 ${held !== null ? 'ring-2 ring-blue-400' : ''}`}>
    {onDrop && <button type="button" aria-label={t('dashboard.wp9.reorder', {defaultValue: 'Reorder {{title}}', title})} aria-pressed={held !== null}
-    className="min-h-[44px] min-w-[32px] cursor-grab text-gray-400"
+    className="inline-grid h-11 w-7 shrink-0 cursor-grab place-items-center rounded text-dashboard-muted focus-visible:outline sm:w-9"
     onKeyDown={(e) => {
      if (e.key === ' ') {e.preventDefault(); if (held === null) setHeld(index); else {if (held !== index) a.onMoveItem(day.id, item.localId, day.id, held, {fromIndex: index}); setHeld(null);}}
      else if (held !== null && e.key === 'ArrowDown') {e.preventDefault(); setHeld(Math.min(held + 1, day.items.length - 1));}
      else if (held !== null && e.key === 'ArrowUp') {e.preventDefault(); setHeld(Math.max(held - 1, 0));}
      else if (e.key === 'Escape') setHeld(null);
-    }}>⠿</button>}
-   {number !== undefined && <span aria-hidden="true" className="w-5 shrink-0 text-right text-sm tabular-nums text-gray-400">{number}.</span>}
-   <span className="min-w-0 flex-1 truncate" title={title}>{title}</span>
+    }}><GripVertical size={16} aria-hidden="true"/></button>}
+   {number !== undefined && <span aria-hidden="true" className="hidden w-4 shrink-0 text-right text-xs tabular-nums text-dashboard-muted sm:inline">{number}.</span>}
+   <div aria-hidden="true" className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-[var(--dash-search-bg)] text-dashboard-muted sm:size-12">
+    {photo&&photo!==unavailablePhoto?
+     <img alt="" loading="lazy" className="size-full object-cover" src={mediaContentUrl(photo)} onError={()=>setUnavailablePhoto(photo)}/>:
+     <Icon size={17}/>}
+   </div>
+   <div className="min-w-0 flex-1">
+    <p className="line-clamp-2 break-words text-sm font-medium sm:truncate" title={title}>{title}</p>
+    <p className="truncate text-xs text-dashboard-muted">{kindLabel}{detail?' · '+detail:''}</p>
+   </div>
    {readOnly
     ? item.timeLabel !== null && <span className="text-xs text-gray-300">🕒 {timeLabelText(item.timeLabel)}</span>
     : <TimeLabelChip value={item.timeLabel} onChange={(label) => a.onSetTimeLabel(day.id, item.localId, label)} />}
-   {item.kind==='listItem'&&day.ownerListItems
-    ? <span className="shrink-0 rounded bg-white/10 px-2 py-0.5 text-xs text-gray-300">{t('dashboard.guides.ownerOnly',{defaultValue:'Owner only'})}</span>
-    : <span className="hidden rounded bg-white/10 px-2 py-0.5 text-xs text-gray-300 sm:inline">{itemSourceText(item)}</span>}
-   {!readOnly && <span className="relative" onKeyDown={event => {
+   {!readOnly && <span ref={itemActions} className="relative shrink-0" onKeyDown={event => {
     if (menu === "closed" || event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
@@ -238,9 +272,9 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, t
     else {setMenu("closed"); trigger.current?.focus();}
    }}>
     <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={menu !== "closed"} aria-label={t('dashboard.wp9.itemActions', {defaultValue: 'Actions for {{title}}', title})}
-     onClick={event => {event.currentTarget.focus(); setMenu(m => m === 'closed' ? 'main' : 'closed');}} className="min-h-[44px] min-w-[44px] rounded text-gray-300 hover:bg-white/10">⋯</button>
+     onClick={event => {event.currentTarget.focus(); setMenu(m => m === 'closed' ? 'main' : 'closed');}} className={dayControl}><Ellipsis size={19} aria-hidden="true"/></button>
     {menu === 'main' && (
-     <div role="menu" className={`${menuPanel} w-48`}>
+     <div role="menu" className={`${menuPanel} right-0 w-48`}>
       <MenuItem disabled={days.length < 2} autoFocus={days.length > 1} onClick={() => setMenu('days')}>{themed ? t('dashboard.guides.moveToSection', {defaultValue: 'Move to section…'}) : t('dashboard.wp9.moveToDay', {defaultValue: 'Move to day…'})}</MenuItem>
       {item.kind === 'note' && <MenuItem onClick={()=>{setMenu('closed');a.onEditNote(day.id,item.localId,trigger.current);}}>{t('dashboard.wp9.editNote',{defaultValue:'Edit note'})}</MenuItem>}
       {item.kind === 'place' && a.onEditPlace && <MenuItem onClick={() => {setMenu('closed');a.onEditPlace?.(day.id,item.localId,trigger.current);}}>{t('dashboard.wp9.editPlace',{defaultValue:'Edit place'})}</MenuItem>}
@@ -250,7 +284,7 @@ function ItemRow({item, index, day, days, startDate, onDrop, number, readOnly, t
      </div>
     )}
     {menu === 'days' && (
-     <div role="menu" className={`${menuPanel} w-48`}>
+     <div role="menu" className={`${menuPanel} right-0 w-48`}>
       {days.map((target, i) => target.id === day.id ? null : (
        <MenuItem autoFocus={i === (days[0].id === day.id ? 1 : 0)} key={target.id} onClick={() => {setMenu('closed'); a.onMoveItem(day.id, item.localId, target.id, target.items.length, {fromIndex: index});}}>
         {themed ? (target.title || t('dashboard.guides.sectionNumber', {defaultValue: 'Section {{number}}', number: i + 1}))

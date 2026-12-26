@@ -1,4 +1,3 @@
-import {tripField} from '../TripWorkspacePresentation';
 import {useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {GuidePlanSection} from '../../../../../tunes/shared/explorersGuideContract';
@@ -31,14 +30,12 @@ export default function GuideOwnerMap({stops,sections,label,selectedDay,theme,on
   <button className="min-h-11 justify-self-start underline" type="button" onClick={onBackToPlan}>Back to Plan</button>
  </section>;
  return <div className="mt-4 grid gap-3">
-  {sections.length>1&&<label className="flex w-fit flex-col gap-1 text-sm">
-   <span>{theme?t('dashboard.wp9.mapSectionFilter',{defaultValue:'Filter map by section'}):t('dashboard.wp9.mapDay',{defaultValue:'Filter map by day'})}</span>
-   <select className={tripField} value={selected} onChange={event=>onSelectDay(event.currentTarget.value)}>
-    <option value="">{theme?t('dashboard.wp9.allMapSections',{defaultValue:'All sections'}):t('dashboard.wp9.allMapDays',{defaultValue:'All days'})}</option>
-    {sections.map((section,index)=><option key={section.id} value={section.id}>{label(index)}</option>)}
-   </select>
-  </label>}
   <OwnerItineraryMap stops={visible} onViewInPlan={onViewInPlan}
-   mapLabel={t('dashboard.wp9.guideMap',{defaultValue:'Guide map'})} stopsLabel={t('dashboard.wp9.guideMapStops',{defaultValue:'Mapped Guide stops'})} />
+   mapLabel={t('dashboard.wp9.guideMap',{defaultValue:'Guide map'})} stopsLabel={t('dashboard.wp9.guideMapStops',{defaultValue:'Mapped Guide stops'})}
+   filter={sections.length>1?{
+    label:theme?t('dashboard.wp9.mapSectionFilter',{defaultValue:'Filter map by section'}):t('dashboard.wp9.mapDay',{defaultValue:'Filter map by day'}),
+    allLabel:theme?t('dashboard.wp9.allMapSections',{defaultValue:'All sections'}):t('dashboard.wp9.allMapDays',{defaultValue:'All days'}),
+    value:selected,options:sections.map((section,index)=>({id:section.id,label:label(index)})),onChange:onSelectDay,
+   }:undefined}/>
  </div>;
 }

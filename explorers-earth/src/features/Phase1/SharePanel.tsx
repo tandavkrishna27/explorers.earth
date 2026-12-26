@@ -14,10 +14,11 @@ type Props = {
   children?:React.ReactNode;
   allowPublic?:boolean;
   subject?:"list"|"trip"|"guide";
+  editorOnly?:boolean;
 };
 const button="min-h-11 rounded-xl border border-dashboard px-4 disabled:opacity-50";
 
-export function SharePanel({data,reload,children,allowPublic,subject="list"}:Props){
+export function SharePanel({data,reload,children,allowPublic,subject="list",editorOnly=false}:Props){
   const client=useContext(QueryClientContext);
   const card=useRef<HTMLDivElement>(null);
   const [url,setUrl]=useState("");
@@ -68,7 +69,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
     void run(async()=>{
       await request(path+"/invitations",row
         ? {expectedRevision,email:row.email,role:row.role,invitationId:row.id,generation:row.generation}
-        : {expectedRevision,email:email.trim(),role});
+        : {expectedRevision,email:email.trim(),role:editorOnly?"editor":role});
       setEmail("");
       setStatus("Invitation queued.");
       await loadMore();
@@ -81,16 +82,19 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
       await loadMore();
     });
   }
-  const dirty=choice!==data.audience;
+  const dirty=!editorOnly&&choice!==data.audience;
+  const visibleRows=editorOnly?rows?.filter(row=>row.role==="editor"):rows;
+  if(editorOnly&&data.audience!=="invited") return null;
   return <>
     <fieldset disabled={busy} className="grid min-w-0 gap-3 p-4 text-sm">
-    <legend className="font-semibold">Who can see this {subject==="guide"?"Guide":subject}?</legend>
+    <legend className="font-semibold">{editorOnly?"Editor access":`Who can see this ${subject==="guide"?"Guide":subject}?`}</legend>
+    {!editorOnly &&
     <select className={button+field} aria-label="Audience" value={choice} onChange={event=>{setChoice(event.target.value);setUrl("");}}>
       {(allowPublic||data.audience==="public") && <option value="public">Public</option>}
       <option value="private">Only me</option>
       <option value="invited">Invited people</option>
       <option value="link">Anyone with the link</option>
-    </select>
+    </select>}
     {dirty ? <>
       <p>Changing the audience revokes existing links, pending invitations and access grants.</p>
       <p>{choice==="link"?"Anyone with this link can view the published list, including people it is forwarded to."
@@ -117,21 +121,21 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
         </>}
       </>}
       {data.audience==="invited" && <>
-        {!data.published && <button type="button" className={button} onClick={()=>run(async()=>{
+        {!editorOnly && !data.published && <button type="button" className={button} onClick={()=>run(async()=>{
           await request(path+"/access",{expectedRevision,audience:"invited",published:true},undefined,"PATCH");
           await refreshOwnerCaches(client);
           reload();
         })}>Publish for invited viewers</button>}
         <label>Email address<input type="email" className={"block w-full rounded-xl border p-3"+field} value={email} onChange={e=>setEmail(e.target.value)} /></label>
-        <select className={button+field} aria-label="Invitation role" value={role} onChange={e=>setRole(e.target.value as InvitationRole)}>
+        {!editorOnly && <select className={button+field} aria-label="Invitation role" value={role} onChange={e=>setRole(e.target.value as InvitationRole)}>
           {data.published && <option value="viewer">Viewer</option>}
           <option value="editor">Editor</option>
-        </select>
-        <button className={button} type="button" disabled={!email.trim()} onClick={()=>invite()}>Invite by email</button>
+        </select>}
+        <button className={button} type="button" disabled={!email.trim()} onClick={()=>invite()}>{editorOnly?"Invite editor":"Invite by email"}</button>
       </>}
-      {data.audience==="invited" && <button type="button" className={button} onClick={()=>run(()=>loadMore())}>Manage invitations</button>}
-      {rows?.length===0 && <p>No invitations yet.</p>}
-      {rows?.map(row=><div key={row.id} className="grid gap-2 border-t pt-3">
+      {data.audience==="invited" && <button type="button" className={button} onClick={()=>run(()=>loadMore())}>{editorOnly?"Manage editor invitations":"Manage invitations"}</button>}
+      {visibleRows?.length===0 && <p>{editorOnly?(more?"No editor invitations in the results shown.":"No editor invitations yet."):"No invitations yet."}</p>}
+      {visibleRows?.map(row=><div key={row.id} className="grid gap-2 border-t pt-3">
         <span className="break-all">{row.email ?? "Recipient"} · {row.role} · {row.state}</span>
         {row.state==="pending" && <small>Expires {new Date(row.expiresAt).toLocaleString()}</small>}
         {data.audience==="invited" && row.email && row.state==="pending" &&

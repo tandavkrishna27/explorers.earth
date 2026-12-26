@@ -16,8 +16,10 @@ describe("public journey cover metadata",()=>{
   });
 
   it("formats a Trip departure range only when its start date is projected",()=>{
-    expect(publicTripDepartureRange("2035-07-03","2035-07-05","Asia/Makassar")).toBe("2035-07-03 – 2035-07-05 · Asia/Makassar");
-    expect(publicTripDepartureRange("2035-07-03",null,null)).toBe("2035-07-03 – 2035-07-03");
-    expect(publicTripDepartureRange(null,"2035-07-05","Asia/Makassar")).toBeUndefined();
+    expect(publicTripDepartureRange("2035-07-03","2035-07-05","en-US")).toBe("Jul 3 – Jul 5, 2035");
+    expect(publicTripDepartureRange("2035-07-03",null,"en-US")).toBe("Jul 3, 2035");
+    expect(publicTripDepartureRange("2035-12-31","2036-01-02","en-US")).toBe("Dec 31, 2035 – Jan 2, 2036");
+    expect(publicTripDepartureRange("2035-07-03","2035-07-05","fr-FR")).toBe("3 juil. – 5 juil. 2035");
+    expect(publicTripDepartureRange(null,"2035-07-05","en-US")).toBeUndefined();
   });
 });

@@ -9,13 +9,13 @@ import ShareTab from '../../shared/list/ShareTab';
 import ManageTab from '../../shared/list/ManageTab';
 import useAuthStore from '../../../store/store';
 import type {CollectionObservation} from '../../../lib/explorersApiClient';
-import {useGuidesOwner} from '../hooks/useGuidesOwner';
+import {invalidateGuides,useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation, type GuidePlanCoverAttempt} from '../api/guidesClient';
 import {mediaContentUrl} from '../api/guidesViewModel';
 import GuideTripWorkspaceCover from '../GuideTripWorkspaceCover';
-import {tripField} from '../TripWorkspacePresentation';
-import PlanDetails from "./PlanDetails";
-import GuideRouteDetailsEditor from "./GuideRouteDetailsEditor";
+import {tripAction,tripPanel} from '../TripWorkspacePresentation';
+import PlanDetails,{GuidePracticalDay} from "./PlanDetails";
+import GuideRouteDetailsEditor,{type GuideIdentity} from "./GuideRouteDetailsEditor";
 import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
 import {touchesItemData, useGuidePlan} from './useGuidePlan';
 import DayStrip from './DayStrip';
@@ -27,7 +27,7 @@ import PlanChips, {type PlanSection} from './PlanChips';
 import {LinkedListsUnderItems, ManageLinkedLists} from '../../shared/list/OwnerListLinks';
 import {linkedListPath} from '../../shared/list/linkRoles';
 import {dayChipLabel, guideContent, itemTitle, type GuideEditorItemInput} from './dayItems';
-import {guideListAdapter} from './guideListAdapter';
+import {guideListAdapter,saveLegacyGuideIdentity} from './guideListAdapter';
 import {useCollectionReview} from '../../Phase1/useCollectionReview';
 import {CollectionAccess} from '../../Phase1/CollectionAccess';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
@@ -78,6 +78,9 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const username = useAuthStore((state) => (state.user as {username?: string} | null)?.username);
  const plan = useGuidePlan(initial);
  const g = plan.guide;
+ const [savedIdentity,setSavedIdentity]=useState<GuideIdentity|null>(null);
+ useEffect(()=>setSavedIdentity(null),[guide.Title,guide.Description]);
+ const identity=savedIdentity??{title:guide.Title,description:guide.Description??null};
  const themedPlan = import.meta.env.VITE_PHASE1_GUIDE_WRITER==='true'&&g.details.guideType==='collection';
  const [tab, setTab] = useState<Tab>(((location.state as {tab?: Tab} | null)?.tab) ?? 'plan');
  const [originTrips,setOriginTrips]=useState<OriginTrip[]|null>(null);
@@ -186,7 +189,30 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const {replace} = plan;
  const collectionId = initial.collectionId;
  const reread = useCallback(() => GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
- const adapter = useMemo(() => guideListAdapter({guide, list, stopCount: stops, username, refresh, onWritten: reread}), [guide, list, stops, username, refresh, reread]);
+ const adapter = useMemo(() => guideListAdapter({guide:savedIdentity?{...guide,Title:savedIdentity.title,Description:savedIdentity.description??undefined}:guide,
+  list, stopCount: stops, username, refresh, onWritten: reread}), [guide, savedIdentity, list, stops, username, refresh, reread]);
+ const saveGuideDetails=async(details:typeof g.details,next:GuideIdentity)=>{
+  const changedDetails=JSON.stringify(details)!==JSON.stringify(g.details);
+  const changedIdentity=next.title!==identity.title||(next.description??"")!==(identity.description??"");
+  if(!changedDetails&&!changedIdentity)return true;
+  if(isVersionedPlan){
+   if(!await plan.saveDetails(details,{identity:changedIdentity?next:undefined}))return false;
+  }else{
+   if(changedDetails&&!await plan.saveDetails(details,{}))return false;
+   if(changedIdentity){
+    try{await saveLegacyGuideIdentity(collectionId,identity,next);}
+    catch(error){
+     if(!changedDetails)throw error;
+     throw new Error("The route and planning fields were saved. "+(error instanceof Error?error.message:"The name or description could not be saved.")+" Your edits are still here.");
+    }
+    void reread();
+   }
+  }
+  if(changedIdentity)setSavedIdentity(next);
+  invalidateGuides();
+  refresh();
+  return true;
+ };
  const access = useCollectionReview(collectionId);
  const [visibilityEpoch,setVisibilityEpoch]=useState(0);
  const reloadAudience=()=>setVisibilityEpoch(value=>value+1);
@@ -258,36 +284,13 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    <BackToOrigin />
    {sample.isSample && <div className="mt-2"><SampleListBanner part="badge" collection={guide} listId={collectionId} /></div>}
    <div className="mt-2">
-    <GuideTripWorkspaceCover title={guide.Title}
+    <GuideTripWorkspaceCover title={identity.title}
      media={coverId&&coverId!==failedCoverId?<img alt="" src={mediaContentUrl(coverId)} className="h-full w-full object-cover"
        onError={()=>setFailedCoverId(coverId)}/>:undefined}
      metadata={<>{meta}<span> · {stopLabel}</span></>}
-     byline={guide.Description?.trim()?<p className="line-clamp-3 whitespace-pre-line wrap-break-word text-sm text-slate-100">{guide.Description}</p>:undefined}
-     actions={<>
-    {!sample.isSample&&<>
-     <input ref={coverInput} type="file" accept="image/*" className="sr-only" aria-label={t("guides.coverFile",{defaultValue:"Choose Guide cover image"})}
-      onChange={event=>{
-       const file=event.currentTarget.files?.[0];
-       event.currentTarget.value="";
-       if(file)void saveCover(file);
-      }}/>
-     <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>coverInput.current?.click()}
-      className={coverAction} aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
-      {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.changeCover",{defaultValue:"Change cover"})}
-     </button>
-     {coverRetry&&<button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>void saveCover()}
-      className={coverAction}>
-      {t("guides.retryCover",{defaultValue:"Retry cover"})}
-     </button>}
-    </>}
-    {!readOnly&&!sample.isSample&&<div className="[&>button]:min-h-11 [&>button]:border-white/35 [&>button]:bg-slate-950/90 [&>button]:font-medium [&>button]:text-white [&>button:hover]:bg-slate-800 [&>button:focus-visible]:outline-2 [&>button:focus-visible]:outline-offset-2 [&>button:focus-visible]:outline-white">
-     <GuideRouteDetailsEditor details={g.details} saveDetails={plan.saveDetails}/>
-    </div>}
-    {adapter.list&&!sample.isSample?<CollectionAccess key={visibilityEpoch} list={adapter.list} summaryOnly>{current=>
-     current.published&&(current.audience==='link'||current.audience==='invited')
-     ?<button type="button" className={coverAction} onClick={()=>setTab('share')}>{current.audience==='link'?'Link only':'Invited only'}</button>
-     :publishControl(current.published&&current.audience==='public'?'public':'draft')}</CollectionAccess>
-     :publishControl(guide.Visibility?'public':'draft')}
+     byline={<>
+      {identity.description?.trim()&&<p className="line-clamp-3 whitespace-pre-line wrap-break-word text-sm text-slate-100">{identity.description}</p>}
+      <div className="flex flex-wrap gap-2 pt-2">
     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
      <a className={coverAction}
       href={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>{t("trips.fromGuide","Create trip")}</a>}
@@ -311,6 +314,31 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
          setCopyingGuide(false);
         }
        }}>{t("guides.copyAction",{defaultValue:"Make a copy"})}</button>}
+      </div>
+     </>}
+     actions={<>
+    {!sample.isSample&&<>
+     <input ref={coverInput} type="file" accept="image/*" className="sr-only" aria-label={t("guides.coverFile",{defaultValue:"Choose Guide cover image"})}
+      onChange={event=>{
+       const file=event.currentTarget.files?.[0];
+       event.currentTarget.value="";
+       if(file)void saveCover(file);
+      }}/>
+     <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>coverInput.current?.click()}
+      className={coverAction} aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
+      {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.changeCover",{defaultValue:"Change cover"})}
+     </button>
+     {coverRetry&&<button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>void saveCover()}
+      className={coverAction}>
+      {t("guides.retryCover",{defaultValue:"Retry cover"})}
+     </button>}
+    </>}
+    {!readOnly&&<GuideRouteDetailsEditor details={g.details} identity={identity} saveDetails={saveGuideDetails} buttonClass={coverAction}/>}
+    {adapter.list&&!sample.isSample?<CollectionAccess key={visibilityEpoch} list={adapter.list} summaryOnly>{current=>
+     current.published&&(current.audience==='link'||current.audience==='invited')
+     ?<button type="button" className={coverAction} onClick={()=>setTab('share')}>{current.audience==='link'?'Link only':'Invited only'}</button>
+     :publishControl(current.published&&current.audience==='public'?'public':'draft')}</CollectionAccess>
+     :publishControl(guide.Visibility?'public':'draft')}
      </>} />
    </div>
    {sample.isSample && <div className="mt-3"><SampleListBanner part="bar" collection={guide} listId={collectionId} listTitle={guide.Title}
@@ -369,27 +397,26 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
        </div>
       ) : (
        <>
-       {!themedPlan&&days.length>1&&<label className="grid w-fit gap-1 text-sm">Itinerary day
-        <select value={selected} onChange={event=>setSelected(event.currentTarget.value)} className={tripField}>
-         {days.map((day,index)=><option key={day.id} value={day.id}>{dayName(index)}</option>)}
-        </select></label>}
-       <PlanDetails key={section+selected} section={section} themed={themedPlan} day={g.sections.find(day=>day.id===selected)}
-        details={g.details} readOnly={readOnly} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
+       <PlanDetails key={section} section={section} presentation="overview" themed={themedPlan}
+        details={g.details} readOnly={readOnly} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
+       {g.sections.map((day,index)=><GuidePracticalDay key={section+day.id} section={section} day={day}
+        heading={dayName(index)} readOnly={readOnly}
+        allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={plan.saveSectionBlocks}/>)}
        </>
       )}
-      {readOnly?<LinkedListsUnderItems collectionId={collectionId} originLabel={guide.Title} readOnly />:
+      {section==='itinerary'&&(readOnly?<LinkedListsUnderItems collectionId={collectionId} originLabel={identity.title} readOnly />:
        <ManageLinkedLists collectionId={collectionId} rolesEnabled title={t('dashboard.guides.relatedLists',{defaultValue:'Related lists'})} onChanged={reread}
         renderListTitle={({collection})=>collection.archived?collection.title:
-         <Link to={linkedListPath(collection.category,collection.id)} state={withOrigin(location,guide.Title)} className="underline">{collection.title}</Link>} />}
+         <Link to={linkedListPath(collection.category,collection.id)} state={withOrigin(location,identity.title)} className="underline">{collection.title}</Link>} />)}
     </div>
    </div>
-   <div hidden={tab !== 'share'}>{sample.hideSharing
+   <div className="mt-4" hidden={tab !== 'share'}>{sample.hideSharing
     ? <p className="pt-3 text-sm text-gray-400">{t('samples.cannotShare', {defaultValue: "Samples can't be shared. Make it yours to publish and share it."})}</p>
     : <ShareTab adapter={adapter} active={tab === 'share'} guide onVisibilityRefresh={reloadAudience} />}</div>
-   <div hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} guideLifecycle /></div>
-   <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className="mt-4 grid gap-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Trips from this Guide</h2>
-     {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className="min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-white" to={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>Create Trip</Link>}</div>
+   <div className="mt-4" hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} guideLifecycle /></div>
+   <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className={"mt-4 grid gap-3 p-4 sm:p-5 "+tripPanel}>
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold sm:text-xl">Trips from this Guide</h2>
+     {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className={tripAction} to={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>Create Trip</Link>}</div>
     {originTripsFailed?<p role="alert">{t('dashboard.guides.tripsLoadFailed',{defaultValue:"Couldn't load Trips from this Guide."})}</p>
      :originTrips===null?<p role="status">{t('common.loading',{defaultValue:'Loading…'})}</p>
      :originTrips.length===0?<p>{t('dashboard.guides.noTripsFromGuide',{defaultValue:'No Trips have been created from this Guide yet.'})}</p>

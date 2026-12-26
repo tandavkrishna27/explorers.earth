@@ -3,8 +3,19 @@ import {buildListPublicUrl} from '../../../utils/listShareUrls';
 import type {ListPageAdapter} from '../../shared/list/listPageAdapter';
 import {archiveGuide, setGuidePublished} from '../api/guideListWrites';
 import {invalidateGuides} from '../hooks/useGuidesOwner';
+import type {GuideIdentity} from './GuideRouteDetailsEditor';
 
 type GuideRow = {documentId: string; Title: string; Description?: string; slug?: string; Visibility?: boolean};
+
+/** The legacy details writer cannot update collection identity along with a plan write. */
+export async function saveLegacyGuideIdentity(collectionId:string,original:GuideIdentity,next:GuideIdentity){
+ const observed=await explorersApiClient.getMyEditableCollection(collectionId);
+ const {title,description}=observed.detail;
+ if(title===next.title&&(description??'')===(next.description??''))return;
+ if(title!==original.title||(description??'')!==(original.description??''))
+  throw new Error('The Guide name or description changed. Reopen Guide details to review the latest version.');
+ await explorersApiClient.updateMyCollection(observed,{title:next.title,description:next.description??''},crypto.randomUUID());
+}
 
 /**
  * The WP3B Share and Manage tabs, fed from a guide. A guide's title, slug, visibility and archive

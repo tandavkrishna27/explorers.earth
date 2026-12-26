@@ -21,8 +21,16 @@ export function publicJourneyDuration(days: number | null | undefined): string |
 export function publicTripDepartureRange(
   startDate: string | null | undefined,
   endDate: string | null | undefined,
-  timeZone: string | null | undefined,
+  locale?: string,
 ): string | undefined {
   if (!startDate) return undefined;
-  return `${startDate} – ${endDate || startDate}${timeZone ? ` · ${timeZone}` : ""}`;
+  const start = new Date(startDate + "T00:00:00Z");
+  if (!Number.isFinite(start.getTime())) return undefined;
+  const last = endDate ? new Date(endDate + "T00:00:00Z") : start;
+  const full = new Intl.DateTimeFormat(locale,{year:"numeric",month:"short",day:"numeric",timeZone:"UTC"});
+  if (!Number.isFinite(last.getTime()) || last <= start) return full.format(start);
+  const first = last.getUTCFullYear() === start.getUTCFullYear()
+    ? new Intl.DateTimeFormat(locale,{month:"short",day:"numeric",timeZone:"UTC"}).format(start)
+    : full.format(start);
+  return `${first} – ${full.format(last)}`;
 }

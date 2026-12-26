@@ -8,7 +8,7 @@ const queryKeys = new Set(["tab", "date", "list", "category", "new", "page", "so
   "day", "section", "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"]);
 const identifier = /^[\p{L}\p{N}_.-]{1,160}$/u;
 const reserved = /^\/(?:api|graphql|login|register|google-auth|reactivate(?:-confirm)?|invite|share|accept|claim)(?:\/|$)/i;
-export const guideReaderSections = ["journey", "transportation", "stay", "tips"] as const;
+export const guideReaderSections = ["journey", "details", "transportation", "stay", "tips"] as const;
 export type GuideReaderSection = typeof guideReaderSections[number];
 const guideDay = /^day-[1-9]\d{0,2}$/;
 

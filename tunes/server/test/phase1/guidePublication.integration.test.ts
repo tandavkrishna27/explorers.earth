@@ -32,12 +32,12 @@ it("requires an actual mapped stop on both publication paths and accepts zero co
   expect((await publish()).status).toBe(200);
   await sql.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='guides'",[host.accountId]);
   const slug=(await sql.query("SELECT slug FROM collections WHERE id=$1",[guide.collectionId])).rows[0].slug;
-  await sql.query("UPDATE guide_collection_details SET estimated_budget=0,budget_currency='JPY',budget_estimate_public=false WHERE collection_id=$1",[guide.collectionId]);
+  await sql.query("UPDATE guide_collection_details SET estimated_budget=0,budget_currency='JPY',budget_type='per-person',budget_tier='luxury',budget_estimate_public=false WHERE collection_id=$1",[guide.collectionId]);
   let publicGuide=(await publicGuidesProjection(db.runtime,"maya",1,undefined,slug)).guides[0];
-  expect(publicGuide).toMatchObject({Estimated_Budget:null,Estimated_Budget_Currency:null});
+  expect(publicGuide).toMatchObject({Estimated_Budget:null,Estimated_Budget_Currency:null,Estimated_Budget_Basis:null,Budget_Type:null});
   await sql.query("UPDATE guide_collection_details SET budget_estimate_public=true WHERE collection_id=$1",[guide.collectionId]);
   publicGuide=(await publicGuidesProjection(db.runtime,"maya",1,undefined,slug)).guides[0];
-  expect(publicGuide).toMatchObject({Estimated_Budget:0,Estimated_Budget_Currency:"JPY"});
+  expect(publicGuide).toMatchObject({Estimated_Budget:0,Estimated_Budget_Currency:"JPY",Estimated_Budget_Basis:"per-person",Budget_Type:null});
   const issueAccess=async(audience:string,extra={})=>{
     const {rows:[current]}=await sql.query("SELECT revision::int FROM resource_access WHERE target_id=$1",[target.target_id]);
     return patch("targets/"+target.target_id+"/access",host).send({expectedRevision:current.revision,audience,...extra});

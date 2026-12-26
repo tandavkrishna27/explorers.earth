@@ -4,15 +4,17 @@ import DayNavigationView from "../DayNavigationView";
 import PublicGuideBudgetView from "../PublicGuideBudgetView";
 
 it("reads authorized v3 items in order and preserves their exact time labels",()=>{
-  const section={documentId:"day",Sequence:1,Title:"Bali day",Plan_Items:[
+  const section={documentId:"day",Sequence:1,Title:"Bali day",Plan_Budget:{subtotals:{USD:"123.45"}},Plan_Items:[
     {kind:"experience",localId:"lesson",timeLabel:"06:15",snapshot:{title:"Surf lesson"},tip:"Bring a towel"},
     {kind:"note",localId:"taxi",timeLabel:"07:05",text:"Meet outside"},
   ]};
   render(<DayNavigationView sections={[section]} guide={{}} selectedDay="day-1"/>);
   const rows=within(screen.getByRole("list")).getAllByRole("listitem");
-  expect(rows[0]).toHaveTextContent(/06:15.*Surf lesson.*Bring a towel/);
-  expect(rows[1]).toHaveTextContent(/07:05.*Meet outside/);
+  expect(rows[0]).toHaveTextContent(/Surf lesson.*06:15.*Bring a towel/);
+  expect(rows[1]).toHaveTextContent(/Meet outside.*07:05/);
   expect(screen.queryByText("No places available for this day.")).toBeNull();
+  expect(screen.queryByText("123.45")).toBeNull();
+  expect(screen.queryByRole("link",{name:"Surf lesson"})).toBeNull();
 });
 
 it("shows standalone expense names, exact cross-day subtotals, zero and unknown costs",()=>{

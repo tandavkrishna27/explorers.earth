@@ -41,7 +41,7 @@ describe('DayNavigationView journey description', () => {
   ])('renders a readable, inert %s description', (_shape, description, readableText) => {
     const { container } = renderDescription(description);
 
-    expect(screen.getByText('About This Journey')).toBeVisible();
+    expect(screen.getByRole('heading', { name:'Overview' })).toBeVisible();
     const descriptionNode = screen.getByText(readableText);
     expect(descriptionNode).toBeVisible();
     expect(descriptionNode.textContent).not.toContain('&nbsp;');
@@ -54,10 +54,10 @@ describe('DayNavigationView journey description', () => {
     ['null', null],
     ['empty string', ''],
     ['empty blocks', []],
-  ])('omits About This Journey for %s descriptions', (_shape, description) => {
+  ])('omits Overview for %s descriptions', (_shape, description) => {
     renderDescription(description);
 
-    expect(screen.queryByText('About This Journey')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name:'Overview' })).not.toBeInTheDocument();
   });
 
   it('switches between the Read More and Read Less labels for normalized text over 300 characters', () => {

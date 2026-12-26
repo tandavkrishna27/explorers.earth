@@ -24,6 +24,7 @@ export interface Guide {
   Estimated_Budget?: number;
   /** ISO 4217 code of Estimated_Budget; absent when none was recorded. */
   Estimated_Budget_Currency?: string | null;
+  Estimated_Budget_Basis?: "per-person" | "total" | null;
   Budget_Type?: string | null;
   is_Multicity?: boolean | null;
   slug?: string;

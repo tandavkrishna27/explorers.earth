@@ -1,6 +1,6 @@
 import type {Pool,PoolClient} from "pg";
 import {guideEmptySectionBlocks,guideReadableBlocksSchema} from "../../../shared/explorersGuideContract";
-import {tripReceipt,tripDateConflict,type TripInput,type TripPlanContinuation} from "../../../shared/phase1/trips";
+import {tripReceipt,tripDateConflict,tripEndFromDayCount,type TripInput,type TripPlanContinuation} from "../../../shared/phase1/trips";
 import {blankTripPlan,copyTripPlan,TripCopyNeedsReview} from "./tripPlanCopy";
 import {amountText,readGuideDetails} from "../../repositories/guideRepository";
 import {entryVisibility,publicGuideCredit,publicGuideEndorsement} from "../../publicProfile/publicGuidesProjection";
@@ -41,8 +41,9 @@ async function selection(client:PoolClient,actor:CommandActor,targetId:string){
 type Resolved=Awaited<ReturnType<typeof selection>>;
 
 async function guideSource(db:Pick<Pool,"query">,actor:CommandActor,accountId:string,guideId:string,lock=false){
-  const {rows:[guide]}=await db.query<{id:string;account_id:string;title:string;revision:number;legacy:number}>(
-    "SELECT c.id,c.account_id,c.title,c.revision::float8,coalesce(state.revision,0)::float8 AS legacy "+
+  const {rows:[guide]}=await db.query<{id:string;account_id:string;title:string;revision:number;legacy:number;dayCount:number}>(
+    'SELECT c.id,c.account_id,c.title,c.revision::float8,coalesce(state.revision,0)::float8 AS legacy,'+
+    'greatest(1,(SELECT count(*) FROM guide_sections s WHERE s.collection_id=c.id AND s.archived_at IS NULL))::int AS "dayCount" '+
     "FROM collections c LEFT JOIN account_category_content_state state ON state.account_id=c.account_id AND state.category='guides' "+
     "WHERE c.id=$1 AND c.category='guides' AND c.trip_copy IS NULL AND NOT c.is_sample AND c.archived_at IS NULL "+
     "AND (c.account_id=$2 OR (public.phase1_policy('collection',c.id,$3,$4,NULL)->>'publiclyVisible')::boolean)"+
@@ -53,7 +54,7 @@ async function guideSource(db:Pick<Pool,"query">,actor:CommandActor,accountId:st
 
 export async function tripGuideSource(pool:Pool,actor:CommandActor,guideId:string){
   const guide=await guideSource(pool,actor,await account(pool,actor),guideId);
-  return {title:guide.title,expectedRevision:guide.revision,expectedLegacyRevision:guide.legacy};
+  return {title:guide.title,dayCount:guide.dayCount,expectedRevision:guide.revision,expectedLegacyRevision:guide.legacy};
 }
 
 export async function tripSavedSources(pool:Pool,actor:CommandActor,offset:number){
@@ -386,8 +387,10 @@ export async function createTrip(pool:Pool,actor:CommandActor,input:TripInput,re
       },
     },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
       const plan=await tripPlan(tx.client,actor,accountId,input);
+      const endDate=input.startDate?input.endDate??tripEndFromDayCount(input.startDate,plan.sections.length):undefined;
+      if(input.startDate&&!endDate)throw new CommandError("INVALID_INPUT");
       const {rows:[row]}=await tx.client.query("SELECT public.phase1_create_trip($1,$2,$3,$4) AS trip",
-        [actor.sessionId,tx.actionId,input,plan]);
+        [actor.sessionId,tx.actionId,{...input,endDate},plan]);
       if(!row?.trip) throw new CommandError("NOT_FOUND");
       const trip=tripReceipt.parse(row.trip);
       return {resultRef:trip.tripId,revision:trip.tripRevision};

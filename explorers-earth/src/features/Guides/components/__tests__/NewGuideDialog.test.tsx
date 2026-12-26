@@ -9,29 +9,47 @@ vi.mock('../../api/guideCreation', () => ({createTripGuide}));
 vi.mock('../../GuideEditor/GooglePlaceResults',()=>({useGooglePlaceResults:(query:string)=>query.trim().length>=3?places:[]}));
 vi.mock('react-router-dom', async (orig) => ({...(await orig<typeof import('react-router-dom')>()), useNavigate: () => navigate}));
 import NewGuideDialog from '../NewGuideDialog';
-afterEach(cleanup);
+afterEach(()=>{cleanup();vi.clearAllMocks();vi.unstubAllEnvs();});
 describe('NewGuideDialog (GD-03/04/05)', () => {
- it('creates an itinerary Guide draft with title, days, optional dates and tags, then lands in the editor', async () => {
+ it('creates an itinerary Guide draft with title, a destination and no date, then lands in the editor', async () => {
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
   expect(screen.getByRole('radio', {name: "Theme"})).toBeDisabled();
-  await userEvent.type(screen.getByLabelText('Title'), '3 days in Goa');
+  await userEvent.type(screen.getByLabelText('Guide name'), '3 days in Goa');
   await userEvent.clear(screen.getByLabelText('Days'));
   await userEvent.type(screen.getByLabelText('Days'), '3');
-  await userEvent.type(screen.getByLabelText('Start date (optional)'), '2026-12-12');
+  expect(screen.queryByLabelText(/Start date/i)).not.toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText('Destination'), 'Kochi');
   expect(screen.getByText('Starts as a draft only you can see')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', {name: 'Create guide'}));
-  expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({title: '3 days in Goa', days: 3, startDate: '2026-12-12', tags: []}), undefined, expect.any(String));
+  expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({title: '3 days in Goa', days: 3, startDate: null, tags: [], destination:expect.objectContaining({name:'Kochi'})}), undefined, expect.any(String));
   expect(navigate).toHaveBeenCalledWith('/recommendations/guides/g1', expect.anything());
  });
- it('needs a title and 1-60 days; nothing else is required', async () => {
-  render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
-  expect(screen.getByRole('button', {name: 'Create guide'})).toBeDisabled();
+ it('blocks a missing or whitespace itinerary destination and makes no write on cancellation', async () => {
+  const close=vi.fn();
+  render(<MemoryRouter><NewGuideDialog open onOpenChange={close} defaultTitle="My itinerary" /></MemoryRouter>);
+  const submit=screen.getByRole('button',{name:'Create guide'});
+  expect(submit).toBeDisabled();
+  await userEvent.type(screen.getByLabelText('Destination'),'   ');
+  expect(submit).toBeDisabled();
+  await userEvent.click(screen.getByRole('button',{name:'Cancel'}));
+  expect(close).toHaveBeenCalledWith(false);
+  expect(createTripGuide).not.toHaveBeenCalled();
+ });
+ it('allows an undated Theme draft with no destination even after exploring route mode',async()=>{
+  vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
+  render(<MemoryRouter><NewGuideDialog open onOpenChange={()=>{}} defaultTitle="Coastal ideas" /></MemoryRouter>);
+  await userEvent.click(screen.getByRole('checkbox',{name:'Ordered multi-destination route'}));
+  await userEvent.click(screen.getByRole('radio',{name:'Theme'}));
+  expect(screen.getByLabelText('Destination (optional)')).toHaveValue('');
+  expect(screen.queryByLabelText('Days')).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button',{name:'Create guide'}));
+  expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({theme:true,destination:null,startDate:null}),undefined,expect.any(String));
  });
  it('uses the selected Google destination identity and coordinates while retaining manual fallback',async()=>{
   createTripGuide.mockClear();
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
-  await userEvent.type(screen.getByLabelText('Title'),'Goa plan');
-  await userEvent.type(screen.getByLabelText('Destination (optional)'),'Goa');
+  await userEvent.type(screen.getByLabelText('Guide name'),'Goa plan');
+  await userEvent.type(screen.getByLabelText('Destination'),'Goa');
   await userEvent.click(screen.getByRole('button',{name:/Goa, India/}));
   await userEvent.click(screen.getByRole('button',{name:'Create guide'}));
   expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({destination:{name:'Goa',address:'Goa, India',placeId:'place-goa',lat:15.2993,lng:74.124}}),undefined,expect.any(String));
@@ -39,8 +57,8 @@ describe('NewGuideDialog (GD-03/04/05)', () => {
  it('stores pasted destination coordinates without inventing a provider identity',async()=>{
   createTripGuide.mockClear();
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
-  await userEvent.type(screen.getByLabelText('Title'),'Coordinate plan');
-  await userEvent.type(screen.getByLabelText('Destination (optional)'),'-16.409, -71.537');
+  await userEvent.type(screen.getByLabelText('Guide name'),'Coordinate plan');
+  await userEvent.type(screen.getByLabelText('Destination'),'-16.409, -71.537');
   await userEvent.click(screen.getByRole('button',{name:'Create guide'}));
   expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({destination:{name:'-16.409, -71.537',address:null,placeId:null,lat:-16.409,lng:-71.537}}),undefined,expect.any(String));
  });
@@ -48,10 +66,10 @@ describe('NewGuideDialog (GD-03/04/05)', () => {
   createTripGuide.mockClear();
   Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition:(success:PositionCallback)=>success({coords:{latitude:37.4219999,longitude:-122.0840575}} as GeolocationPosition)}});
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
-  await userEvent.type(screen.getByLabelText('Title'),'My location guide');
+  await userEvent.type(screen.getByLabelText('Guide name'),'My location guide');
   expect(createTripGuide).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button',{name:'Use my current location'}));
-  expect(screen.getByLabelText('Destination (optional)')).toHaveValue('37.422000, -122.084058');
+  expect(screen.getByLabelText('Destination')).toHaveValue('37.422000, -122.084058');
   expect(createTripGuide).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button',{name:'Create guide'}));
   await waitFor(()=>expect(createTripGuide).toHaveBeenCalledWith(expect.objectContaining({destination:expect.objectContaining({lat:37.422,lng:-122.084058})}),undefined,expect.any(String)));
@@ -62,17 +80,18 @@ describe('NewGuideDialog (GD-03/04/05)', () => {
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
   await userEvent.click(screen.getByRole('button',{name:'Use my current location'}));
   expect(await screen.findByRole('alert')).toHaveTextContent('Check browser permission');
-  await userEvent.type(screen.getByLabelText('Title'),'Manual guide');
-  await userEvent.type(screen.getByLabelText('Destination (optional)'),'Kochi');
+  await userEvent.type(screen.getByLabelText('Guide name'),'Manual guide');
+  await userEvent.type(screen.getByLabelText('Destination'),'Kochi');
   expect(screen.getByRole('button',{name:'Create guide'})).toBeEnabled();
   expect(createTripGuide).not.toHaveBeenCalled();
  });
  it('creates an ordered multi-destination route and requires every route stop',async()=>{
   createTripGuide.mockClear();
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
-  await userEvent.type(screen.getByLabelText('Title'),'Coast to coast');
+  await userEvent.type(screen.getByLabelText('Guide name'),'Coast to coast');
   await userEvent.click(screen.getByRole('checkbox',{name:'Ordered multi-destination route'}));
   const destinations=screen.getAllByLabelText('Destination');
+  expect(screen.getByRole('button',{name:'Create guide'})).toBeDisabled();
   await userEvent.type(destinations[0],'Goa');
   await userEvent.type(destinations[1],'Kochi');
   await userEvent.click(screen.getByRole('button',{name:'Add route destination'}));
@@ -87,10 +106,10 @@ describe('NewGuideDialog (GD-03/04/05)', () => {
  it('starts fresh on every open and honours the new defaultTitle', async () => {
   const view = (open: boolean, defaultTitle: string) => <MemoryRouter><NewGuideDialog open={open} onOpenChange={() => {}} defaultTitle={defaultTitle} /></MemoryRouter>;
   const {rerender} = render(view(true, 'First'));
-  await userEvent.type(screen.getByLabelText('Destination (optional)'), 'Goa');
+  await userEvent.type(screen.getByLabelText('Destination'), 'Goa');
   rerender(view(false, 'First'));
   rerender(view(true, 'Second'));
-  expect(screen.getByLabelText('Title')).toHaveValue('Second');
-  expect(screen.getByLabelText('Destination (optional)')).toHaveValue('');
+  expect(screen.getByLabelText('Guide name')).toHaveValue('Second');
+  expect(screen.getByLabelText('Destination')).toHaveValue('');
  });
 });

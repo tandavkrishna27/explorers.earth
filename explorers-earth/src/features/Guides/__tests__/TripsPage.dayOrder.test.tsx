@@ -6,8 +6,9 @@ import {afterEach,expect,it,vi} from "vitest";
 import {guideEmptySectionBlocks} from "../../../../../tunes/shared/explorersGuideContract";
 import TripsPage from "../TripsPage";
 
-const {request}=vi.hoisted(()=>({request:vi.fn()}));
+const {request,getAllMyCollections}=vi.hoisted(()=>({request:vi.fn(),getAllMyCollections:vi.fn()}));
 vi.mock("../../Phase1/shareEntry",()=>({request}));
+vi.mock("../../../lib/explorersApiClient",()=>({explorersApiClient:{getAllMyCollections}}));
 vi.mock("../../navigation/CategoryNavigationProvider",()=>({useCategoryNavigation:()=>({})}));
 vi.mock("../GuideEditor/GooglePlaceResults",()=>({useGooglePlaceResults:()=>[]}));
 
@@ -23,6 +24,69 @@ function renderTrip(tab = "") {
 afterEach(()=>{
   vi.unstubAllEnvs();
   request.mockReset();
+  getAllMyCollections.mockReset();
+});
+
+it("previews copied dates, preserves a manual end on source and date changes, and cancels without creating",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  getAllMyCollections.mockResolvedValue({items:[{id:"guide",title:"Route with three days"}]});
+  request.mockImplementation(async(route:string)=>{
+    if(route==="trips")return {items:[]};
+    if(route==="trips/sources/guide")return {title:"Route with three days",dayCount:3,expectedRevision:5,expectedLegacyRevision:2};
+    throw new Error("Unexpected request: "+route);
+  });
+  const user=userEvent.setup();
+  render(<MemoryRouter initialEntries={["/recommendations/guides/trips?new=1"]}>
+    <Routes><Route path="/recommendations/guides/trips" element={<TripsPage/>}/></Routes>
+  </MemoryRouter>);
+  const dialog=screen.getByRole("dialog",{name:"Create Trip"});
+  const form=within(dialog);
+  await user.type(form.getByLabelText("Trip title"),"Coastal weekend");
+  const start=form.getByLabelText("Start date");
+  fireEvent.change(start,{target:{value:"2035-03-10"}});
+  expect(form.getByText("End date follows the itinerary: 2035-03-10")).toBeVisible();
+  await user.click(form.getByLabelText("Start from one of my Guides"));
+  await user.selectOptions(await form.findByLabelText("Choose a Guide"),await form.findByRole("option",{name:"Route with three days"}));
+  expect(await form.findByText("End date follows the itinerary: 2035-03-12")).toBeVisible();
+  const end=form.getByLabelText("End date");
+  fireEvent.change(end,{target:{value:"2035-03-16"}});
+  await user.click(form.getByLabelText("Blank Trip"));
+  fireEvent.change(start,{target:{value:"2035-03-14"}});
+  expect(end).toHaveValue("2035-03-16");
+  fireEvent.change(start,{target:{value:"2035-03-17"}});
+  expect(form.getByRole("alert")).toHaveTextContent("End date must be on or after the start date.");
+  expect(form.getByRole("button",{name:"Create trip",exact:true})).toBeDisabled();
+  await user.click(form.getByRole("button",{name:"Cancel"}));
+  expect(screen.queryByRole("dialog",{name:"Create Trip"})).toBeNull();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
+});
+
+it("passes a reviewed public Guide identity without inventing an explicit end date",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  request.mockImplementation(async(route:string,body:unknown)=>{
+    if(route==="trips"&&!body)return {items:[]};
+    if(route==="trips/sources/public-guide")return {title:"Public route",dayCount:3,expectedRevision:5,expectedLegacyRevision:2};
+    if(route==="trips"&&body)return {tripId:"new-trip"};
+    throw new Error("Unexpected request: "+route);
+  });
+  const user=userEvent.setup();
+  render(<MemoryRouter initialEntries={["/recommendations/guides/trips?source=public-guide"]}>
+    <Routes>
+      <Route path="/recommendations/guides/trips" element={<TripsPage/>}/>
+      <Route path="/recommendations/guides/trips/:tripId" element={<p>Private Trip workspace</p>}/>
+    </Routes>
+  </MemoryRouter>);
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Create trip",exact:true})).toBeEnabled());
+  await user.type(screen.getByLabelText("Trip title"),"Coastal weekend");
+  fireEvent.change(screen.getByLabelText("Start date"),{target:{value:"2035-03-10"}});
+  await user.selectOptions(screen.getByLabelText("Time zone"),"America/New_York");
+  expect(screen.getByText("End date follows the itinerary: 2035-03-12")).toBeVisible();
+  await user.click(screen.getByRole("button",{name:"Create trip",exact:true}));
+  expect(await screen.findByText("Private Trip workspace")).toBeVisible();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([[ "trips",{
+    title:"Coastal weekend",startDate:"2035-03-10",timeZone:"America/New_York",
+    source:{kind:"guide",guideId:"public-guide",expectedRevision:5,expectedLegacyRevision:2},
+  },undefined,"POST",expect.any(String)]]);
 });
 
 it("reads Trip summary cards first and saves the meeting from its own editor",async()=>{
@@ -143,6 +207,57 @@ it("restores an archived Trip into an editable private summary with its original
     "trips/targets/target/lifecycle",{action:"restore",expectedRevision:8,expectedAccessRevision:3,confirm:true},
     undefined,"POST",expect.any(String),
   ]]);
+});
+
+it("shows repairable day rows, preserves exact IDs, and only writes through the selected day's picker",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  const plan={tripId:"trip",targetId:"target",canManage:true,title:"Coastal Trip",sectionCount:2,nextOrder:null,
+    tripRevision:8,collectionRevision:13,startDate:"2035-03-10",endDate:"2035-03-11",timeZone:"America/New_York",
+    publicSections:{transport:true,stay:true,tips:true},relatedListBindings:[],
+    sections:[
+      {id:"arrival",title:"Arrival",displayOrder:0,description:null,blocks:{...guideEmptySectionBlocks,
+        items:[{kind:"note",text:"Bring water",localId:"stable-note",timeLabel:"09:00"}]}},
+      {id:"second",title:"Harbor",displayOrder:1,description:null,blocks:guideEmptySectionBlocks},
+    ]};
+  request.mockImplementation(async(route:string)=>{
+    if(route==="trips/trip/plan")return plan;
+    if(route==="trips/targets/target")return {targetId:"target",owner:true};
+    if(route==="trips/trip/days/second/blocks")return {collectionRevision:14};
+    throw new Error("Unexpected request: "+route);
+  });
+  const user=userEvent.setup();
+  renderTrip("?tab=plan");
+  expect(await screen.findByText("Bring water")).toBeVisible();
+  expect(screen.getByText("09:00 · Note")).toBeVisible();
+  expect(screen.getByText("Bring water").closest("li")).toHaveAttribute("id","trip-stop-arrival-stable-note");
+  const firstDay=screen.getByRole("heading",{name:"Arrival"}).closest("li")!;
+  expect(within(firstDay).getByText("1 entry")).toBeVisible();
+  expect(within(firstDay).getByText(/Day 1 · .*Mar/)).toBeVisible();
+  const secondDay=screen.getByRole("heading",{name:"Harbor"}).closest("li")!;
+  const related=screen.getByRole("region",{name:"Related lists"});
+  expect(secondDay.compareDocumentPosition(related)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const opener=within(secondDay).getByRole("button",{name:"Add to Day 2"});
+  await user.click(opener);
+  const picker=()=>within(screen.getByRole("dialog",{name:"Add to Day 2"}));
+  await user.type(picker().getByLabelText("Place name or note"),"Borrow a bike");
+  await user.keyboard("{Escape}");
+  expect(opener).toHaveFocus();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
+  await user.click(opener);
+  await user.type(picker().getByLabelText("Place name or note"),"Read the tide chart");
+  await user.click(picker().getByRole("button",{name:"Add itinerary entry"}));
+  expect(await within(secondDay).findByText("Read the tide chart")).toBeVisible();
+  expect(within(firstDay).queryByText("Read the tide chart")).not.toBeInTheDocument();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([[
+    "trips/trip/days/second/blocks",{
+      expectedRevision:8,expectedPlanRevision:13,
+      blocks:{...guideEmptySectionBlocks,items:[{kind:"note",text:"Read the tide chart",localId:expect.any(String),timeLabel:null}]},
+    },undefined,"PUT",
+  ]]);
+  await user.click(within(screen.getByRole("group",{name:"Plan sections"})).getByRole("button",{name:"Budget"}));
+  expect(screen.queryByRole("button",{name:"Add to Day 2"})).not.toBeInTheDocument();
+  expect(screen.queryByText("Bring water")).not.toBeInTheDocument();
+  expect(within(secondDay).getByRole("region",{name:"Budget"})).toBeVisible();
 });
 
 it.each([

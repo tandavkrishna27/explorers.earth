@@ -54,6 +54,42 @@ it("two departures receive separate itineraries and owner Trip listing retains s
     .toContainEqual(expect.objectContaining({tripId:first.tripId,sourceGuideId:guide.collectionId,cancelled:true}));
 });
 
+it("derives an inclusive civil end date from the authorized copied itinerary only when omitted",async()=>{
+  const {host,a,post,get}=await fixture();
+  const sections=["Arrival","Coastal walk","Departure"].map(title=>({title,description:null,blocks:guideEmptySectionBlocks}));
+  const {body:guide}=await post("guides",host).send({
+    title:"Three coastal days",description:null,details:{...emptyGuideDetails,guideType:"itinerary"},sections,
+  }).expect(200);
+  const sourcePath="trips/sources/"+guide.collectionId;
+  await get(sourcePath,a).expect(404);
+  const {body:prepared}=await get(sourcePath,host).expect(200);
+  expect(prepared).toEqual({title:"Three coastal days",dayCount:3,expectedRevision:expect.any(Number),
+    expectedLegacyRevision:expect.any(Number)});
+  const source={kind:"guide",guideId:guide.collectionId,expectedRevision:prepared.expectedRevision,
+    expectedLegacyRevision:prepared.expectedLegacyRevision};
+  const input={title:"Coastal weekend",source,startDate:"2035-03-10",timeZone:"America/New_York"};
+  await post("trips",a).send(input).expect(404);
+  await post("trips",host).send({...input,endDate:"2035-03-09"}).expect(422);
+  const {body:copied}=await post("trips",host).send(input).expect(200);
+  const {body:implicitPlan}=await get("trips/"+copied.tripId+"/plan",host).expect(200);
+  expect(implicitPlan).toMatchObject({startDate:"2035-03-10",endDate:"2035-03-12",timeZone:"America/New_York",sectionCount:3,startsAt:null});
+
+  await post("trips",host).send({...input,endDate:"2035-03-16"}).expect(409);
+  const {body:refreshed}=await get(sourcePath,host).expect(200);
+  const {body:manual}=await post("trips",host).send({...input,endDate:"2035-03-16",source:{
+    ...source,expectedRevision:refreshed.expectedRevision,expectedLegacyRevision:refreshed.expectedLegacyRevision,
+  }}).expect(200);
+  const {body:manualPlan}=await get("trips/"+manual.tripId+"/plan",host).expect(200);
+  expect(manualPlan).toMatchObject({startDate:"2035-03-10",endDate:"2035-03-16",sectionCount:3});
+  const {body:{plan:original}}=await get("collections/"+guide.collectionId+"/guide/plan",host).expect(200);
+  const originalIds=original.sections.map((day:{id:string})=>day.id);
+  const copiedIds=implicitPlan.sections.map((day:{id:string})=>day.id);
+  const manualIds=manualPlan.sections.map((day:{id:string})=>day.id);
+  expect(new Set([...originalIds,...copiedIds,...manualIds]).size).toBe(9);
+  expect(original.sections.map((day:{title:string})=>day.title)).toEqual(sections.map(day=>day.title));
+  expect(original.details.startDate).toBeNull();
+});
+
 it("a date-only Trip obtains a view-only pool after an explicit zoned departure",async()=>{
   const {host,a,post,patch,get,sql}=await fixture();
   const {body}=await post("trips",host).send({title:"Sunrise trip",source:{kind:"blank"}}).expect(200);

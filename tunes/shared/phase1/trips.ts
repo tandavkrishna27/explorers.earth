@@ -21,6 +21,14 @@ export const tripSource=z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("saved"),targetIds:z.array(id).min(1).max(120).refine(ids=>new Set(ids).size===ids.length)}),
 ]);
 
+export function tripEndFromDayCount(startDate:string,dayCount:number):string|null{
+  if(!z.iso.date().safeParse(startDate).success||!Number.isSafeInteger(dayCount)||dayCount<1)return null;
+  // The start is a civil calendar date. UTC arithmetic avoids local timezone and DST shifts.
+  const end=new Date(Date.parse(startDate+"T00:00:00Z")+(dayCount-1)*86400000);
+  if(!Number.isFinite(end.getTime())||end.getUTCFullYear()>9999)return null;
+  return end.toISOString().slice(0,10);
+}
+
 export const tripInput=z.strictObject({
   title:z.string().trim().min(1).max(200),
   source:tripSource,
@@ -29,8 +37,8 @@ export const tripInput=z.strictObject({
   timeZone:timeZone.optional(),
 }).superRefine((trip,ctx)=>{
   const {startDate,endDate,timeZone:zone}=trip;
-  if ((startDate||endDate||zone)&&(!startDate||!endDate||!zone||endDate<startDate)){
-    ctx.addIssue({code:"custom",path:["endDate"],message:"Enter an ordered date range and its time zone."});
+  if((startDate||endDate||zone)&&(!startDate||!zone||endDate&&endDate<startDate)){
+    ctx.addIssue({code:"custom",path:["endDate"],message:"Enter a start date and time zone, and an end date on or after the start if you choose one."});
   }
 });
 

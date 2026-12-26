@@ -97,24 +97,7 @@ vi.mock('@vis.gl/react-google-maps', () => ({
 // Maps counts as usable only when the marker library is present.
 (window as unknown as { google: unknown }).google = { maps: { marker: { AdvancedMarkerElement: class {} } } };
 
-it('uses category primary text for Guide Day labels while preserving the blue fallback and accent bar', () => {
-  const sections = [{
-    documentId: 'day-1',
-    Sequence: 1,
-    Title: 'Day 1: Old Town',
-    Timeline: { morning: [{ place_id: 'place-1', name: 'Museum' }] },
-  }];
-
-  const { container } = render(<DayNavigationView sections={sections} guide={{}} />);
-
-  expect(screen.getByText('Day 1')).toHaveClass('text-[var(--category-text,hsl(var(--blue-cta)))]');
-  expect(container.querySelector('.w-1.h-8')).toHaveClass(
-    'from-[var(--category-accent,hsl(var(--blue-cta)))]',
-    'to-[var(--category-accent,hsl(var(--blue-final)))]',
-  );
-});
-
-it('keeps Guide emphasis readable and limits Read More focus treatment to category context', () => {
+it('uses the category palette for the quiet itinerary headings and Read More focus', () => {
   const sections = [{
     documentId: 'day-1',
     Sequence: 1,
@@ -122,44 +105,21 @@ it('keeps Guide emphasis readable and limits Read More focus treatment to catego
     Timeline: { morning: [{ place_id: 'place-1', name: 'Museum' }] },
   }];
   const guide = { Description: 'A'.repeat(301), Place_Details: { Place_Name: 'Lisbon' } };
-  const view = (category: boolean, selectedDay = 'overview') => (
-    <PublicCategoryThemeProvider styles={category ? { '--category-text': '#ECFDF5', '--category-focus': '#34D399' } : null}>
+  const view = (selectedDay = 'overview') => (
+    <PublicCategoryThemeProvider styles={{ '--category-text': '#ECFDF5', '--category-focus': '#34D399' }}>
       <DayNavigationView sections={sections} guide={guide} selectedDay={selectedDay} />
     </PublicCategoryThemeProvider>
   );
-  const { rerender } = render(view(true));
-
-  expect(screen.getByText('About This Journey')).toHaveClass(
-    'from-[var(--category-text,hsl(var(--blue-cta)))]',
-    'via-[var(--category-text,hsl(var(--blue-cta)))]',
-    'to-[var(--category-text,hsl(var(--blue-final)))]',
-  );
-  expect(screen.getByRole('button', { name: 'Read More' })).toHaveClass(
-    'text-[var(--category-text,hsl(var(--blue-cta)))]',
-    'hover:text-[var(--category-text,hsl(var(--blue-final)))]',
-    'focus-visible:!outline',
-    'focus-visible:!outline-2',
-    'focus-visible:!outline-offset-2',
-    'focus-visible:!outline-[var(--category-focus)]',
-    'focus-visible:!transform-none',
-  );
-
-  rerender(view(true, 'day-1'));
-  expect(screen.getByText('Lisbon')).toHaveClass(
-    'from-[var(--category-text,hsl(var(--blue-cta)))]',
-    'via-[var(--category-text,hsl(var(--blue-cta)))]',
-    'to-[var(--category-text,hsl(var(--blue-final)))]',
-  );
-
-  rerender(view(false));
-  expect(screen.getByRole('button', { name: 'Read More' })).not.toHaveClass(
-    'focus-visible:!outline',
-    'focus-visible:!outline-[var(--category-focus)]',
-    'focus-visible:!transform-none',
-  );
+  const { rerender } = render(view());
+  expect(screen.getByText('Day 1')).toHaveClass('text-[var(--category-muted,#9CA3AF)]');
+  expect(screen.getByRole('heading', { name: 'Old Town' })).toHaveClass('text-[var(--category-text,#F9FAFB)]');
+  expect(screen.getByRole('heading', { name: 'Overview' })).toHaveClass('text-[var(--category-text,#F9FAFB)]');
+  expect(screen.getByRole('button', { name: 'Read More' })).toHaveClass('focus-visible:outline-[var(--category-focus,#60A5FA)]');
+  rerender(view('day-1'));
+  expect(screen.getByText('Lisbon')).toHaveClass('text-[var(--category-muted,#9CA3AF)]');
 });
 
-it('uses readable Guide navigation ink and category-only focus without changing control semantics', () => {
+it('uses themed Guide reader rails with native buttons and focus fallback', () => {
   const view = (category: boolean) => (
     <PublicCategoryThemeProvider styles={category ? { '--category-text': '#ECFDF5', '--category-focus': '#34D399' } : null}>
       <MemoryRouter initialEntries={['/alice/guides/fixture-guide']}>
@@ -170,28 +130,14 @@ it('uses readable Guide navigation ink and category-only focus without changing 
     </PublicCategoryThemeProvider>
   );
   const { rerender } = render(view(true));
-
-  expect(screen.getByText('Journey', { selector: 'p' })).toHaveClass('text-[var(--category-text,#60A5FA)]');
+  expect(screen.getByRole('button', { name: 'Journey' })).toHaveClass('aria-pressed:text-[var(--category-text,#F9FAFB)]');
   const categoryDay = screen.getByRole('button', { name: 'Day 1' });
-  expect(categoryDay).toHaveClass(
-    'text-[var(--category-text,#3B82F6)]',
-    'hover:text-[var(--category-text,#60A5FA)]',
-    'focus-visible:!outline',
-    'focus-visible:!outline-2',
-    'focus-visible:!outline-offset-2',
-    'focus-visible:!outline-[var(--category-focus)]',
-    'focus-visible:!transform-none',
-  );
+  expect(categoryDay).toHaveClass('aria-pressed:text-[var(--category-accent-ink,#FFFFFF)]');
+  expect(categoryDay).toHaveClass('focus-visible:outline-[var(--category-focus,#60A5FA)]');
   expect(categoryDay).not.toHaveAttribute('role');
   expect(categoryDay).not.toHaveAttribute('tabindex');
-
   rerender(view(false));
-  const neutralDay = screen.getByRole('button', { name: 'Day 1' });
-  expect(neutralDay).not.toHaveClass(
-    'focus-visible:!outline',
-    'focus-visible:!outline-[var(--category-focus)]',
-    'focus-visible:!transform-none',
-  );
+  expect(screen.getByRole('button', { name: 'Day 1' })).toHaveClass('focus-visible:outline-[var(--category-focus,#60A5FA)]');
 });
 
 it('uses primary category ink for the repeated Guide view day and budget labels', () => {

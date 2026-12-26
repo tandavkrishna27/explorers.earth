@@ -76,6 +76,55 @@ describe('GuideEditorPage', () => {
   await userEvent.click(screen.getByRole('tab', {name: 'Plan'}));
   expect(screen.getByRole('region', {name: 'Day 1'})).toBeVisible();
  });
+ it('saves the Guide name, description and planning details in one revisioned write',async()=>{
+  const original={...ownerFixture,collectionRevision:5,legacyRevision:4,aggregate:{...ownerFixture.aggregate,
+   details:{...ownerFixture.aggregate.details,place:{},startDate:'2026-02-14'},
+   sections:[{...section('d1',0),blocks:{...guideEmptySectionBlocks,version:'guide-section-blocks/v3'}}],
+  }} as unknown as GuideObservation;
+  ownerOverride.observation=original;
+  vi.spyOn(GuidesClient,'preparePlanIntent').mockReturnValue({collectionId:'g1',collectionRevision:5,legacyRevision:4,commandKey:'details'});
+  const write=vi.spyOn(GuidesClient,'writePlan').mockImplementation(async(_intent,[change])=>{
+   if(change.type!=='details')throw new Error('Expected Guide details');
+   return {...original,collectionRevision:6,aggregate:{...original.aggregate,details:change.details}};
+  });
+  const user=userEvent.setup();at('/recommendations/guides/g1');
+  await user.click(screen.getByRole('button',{name:'Edit Guide details'}));
+  const form=screen.getByRole('dialog',{name:'Edit Guide details'});
+  fireEvent.change(within(form).getByLabelText('Guide name'),{target:{value:'Coastal days'}});
+  fireEvent.change(within(form).getByLabelText('Description'),{target:{value:'A new introduction'}});
+  fireEvent.change(within(form).getByLabelText('Destination'),{target:{value:'Kochi'}});
+  await user.click(within(form).getByRole('button',{name:'Save Guide details'}));
+  expect(await screen.findByRole('heading',{level:1,name:'Coastal days'})).toBeVisible();
+  expect(screen.getByText('A new introduction')).toBeVisible();
+  expect(write).toHaveBeenCalledOnce();
+  expect(write).toHaveBeenCalledWith(expect.objectContaining({collectionRevision:5,legacyRevision:4}),[
+   {type:'details',details:expect.objectContaining({place:expect.objectContaining({name:'Kochi'}),startDate:'2026-02-14'})},
+   {type:'title',title:'Coastal days',description:'A new introduction'},
+  ]);
+ });
+ it('groups practical entries across days and opens the editor for only the chosen day',async()=>{
+  const withTip=(id:string,name:string,tip:string)=>({kind:'place' as const,localId:id,timeLabel:null,place:{
+   localId:id,name,placeId:'manual-'+id,formattedAddress:'',geometry:null,photos:[],types:[],source:'manual' as const,verified:false,
+   tips:tip,priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,
+  }});
+  const first={...section('d1',0),title:'Harbor',blocks:guideReadableBlocksSchema.parse({...guideEmptySectionBlocks,
+   version:'guide-section-blocks/v3',items:[withTip('visit-a','Ferry terminal','Arrive before noon')]}),};
+  const second={...section('d2',1),title:'Forest',blocks:guideReadableBlocksSchema.parse({...guideEmptySectionBlocks,
+   version:'guide-section-blocks/v3',items:[withTip('visit-b','Forest trail','Bring water')]}),};
+  const plan=stageVersionedPlan([first,second]);
+  const user=userEvent.setup();at('/recommendations/guides/g1');
+  await user.click(screen.getByRole('tab',{name:'Tips'}));
+  expect(within(screen.getByRole('region',{name:'Day 1'})).getByText('Arrive before noon')).toBeVisible();
+  const dayTwo=within(screen.getByRole('region',{name:'Day 2'}));
+  expect(dayTwo.getByText('Bring water')).toBeVisible();
+  await user.click(dayTwo.getByRole('button',{name:'Edit visit tips'}));
+  expect(screen.getAllByRole('button',{name:'Save visit tip'})).toHaveLength(1);
+  fireEvent.change(dayTwo.getByLabelText('Forest trail visit tip'),{target:{value:'Bring two water bottles'}});
+  await user.click(dayTwo.getByRole('button',{name:'Save visit tip'}));
+  expect(await dayTwo.findByText('Bring two water bottles',{selector:'p'})).toBeVisible();
+  expect(plan.write).toHaveBeenCalledWith(expect.anything(),[expect.objectContaining({type:'section',sectionId:'d2'})]);
+  expect(plan.sections()[0].blocks.items).toEqual(first.blocks.items);
+ });
  it('shows the authoritative restricted audience and opens Share',async()=>{
   accessFixture.audience='link';accessFixture.published=true;
   at('/recommendations/guides/g1');

@@ -12,7 +12,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   await page.goto("/recommendations/guides?new=1");
   const themeDialog=page.getByRole("dialog",{name:"New guide"});
   await themeDialog.getByRole("radio",{name:"Theme"}).check();
-  await themeDialog.getByLabel("Title").fill("Phase 1 Theme Guide");
+  await themeDialog.getByLabel("Guide name",{exact:true}).fill("Phase 1 Theme Guide");
   await expect(themeDialog.getByLabel("Days")).toHaveCount(0);
   const themeCreated=page.waitForResponse(response=>response.url().endsWith("/api/explorers/v1/guides")&&response.request().method()==="POST");
   await themeDialog.getByRole("button",{name:"Create guide"}).click();
@@ -94,7 +94,10 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
     await page.goto("/recommendations/guides?new=1");
     const dialog=page.getByRole("dialog",{name:"New guide"});
     const title="Phase 1 Guide "+days;
-    await dialog.getByLabel("Title").fill(title);
+    await dialog.getByLabel("Guide name",{exact:true}).fill(title);
+    await expect(dialog.getByLabel(/Start date/)).toHaveCount(0);
+    await expect(dialog.getByRole("button",{name:"Create guide"})).toBeDisabled();
+    await dialog.getByRole("textbox",{name:/^Destination(?: \(optional\))?$/}).fill("Ubud");
     for(const invalid of ["0","61"]){
       await dialog.getByLabel("Days").fill(invalid);
       await expect(dialog.getByRole("button",{name:"Create guide"})).toBeDisabled();
@@ -127,6 +130,8 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
     expect(plan.ok()).toBeTruthy();
     const stored=(await plan.json()).plan;
     expect(stored.sectionCount).toBe(days);
+    expect(stored.details.startDate).toBeNull();
+    expect(stored.details.place.name).toBe("Ubud");
     expect(stored.sections.every((day:{blocks:{version:string}})=>day.blocks.version===GUIDE_SECTION_BLOCK_V3)).toBe(true);
     if(days===7){
       const planPath=base+"/collections/"+result.collectionId+"/guide/plan";
@@ -168,7 +173,8 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect(replacement).toBeDefined();
   await page.goto("/recommendations/guides?new=1");
   const experienceGuide=page.getByRole("dialog",{name:"New guide"});
-  await experienceGuide.getByLabel("Title").fill("Typed Experience Guide");
+  await experienceGuide.getByLabel("Guide name",{exact:true}).fill("Typed Experience Guide");
+  await experienceGuide.getByRole("textbox",{name:/^Destination(?: \(optional\))?$/}).fill("Hampta");
   await experienceGuide.getByLabel("Days").fill("2");
   const experienceGuideCreated=page.waitForResponse(response=>response.url().endsWith(base+"/guides")&&response.request().method()==="POST");
   await experienceGuide.getByRole("button",{name:"Create guide"}).click();
@@ -224,6 +230,26 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect(saved.sections[0].blocks.items[0].localId).not.toBe(initial.localId);
   expect(saved.sections[1]).toEqual(added.sections[1]);
 
+  const editDetails=page.getByRole("button",{name:"Edit Guide details",exact:true});
+  const detailsDialog=page.getByRole("dialog",{name:"Edit Guide details",exact:true});
+  await editDetails.click();
+  await expect(detailsDialog.getByLabel("Guide name",{exact:true})).toBeFocused();
+  await detailsDialog.getByLabel("Guide name",{exact:true}).fill("Abandoned Guide title");
+  await detailsDialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(editDetails).toBeFocused();
+  expect((await readPlan()).collectionRevision).toBe(saved.collectionRevision);
+  await editDetails.click();
+  await detailsDialog.getByLabel("Guide name",{exact:true}).fill("Hampta workshop itinerary");
+  await detailsDialog.getByLabel("Description",{exact:true}).fill("A two-day route with a workshop.");
+  const detailsSaved=page.waitForResponse(response=>isPlanWrite(response.request()));
+  await detailsDialog.getByRole("button",{name:"Save Guide details",exact:true}).click();
+  const detailsResponse=await detailsSaved;
+  expect(detailsResponse.ok(),await detailsResponse.text()).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole("heading",{level:1,name:"Hampta workshop itinerary"})).toBeVisible();
+  await expect(page.getByText("A two-day route with a workshop.",{exact:true})).toBeVisible();
+  expect((await readPlan()).sections).toEqual(saved.sections);
+
   const coverPng=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==","base64");
   const coverSaved=page.waitForResponse(response=>isPlanWrite(response.request()));
   await page.getByLabel("Choose Guide cover image").setInputFiles({name:"guide-cover.png",mimeType:"image/png",buffer:coverPng});
@@ -248,7 +274,8 @@ test("[T02] copy a Guide and revoke its scanned restricted link",async({session}
   await page.goto("/recommendations/guides?new=1");
   const dialog=page.getByRole("dialog",{name:"New guide"});
   await dialog.getByRole("radio",{name:"Theme"}).check();
-  await dialog.getByLabel("Title").fill("Bali ideas");
+  await dialog.getByLabel("Guide name",{exact:true}).fill("Bali ideas");
+  await dialog.getByRole("textbox",{name:/^Destination(?: \(optional\))?$/}).fill("Ubud");
   await dialog.getByRole("button",{name:"Create guide"}).click();
   await expect(page.getByRole("heading",{name:"Bali ideas",exact:true})).toBeVisible();
   const original=page.url();
@@ -312,6 +339,13 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
     return panel;
   }
 
+  async function editPracticalDay(dayNumber:number,action:string) {
+    const day=page.getByRole("region",{name:"Day "+dayNumber,exact:true});
+    await expect(day).toBeVisible();
+    await day.getByRole("button",{name:action,exact:true}).click();
+    return day;
+  }
+
   async function save(button: ReturnType<typeof page.getByRole>, method: string, path: RegExp) {
     const pending = page.waitForResponse(response =>
       response.request().method() === method && path.test(new URL(response.url()).pathname));
@@ -350,22 +384,25 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
     item.localId===cafeVisit.localId?{...item,place:{...cafeVisit.place,formattedAddress:"Library courtyard entrance"}}:item));
 
   const tips = await openSection("Tips");
-  await tips.getByLabel("Corner Café visit tip").fill("Ask for the house-roasted coffee.");
+  const firstDayTips=await editPracticalDay(1,"Edit visit tips");
+  await firstDayTips.getByLabel("Corner Café visit tip").fill("Ask for the house-roasted coffee.");
   // The visit tip and the Guide-wide advice use separate writes.
-  await save(tips.locator("form").filter({has: page.getByLabel("Corner Café visit tip")})
+  await save(firstDayTips.locator("form").filter({has: page.getByLabel("Corner Café visit tip")})
     .getByRole("button", {name: "Save visit tip"}), "PATCH", sectionWrite);
   await expect(page.getByRole("tab", {name: "Tips", exact: true})).toBeVisible();
   await tips.getByLabel("Guide advice").fill("Pack a rain jacket.");
   await save(tips.getByRole("button", {name: "Save advice"}), "PUT", /\/guide$/);
-  await expect(tips).not.toContainText("Meet the group at 08:00");
+  await expect(firstDayTips).not.toContainText("Meet the group at 08:00");
 
-  const stay = await openSection("Stay");
+  await openSection("Stay");
+  const stay=await editPracticalDay(1,"Edit stays");
   await stay.getByLabel("Place for this stay").selectOption({label: "Lodge"});
   await stay.getByLabel("Notes", {exact: true}).fill("One overnight booking");
   await save(stay.getByRole("button", {name: "Add stay"}), "PATCH", sectionWrite);
   await expect(stay.getByLabel("Stay notes")).toHaveValue("One overnight booking");
 
-  const budget = await openSection("Budget");
+  await openSection("Budget");
+  const budget=await editPracticalDay(1,"Edit expenses");
   const lodgeStay = budget.locator("form").filter({has: page.getByLabel("Lodge stay amount", {exact: true})});
   await lodgeStay.getByLabel("Lodge stay amount", {exact: true}).fill("90");
   await lodgeStay.getByLabel("Lodge stay currency", {exact: true}).fill("USD");
@@ -373,21 +410,22 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await expect(budget.getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
   await expect(budget.getByLabel("Lodge visit amount", {exact: true})).toHaveValue("");
 
-  const transport = await openSection("Transport");
-  async function saveLeg(from: string, to: string, minutes: string) {
+  await openSection("Transport");
+  async function saveLeg(transport:ReturnType<typeof page.getByRole>,from: string, to: string, minutes: string) {
     await transport.getByRole("combobox", {name: /^From\b/}).selectOption({label: from});
     await transport.getByRole("combobox", {name: /^To\b/}).selectOption({label: to});
     await transport.getByLabel("Minutes", {exact: true}).fill(minutes);
     await save(transport.getByRole("button", {name: "Save leg"}), "PATCH", sectionWrite);
-    await expect(transport.getByText(from + " → " + to, {exact: false})).toBeVisible();
+    await expect(transport.getByText(from + " → " + to, {exact: true})).toBeVisible();
   }
-  await saveLeg("Lodge", "Corner Café", "12");
-  await saveLeg("Corner Café", "Park", "8");
+  const transport=await editPracticalDay(1,"Edit legs");
+  await saveLeg(transport,"Lodge", "Corner Café", "12");
+  await saveLeg(transport,"Corner Café", "Park", "8");
 
   await page.reload();
   await openSection("Tips");
   await expect(tips.getByLabel("Guide advice")).toHaveValue("Pack a rain jacket.");
-  await expect(tips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await expect((await editPracticalDay(1,"Edit visit tips")).getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
   const dayOne = page.getByRole("region", {name: "Day 1", exact: true});
   await dayOne.getByRole("button", {name: "Actions for Corner Café"}).click();
@@ -397,21 +435,23 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
 
   await page.getByRole("tab", {name: "Day 1", exact: true}).click();
   await openSection("Transport");
-  await expect(transport.getByRole("button", {name: "Remove leg"})).toHaveCount(0);
-  await saveLeg("Lodge", "Park", "16");
+  const movedTransport=await editPracticalDay(1,"Edit legs");
+  await expect(movedTransport.getByRole("button", {name: "Remove leg"})).toHaveCount(0);
+  await saveLeg(movedTransport,"Lodge", "Park", "16");
   await openSection("Budget");
-  await expect(budget.getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
-
-  await page.getByRole("combobox",{name:"Itinerary day",exact:true}).selectOption({label:"Day 2"});
-  await expect(budget.getByText("Day subtotal", {exact: false})).toHaveCount(0);
+  await expect((await editPracticalDay(1,"Edit expenses")).getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"Day 2",exact:true}).getByText("No expenses recorded")).toBeVisible();
   await openSection("Tips");
-  await expect(tips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await expect((await editPracticalDay(2,"Edit visit tips")).getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
   const dayTwo = page.getByRole("region", {name: "Day 2", exact: true});
   const workspace=page.getByRole("tablist",{name:"Guide workspace"});
   await workspace.getByRole("tab",{name:"Map",exact:true}).click();
   await page.getByLabel("Filter map by day").selectOption({label:"Day 2"});
   const mappedStops=page.getByRole("list",{name:"Mapped Guide stops"});
+  const showStops=page.getByRole("button",{name:"Show stop list",exact:true});
+  await expect(showStops.or(mappedStops)).toBeVisible();
+  if(await showStops.isVisible())await showStops.click();
   await expect(mappedStops.getByRole("button")).toHaveCount(1);
   await mappedStops.getByRole("button",{name:"Day 2 · Corner Café",exact:true}).click();
   await page.getByRole("button",{name:"View in Plan",exact:true}).click();
@@ -460,7 +500,8 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
   const page=await owner.newPage();
   await page.goto("/recommendations/guides?new=1");
   const create=page.getByRole("dialog",{name:"New guide"});
-  await create.getByLabel("Title").fill("Bali expense plan");
+  await create.getByLabel("Guide name",{exact:true}).fill("Bali expense plan");
+  await create.getByRole("textbox",{name:/^Destination(?: \(optional\))?$/}).fill("Ubud");
   await create.getByLabel("Days").fill("1");
   await create.getByRole("button",{name:"Create guide"}).click();
   await expect(page.getByRole("heading",{name:"Bali expense plan",exact:true})).toBeVisible();
@@ -485,22 +526,25 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
   await page.reload();
   await openBudget();
   await expect(budget.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
+  const dayBudget=page.getByRole("region",{name:"Day 1",exact:true});
+  await dayBudget.getByRole("button",{name:"Edit expenses",exact:true}).click();
   for(const [name,amount,currency] of [["Locker","0.005","KWD"],["Towel","0.006","KWD"],["Rail pass","800","JPY"]]){
-    await budget.getByLabel("Expense name",{exact:true}).fill(name);
-    await budget.getByLabel("Expense amount",{exact:true}).fill(amount);
-    await budget.getByLabel("Expense currency",{exact:true}).fill(currency);
+    await dayBudget.getByLabel("Expense name",{exact:true}).fill(name);
+    await dayBudget.getByLabel("Expense amount",{exact:true}).fill(amount);
+    await dayBudget.getByLabel("Expense currency",{exact:true}).fill(currency);
     const expense=page.waitForResponse(planWrite);
-    await budget.getByRole("button",{name:"Add expense",exact:true}).click();
+    await dayBudget.getByRole("button",{name:"Add expense",exact:true}).click();
     const saved=await expense;
     expect(saved.ok(),await saved.text()).toBe(true);
     expect(saved.request().postDataJSON()).toMatchObject({changes:[{type:"section"}]});
-    await expect(budget.getByLabel(name+" name",{exact:true})).toHaveValue(name);
+    await expect(dayBudget.getByLabel(name+" name",{exact:true})).toHaveValue(name);
   }
-  await expect(budget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
+  await expect(dayBudget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
   await page.reload();
   const restored=await openBudget();
   await expect(restored.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
-  await expect(restored.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
-  await restored.getByRole("button",{name:"Remove expense Locker",exact:true}).click();
-  await expect(restored.getByText(/Day subtotal.*KWD 0\.006.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.006/)).toBeVisible();
+  await dayBudget.getByRole("button",{name:"Edit expenses",exact:true}).click();
+  await expect(dayBudget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
+  await dayBudget.getByRole("button",{name:"Remove expense Locker",exact:true}).click();
+  await expect(dayBudget.getByText(/Day subtotal.*KWD 0\.006.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.006/)).toBeVisible();
 });

@@ -3,10 +3,12 @@ import {sumCosts} from "../../../../../tunes/shared/phase1/planBudget";
 import {useRef,useState,type FormEvent} from "react";
 import {guideBudgetTierSchema,guideCollectionDetailsSchema,guideReadableBlocksSchema,guideStandaloneExpenseSchema,travelModeSchema,type GuideStandaloneExpense,type GuideCollectionDetails,type GuideDayPlace,type GuidePlanSection} from "../../../../../tunes/shared/explorersGuideContract";
 import type {PlanSection} from "./PlanChips";
+import {tripAction,tripPanel} from "../TripWorkspacePresentation";
 
 type Props={
  section:Exclude<PlanSection,"itinerary">;
  day?:Pick<GuidePlanSection,"id"|"blocks"|"title">;
+ presentation?:"overview"|"day";
  themed?:boolean;
  details?:GuideCollectionDetails;
  readOnly?:boolean;
@@ -35,7 +37,7 @@ function plainAdvice(value:unknown):string {
  return "";
 }
 
-export default function PlanDetails({section,day,details,readOnly,themed=false,allowStandaloneExpenses=true,publicVisible,publicVisibilityBusy=false,
+export default function PlanDetails({section,day,details,presentation,readOnly,themed=false,allowStandaloneExpenses=true,publicVisible,publicVisibilityBusy=false,
  onPublicVisibilityChange,saveDay,saveDetails}:Props){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
@@ -123,14 +125,14 @@ export default function PlanDetails({section,day,details,readOnly,themed=false,a
   void run(()=>saveDetails(next.data));
  };
 
- return <section aria-label={title} className="space-y-4 rounded-xl border border-dashboard p-4">
-  <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{title}</h2>
+ return <section aria-label={presentation==="day"?undefined:title} className={presentation==="day"?"mt-3 border-t border-dashboard-border pt-3":"space-y-4 p-4 sm:p-5 "+tripPanel}>
+  {presentation!=="day"&&<div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{title}</h2>
    {visibilityKey&&(onPublicVisibilityChange||(details&&saveDetails))&&<label className="flex min-h-[40px] items-center gap-2 text-sm">
     <input type="checkbox" checked={publicVisible??details?.publicSections[visibilityKey]??true} disabled={busy||readOnly||publicVisibilityBusy}
-     onChange={event=>onPublicVisibilityChange?onPublicVisibilityChange(event.currentTarget.checked):saveVisibility(visibilityKey,event.currentTarget.checked)} />Show on public page</label>}</div>
-  {section!=="tips"&&day&&<p className="text-sm text-dashboard-muted">{day.title}</p>}
-  {section!=="tips"&&!day&&<p>{chooseSection}</p>}
-  <fieldset disabled={busy||readOnly} className="space-y-4">
+     onChange={event=>onPublicVisibilityChange?onPublicVisibilityChange(event.currentTarget.checked):saveVisibility(visibilityKey,event.currentTarget.checked)} />Show on public page</label>}</div>}
+  {!presentation&&section!=="tips"&&day&&<p className="text-sm text-dashboard-muted">{day.title}</p>}
+  {!presentation&&section!=="tips"&&!day&&<p>{chooseSection}</p>}
+  <fieldset disabled={busy||readOnly} className="min-w-0 space-y-4">
    {section==="stay"&&blocks&&<>
     {stays.map(stay=><form className="space-y-2" key={stay.localId} onSubmit={e=>submit(e,data=>{
      const stayNext={...stay,tips:read(data,"tips")||null};
@@ -259,5 +261,53 @@ export default function PlanDetails({section,day,details,readOnly,themed=false,a
    </>}
   </fieldset>
   {message&&<p role="alert">{message}</p>}
+ </section>;
+}
+
+function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"]){
+ if(section==="stay")return blocks.stay.accommodations.map(stay=>({
+  id:stay.localId,name:stay.name,detail:[stay.formattedAddress,stay.tips].filter(Boolean).join(" · "),
+ }));
+ if(section==="transport"){
+  const names=new Map(blocks.items.map(item=>[item.localId,nameOf(item)]));
+  return blocks.transport.segments.map(leg=>({
+   id:leg.fromLocalId+"-"+leg.toLocalId,
+   name:[names.get(leg.fromLocalId),names.get(leg.toLocalId)].filter(Boolean).join(" → ")||"Itinerary transfer",
+   detail:[leg.mode.replace(/_/g," "),leg.estimatedMinutes===null?null:leg.estimatedMinutes+" min",
+    leg.distanceKm===null?null:leg.distanceKm+" km"].filter(Boolean).join(" · "),
+  }));
+ }
+ if(section==="tips")return blocks.items.flatMap(item=>item.kind==="place"&&item.place.tips?[
+  {id:item.localId,name:item.place.name,detail:item.place.tips},
+ ]:[]);
+ return [...blocks.budget.entries,...(blocks.budget.standalone??[])].map(expense=>({
+  id:expense.localId,name:expense.name??"Expense",
+  detail:expense.budgetAmount===null?"Amount unknown":[expense.budgetCurrency,expense.budgetAmount].filter(Boolean).join(" "),
+ }));
+}
+
+const dayEditor = {stay:"Edit stays",transport:"Edit legs",budget:"Edit expenses",tips:"Edit visit tips"};
+const dayEmpty = {stay:"No stays planned",transport:"No transport planned",budget:"No expenses recorded",tips:"No visit tips yet"};
+
+export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneExpenses,saveDay}:{
+ section:Props["section"];day:NonNullable<Props["day"]>;heading:string;readOnly:boolean;
+ allowStandaloneExpenses:boolean;saveDay:Props["saveDay"];
+}){
+ const rows=practicalRows(section,day.blocks);
+ const [editing,setEditing]=useState(false);
+ return <section aria-label={heading} className={tripPanel+" min-w-0 p-4 sm:p-5"}>
+  <div className="flex flex-wrap items-center justify-between gap-2">
+   <h3 className="font-semibold">{heading}{day.title?" · "+day.title:""}</h3>
+   {!readOnly&&<button type="button" aria-expanded={editing} onClick={()=>setEditing(value=>!value)}
+    className={tripAction}>{editing?"Close editor":dayEditor[section]}</button>}
+  </div>
+  {rows.length?<ul className="mt-2 divide-y divide-dashboard-border">
+   {rows.map(row=><li key={row.id} className="py-2 text-sm">
+    <p className="break-words font-medium">{row.name}</p>
+    {row.detail&&<p className="break-words text-dashboard-muted">{row.detail}</p>}
+   </li>)}
+  </ul>:<p className="mt-2 text-sm text-dashboard-muted">{dayEmpty[section]}</p>}
+  {!readOnly&&editing&&<PlanDetails section={section} presentation="day" day={day}
+   allowStandaloneExpenses={allowStandaloneExpenses} saveDay={saveDay}/>}
  </section>;
 }

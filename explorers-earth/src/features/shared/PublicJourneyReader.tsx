@@ -1,0 +1,89 @@
+import { useState, type ReactNode, type Ref } from "react";
+
+const readerBorder = "border-[var(--category-control-border,#374151)]";
+const readerFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--category-focus,#60A5FA)]";
+
+export const readerArticleClass = "mx-auto grid w-full min-w-0 max-w-5xl gap-4 px-4 text-[var(--category-text,#F9FAFB)] sm:gap-6 sm:px-6";
+export const readerDetailsCardClass = `rounded-2xl border ${readerBorder} bg-[var(--category-card,#111827)] p-4 sm:p-6`;
+export const readerCoverActionClass = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-white/30 bg-slate-950/85 px-3 text-sm font-medium text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+export const readerStopCardClass = `block w-full min-w-0 overflow-hidden rounded-xl border ${readerBorder} bg-[var(--category-card,#111827)] text-left`;
+export const readerStopActionClass = `min-h-11 active:bg-[var(--category-panel,#1F2937)] motion-safe:transition-colors motion-safe:hover:bg-[var(--category-panel,#1F2937)] ${readerFocus}`;
+
+type CoverProps = {
+  kind: "Guide" | "Trip";
+  title: string;
+  label?: string;
+  date?: string;
+  metadata?: string;
+  image?: ReactNode;
+  hosts?: ReactNode;
+  actions?: ReactNode;
+  notice?: ReactNode;
+  coverRef?: Ref<HTMLElement>;
+};
+
+export function PublicJourneyCover({ kind, title, label, date, metadata, image, hosts, actions, notice, coverRef }: CoverProps) {
+  return <header ref={coverRef} aria-label={`${kind} cover`} data-public-category-artwork
+    className={`relative isolate grid min-h-[22rem] min-w-0 content-between gap-16 overflow-hidden rounded-2xl border ${readerBorder} bg-[var(--category-card,#111827)] p-4 text-white sm:min-h-[clamp(24rem,43vw,32.5rem)] sm:p-6 lg:p-8`}>
+    <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-slate-700/40 to-slate-950/80">
+      {image}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(3,10,18,.65),transparent_36%,rgba(3,10,18,.3)_53%,rgba(3,10,18,.96))]" />
+    </div>
+    <div className="flex min-w-0 items-start justify-between gap-2 sm:gap-4">
+      <div className="min-w-[min(37%,5.75rem)]">{hosts}</div>
+      {actions&&<div className="flex min-w-0 max-w-[76%] shrink flex-wrap items-start justify-end gap-2 text-right sm:max-w-[68%]">{actions}</div>}
+    </div>
+    <div className="min-w-0">
+      {label&&<p className="mb-2 text-sm font-medium text-slate-200">{label}</p>}
+      {date&&<p className="mb-2 inline-block rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-950 sm:text-base">{date}</p>}
+      <h1 className="max-w-[22ch] break-words text-[clamp(2.125rem,6vw,4.25rem)] font-semibold leading-[1.04] tracking-tight text-white">{title}</h1>
+      {metadata&&<p className="mt-2 max-w-2xl break-words text-sm font-medium text-slate-100 sm:text-base">{metadata}</p>}
+      {notice&&<div className="mt-2 break-words text-sm font-medium text-slate-100">{notice}</div>}
+    </div>
+  </header>;
+}
+
+export function PublicJourneyOverview({ summary, relatedPost }: { summary?: string | null; relatedPost?: string | null }) {
+  const [expanded,setExpanded]=useState(false);
+  if(!summary&&!relatedPost)return null;
+  return <section aria-label="Overview" className="max-w-prose">
+    <h2 className="text-xl font-semibold text-[var(--category-text,#F9FAFB)]">Overview</h2>
+    {summary&&<p className={`mt-2 whitespace-pre-line break-words leading-relaxed text-[var(--category-muted,#9CA3AF)] ${!expanded?"line-clamp-3":""}`}>{summary}</p>}
+    {summary&&summary.length>300&&<button type="button" aria-expanded={expanded}
+      className={`min-h-11 rounded underline ${readerFocus}`} onClick={()=>setExpanded(value=>!value)}>{expanded?"Read Less":"Read More"}</button>}
+    {relatedPost&&<a className={`inline-flex min-h-11 items-center rounded underline ${readerFocus}`} href={relatedPost}
+      target="_blank" rel="noreferrer">Related post</a>}
+  </section>;
+}
+
+type RailItem<Id extends string> = { id: Id; label: string; icon?: ReactNode };
+
+export function PublicJourneySectionRail<Id extends string>({ label, items, selected, onSelect }: {
+  label: string; items: readonly RailItem<Id>[]; selected: Id; onSelect: (id: Id) => void;
+}) {
+  return <nav aria-label={label} className={`min-w-0 overflow-x-auto border-b ${readerBorder} scrollbar-hide`}>
+    <div className="mx-auto flex w-max max-w-none gap-1 px-1 sm:gap-3">
+      {items.map(item=><button key={item.id} type="button" aria-pressed={item.id===selected} onClick={()=>onSelect(item.id)}
+        className={`flex min-h-14 min-w-12 shrink-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-t-lg border-b-2 border-transparent px-2 text-xs font-medium text-[var(--category-muted,#9CA3AF)] hover:text-[var(--category-text,#F9FAFB)] aria-pressed:border-[var(--category-accent,#60A5FA)] aria-pressed:text-[var(--category-text,#F9FAFB)] sm:min-w-[4.5rem] sm:px-3 ${readerFocus}`}>
+        {item.icon&&<span aria-hidden="true" className="grid size-5 place-items-center [&_svg]:size-5">{item.icon}</span>}
+        <span>{item.label}</span>
+      </button>)}
+    </div>
+  </nav>;
+}
+
+export function PublicJourneyDayRail({ items, selected, onSelect, scrollRef, children }: {
+  items: readonly RailItem<string>[]; selected: string; onSelect: (id: string) => void;
+  scrollRef?: Ref<HTMLDivElement>; children?: ReactNode;
+}) {
+  return <div ref={scrollRef} className={`mx-auto w-max max-w-full snap-x overflow-x-auto rounded-xl border ${readerBorder} bg-[var(--category-card,#111827)] scrollbar-hide`}>
+    <div className="flex w-max gap-1 p-1">
+      {[{ id: "overview", label: "Overview" },...items].map(item=><button key={item.id} type="button" data-reader-day={item.id}
+        aria-pressed={item.id===selected} onClick={()=>onSelect(item.id)}
+        className={`min-h-11 shrink-0 snap-start whitespace-nowrap rounded-lg px-3 text-sm font-medium text-[var(--category-muted,#9CA3AF)] hover:bg-[var(--category-hover,#1F2937)] aria-pressed:bg-[var(--category-accent,#374151)] aria-pressed:text-[var(--category-accent-ink,#FFFFFF)] ${readerFocus}`}>
+        {item.label}
+      </button>)}
+      {children}
+    </div>
+  </div>;
+}

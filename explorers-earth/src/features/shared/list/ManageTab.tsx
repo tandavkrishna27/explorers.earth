@@ -50,14 +50,14 @@ function ManageForm({ adapter, list, showLinkedLists, guideLifecycle }: { adapte
   return (
     <div className="grid gap-4 pt-3 text-dashboard">
       {problem && <p role="alert" className="rounded-lg border border-red-400/40 p-3 text-sm text-red-300">{problem}</p>}
-      <section className="grid gap-3 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4">
+      {!guideLifecycle&&<section className="grid gap-3 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4">
         <label className="grid gap-1 text-xs">{guide ? t("dashboard.wp3b.guideName", "Guide name") : t("dashboard.wp3b.listName", "List name")}
           <input className={field} maxLength={500} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label className="grid gap-1 text-xs">{t("dashboard.wp3b.description", "Description")}
           <textarea className={field} rows={3} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
         <button type="button" disabled={busy || !title.trim()} onClick={() => run(() => adapter.rename({ title: title.trim(), description: description.trim() || null }), t("dashboard.wp3b.saved", "Saved"))}
           className="justify-self-start min-h-11 rounded-xl bg-blue-400 px-4 text-white disabled:opacity-50">{t("dashboard.wp3b.saveDetails", "Save details")}</button>
-      </section>
+      </section>}
       {adapter.renderManageExtras?.()}
       {/* WP11: a sample has no public URL to rename until it is made yours. */}
       {!list.isSample && <section className="grid gap-2 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4">

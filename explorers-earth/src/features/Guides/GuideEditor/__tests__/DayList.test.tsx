@@ -13,6 +13,40 @@ const actions = () => ({onMoveItem: vi.fn(), onSetTimeLabel: vi.fn(), onRemoveIt
  onInsertDay: vi.fn(), onDuplicateDay: vi.fn(), onClearDay: vi.fn(), onDeleteDay: vi.fn(), onReorderDay: vi.fn().mockResolvedValue(true)});
 
 describe('DayList', () => {
+ it('keeps the day menu next to the heading and dismisses it without writing',async()=>{
+  const a=actions();
+  render(<DayList days={[{...days[0],title:'Harbor walk'},days[1]]} startDate={null} {...a}/>);
+  const first=screen.getByRole('region',{name:'Day 1'});
+  const dayOptions=within(first).getByRole('button',{name:'Day 1 options'});
+  expect(within(first).getByRole('heading',{name:'Day 1, Harbor walk'})).toBeVisible();
+  await userEvent.click(dayOptions);
+  expect(dayOptions).toHaveAttribute('aria-expanded','true');
+  fireEvent.pointerDown(screen.getByRole('region',{name:'Day 2'}));
+  expect(dayOptions).toHaveAttribute('aria-expanded','false');
+  await userEvent.click(dayOptions);
+  await userEvent.keyboard('{Escape}');
+  expect(dayOptions).toHaveFocus();
+  expect(a.onReorderDay).not.toHaveBeenCalled();
+  expect(a.onDeleteDay).not.toHaveBeenCalled();
+ });
+
+ it('shows an owned place photo and retains the same row and action on image failure',()=>{
+  const photo={mediaId:'63d505e8-7e7f-4961-af10-dda983670c38',fileName:'cove.jpg',width:640,height:480,aspectRatio:'4:3'};
+  const place:GuideDayItem={kind:'place',localId:'visit-1',timeLabel:'morning',place:{
+   localId:'visit-1',placeId:'manual-1',name:'Hidden cove',formattedAddress:'Bay road',geometry:null,types:[],tips:null,photos:[photo],
+   priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:'manual',verified:false,
+  }};
+  render(<DayList days={[day('d1',[place])]} startDate={null} {...actions()}/>);
+  const row=screen.getByText('Hidden cove').closest('li')!;
+  const image=row.querySelector('img');
+  expect(image).toHaveAttribute('src','/api/explorers/v1/media/'+photo.mediaId+'/content');
+  expect(image).toHaveAttribute('alt','');
+  fireEvent.error(image!);
+  expect(row.querySelector('img')).toBeNull();
+  expect(within(row).getByText('Place · Bay road')).toBeVisible();
+  expect(within(row).getByRole('button',{name:'Actions for Hidden cove'})).toBeVisible();
+ });
+
  it('previews a dragged day and cancels without writing before confirming a two-day swap',async()=>{
   const a=actions(),user=userEvent.setup();
   render(<DayList days={[...days,day('d3',[])]} startDate={null} {...a}/>);

@@ -172,6 +172,7 @@ export async function publicGuideCredit(db:Pick<Pool,"query">,guideId:string,isC
 }
 
 function projectGuide(row: any, account: {id: string; handle: string}) {
+ const showEstimate = row.budget_estimate_public === true && row.estimated_budget != null;
  return {
   documentId: row.id,
   Title: row.title,
@@ -182,9 +183,11 @@ function projectGuide(row: any, account: {id: string; handle: string}) {
   // A guide only reaches this projection when it is public and published, so the flag the
   // consumer reads is true by construction rather than by a column lookup.
   Visibility: true,
-  Estimated_Budget: row.budget_estimate_public === true && row.estimated_budget !== null ? Number(row.estimated_budget) : null,
+  Estimated_Budget: showEstimate ? Number(row.estimated_budget) : null,
   // The amount is meaningless without it, and no currency is ever assumed.
-  Estimated_Budget_Currency: row.budget_estimate_public === true && row.estimated_budget !== null ? row.budget_currency ?? null : null,
+  Estimated_Budget_Currency: showEstimate ? row.budget_currency ?? null : null,
+  Estimated_Budget_Basis: showEstimate && row.budget_currency && (row.budget_type === "per-person" || row.budget_type === "total")
+   ? row.budget_type : null,
   // The reviewed consent publishes only amount, currency and basis. A planning tier
   // remains private because it has no separate public consent control.
   Budget_Type: null,
@@ -213,7 +216,7 @@ function projectGuide(row: any, account: {id: string; handle: string}) {
 
 const GUIDE_COLUMNS = `c.id,c.title,c.description,c.slug,c.display_order,c.pin_order,c.created_at,c.updated_at,
  cm.media_id AS cover_media_id,
- d.guide_type,d.multi_city,d.number_of_days,d.estimated_budget::text AS estimated_budget,d.budget_currency,d.budget_estimate_public,d.budget_tier,
+ d.guide_type,d.multi_city,d.number_of_days,d.estimated_budget::text AS estimated_budget,d.budget_currency,d.budget_estimate_public,d.budget_type,
  d.best_time_to_visit,d.categories,d.tags,d.tips_notes,d.place_snapshot,d.public_sections`;
 const GUIDE_JOIN = `FROM collections c
  JOIN creator_accounts a ON a.id=c.account_id

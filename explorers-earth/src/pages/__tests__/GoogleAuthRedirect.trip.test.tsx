@@ -96,13 +96,14 @@ describe("Trip participation OAuth return",()=>{
 
 describe("Public Guide Save OAuth return",()=>{
   const guide="/coastal-host/guides/weekend";
-  it("returns to the exact Guide and supported reader selection with a confirmation-only intent",async()=>{
+  it.each(["transportation","details"])("returns to the exact Guide and %s panel with a confirmation-only intent",async section=>{
     const now=Date.now();
     vi.spyOn(Date,"now").mockReturnValue(now);
-    rememberReturnIntent({route:guide+"?day=day-2&section=transportation",action:"save-guide",target});
+    const search="?day=day-2&section="+section;
+    rememberReturnIntent({route:guide+search,action:"save-guide",target});
     mount();
     expect(await screen.findByText(guide)).toBeVisible();
-    expect(screen.getByTestId("arrival-search")).toHaveTextContent("?day=day-2&section=transportation");
+    expect(screen.getByTestId("arrival-search")).toHaveTextContent(search);
     expect(JSON.parse(screen.getByTestId("guide-save-intent").textContent!)).toEqual({
       targetId:target,path:guide,generation:8,expiresAt:now+10*60_000,
     });

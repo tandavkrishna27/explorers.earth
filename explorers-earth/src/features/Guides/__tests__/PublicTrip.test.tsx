@@ -5,6 +5,7 @@ import PublicTrip from "../PublicTrip";
 import {PublicCategoryThemeProvider} from "../../PublicHome/components/PublicCategoryThemeContext";
 
 const state=vi.hoisted(()=>({request:vi.fn(),modal:vi.fn(),participation:vi.fn()}));
+vi.mock("react-i18next",()=>({useTranslation:()=>({i18n:{resolvedLanguage:"en-US"},t:(key:string,fallback?:string)=>fallback??key})}));
 vi.mock("../../Phase1/shareEntry",()=>({request:state.request}));
 vi.mock("../../../lib/sessionBootstrap",()=>({useSessionBootstrap:()=>undefined}));
 vi.mock("../../Participation/ParticipationPanel",()=>({ParticipationPanel:(props:any)=>{
@@ -18,7 +19,8 @@ vi.mock("../../PublicHome/components/PublicGuideViews/GooglePlaceModal",()=>({de
 }}));
 vi.mock("@vis.gl/react-google-maps",()=>({
   Map:(props:any)=><div role="region" aria-label={props["aria-label"]}>{props.children}</div>,
-  AdvancedMarker:(props:any)=><button type="button" aria-label={"Map stop: "+props.title} onClick={props.onClick}/> ,
+  AdvancedMarker:(props:any)=><button type="button" aria-label={"Map stop: "+props.title}
+    onClick={event=>props.onClick?.({domEvent:event.nativeEvent})}/> ,
   useMap:()=>null,
 }));
 vi.mock("../../../components/GoogleMapsProvider",()=>({GoogleMapsProvider:({children}:any)=>children,withGoogleMapsProvider:(component:any)=>component}));
@@ -85,7 +87,9 @@ describe("PublicTrip place details",()=>{
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,groupOrigin:"North Bali",meeting}:plan));
     render(tree());
     const cover=within(await screen.findByRole("banner",{name:"Trip cover"}));
-    expect(cover.getByText("Group departure from North Bali")).toBeVisible();
+    expect(cover.queryByText("Group departure from North Bali")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Details",exact:true}));
+    expect(within(screen.getByRole("region",{name:"Departure"})).getByText("Group departure from North Bali")).toBeVisible();
     expect(within(screen.getByRole("region",{name:"Meeting details"})).getByText("Coastal village")).toBeVisible();
     expect(screen.queryByRole("link",{name:"Open meeting point map"})).toBeNull();
   });
@@ -97,8 +101,8 @@ describe("PublicTrip place details",()=>{
     render(tree());
     const cover=within(await screen.findByRole("banner",{name:"Trip cover"}));
     expect(cover.getAllByText("Ubud → Amed → Kintamani · 3 Days",{exact:true})).toHaveLength(1);
-    expect(cover.getByText("2035-02-10 – 2035-02-12 · Asia/Makassar")).toBeVisible();
-    expect(cover.getByText("Group departure from North Bali")).toBeVisible();
+    expect(cover.getByText("Feb 10 – Feb 12, 2035")).toBeVisible();
+    expect(cover.queryByText("Group departure from North Bali")).toBeNull();
     expect(cover.queryByText("Harbor")).toBeNull();
   });
 
@@ -133,6 +137,7 @@ describe("PublicTrip place details",()=>{
     const meeting={generalArea:"Central Bali",detailAudience:"confirmed",placeName:null,latitude:null,longitude:null,instructions:null};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,meeting}:plan));
     render(tree());
+    fireEvent.click(await screen.findByRole("button",{name:"Details",exact:true}));
     const details=await screen.findByRole("region",{name:"Meeting details"});
     expect(within(details).getByText("Central Bali")).toBeVisible();
     expect(within(details).queryByText("North gate")).toBeNull();
@@ -144,7 +149,7 @@ describe("PublicTrip place details",()=>{
     const meeting={generalArea:"Central Bali",detailAudience:"viewers",placeName:"North gate",latitude:-8.65,longitude:115.2,
       instructions:"Use the public entrance."};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,meeting}:plan));
-    render(tree());
+    render(tree("/guide/trips/target?section=details"));
     const details=await screen.findByRole("region",{name:"Meeting details"});
     expect(within(details).getByText("North gate")).toBeVisible();
     expect(within(details).getByText(meeting.instructions)).toBeVisible();
@@ -156,12 +161,55 @@ describe("PublicTrip place details",()=>{
       included:["Local guide"],excluded:["International flights"],optional:["Surf lesson"]};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,overview}:plan));
     render(tree());
+    const introductory=await screen.findByRole("region",{name:"Overview"});
+    expect(within(introductory).getByText(overview.summary)).toBeVisible();
+    expect(within(introductory).getByRole("link",{name:"Related post"})).toHaveAttribute("href",overview.relatedPostUrl);
+    expect(screen.queryByRole("region",{name:"Trip expectations"})).toBeNull();
+    fireEvent.click(await screen.findByRole("button",{name:"Day one"}));
+    expect(screen.queryByRole("region",{name:"Overview"})).toBeNull();
+    fireEvent.click(await screen.findByRole("button",{name:"Details",exact:true}));
     expect(await screen.findByText(overview.summary)).toBeVisible();
     expect(screen.getByRole("link",{name:"Related post"})).toHaveAttribute("href",overview.relatedPostUrl);
     const expectations=screen.getByRole("region",{name:"Trip expectations"});
     expect(within(expectations).getByText("Local guide")).toBeVisible();
     expect(within(expectations).getByText("International flights")).toBeVisible();
     expect(within(expectations).getByText("Surf lesson")).toBeVisible();
+    fireEvent.click(screen.getByRole("button",{name:"Journey"}));
+    expect(screen.getByRole("button",{name:"Day one"})).toHaveAttribute("aria-pressed","true");
+  });
+
+  it("uses local calendar dates in the rail and places the compact map before navigation",async()=>{
+    const dated={...trip,startDate:"2035-07-03",endDate:"2035-07-04",timeZone:"Pacific/Auckland"};
+    const extra={...plan.sections[0],id:"next",displayOrder:1,title:"Coastal morning",items:[]};
+    const mapped={...plan.sections[0],items:[{...plan.sections[0].items[0],place:{...place,geometry:{location:{lat:0,lng:115}}}}]};
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?dated:{...plan,sections:[mapped,extra]}));
+    render(tree("/guide/trips/target?day=day"));
+    const map=await screen.findByRole("region",{name:"Itinerary map preview"});
+    const navigation=screen.getByRole("navigation",{name:"Trip sections"});
+    expect(map.compareDocumentPosition(navigation)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const dates=within(screen.getByRole("navigation",{name:"Trip itinerary days"}));
+    expect(dates.getByRole("button",{name:/Jul 3/})).toHaveAttribute("aria-pressed","true");
+    fireEvent.click(dates.getByRole("button",{name:/Jul 4/}));
+    expect(screen.getByRole("heading",{name:"Coastal morning"})).toBeVisible();
+    expect(screen.getByTestId("search")).toHaveTextContent("day=next");
+  });
+
+  it.each(["invited","private","link"])("does not offer a canonical cover Share action to %s viewers",async audience=>{
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,audience}:plan));
+    render(tree());
+    const cover=await screen.findByRole("banner",{name:"Trip cover"});
+    expect(within(cover).queryByRole("button",{name:"Share Trip"})).toBeNull();
+  });
+
+  it("shares the public Trip without including selected day or unrelated query values",async()=>{
+    render(tree("/guide/trips/target?day=day"));
+    const trigger=await screen.findByRole("button",{name:"Share Trip"});
+    trigger.focus();
+    fireEvent.click(trigger);
+    const share=screen.getByRole("dialog",{name:"Share Trip"});
+    expect(within(share).getByLabelText("Page link")).toHaveValue(window.location.origin+"/guide/trips/target");
+    fireEvent.keyDown(share,{key:"Escape"});
+    await waitFor(()=>expect(trigger).toHaveFocus());
   });
 
   it("shows Trip Journey connectors by consecutive local visit IDs only when Transport is public",async()=>{
@@ -309,6 +357,26 @@ describe("PublicTrip place details",()=>{
     await waitFor(()=>expect(openMap).toHaveFocus());
   });
 
+  it("only goes to a mapped visit's day after the explicit View day action",async()=>{
+    const first={...plan.sections[0],transport:[{fromLocalId:"harbor",toLocalId:"harbor",mode:"Walk",estimatedMinutes:10}]};
+    const second={...first,id:"next",title:"Day two",displayOrder:1,transport:[],items:[{...first.items[0],
+      place:{...place,placeId:null,geometry:{location:{lat:12.9,lng:77.6}}}}]};
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:{...plan,sections:[first,second]}));
+    render(tree("/guide/trips/target?section=transport"));
+    fireEvent.click(await screen.findByRole("button",{name:"Open trip map"}));
+    const map=screen.getByRole("dialog",{name:"Trip map"});
+    const details=within(map).getByRole("button",{name:"View details"});
+    fireEvent.click(details);
+    expect(await screen.findByRole("dialog",{name:"Harbor"})).toBeVisible();
+    fireEvent.keyDown(document,{key:"Escape"});
+    await waitFor(()=>expect(details).toHaveFocus());
+    expect(screen.getByTestId("search")).toHaveTextContent("?section=transport");
+    fireEvent.click(within(map).getByRole("button",{name:"View day"}));
+    await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Trip map"})).toBeNull());
+    expect(screen.getByTestId("search")).toHaveTextContent("?day=next");
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Day two"})).toHaveFocus());
+  });
+
   it("switches between the full itinerary and one selected day",async()=>{
     const twoDays={...plan,sections:[plan.sections[0],{id:"day-two",title:"Day two",displayOrder:1,description:null,
       items:[],stays:[],activities:[],transport:[],packingList:[],preTasks:[]}]};
@@ -362,7 +430,7 @@ describe("PublicTrip place details",()=>{
       ?{...trip,title:"Coastal weekend",startDate:"2035-07-03",endDate:"2035-07-05",timeZone:"Asia/Makassar"}:plan));
     render(tree());
     expect(await screen.findByRole("heading",{name:"Coastal weekend"})).toBeTruthy();
-    expect(screen.getByText("2035-07-03 – 2035-07-05 · Asia/Makassar")).toBeTruthy();
+    expect(screen.getByText("Jul 3 – Jul 5, 2035")).toBeTruthy();
     expect(screen.getByRole("link",{name:"Hosted by @guide"})).toHaveAttribute("href","/guide");
     expect(screen.queryByRole("img")).toBeNull();
   });
@@ -376,11 +444,12 @@ describe("PublicTrip place details",()=>{
     expect(cover.className).toContain("bg-[var(--category-card,#111827)]");
     const days=await screen.findByRole("navigation",{name:"Trip itinerary days"});
     const day=within(days).getByRole("button",{name:"Day one"});
-    expect(day.className).toContain("border-[var(--category-control-border,#374151)]");
+    expect(day.closest(".overflow-x-auto")?.className).toContain("border-[var(--category-control-border,#374151)]");
     expect(day.className).toContain("aria-pressed:bg-[var(--category-accent,#374151)]");
     fireEvent.click(await screen.findByRole("button",{name:"Open trip map"}));
     const map=await screen.findByRole("dialog",{name:"Trip map"});
     expect(map.className).toContain("bg-[var(--category-page,#111827)]");
+    expect(map.parentElement?.style.getPropertyValue("--category-page")).toBe("#102030");
     fireEvent.click(screen.getByRole("button",{name:"View details"}));
     const placeDetails=await screen.findByRole("dialog",{name:"Harbor"});
     expect(placeDetails.className).toContain("bg-[var(--category-panel,#111827)]");
