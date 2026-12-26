@@ -652,9 +652,9 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(february.getByRole("heading", { name: "Surf day", exact: true })).toHaveCount(2);
   const februaryAfterDuplicate = await tripPlan(feb);
   expect(februaryAfterDuplicate.sections[1]).toEqual(februaryBefore.sections[1]);
-  const copiedLesson = februaryAfterDuplicate.sections[2].blocks.items[0];
-  expect(copiedLesson).toMatchObject({ kind: "experience", targetId: lessonId });
-  expect(copiedLesson.localId).not.toBe(februaryLesson.localId);
+  const duplicatedLesson = februaryAfterDuplicate.sections[2].blocks.items[0];
+  expect(duplicatedLesson).toMatchObject({ kind: "experience", targetId: lessonId });
+  expect(duplicatedLesson.localId).not.toBe(februaryLesson.localId);
   expect((await tripPlan(jan)).sections).toHaveLength(2);
 
   await february.getByRole("tab",{name:"Trip"}).click();
