@@ -20,7 +20,7 @@ import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 import {publicJourneyDestinations,publicJourneyDuration,publicTripDepartureRange} from "../shared/publicJourneyCoverMetadata";
 import {revealHorizontally} from "../shared/revealHorizontally";
-import {PublicJourneyCover,PublicJourneyDayRail,PublicJourneyOverview,PublicJourneySectionRail,readerArticleClass,readerDetailsCardClass,readerStopActionClass,readerStopCardClass} from "../shared/PublicJourneyReader";
+import {PublicJourneyCover,PublicJourneyDayRail,PublicJourneyOverview,PublicJourneySectionRail,readerArticleClass,readerArticleStyle,readerDetailsCardClass,readerStopActionClass,readerStopCardClass} from "../shared/PublicJourneyReader";
 import {PublicJourneyShare} from "../shared/PublicJourneyShare";
 import {usePublicCategoryThemeStyles} from "../PublicHome/components/PublicCategoryThemeContext";
 import {createCanonicalUrl} from "../../utils/getCurrentDomain";
@@ -372,7 +372,7 @@ function PublicTrip(){
   const duration=publicJourneyDuration(trip.durationDays);
   const resume=location.state?.participation as ParticipationContinuation|undefined;
   const open=trip.openForParticipation;
-  return <main className={readerArticleClass+" pt-4 pb-28"}>
+  return <main className={readerArticleClass+" pt-4 pb-28"} style={readerArticleStyle}>
     <PublicJourneyCover kind="Trip" title={trip.title} date={departureRange??"Dates to be decided"}
       metadata={[destinations.join("\u0020\u2192\u0020"),duration].filter(Boolean).join(" \u00b7 ")}
       image={trip.coverMediaId?<TripCoverImage mediaId={trip.coverMediaId} fill/>:undefined}

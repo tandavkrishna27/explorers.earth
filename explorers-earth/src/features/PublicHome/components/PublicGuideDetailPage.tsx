@@ -35,7 +35,7 @@ import { PublicScrollContinuation } from "./PublicScrollContinuation";
 import { useFormatMoney } from "../../../lib/money";
 import { PublicJourneyHost } from "../../shared/PublicJourneyHost";
 import { publicJourneyDestinations, publicJourneyDuration } from "../../shared/publicJourneyCoverMetadata";
-import { PublicJourneyCover, PublicJourneyDayRail, PublicJourneySectionRail, readerArticleClass, readerCoverActionClass, readerDetailsCardClass } from "../../shared/PublicJourneyReader";
+import { PublicJourneyCover, PublicJourneyDayRail, PublicJourneySectionRail, readerArticleClass, readerArticleStyle, readerCoverActionClass, readerDetailsCardClass } from "../../shared/PublicJourneyReader";
 import { PublicJourneyShare } from "../../shared/PublicJourneyShare";
 
 const hasNonEmptyString = (value: unknown): value is string => (
@@ -620,7 +620,7 @@ const PublicGuideDetailPage = memo(() => {
         className="h-full min-h-screen overflow-auto bg-[var(--category-page,#000000)] pb-20 preview-scroll"
         aria-busy={loadingState || undefined}>
         {Boolean(queryError) && <PublicRoutePartialNotice message="Some guide data is unavailable." />}
-        <div className={readerArticleClass + " pt-4"}>
+        <div className={readerArticleClass + " pt-4"} style={readerArticleStyle}>
           <PublicJourneyCover kind="Guide" title={guide.Title} coverRef={coverImageRef}
             label={t(`dashboard.wp7.guideType.${guideFormat}`, String(guideFormat))}
             metadata={[locationNames.join(" → "), coverDuration].filter(Boolean).join(" · ")}
