@@ -172,7 +172,12 @@ export function useGuidePlan(initial: GuideObservation) {
    }
    return [{type:'sections',sections:rows.map(row=>({id:row.id,title:row.title,description:row.description,blocks:row.blocks}))}];
   },false);
-  if(kind==='swap')return Promise.resolve(false);
+  if(kind==='swap')return send((id,revision,key)=>{
+   assertOrder(sections());
+   const sectionIds=[...originalOrder];
+   [sectionIds[from],sectionIds[to]]=[sectionIds[to],sectionIds[from]];
+   return explorersApiClient.reorderMyGuideSections(id,{revision,sectionIds},key);
+  },undefined,false);
   return send((id,revision,key)=>{
    assertOrder(sections());
    return explorersApiClient.moveMyGuideDay(id,sourceId,{revision,toIndex:to},key);

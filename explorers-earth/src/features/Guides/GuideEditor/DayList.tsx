@@ -1,6 +1,5 @@
 import {useRef, useState} from 'react';
-import {createPortal} from 'react-dom';
-import DialogPanel from '../../../components/ui/DialogPanel';
+import {WorkspaceEditorDialog,tripField} from '../TripWorkspacePresentation';
 import {previewTripDayOrder} from '../tripDayOrder';
 import {useTranslation} from 'react-i18next';
 import {useLocation, useNavigate} from 'react-router-dom';
@@ -34,14 +33,13 @@ type Props = DayListActions & {days: PlanDay[]; startDate: string | null; addBox
  /** WP11: a sample guide keeps reorder but shows no day/item menus or Add until it is made yours. */
  readOnly?: boolean;
  allowReorder?: boolean;
- allowDaySwap?: boolean;
  themed?: boolean;
  /** A saved item dragged in from My lists; the page maps it to addItem(sectionId, {kind:'listItem', timeLabel:null, ref}, toIndex). */
  onDropNew?: (sectionId: string, toIndex: number, ref: NewItemRef) => void};
 
 const menuPanel = 'absolute right-0 z-30 rounded-lg border border-white/10 bg-slate-800 p-1 text-white shadow-lg';
 
-export default function DayList({days, startDate, addBox, onDropNew, readOnly, allowReorder = true, allowDaySwap = false, themed = false, ...a}: Props) {
+export default function DayList({days, startDate, addBox, onDropNew, readOnly, allowReorder = true, themed = false, ...a}: Props) {
  const {i18n}=useTranslation();
  const [pending,setPending]=useState<(OrderRequest & {order:string[]})|null>(null);
  const [target,setTarget]=useState('');
@@ -79,15 +77,11 @@ export default function DayList({days, startDate, addBox, onDropNew, readOnly, a
  const title=pending?.change==='swap'?'Swap with another day':'Move to day';
  return <div className="space-y-6">{days.map((day,index)=><DayCard key={day.id} day={day} index={index} days={days}
   startDate={startDate} addBox={addBox} onDropNew={onDropNew} readOnly={readOnly} allowReorder={allowReorder}
-  allowDaySwap={allowDaySwap} onOrder={available?requestOrder:undefined} themed={themed} {...a}/>)}
-  {pending&&createPortal(<>
-   <div aria-hidden="true" className="fixed inset-0 z-[150] bg-black/60"/>
-   <DialogPanel ariaLabel={title} onClose={()=>{if(!saving)close();}}
-    className="fixed inset-x-0 bottom-0 z-[151] mx-auto max-h-[90dvh] max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-dashboard bg-[var(--dash-sidebar-bg,#111827)] p-5 text-dashboard sm:bottom-auto sm:top-[5dvh]">
-    <h2 className="text-lg font-semibold">{title}</h2>
+  onOrder={available?requestOrder:undefined} themed={themed} {...a}/>)}
+  {pending&&<WorkspaceEditorDialog title={title} onClose={()=>{if(!saving)close();}}>
     <label className="grid gap-2">Destination day
      <select value={target} disabled={saving||changed} onChange={event=>setTarget(event.currentTarget.value)}
-      className="min-h-11 rounded-lg border border-dashboard bg-dashboard-input px-3">
+      className={tripField}>
       <option value="">Choose a day</option>
       {days.map((day,index)=>index!==from&&<option key={day.id} value={day.id}>
        {dayChipLabel(index,startDate,i18n.language)}{day.title?' · '+day.title:''}
@@ -103,12 +97,11 @@ export default function DayList({days, startDate, addBox, onDropNew, readOnly, a
      <button type="button" disabled={saving} className="min-h-11 px-3" onClick={close}>Cancel</button>
      <button type="button" disabled={saving||!preview.length} className="min-h-11 rounded-lg bg-blue-700 px-3 text-white disabled:opacity-50" onClick={()=>void save()}>Apply day order</button>
     </div>
-   </DialogPanel>
-  </>,document.body)}
+   </WorkspaceEditorDialog>}
  </div>;
 }
 
-function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allowReorder, allowDaySwap, onOrder, themed, ...a}: DayListActions & {day: PlanDay; index: number; days: PlanDay[]; startDate: string | null; addBox?: Props['addBox']; onDropNew?: Props['onDropNew']; readOnly?: boolean; allowReorder: boolean; allowDaySwap: boolean; onOrder?: (request:OrderRequest)=>void; themed: boolean}) {
+function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allowReorder, onOrder, themed, ...a}: DayListActions & {day: PlanDay; index: number; days: PlanDay[]; startDate: string | null; addBox?: Props['addBox']; onDropNew?: Props['onDropNew']; readOnly?: boolean; allowReorder: boolean; onOrder?: (request:OrderRequest)=>void; themed: boolean}) {
  const {t, i18n} = useTranslation();
  const [menu, setMenu] = useState(false);
  const trigger = useRef<HTMLButtonElement>(null);
@@ -179,7 +172,7 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
         <MenuItem disabled={index===0} onClick={()=>onOrder({dayId:day.id,targetId:days[index-1].id,change:'move',opener:trigger.current})}>{t('dashboard.wp9.moveEarlier', {defaultValue: 'Move earlier'})}</MenuItem>
         <MenuItem disabled={index===days.length-1} onClick={()=>onOrder({dayId:day.id,targetId:days[index+1].id,change:'move',opener:trigger.current})}>{t('dashboard.wp9.moveLater', {defaultValue: 'Move later'})}</MenuItem>
         <MenuItem onClick={()=>onOrder({dayId:day.id,change:'move',opener:trigger.current})}>Move to day</MenuItem>
-        {allowDaySwap&&<MenuItem onClick={()=>onOrder({dayId:day.id,change:'swap',opener:trigger.current})}>Swap with another day</MenuItem>}
+        <MenuItem onClick={()=>onOrder({dayId:day.id,change:'swap',opener:trigger.current})}>Swap with another day</MenuItem>
        </>}
        <MenuItem onClick={() => a.onDuplicateDay(day.id)}>{t('dashboard.wp9.duplicateDay', {defaultValue: 'Duplicate day'})}</MenuItem>
        <MenuItem disabled={day.items.length === 0} onClick={() => a.onClearDay(day.id)}>{t('dashboard.wp9.clearDay', {defaultValue: 'Clear day'})}</MenuItem>

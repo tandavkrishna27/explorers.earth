@@ -1,3 +1,4 @@
+import {tripField} from '../TripWorkspacePresentation';
 import {useMemo} from 'react';
 import {useTranslation} from 'react-i18next';
 import type {GuidePlanSection} from '../../../../../tunes/shared/explorersGuideContract';
@@ -32,7 +33,7 @@ export default function GuideOwnerMap({stops,sections,label,selectedDay,theme,on
  return <div className="mt-4 grid gap-3">
   {sections.length>1&&<label className="flex w-fit flex-col gap-1 text-sm">
    <span>{theme?t('dashboard.wp9.mapSectionFilter',{defaultValue:'Filter map by section'}):t('dashboard.wp9.mapDay',{defaultValue:'Filter map by day'})}</span>
-   <select className="min-h-11 rounded-lg border border-dashboard bg-dashboard px-3" value={selected} onChange={event=>onSelectDay(event.currentTarget.value)}>
+   <select className={tripField} value={selected} onChange={event=>onSelectDay(event.currentTarget.value)}>
     <option value="">{theme?t('dashboard.wp9.allMapSections',{defaultValue:'All sections'}):t('dashboard.wp9.allMapDays',{defaultValue:'All days'})}</option>
     {sections.map((section,index)=><option key={section.id} value={section.id}>{label(index)}</option>)}
    </select>

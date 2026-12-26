@@ -13,7 +13,7 @@ type Props = {
   reload:()=>void;
   children?:React.ReactNode;
   allowPublic?:boolean;
-  subject?:"list"|"trip";
+  subject?:"list"|"trip"|"guide";
 };
 const button="min-h-11 rounded-xl border border-dashboard px-4 disabled:opacity-50";
 
@@ -32,7 +32,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
   const [choice,setChoice]=useState<string>(data.audience);
   const path="targets/"+data.targetId;
   const expectedRevision=data.revision;
-  const field=subject==="trip"?" rounded-lg border border-dashboard-border bg-[var(--dash-search-bg)] px-3 py-2 text-dashboard":"";
+  const field=subject!=="list"?" rounded-lg border border-dashboard-border bg-[var(--dash-search-bg)] px-3 py-2 text-dashboard":"";
   async function run(work:()=>Promise<void>){
     if(busy) return;
     setBusy(true);
@@ -84,7 +84,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list"}:Pro
   const dirty=choice!==data.audience;
   return <>
     <fieldset disabled={busy} className="grid min-w-0 gap-3 p-4 text-sm">
-    <legend className="font-semibold">Who can see this {subject}?</legend>
+    <legend className="font-semibold">Who can see this {subject==="guide"?"Guide":subject}?</legend>
     <select className={button+field} aria-label="Audience" value={choice} onChange={event=>{setChoice(event.target.value);setUrl("");}}>
       {(allowPublic||data.audience==="public") && <option value="public">Public</option>}
       <option value="private">Only me</option>

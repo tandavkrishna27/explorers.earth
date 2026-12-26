@@ -13,6 +13,7 @@ import {useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation, type GuidePlanCoverAttempt} from '../api/guidesClient';
 import {mediaContentUrl} from '../api/guidesViewModel';
 import GuideTripWorkspaceCover from '../GuideTripWorkspaceCover';
+import {tripField} from '../TripWorkspacePresentation';
 import PlanDetails from "./PlanDetails";
 import GuideRouteDetailsEditor from "./GuideRouteDetailsEditor";
 import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
@@ -340,7 +341,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         {addingFirstTheme&&<SmartAddBox dayName={themeItemsLabel} themed ownerListItems allowTypedExperiences onSaveItem={saveFirstTheme}
          onClose={()=>closeFirstTheme()} />}
        </div>}
-       <DayList themed={themedPlan} days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder allowDaySwap={g.sections[0]?.blocks.version==='guide-section-blocks/v3'}
+       <DayList themed={themedPlan} days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder
         addBox={(id) => {
          const day=g.sections.find(row=>row.id===id);
          const editing=editingEntry?.sectionId===id?day?.blocks.items.find(item=>item.localId===editingEntry.localId):undefined;
@@ -369,7 +370,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
       ) : (
        <>
        {!themedPlan&&days.length>1&&<label className="grid w-fit gap-1 text-sm">Itinerary day
-        <select value={selected} onChange={event=>setSelected(event.currentTarget.value)} className="min-h-11 rounded border border-dashboard bg-dashboard-input px-3 text-dashboard">
+        <select value={selected} onChange={event=>setSelected(event.currentTarget.value)} className={tripField}>
          {days.map((day,index)=><option key={day.id} value={day.id}>{dayName(index)}</option>)}
         </select></label>}
        <PlanDetails key={section+selected} section={section} themed={themedPlan} day={g.sections.find(day=>day.id===selected)}

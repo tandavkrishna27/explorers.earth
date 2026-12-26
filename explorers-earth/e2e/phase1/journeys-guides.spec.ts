@@ -438,6 +438,21 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
     localId: first.blocks.stay.accommodations[0].localId, budgetAmount: "90", budgetCurrency: "USD",
   }]);
   expect(second.blocks.items).toEqual([]);
+
+  await page.getByRole("tab",{name:"Itinerary",exact:true}).click();
+  await page.getByRole("button",{name:"Day 1 options",exact:true}).click();
+  await page.getByRole("menuitem",{name:"Swap with another day",exact:true}).click();
+  const swap=page.getByRole("dialog",{name:"Swap with another day",exact:true});
+  await swap.getByRole("combobox",{name:"Destination day"}).selectOption(second.id);
+  const swapped=page.waitForResponse(response=>response.request().method()==="PATCH"&&
+    new URL(response.url()).pathname===base+"/collections/"+guide.id+"/guide/sections/order");
+  await swap.getByRole("button",{name:"Apply day order",exact:true}).click();
+  const swapResponse=await swapped;
+  expect(swapResponse.ok(),await swapResponse.text()).toBe(true);
+  await expect(swap).toHaveCount(0);
+  const {guide:afterSwap}=await (await reader.request.get(base+"/collections/"+guide.id+"/guide")).json();
+  expect(afterSwap.sections.map((row:{id:string})=>row.id)).toEqual([second.id,first.id]);
+  expect(afterSwap.sections[1].blocks).toEqual(first.blocks);
 });
 
 test("[T04] save a Guide estimate and standalone charges by currency",async({session})=>{

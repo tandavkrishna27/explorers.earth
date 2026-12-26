@@ -24,7 +24,7 @@ export function TripField({label,children}:{label:string;children:ReactNode}){
   </div>;
 }
 
-export function TripEditorDialog({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
+export function WorkspaceEditorDialog({title,onClose,children}:{title:string;onClose:()=>void;children:ReactNode}){
   return createPortal(<>
     <div aria-hidden="true" className="fixed inset-0 z-[150] bg-black/60"/>
     <DialogPanel ariaLabel={title} onClose={onClose}
@@ -34,3 +34,5 @@ export function TripEditorDialog({title,onClose,children}:{title:string;onClose:
     </DialogPanel>
   </>,document.body);
 }
+
+export {WorkspaceEditorDialog as TripEditorDialog};

@@ -70,5 +70,5 @@ export default function ShareTab({ adapter, active = true, guide = false, onVisi
       </div></>}
     </div>
   );
-  return <CollectionAccess list={list} key={list.status} onRefreshed={onVisibilityRefresh}>{access=>content(list.status==="public"&&access.audience==="public"&&access.published&&access.publiclyVisible)}</CollectionAccess>;
+  return <CollectionAccess list={list} key={list.status} shareSubject={guide?'guide':undefined} onRefreshed={onVisibilityRefresh}>{access=>content(list.status==="public"&&access.audience==="public"&&access.published&&access.publiclyVisible)}</CollectionAccess>;
 }

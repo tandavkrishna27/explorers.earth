@@ -34,6 +34,7 @@ import TripRelatedListsEditor from "./TripRelatedListsEditor";
 import TripLifecycleControls from "./TripLifecycleControls";
 import GuideTripWorkspaceCover from "./GuideTripWorkspaceCover";
 import {TripCard,TripEditorDialog,TripField,tripAction,tripCoverAction,tripField,tripPanel} from "./TripWorkspacePresentation";
+import DashboardPageContainer from "../../components/layout/DashboardPageContainer";
 
 const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
@@ -322,7 +323,7 @@ export default function TripsPage(){
     setOwnerSummary(current=>!current||current.targetId===targetId&&current.revision<=freshSummary.revision&&
       current.accessRevision<=freshSummary.accessRevision?freshSummary:current);
   };
-  return <main className={"mx-auto space-y-5 p-4 pb-28 text-dashboard sm:p-5 md:pb-24 "+(tripId?"max-w-[74rem]":"max-w-[720px]")}>
+  const content=<>
     {tripId&&<Link to="/recommendations/guides" className={tripAction}>{t("trips.back","Guides and Trips")}</Link>}
     {!tripId&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<>
       <NavigationStatus navigation={navigation}/>
@@ -615,7 +616,9 @@ export default function TripsPage(){
         </div>
       </form></TripEditorDialog>}
     </>}
-  </main>;
+  </>;
+  return tripId?<main className="mx-auto max-w-[74rem] space-y-5 p-4 pb-28 text-dashboard sm:p-5 md:pb-24">{content}</main>:
+    <DashboardPageContainer as="main" className="grid gap-3.5 pb-28 pt-2 text-dashboard md:pb-6">{content}</DashboardPageContainer>;
 }
 
 function tripDayOutsideSchedule(trip:TripPlan,order:number){

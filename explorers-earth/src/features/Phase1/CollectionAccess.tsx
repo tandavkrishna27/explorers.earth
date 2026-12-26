@@ -29,21 +29,21 @@ export type CollectionReview = {
   writing: { current: boolean };
 };
 type AccessView=Pick<Preview,"audience"|"published"|"publiclyVisible">;
-type Props = { list: Collection; children?: ReactNode|((access:AccessView)=>ReactNode); review?: CollectionReview; summaryOnly?:boolean; onRefreshed?:()=>void };
+type Props = { list: Collection; children?: ReactNode|((access:AccessView)=>ReactNode); review?: CollectionReview; summaryOnly?:boolean; shareSubject?:"guide"; onRefreshed?:()=>void };
 
 const baseUrl = "/api/explorers/v1/targets";
 const options = { credentials: "include", cache: "no-store" } as const;
 
 // Public pages never pass a collection. Keep previews local to the open owner
 // surface and discard choices on navigation, sign-out and session changes.
-export function CollectionAccess({ list, review, children,summaryOnly,onRefreshed }: Props) {
+export function CollectionAccess({ list, review, children,summaryOnly,shareSubject,onRefreshed }: Props) {
   const { accountId, generation } = useAuthStore();
   if (!accountId) return null;
   return <AccessPanel key={`${generation}:${accountId}:${list.id}`} ownerId={accountId} generation={generation}
-    list={list} review={review} summaryOnly={summaryOnly} onRefreshed={onRefreshed}>{children}</AccessPanel>;
+    list={list} review={review} summaryOnly={summaryOnly} shareSubject={shareSubject} onRefreshed={onRefreshed}>{children}</AccessPanel>;
 }
 
-function AccessPanel({ list, review, children, ownerId, generation,summaryOnly,onRefreshed }: Props & { ownerId: string; generation: number }) {
+function AccessPanel({ list, review, children, ownerId, generation,summaryOnly,shareSubject,onRefreshed }: Props & { ownerId: string; generation: number }) {
   const { t } = useTranslation();
   const client = useContext(QueryClientContext);
   const fieldId = useId();
@@ -111,9 +111,9 @@ function AccessPanel({ list, review, children, ownerId, generation,summaryOnly,o
     {isPublic
       ? t("access.limited", "This collection has no public link. Check profile and category visibility.")
       : t("access.restricted", "This collection has no public link. Review visibility before sharing.")}
-  </p>{data.sharingEnabled && <SharePanel data={data} reload={reload} />}</>;
+  </p>{data.sharingEnabled && <SharePanel data={data} reload={reload} subject={shareSubject}/>}</>;
   const content=typeof children==="function"?children(data):children;
-  const share = data.sharingEnabled ? <SharePanel data={data} reload={reload}>{content}</SharePanel> : content;
+  const share = data.sharingEnabled ? <SharePanel data={data} reload={reload} subject={shareSubject}>{content}</SharePanel> : content;
   if (!review && !data.connections.length) return share;
 
   const publishing = review?.next !== "draft";

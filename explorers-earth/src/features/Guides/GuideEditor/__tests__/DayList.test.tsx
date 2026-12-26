@@ -15,7 +15,7 @@ const actions = () => ({onMoveItem: vi.fn(), onSetTimeLabel: vi.fn(), onRemoveIt
 describe('DayList', () => {
  it('previews a dragged day and cancels without writing before confirming a two-day swap',async()=>{
   const a=actions(),user=userEvent.setup();
-  render(<DayList days={[...days,day('d3',[])]} startDate={null} allowDaySwap {...a}/>);
+  render(<DayList days={[...days,day('d3',[])]} startDate={null} {...a}/>);
   const first=screen.getByRole('button',{name:'Reorder Day 1'});
   const third=screen.getByRole('region',{name:'Day 3'});
   const data=new Map<string,string>();
