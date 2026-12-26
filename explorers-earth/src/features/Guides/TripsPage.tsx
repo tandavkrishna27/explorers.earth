@@ -54,6 +54,7 @@ const participationLabels={view:"View only",instant:"Join",request:"Request to j
 const tripPlanPanels={itinerary:"Itinerary",stay:"Stay",transport:"Transport",budget:"Budget",tips:"Tips",checklists:"Checklists"};
 type TripPlanPanel=keyof typeof tripPlanPanels;
 const tripDayDate=new Intl.DateTimeFormat(undefined,{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
+const tripPlanAddAction="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-3 text-sm font-medium text-white hover:bg-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50";
 const tripDayOption="min-h-11 rounded-lg px-2 py-1 text-left text-sm hover:bg-[var(--dash-search-bg)] focus-visible:outline-2 disabled:opacity-50";
 
 function tripScheduleValue(trip:TripPlan){
@@ -470,14 +471,14 @@ export default function TripsPage(){
           const next=new URLSearchParams(query);next.set("tab","plan");next.set("stop",localId);next.set("stopDay",dayId);setQuery(next,{replace:true});
         }}/></div>}
       <section hidden={plan.canManage&&workspaceTab!=="plan"} aria-label="Plan" className="space-y-4">
-      {!readOnlyPlan&&<div className="flex max-w-full flex-wrap gap-2" role="group" aria-label="Plan sections">
+      {!readOnlyPlan&&<div className="flex max-w-full gap-1 overflow-x-auto scrollbar-hide sm:gap-2" role="group" aria-label="Plan sections">
         {(Object.keys(tripPlanPanels) as TripPlanPanel[]).map(panel=><button key={panel} type="button"
-          aria-pressed={panel===planPanel} className={tripAction+" aria-pressed:border-blue-400 aria-pressed:bg-[var(--dash-search-bg)]"}
+          aria-pressed={panel===planPanel} className={tripAction+" shrink-0 whitespace-nowrap aria-pressed:border-blue-400 aria-pressed:bg-[var(--dash-search-bg)]"}
           onClick={()=>setPlanPanel(panel)}>{tripPlanPanels[panel]}</button>)}
       </div>}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold">{tripPlanPanels[readOnlyPlan?"itinerary":planPanel]}</h2>
-        {!readOnlyPlan&&planPanel==="itinerary"&&plan.sectionCount<60&&<button className={tripAction} type="button" disabled={busy}
+        {!readOnlyPlan&&planPanel==="itinerary"&&plan.sectionCount<60&&<button className={tripPlanAddAction} type="button" disabled={busy}
           onClick={()=>void changeDay(plan,plan.tripId,"add")}><Plus size={16} aria-hidden="true" className="mr-1"/>Add day</button>}
       </div>
       <ol aria-label={t("trips.itineraryDays","Itinerary days")} className="relative space-y-3 border-l border-dashboard-border pl-3 sm:ml-2 sm:pl-5">{plan.sections.map(day=>{
@@ -559,7 +560,7 @@ export default function TripsPage(){
                   }}>Remove day</button>
               </>}</TripDayOptions>}
             </div>
-            {itinerary&&!readOnlyPlan&&<button type="button" className={tripAction} onClick={()=>setAddingToDay(day.id)}>
+            {itinerary&&!readOnlyPlan&&<button type="button" className={tripPlanAddAction} onClick={()=>setAddingToDay(day.id)}>
               <Plus size={16} aria-hidden="true" className="mr-1"/>Add to {dayNumber}
             </button>}
           </header>

@@ -338,7 +338,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
       }}/>
      <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>coverInput.current?.click()}
       className={coverAction} aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
-      {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.changeCover",{defaultValue:"Change cover"})}
+      {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.cover",{defaultValue:"Cover"})}
      </button>
      {coverRetry&&<button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>void saveCover()}
       className={coverAction}>

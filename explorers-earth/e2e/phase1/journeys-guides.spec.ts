@@ -137,25 +137,46 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
       const planPath=base+"/collections/"+result.collectionId+"/guide/plan";
       const getOrder=async()=> (await (await context.request.get(planPath)).json()).plan.sections.map((row:{id:string})=>row.id);
       const original=await getOrder();
-      const source=page.getByRole("button",{name:"Reorder Day 1",exact:true});
-      const target=page.getByRole("region",{name:"Day 3",exact:true}).getByRole("heading",{name:"Day 3",exact:true});
-      await page.setViewportSize({width:1280,height:900});
-      await page.getByRole("region",{name:"Day 2",exact:true}).evaluate(day=>day.scrollIntoView({block:"center",behavior:"instant"}));
-      await expect(source).toBeInViewport();
-      await expect(target).toBeInViewport();
-      const from=await source.boundingBox(),to=await target.boundingBox();
-      if(!from||!to)throw new Error("Could not locate both Guide day drag endpoints");
-      await page.mouse.move(from.x+from.width/2,from.y+from.height/2);
-      await page.mouse.down();
-      await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:14});
-      await page.mouse.move(to.x+to.width/2+2,to.y+to.height/2+2);
-      await page.mouse.up();
-      const move=page.getByRole("dialog",{name:"Move to day",exact:true});
-      await expect(move.getByRole("list",{name:"Proposed Guide day order"}).getByRole("listitem")).toHaveCount(3);
-      await move.getByRole("button",{name:"Cancel",exact:true}).click();
-      await expect(source).toBeFocused();
-      expect(await getOrder()).toEqual(original);
-      await page.setViewportSize({width:390,height:844});
+      const desktop=await context.newPage();
+      await desktop.setViewportSize({width:1280,height:900});
+      try {
+        await desktop.goto(page.url());
+        const source=desktop.getByRole("button",{name:"Reorder Day 1",exact:true});
+        const target=desktop.getByRole("region",{name:"Day 3",exact:true}).getByRole("heading",{name:"Day 3",exact:true});
+        await desktop.getByRole("region",{name:"Day 2",exact:true}).evaluate(day=>day.scrollIntoView({block:"center",behavior:"instant"}));
+        await target.hover();
+        await source.hover();
+        const from=await source.boundingBox(),to=await target.boundingBox();
+        if(!from||!to)throw new Error("Could not locate both Guide day drag endpoints");
+        const end={x:to.x+to.width/2,y:to.y+to.height/2};
+        const events:string[]=[];
+        await desktop.exposeFunction("recordGuideDrag",(event:string)=>events.push(event));
+        await desktop.evaluate(()=>{
+          const report=(window as unknown as {recordGuideDrag:(event:string)=>void}).recordGuideDrag;
+          for(const type of ["pointerdown","dragstart","drop"]){
+            document.addEventListener(type,event=>{
+              const card=event.target instanceof Element?event.target.closest("section[aria-label]"):null;
+              report(type+" "+(card?.getAttribute("aria-label")??"outside a day card"));
+            },true);
+          }
+        });
+        await desktop.mouse.move(from.x+from.width/2,from.y+from.height/2);
+        await desktop.mouse.down();
+        await desktop.mouse.move(end.x,end.y,{steps:14});
+        await desktop.mouse.move(end.x+2,end.y+2);
+        await desktop.mouse.up();
+        const move=desktop.getByRole("dialog",{name:"Move to day",exact:true});
+        try{
+          await expect(move.getByRole("list",{name:"Proposed Guide day order"}).getByRole("listitem")).toHaveCount(3);
+        }catch(error){
+          throw new Error("Guide day gesture events: "+events.join(", "),{cause:error});
+        }
+        await move.getByRole("button",{name:"Cancel",exact:true}).click();
+        await expect(source).toBeFocused();
+        expect(await getOrder()).toEqual(original);
+      }finally{
+        await desktop.close();
+      }
       const dayOptions=page.getByRole("button",{name:"Day 1 options",exact:true});
       await dayOptions.click();
       await page.getByRole("menuitem",{name:"Swap with another day",exact:true}).click();

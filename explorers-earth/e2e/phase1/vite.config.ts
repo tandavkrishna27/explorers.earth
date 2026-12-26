@@ -1,3 +1,4 @@
+import { Agent } from "node:http";
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
@@ -36,8 +37,15 @@ const sharePages: Plugin = {
   },
 };
 
+// One loopback API serves the whole browser run. Reuse its connections between
+// document and data loads so Windows does not have to allocate a port per API request.
+const apiProxy = profile.server?.proxy?.['/api'];
+if (!apiProxy || typeof apiProxy === 'string') throw Error('Missing Phase 1 API proxy');
+const phase1ApiAgent = new Agent({ keepAlive: true, maxSockets: 12 });
+
 export default {
   ...profile,
+  server:{...profile.server,proxy:{...profile.server?.proxy,'/api':{...apiProxy,agent:phase1ApiAgent}}},
   define:{...profile.define,
     'import.meta.env.VITE_PHASE1_RECOMMEND':JSON.stringify(process.env.VITE_PHASE1_RECOMMEND==='true'?'true':'false'),
     'import.meta.env.VITE_PHASE1_CONNECTIONS':JSON.stringify(process.env.VITE_PHASE1_CONNECTIONS==='true'?'true':'false'),
