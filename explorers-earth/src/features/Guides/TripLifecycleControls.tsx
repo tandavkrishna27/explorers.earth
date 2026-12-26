@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { createPortal } from "react-dom";
 import type { TripLifecycleAction, TripLifecycleInput } from "../../../../tunes/shared/phase1/trips";
-import DialogPanel from "../../components/ui/DialogPanel";
 import { request } from "../Phase1/shareEntry";
 import type { TripSummary } from "./PublicTrip";
-import {tripAction} from "./TripWorkspacePresentation";
+import {TripEditorDialog,tripAction} from "./TripWorkspacePresentation";
 
 const actions = [
   { action: "complete", permitted: "canComplete", label: "Record completion",
@@ -72,12 +70,8 @@ export default function TripLifecycleControls({ summary, onSaved, onConflict }: 
             expectedAccessRevision: summary.accessRevision, key: crypto.randomUUID() });
         }}>{option.label}</button>)}
     {error && !pending && <p role="alert">{error}</p>}
-    {pending && createPortal(<>
-      <div aria-hidden="true" className="fixed inset-0 z-[150] bg-black/60" />
-      <DialogPanel ariaLabel={pending.option.label} onClose={close}
-        className="fixed inset-x-4 top-1/2 z-[151] mx-auto max-h-[calc(100dvh-2rem)] max-w-md -translate-y-1/2 overflow-y-auto rounded-xl border border-dashboard bg-dashboard p-5 text-dashboard">
+    {pending && <TripEditorDialog title={pending.option.label} onClose={close}>
         <form onSubmit={event => { event.preventDefault(); void submit(); }} className="grid gap-4">
-          <h3 className="font-semibold">{pending.option.label}?</h3>
           <p>{pending.option.description}</p>
           {pending.option.action === "delete" && <label className="grid gap-1">
             Type the Trip title exactly
@@ -92,7 +86,6 @@ export default function TripLifecycleControls({ summary, onSaved, onConflict }: 
               disabled={!canSubmit}>Confirm {pending.option.label}</button>
           </div>
         </form>
-      </DialogPanel>
-    </>, document.body)}
+      </TripEditorDialog>}
   </div>;
 }

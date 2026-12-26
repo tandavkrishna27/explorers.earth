@@ -187,14 +187,13 @@ export function Roster({ targetId, accessRevision, readOnly, tripWorkspace=false
     </div>}
     {page?.nextCursor && <button type="button" className={button} disabled={busy} onClick={loadMore}>Load more participants</button>}
     {!readOnly && <>
-    {tripWorkspace?(inviting&&createPortal(<>
-      <div aria-hidden="true" className="fixed inset-0 z-[150] bg-black/60"/>
+    {tripWorkspace?(inviting&&createPortal(<div className="dashboard-theme fixed inset-0 z-[150] flex items-end justify-center bg-dashboard-overlay p-3 sm:items-center sm:p-4">
       <DialogPanel ariaLabel="Invite guest" onClose={closeInvite}
-        className="fixed inset-x-4 top-1/2 z-[151] mx-auto max-h-[calc(100dvh-2rem)] max-w-md -translate-y-1/2 overflow-auto rounded-xl border border-dashboard bg-dashboard p-5 text-dashboard">
+        className="max-h-[90dvh] w-full max-w-md overflow-auto rounded-2xl border border-dashboard bg-dashboard-modal p-5 text-dashboard">
         <h3 className="mb-3 text-xl font-semibold">Invite guest</h3>
         {inviteForm}
       </DialogPanel>
-    </>,document.body)):inviteForm}
+    </div>,document.body)):inviteForm}
     {!invitations && <button type="button" className={button} disabled={busy} onClick={() => void run(loadInvitations)}>Manage invitations</button>}
     {invitations && <>
       {invitations.length===0 && <p>No invitations yet.</p>}

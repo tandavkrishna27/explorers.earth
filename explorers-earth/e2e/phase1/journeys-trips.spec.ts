@@ -1448,6 +1448,7 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await inviteGuest.click();
   const guestInvite=ownerPage.getByRole("dialog",{name:"Invite guest",exact:true});
   await expect(guestInvite.getByLabel("Invite by email")).toBeFocused();
+  expect(await guestInvite.evaluate(dialog=>getComputedStyle(dialog).backgroundColor)).not.toMatch(/^(transparent|rgba\(0, 0, 0, 0\))$/);
   await guestInvite.getByLabel("Invite by email").fill("discard@example.invalid");
   const escapeWrites:string[]=[];
   const recordEscape=(req:import("@playwright/test").Request)=>{

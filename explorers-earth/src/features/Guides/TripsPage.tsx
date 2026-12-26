@@ -127,6 +127,7 @@ export default function TripsPage(){
   const draggedDay=useRef<{dayId:string;planKey:string}|undefined>(undefined);
   const planKey=plan?plan.tripId+":"+plan.tripRevision+":"+plan.collectionRevision:"";
   const [loadedSummary,setOwnerSummary]=useState<OwnerTripSummary>();
+  const guestCountRequest=useRef(0);
   const ownerSummary=loadedSummary?.targetId===plan?.targetId?loadedSummary:undefined;
   const [mapVisitedFor,setMapVisitedFor]=useState<string>();
   const tripMapStops=useMemo(()=>plan?.sections.flatMap((day,index)=>day.blocks.items.flatMap(item=>item.kind==="place"&&item.place.geometry?
@@ -363,6 +364,19 @@ export default function TripsPage(){
       current.accessRevision<=freshSummary.accessRevision?freshSummary:current);
     return {freshPlan:freshPlan as TripPlan,freshSummary:freshSummary as TripSummary};
   };
+  async function refreshGuestCounts(targetId:string){
+    const generation=++guestCountRequest.current;
+    const refreshCounts=(fresh?:OwnerTripSummary)=>{
+      setOwnerSummary(current=>{
+        if(generation!==guestCountRequest.current||current?.targetId!==targetId||
+          (fresh&&(!fresh.owner||fresh.targetId!==targetId||
+            current.revision>fresh.revision||current.accessRevision>fresh.accessRevision)))return current;
+        return {...current,guestCounts:fresh?.guestCounts};
+      });
+    };
+    try{refreshCounts(await request("trips/targets/"+targetId));}
+    catch{refreshCounts();}
+  }
   function applyDetailsUpdate(receipt:TripReceipt,detail:Partial<Pick<TripSummary,"title"|"overview"|"destinationLabels">>){
     setPlan(current=>current?.tripId===receipt.tripId&&current.tripRevision<=receipt.tripRevision&&
       current.collectionRevision<=receipt.collectionRevision
@@ -487,6 +501,7 @@ export default function TripsPage(){
         summary={ownerSummary} onSummary={summary=>setOwnerSummary(current=>current?.targetId===summary.targetId?summary:current)}
         activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"}
         onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}
+        onRosterChange={()=>void refreshGuestCounts(plan.targetId)}
         onDeleted={()=>navigate(path,{replace:true})} onOpenShare={()=>selectWorkspaceTab("share")}/>}
       {plan.canManage&&(workspaceTab==="map"||mapVisitedFor===plan.tripId)&&<div hidden={workspaceTab!=="map"}><TripOwnerMap stops={tripMapStops} onBackToPlan={()=>selectWorkspaceTab("plan")}
         hasMore={plan.nextOrder!==null} loadingMore={loadingDays} loadError={dayNotice==="error"} onLoadMore={()=>void loadDays(plan)}
@@ -1203,9 +1218,9 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   </TripEditorDialog>}</>;
 }
 
-function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,onDeleted,onOpenShare,activeTab:tab="manage"}:{targetId:string;timed:boolean;
+function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,onRosterChange,onDeleted,onOpenShare,activeTab:tab="manage"}:{targetId:string;timed:boolean;
   categoryVisible:boolean;summary?:TripSummary;onSummary:(summary:TripSummary)=>void;
-  onChanged:()=>void;onDeleted:()=>void;onOpenShare:()=>void;activeTab?:"people"|"share"|"manage"}){
+  onChanged:()=>void;onRosterChange:()=>void;onDeleted:()=>void;onOpenShare:()=>void;activeTab?:"people"|"share"|"manage"}){
   const [confirmCancel,setConfirmCancel]=useState(false);
   const [confirmEndEarly,setConfirmEndEarly]=useState(false);
   const [error,setError]=useState(false);
@@ -1275,7 +1290,7 @@ function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,
     </TripCard>}
     {tab==="people"&&summary?.owner&&(timed?<>
       <Roster key={summary.revision+":"+summary.accessRevision} targetId={targetId} accessRevision={summary.accessRevision}
-        tripWorkspace onRosterChange={onChanged} readOnly={closed||summary.restored}/>
+        tripWorkspace onRosterChange={onRosterChange} readOnly={closed||summary.restored}/>
       {!closed&&<div className="flex items-center justify-between gap-2 border-t border-dashboard-border pt-4">
         <span className="text-sm">Participation settings</span>
         <TripParticipationSettings key={summary.revision} summary={summary} onSaved={value=>{onSummary(value);onChanged();}}/>

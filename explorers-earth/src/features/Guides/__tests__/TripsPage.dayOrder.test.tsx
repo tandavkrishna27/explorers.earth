@@ -174,6 +174,41 @@ it("edits the group departure area through the owner schedule without changing i
   ]]);
 });
 
+it("keeps loaded itinerary pages when a guest approval refreshes the owner counts",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  const first={id:"first",title:"Arrival",description:null,displayOrder:0,blocks:guideEmptySectionBlocks};
+  const second={id:"second",title:"Remote harbor",description:null,displayOrder:1,blocks:guideEmptySectionBlocks};
+  const plan={tripId:"trip",targetId:"target",canManage:true,title:"Island Trip",sectionCount:2,nextOrder:0,
+    tripRevision:8,collectionRevision:13,startDate:"2035-01-10",endDate:"2035-01-11",timeZone:"Asia/Makassar",
+    startsAt:"2035-01-10T02:00:00Z",sections:[first],publicSections:{transport:true,stay:true,tips:true}};
+  const summary={targetId:"target",owner:true,revision:8,accessRevision:4,audience:"public",published:true,mode:"request"};
+  let approved=false;
+  request.mockImplementation(async(route:string)=>{
+    if(route==="trips/trip/plan")return plan;
+    if(route.startsWith("trips/trip/plan?"))return {...plan,nextOrder:null,sections:[second]};
+    if(route==="trips/targets/target")return {...summary,guestCounts:approved?{confirmed:1,pending:0}:{confirmed:0,pending:1}};
+    if(route==="participation/target/roster")return {items:[{
+      rosterSubjectId:"9458cb06-3f97-4f3f-a10e-ca531397bda8",displayName:"Fixture guest",participationRevision:1,
+      status:approved?"confirmed":"requested",nextActions:approved?["remove"]:["approve","decline"],
+    }],nextCursor:null,scheduleRevision:1,accessRevision:4};
+    if(route==="participation/target/decision"){approved=true;return {};}
+    throw Error("Unexpected request: "+route);
+  });
+  const user=userEvent.setup();
+  renderTrip("?tab=plan");
+  await user.click(await screen.findByRole("button",{name:"Load more days"}));
+  expect(await screen.findByRole("heading",{name:"Remote harbor"})).toBeVisible();
+  await user.click(screen.getByRole("tab",{name:"Guests"}));
+  await user.click(await screen.findByRole("button",{name:"Approve",exact:true}));
+  await user.click(screen.getByRole("button",{name:"Confirm approve"}));
+  await waitFor(()=>expect(request.mock.calls.filter(([route])=>route==="trips/targets/target")).toHaveLength(2));
+  await user.click(screen.getByRole("tab",{name:"Trip",exact:true}));
+  expect(await screen.findByText("1 confirmed · 0 pending")).toBeVisible();
+  await user.click(screen.getByRole("tab",{name:"Plan"}));
+  expect(screen.getByRole("heading",{name:"Remote harbor"})).toBeVisible();
+  expect(request.mock.calls.filter(([route])=>route==="trips/trip/plan")).toHaveLength(1);
+});
+
 it("restores an archived Trip into an editable private summary with its original departure and guest history",async()=>{
   vi.stubEnv("VITE_PHASE1_TRIPS","true");
   const start={startDate:"2035-01-10",endDate:"2035-01-12",timeZone:"Asia/Makassar",
