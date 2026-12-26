@@ -250,12 +250,33 @@ export function useGuidePlan(initial: GuideObservation) {
   },false);
  };
  const moveItem = (fromSectionId: string, localId: string, toSectionId: string, toIndex: number, origin: {fromIndex: number}): Promise<boolean> => {
-  if(isV3(sections().find(row=>row.id===fromSectionId))) return sendPlan(live=>{const from=live.find(row=>row.id===fromSectionId),to=live.find(row=>row.id===toSectionId);if(!from||!to)return[];const item=from.blocks.items.find(row=>row.localId===localId);if(!item)return[];
-   if(from.id!==to.id&&from.blocks.transport.segments.some(segment=>segment.fromLocalId===localId||segment.toLocalId===localId)){toast.error(tr.current('dashboard.guides.keepTransportWithDay',{defaultValue:'This item is part of a transport segment. Edit that segment before moving it to another day.'}));return[];}
-   const src={...from.blocks,items:from.blocks.items.filter(row=>row.localId!==localId)},dest={...to.blocks,items:[...to.blocks.items]};
-   if(from.id!==to.id){src.budget={...from.blocks.budget,entries:from.blocks.budget.entries.filter(entry=>entry.localId!==localId)};dest.budget={...to.blocks.budget,entries:[...to.blocks.budget.entries,...from.blocks.budget.entries.filter(entry=>entry.localId===localId)]};}
-   dest.items.splice(Math.max(0,Math.min(toIndex,dest.items.length)),0,item);
-   return from.id===to.id?[{type:'section',sectionId:from.id,section:{title:from.title,description:from.description,blocks:dest}}]:[{type:'section',sectionId:from.id,section:{title:from.title,description:from.description,blocks:src}},{type:'section',sectionId:to.id,section:{title:to.title,description:to.description,blocks:dest}}];});
+  if (isV3(sections().find(row => row.id === fromSectionId))) return sendPlan(live => {
+   const from = live.find(row => row.id === fromSectionId);
+   const to = live.find(row => row.id === toSectionId);
+   if (!from || !to) return [];
+   const item = from.blocks.items.find(row => row.localId === localId);
+   if (!item) return [];
+
+   const sameDay = from.id === to.id;
+   if (!sameDay && from.blocks.transport.segments.some(segment => segment.fromLocalId === localId || segment.toLocalId === localId)) {
+    toast.error(tr.current('dashboard.guides.keepTransportWithDay',{defaultValue:'This item is part of a transport segment. Edit that segment before moving it to another day.'}));
+    return [];
+   }
+
+   const sourceItems = from.blocks.items.filter(row => row.localId !== localId);
+   const destinationItems = sameDay ? sourceItems : [...to.blocks.items];
+   destinationItems.splice(Math.max(0, Math.min(toIndex, destinationItems.length)), 0, item);
+   const destination = {...to.blocks, items:destinationItems};
+   if (sameDay) return [{type:'section',sectionId:to.id,section:{title:to.title,description:to.description,blocks:destination}}];
+
+   const sourceEntries = from.blocks.budget.entries;
+   const source = {...from.blocks,items:sourceItems,budget:{...from.blocks.budget,entries:sourceEntries.filter(entry => entry.localId !== localId)}};
+   destination.budget = {...to.blocks.budget,entries:[...to.blocks.budget.entries,...sourceEntries.filter(entry => entry.localId === localId)]};
+   return [
+    {type:'section',sectionId:from.id,section:{title:from.title,description:from.description,blocks:source}},
+    {type:'section',sectionId:to.id,section:{title:to.title,description:to.description,blocks:destination}},
+   ];
+  });
   const lossy = touchesItemData(sections().find((s) => s.id === fromSectionId), localId);
   return send(
    (id, revision, key) => explorersApiClient.moveMyGuideDayItem(id, fromSectionId, localId, {revision, toSectionId, toIndex}, key),

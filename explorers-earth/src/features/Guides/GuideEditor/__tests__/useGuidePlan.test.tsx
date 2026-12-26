@@ -18,7 +18,7 @@ const planObs=(revision:number,sections:unknown[],nextCursor:string|null=null)=>
 const note = (localId: string): GuideDayItem => ({kind: 'note', localId, timeLabel: null, text: `n ${localId}`});
 const day = (id: string, items: GuideDayItem[], extra: Record<string, unknown> = {}) => ({id, title: `T ${id}`, description: null, blocks: {...guideEmptySectionBlocks, items, ...extra}});
 const undoOf = () => (toast.success.mock.calls.at(-1)![1] as {action?: {onClick: () => void}} | undefined)?.action?.onClick;
-beforeEach(() => {vi.clearAllMocks();});
+beforeEach(() => {vi.clearAllMocks(); writePlan.mockReset();});
 
 describe('useGuidePlan', () => {
  it('runs commands one at a time against the latest revision and offers Undo on move', async () => {
@@ -158,6 +158,32 @@ describe('useGuidePlan', () => {
   expect(changes[1].section.blocks.items).toEqual([item]);
   expect(changes[1].section.blocks.budget.entries).toEqual(first.budget.entries);
   expect(run).not.toHaveBeenCalled();
+ });
+ it('reorders entries within a v3 day without duplicating them or changing their links', async () => {
+  const experience = {kind:'experience' as const,localId:'exp',timeLabel:null,targetId:'target',snapshot:{title:'Walk'}};
+  const items = [note('dock'), experience, note('return')];
+  const blocks = {...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const,items,
+   budget:{entries:[{localId:'exp',budgetAmount:'25',budgetCurrency:'USD'}],standalone:[]},
+   transport:{segments:[{fromLocalId:'dock',toLocalId:'return',mode:'boat',notes:null}]}};
+  const originalDay = {id:'d1',title:'One',description:null,blocks};
+  const movedUp = {...blocks,items:[items[2],items[0],items[1]]};
+  const movedDown = {...blocks,items:[items[0],items[1],items[2]]};
+  writePlan.mockResolvedValueOnce(planObs(5,[{...originalDay,blocks:movedUp}]))
+   .mockResolvedValueOnce(planObs(6,[{...originalDay,blocks:movedDown}]));
+  const before = planObs(4,[originalDay]);
+  const {result} = renderHook(() => useGuidePlan(before));
+
+  await act(async () => {await result.current.moveItem('d1','return','d1',0,{fromIndex:2});});
+  expect(writePlan).toHaveBeenNthCalledWith(1,expect.objectContaining({collectionRevision:4}),[
+   {type:'section',sectionId:'d1',section:{title:'One',description:null,blocks:movedUp}},
+  ]);
+  expect(result.current.guide.sections[0].blocks.items).toEqual(movedUp.items);
+
+  await act(async () => {await result.current.moveItem('d1','return','d1',2,{fromIndex:0});});
+  expect(writePlan).toHaveBeenNthCalledWith(2,expect.objectContaining({collectionRevision:5}),[
+   {type:'section',sectionId:'d1',section:{title:'One',description:null,blocks:movedDown}},
+  ]);
+  expect(result.current.guide.sections[0].blocks.items).toEqual(items);
  });
  it('writes v3 visibility and estimate-consent settings using the revisioned plan path',async()=>{
   const blocks={...guideEmptySectionBlocks,version:'guide-section-blocks/v3' as const};

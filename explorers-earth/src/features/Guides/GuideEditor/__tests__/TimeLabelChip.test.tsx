@@ -27,4 +27,33 @@ describe('TimeLabelChip', () => {
   expect(onChange).not.toHaveBeenCalled();
   expect(screen.getByRole('alert')).toHaveTextContent('Use a time like 9:30');
  });
+ it('saves exact time with a visible button and returns focus to the time chip', async () => {
+  const onChange = vi.fn();
+  render(<TimeLabelChip value={null} onChange={onChange} />);
+  const trigger = screen.getByRole('button', {name: '+ time'});
+  await userEvent.click(trigger);
+  await userEvent.type(screen.getByLabelText('Exact time'), '9:35');
+  await userEvent.click(screen.getByRole('button', {name: 'Set time'}));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith('09:35');
+  expect(trigger).toHaveFocus();
+ });
+ it('discards drafts on outside click and Escape without saving', async () => {
+  const onChange = vi.fn();
+  render(<><TimeLabelChip value={null} onChange={onChange} /><button type="button">Outside</button></>);
+  const trigger = screen.getByRole('button', {name: '+ time'});
+  const outside = screen.getByRole('button', {name: 'Outside'});
+  await userEvent.click(trigger);
+  await userEvent.type(screen.getByLabelText('Exact time'), '10:30');
+  await userEvent.click(outside);
+  expect(screen.queryByLabelText('Exact time')).toBeNull();
+  expect(outside).toHaveFocus();
+
+  await userEvent.click(trigger);
+  const exactTime = screen.getByLabelText('Exact time');
+  expect(exactTime).toHaveValue('');
+  await userEvent.type(exactTime, '11:45{Escape}');
+  expect(screen.queryByLabelText('Exact time')).toBeNull();
+  expect(trigger).toHaveFocus();
+  expect(onChange).not.toHaveBeenCalled();
+ });
 });
