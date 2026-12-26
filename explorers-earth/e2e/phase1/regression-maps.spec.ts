@@ -1,6 +1,5 @@
 import {base, command, test, expect} from './fixtures';
 import {GUIDE_SECTION_BLOCK_V3, guideEmptySectionBlocks} from '../../../tunes/shared/explorersGuideContract';
-import {emptyGuideDetails} from '../../../tunes/server/application/guides';
 import {itinerary, nairobi, visit} from './guide-seed';
 
 test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
@@ -66,7 +65,11 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  const first=visit('Harbor',0);
  const second=visit('Harbor return',0);
  const created=await command(ctx.request,'post','/guides',{
-  title:'Versioned visits',description:null,details:{...emptyGuideDetails,guideType:'itinerary'},
+  title:'Versioned visits',description:null,details:{
+   guideType:'itinerary',numberOfDays:1,multiCity:false,estimatedBudget:null,budgetCurrency:null,budgetType:null,
+   budgetTier:null,startDate:null,bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,
+   place:{name:null,address:null,placeId:null,rating:null,ratingsCount:null,lat:null,lng:null},locationEntityId:null,
+  },
   sections:[{title:'Harbor day',description:null,blocks:{...guideEmptySectionBlocks,version:GUIDE_SECTION_BLOCK_V3,
    items:[{...first,localId:'first',place:{...first.place,localId:'first'}},
     {...second,localId:'return',place:{...second.place,localId:'return',placeId:first.place.placeId}}]}}],
