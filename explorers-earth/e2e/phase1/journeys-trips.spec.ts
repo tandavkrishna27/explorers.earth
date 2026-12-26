@@ -646,6 +646,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   const originSave=february.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/"+feb.tripId
     &&response.request().method()==="PATCH");
   await february.getByRole("button",{name:"Save schedule"}).click();
+  await february.getByRole("dialog",{name:"Review departure change"}).getByRole("button",{name:"Apply departure change"}).click();
   const originResponse=await originSave;
   expect(originResponse.ok(),await originResponse.text()).toBe(true);
   await february.reload();
@@ -1146,12 +1147,17 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   const mapped=(await (await owner.request.get(base+"/trips/"+tripId+"/plan")).json()).sections[0].blocks.items
     .find((item:{kind:string})=>item.kind==="place");
   expect(mapped.place.geometry.location).toEqual({lat:0,lng:115});
-  await page.getByRole("tab",{name:"Map"}).click();
+  const mapLink=new URL(page.url());
+  mapLink.search="?tab=map";
+  await page.goto(mapLink.toString());
   await expect(page.getByRole("tab",{name:"Map"})).toHaveAttribute("aria-selected","true");
   await page.getByRole("button",{name:/Bali mapped stop/}).click();
   await page.getByRole("button",{name:"View in Plan"}).click();
   await expect(page.getByRole("tab",{name:"Plan"})).toHaveAttribute("aria-selected","true");
-  await expect(page.getByText("Bali mapped stop",{exact:true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"Plan",exact:true}).getByText("Bali mapped stop",{exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"Map"}).click();
+  await expect(page.getByRole("region",{name:"Selected map stop"}).getByText("Bali mapped stop",{exact:true})).toBeVisible();
+  await page.getByRole("tab",{name:"Plan"}).click();
   await page.getByLabel("Search in").selectOption("saved");
   await page.getByRole("searchbox",{name:"Find items to add"}).fill("Trip reading");
   await page.getByRole("button",{name:"Search",exact:true}).click();

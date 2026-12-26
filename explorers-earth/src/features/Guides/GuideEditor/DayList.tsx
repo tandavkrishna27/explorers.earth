@@ -104,7 +104,7 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
       </div>
      )}
     </span>}
-    {!readOnly&&!addEditor&&<button type="button" onClick={()=>a.onOpenAdd(day.id)} className="ml-auto min-h-11 rounded-lg bg-blue-700 px-3 text-sm text-white">
+    {!readOnly&&!addEditor&&<button id={"guide-add-"+day.id} type="button" onClick={()=>a.onOpenAdd(day.id)} className="ml-auto min-h-11 rounded-lg bg-blue-700 px-3 text-sm text-white">
      {themed?t('dashboard.guides.addItem',{defaultValue:'Add item'}):t('dashboard.wp9.addToDay',{defaultValue:'+ Add to {{day}}',day:name})}</button>}
    </header>
    {rename&&a.onRenameDay&&<form className="mb-3 flex flex-wrap items-end gap-2" aria-label="Rename day" onSubmit={async event=>{

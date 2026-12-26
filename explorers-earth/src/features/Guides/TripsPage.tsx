@@ -102,7 +102,8 @@ export default function TripsPage(){
       lat:item.place.geometry.location.lat,lng:item.place.geometry.location.lng,tips:item.place.tips} satisfies TripMapStop]:[]))??[],[plan?.sections]);
   const requestedTab=query.get("tab");
   const workspaceTab=(requestedTab==="plan"||requestedTab==="map"||requestedTab==="share"||requestedTab==="manage"||requestedTab==="guests"?requestedTab:"trip") as "trip"|"plan"|"map"|"share"|"manage"|"guests";
-  const selectWorkspaceTab=(tab:typeof workspaceTab)=>{if(tab==="map")setMapVisitedFor(tripId);const next=new URLSearchParams(query);next.set("tab",tab);setQuery(next,{replace:true});};
+  useEffect(()=>{if(workspaceTab==="map")setMapVisitedFor(tripId);},[workspaceTab,tripId]);
+  const selectWorkspaceTab=(tab:typeof workspaceTab)=>{const next=new URLSearchParams(query);next.set("tab",tab);setQuery(next,{replace:true});};
   const stopToFocus=query.get("stop");
   const dayToFocus=query.get("stopDay");
   useEffect(()=>{

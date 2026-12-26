@@ -118,7 +118,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    target?.focus({preventScroll:true});
   });
  };
- const [mapVisited,setMapVisited]=useState(false);
+ const [mapVisited,setMapVisited]=useState(tab==='map');
  useEffect(() => {if (!g.sections.some((s) => s.id === selected)) setSelected(g.sections[0]?.id ?? '');}, [g.sections, selected]);
  const days = useMemo(() => g.sections.map((s) => ({id: s.id, title: s.title, items: s.blocks.items,
   ownerListItems:s.blocks.version==='guide-section-blocks/v3'})), [g.sections]);
@@ -353,7 +353,10 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
           experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>plan.replaceExperience(id,editing.localId,choice)}} />;
          const versioned=day?.blocks.version==='guide-section-blocks/v3';
          return adding===id?<SmartAddBox dayName={name} themed={themedPlan} onAdd={add(id)} allowTypedExperiences={versioned} ownerListItems={versioned}
-          onClose={()=>setAdding(null)} />:null;
+          onClose={()=>{
+           setAdding(null);
+           requestAnimationFrame(()=>document.getElementById('guide-add-'+id)?.focus({preventScroll:true}));
+          }} />:null;
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={requestRemoval} onEditNote={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}

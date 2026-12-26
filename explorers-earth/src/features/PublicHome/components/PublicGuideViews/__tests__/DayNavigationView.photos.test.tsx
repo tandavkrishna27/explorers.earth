@@ -22,6 +22,26 @@ describe('DayNavigationView entry photos', () => {
     await user.keyboard('{Escape}');
     await waitFor(()=>expect(card).toHaveFocus());
   });
+  it.each(['overview','day-1'])('opens and returns to the exact versioned visit in %s',async selectedDay=>{
+    const user=userEvent.setup();
+    const visit=(localId:string,name:string)=>({
+      kind:'place',localId,timeLabel:null,
+      place:{localId,placeId:'same-provider',name,formattedAddress:'Fixture street',photos:[photo(localId)]},
+    });
+    const day={...section([]),Plan_Items:[visit('morning','Harbor'),visit('return','Harbor return'),
+      {kind:'note',localId:'note',text:'Pack water'}]};
+    render(<DayNavigationView sections={[day]} guide={{}} selectedDay={selectedDay}/>);
+    const first=screen.getByRole('button',{name:'View details for Harbor',exact:true});
+    const second=screen.getByRole('button',{name:'View details for Harbor return',exact:true});
+    expect(screen.queryByRole('button',{name:/Pack water/})).toBeNull();
+    first.focus();
+    await user.tab();
+    expect(second).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog',{name:'Harbor return'})).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(()=>expect(second).toHaveFocus());
+  });
   it('prefers direct timeline photos while preserving legacy activity fallback', () => {
     render(<DayNavigationView sections={[section([place('direct'), place('empty', [])], [place('old'), place('last', [photo('fallback'), photo('second')])])]} guide={{}} selectedDay="day-1" />);
     screen.getAllByRole('img', { name: 'direct' }).forEach(image => expect(image).toHaveAttribute('src', '/fixture/direct'));

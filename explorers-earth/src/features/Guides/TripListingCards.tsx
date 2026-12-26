@@ -9,7 +9,7 @@ import TripCoverImage from "./TripCoverImage";
 export type OwnedTripCard={
   tripId:string;title:string;startDate:string|null;endDate:string|null;
   destinationLabels?:string[];coverMediaId?:string|null;audience?:"public"|"link"|"invited"|"private"|null;
-  published?:boolean;cancelled?:boolean;endedEarly?:boolean;archived?:boolean;completed?:boolean;
+  published?:boolean;publiclyVisible?:boolean;cancelled?:boolean;endedEarly?:boolean;archived?:boolean;completed?:boolean;
 };
 
 function tripStatus(trip:OwnedTripCard){
@@ -18,7 +18,7 @@ function tripStatus(trip:OwnedTripCard){
   if(trip.endedEarly)return "Ended early";
   if(trip.completed)return "Completed";
   if(!trip.published)return "Draft";
-  if(trip.audience==="public")return "Public";
+  if(trip.audience==="public")return trip.publiclyVisible?"Public":"Hidden";
   return trip.audience==="link"?"Link only":"Invited only";
 }
 

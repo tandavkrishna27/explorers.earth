@@ -1,4 +1,6 @@
-import {base, test, expect} from './fixtures';
+import {base, command, test, expect} from './fixtures';
+import {GUIDE_SECTION_BLOCK_V3, guideEmptySectionBlocks} from '../../../tunes/shared/explorersGuideContract';
+import {emptyGuideDetails} from '../../../tunes/server/application/guides';
 import {itinerary, nairobi, visit} from './guide-seed';
 
 test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
@@ -60,6 +62,35 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  await expect(pins).toHaveAttribute('data-selected', 'true');
  await page.goto('/' + owner.handle + '/places/nairobi-kenya/map');
  await expect(page.locator('[data-lng="36.82"]')).toBeVisible();
+
+ const first=visit('Harbor',0);
+ const second=visit('Harbor return',0);
+ const created=await command(ctx.request,'post','/guides',{
+  title:'Versioned visits',description:null,details:{...emptyGuideDetails,guideType:'itinerary'},
+  sections:[{title:'Harbor day',description:null,blocks:{...guideEmptySectionBlocks,version:GUIDE_SECTION_BLOCK_V3,
+   items:[{...first,localId:'first',place:{...first.place,localId:'first'}},
+    {...second,localId:'return',place:{...second.place,localId:'return',placeId:first.place.placeId}}]}}],
+ });
+ expect(created.ok(),await created.text()).toBe(true);
+ const versioned=await created.json();
+ const publish=await command(ctx.request,'patch','/collections/'+versioned.collectionId,{
+  expectedRevision:versioned.collectionRevision,visibility:'public',publicationState:'published',
+ });
+ expect(publish.ok(),await publish.text()).toBe(true);
+ const slug='versioned-visits-'+versioned.collectionId.slice(0,12);
+ const versionedRead=await ctx.request.get(base+'/profiles/'+owner.handle+'/recommendations/guides/'+slug);
+ expect(versionedRead.ok()).toBe(true);
+ expect((await versionedRead.json()).guides[0].guide_sections[0].Plan_Items).toHaveLength(2);
+ await page.goto('/'+owner.handle+'/guides/'+slug);
+ const rail=page.getByRole('navigation',{name:'Guide itinerary days'});
+ await rail.getByRole('button',{name:'Day 1',exact:true}).click();
+ const visitButton=page.getByRole('button',{name:'View details for Harbor return',exact:true});
+ await visitButton.focus();
+ await page.keyboard.press('Enter');
+ await expect(page.getByRole('dialog',{name:'Harbor return',exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(visitButton).toBeFocused();
+ await expect(rail.getByRole('button',{name:'Day 1',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
 test('[UAT-013] opaque place slug', async ({session, owner}) => {

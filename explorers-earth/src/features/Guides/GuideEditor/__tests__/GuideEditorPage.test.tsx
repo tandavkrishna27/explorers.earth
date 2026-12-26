@@ -215,11 +215,14 @@ describe('GuideEditorPage', () => {
   expect(attach).toHaveBeenCalledWith({},file);
   expect(screen.getByRole('button',{name:'Change cover image'})).toBeEnabled();
  });
- it('the day card opens its own add picker', async () => {
+ it('returns focus to the day card after dismissing its add picker with Escape', async () => {
   at('/recommendations/guides/g1');
   await userEvent.click(screen.getByRole('tab', {name: 'Day 2'}));
   await userEvent.click(within(screen.getByRole('region',{name:'Day 2'})).getByRole('button',{name:'+ Add to Day 2'}));
-  expect(screen.getByRole('combobox', {name: 'Add to Day 2'})).toBeTruthy();
+  expect(screen.getByRole('combobox', {name: 'Add to Day 2'})).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  expect(screen.queryByRole('combobox', {name: 'Add to Day 2'})).toBeNull();
+  await waitFor(()=>expect(within(screen.getByRole('region',{name:'Day 2'})).getByRole('button',{name:'+ Add to Day 2'})).toHaveFocus());
  });
  it('cancels a v3 Note edit without writing and retries a stale save against the refreshed Plan',async()=>{
   const note={kind:'note' as const,localId:'note-1',timeLabel:'morning',text:'Bring water'};

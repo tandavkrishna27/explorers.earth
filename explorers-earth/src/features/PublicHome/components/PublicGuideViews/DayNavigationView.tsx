@@ -26,7 +26,12 @@ function publicTransportSegments(section: any) {
   });
 }
 
-function OrderedDay({day,dayNumber,transportVisible}:{day:{Title?:string;Description?:unknown;Plan_Items?:unknown;Transport?:unknown;Plan_Budget?:{subtotals?:Record<string,string>}};dayNumber:number;transportVisible:boolean}) {
+function OrderedDay({day,dayNumber,transportVisible,onOpenPlace}:{
+  day:{Title?:string;Description?:unknown;Plan_Items?:unknown;Transport?:unknown;Plan_Budget?:{subtotals?:Record<string,string>}};
+  dayNumber:number;
+  transportVisible:boolean;
+  onOpenPlace:(place:unknown,opener:HTMLElement)=>void;
+}) {
   const items=orderedItems(day)??[];
   const visits=items.flatMap((item:any)=>item?.kind==="place"&&typeof item.localId==="string"&&item.place
     ?[{localId:item.localId,id:item.localId,place_id:item.place.placeId??item.place.place_id,geometry:item.place.geometry,name:item.place.name}]:[]);
@@ -49,9 +54,15 @@ function OrderedDay({day,dayNumber,transportVisible}:{day:{Title?:string;Descrip
     {items.length?<ol className="mt-4 grid gap-3">{items.map((item:any)=>{
       const title=item.kind==="note"?item.text:item.kind==="place"?item.place?.name:item.snapshot?.title;
       if(typeof title!=="string"||!title.trim())return null;
+      const place=item.kind==="place"&&item.place;
+      const openable=place&&typeof place.placeId==="string"&&place.placeId.length>0;
+      const label=<>{item.timeLabel&&<span className="mr-2 text-sm">{item.timeLabel}</span>}<span>{title}</span></>;
       return <li key={item.localId} className="rounded-lg bg-[var(--category-card,#111827)] p-3">
-        {item.timeLabel&&<span className="mr-2 text-sm">{item.timeLabel}</span>}
-        <span>{title}</span>
+        {openable?<button type="button" aria-label={"View details for "+title}
+          className="min-h-11 w-full rounded-md text-left font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--category-focus,#60a5fa)] active:brightness-90 motion-safe:transition-opacity motion-safe:hover:opacity-80"
+          onClick={event=>onOpenPlace({...place,localId:item.localId,place_id:place.placeId,formatted_address:place.formattedAddress},event.currentTarget)}>
+          {label}
+        </button>:label}
         {typeof item.tip==="string"&&item.tip&&<p className="mt-1 text-sm whitespace-pre-line">{item.tip}</p>}
         {item.kind==="place"&&legByVisit.has(item.localId)&&<p className="mt-2 text-sm text-[var(--category-muted,#9CA3AF)]">{legByVisit.get(item.localId)!.label}</p>}
       </li>;
@@ -310,7 +321,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
           {/* Day-wise Sections - Enhanced Layout */}
           {daysWithData.map((day, idx) => {
             const dayNum = day.Sequence || idx + 1;
-            if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum} transportVisible={transportVisible}/>;
+            if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum} transportVisible={transportVisible} onOpenPlace={openPlace}/>;
             const timeline = parseTimeline(day.Timeline);
             const allPlaces = [
               ...(timeline.morning || []),
@@ -370,7 +381,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
 
                     return (
                       <motion.div
-                        key={place.place_id || `place-${placeIndex}`}
+                        key={place.localId || `place-${placeIndex}`}
                         initial={{ opacity: 0, scale: 0.95, y: 20 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         transition={{ duration: 0.4, delay: placeIndex * 0.06, ease: "easeOut" }}
@@ -451,7 +462,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
           <AnimatePresence mode="wait">
             {displayedDays.map((day, idx) => {
               const dayNum = day.Sequence || idx + 1;
-              if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum} transportVisible={transportVisible}/>;
+              if(orderedItems(day)!==null) return <OrderedDay key={day.documentId??dayNum} day={day} dayNumber={dayNum} transportVisible={transportVisible} onOpenPlace={openPlace}/>;
               const timeline = parseTimeline(day.Timeline);
               const allPlaces = [
                 ...(timeline.morning || []),
@@ -572,7 +583,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
                         const modeConfig = transportInfo ? getTravelModeConfig(transportInfo.mode) : null;
 
                         return (
-                          <div key={place.localId || place.id || place.place_id || `place-${placeIndex}`} className={`relative ${isLastPlace ? 'pb-0' : 'pb-16 sm:pb-20 md:pb-24'}`}>
+                          <div key={place.localId || `place-${placeIndex}`} className={`relative ${isLastPlace ? 'pb-0' : 'pb-16 sm:pb-20 md:pb-24'}`}>
                             {/* Travel Info Above Numbered Circle (for places after first) - Shifted More Upward */}
                             {transportInfo && placeIndex > 0 && (
                               <motion.div
