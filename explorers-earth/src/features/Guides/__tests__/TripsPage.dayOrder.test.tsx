@@ -135,7 +135,7 @@ it("restores an archived Trip into an editable private summary with its original
   await user.click(screen.getByRole("tab",{name:"Trip",exact:true}));
   expect(screen.getByRole("button",{name:"Edit Trip details"})).toBeVisible();
   expect(screen.queryByRole("button",{name:"Edit departure"})).not.toBeInTheDocument();
-  expect(screen.getByText("2035-01-10 – 2035-01-12 · Asia/Makassar")).toBeVisible();
+  expect(within(screen.getByRole("region",{name:"Departure",exact:true})).getByText("2035-01-10 to 2035-01-12")).toBeVisible();
   await user.click(screen.getByRole("tab",{name:"Guests",exact:true}));
   expect(await screen.findByText("Past guest")).toBeVisible();
   expect(screen.queryByRole("button",{name:"Invite participant"})).not.toBeInTheDocument();

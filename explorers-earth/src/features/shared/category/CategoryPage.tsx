@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { BottomAddButton, PublishPill } from "./controls";
 import ListCard from "./ListCard";
+import {listingCreateClass,listingGridClass} from "./listingPresentation";
 import { CATEGORY_CONFIG, type CategoryKey } from "./categoryConfig";
 import type { ListCardModel, ListStatus, TopPickModel } from "./models";
 import { orderLists, setListStatus } from "./listWrites";
@@ -36,6 +37,7 @@ export interface CategoryPageProps {
   newList: { kind: "dialog"; username: string; onCreated: (id: string) => void; create?: NewListCreate } | { kind: "navigate"; onNew: () => void };
   /** Category-specific row under the header (Guides' location filter until WP9). */
   toolbar?: ReactNode;
+  listingTopics?: ReactNode;
   /** Shared category action row when a related dashboard has multiple tabs. */
   dashboardActions?: ReactNode;
 }
@@ -133,15 +135,16 @@ export default function CategoryPage(props: CategoryPageProps) {
       ) : (
         <>
           <TopPicksHero category={category} state={heroState} picks={props.topPicks} onOpenPick={(pick) => props.onOpenList(pick.listId)} onManage={openManager} />
+          {props.listingTopics}
           {lists.length === 0 && !showError ? (
             <button type="button" onClick={startNew}
               className="grid min-h-[130px] place-items-center rounded-2xl border-[1.5px] border-dashed border-blue-400/45 px-4 py-8 text-center text-[15px] font-semibold text-blue-400">
               ＋ {t("dashboard.wp3a.states.firstList")}
             </button>
           ) : lists.length > 0 ? (
-            <div data-testid="list-grid" className="grid grid-cols-2 gap-3 md:grid-cols-3">
+            <div data-testid="list-grid" className={listingGridClass}>
               <button type="button" onClick={startNew}
-                className="grid min-h-[130px] place-items-center rounded-[14px] border-[1.5px] border-dashed border-blue-400/45 text-[13px] text-blue-400">
+                className={listingCreateClass}>
                 <span>＋<br />{newLabel}</span>
               </button>
               {reorder.order.map((id) => byId.get(id)).filter((list): list is ListCardModel => Boolean(list)).map((list) => (

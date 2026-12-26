@@ -8,7 +8,7 @@ import { buildQrUrl } from "../../../utils/listShareUrls";
 import type { ListPageAdapter } from "./listPageAdapter";
 import { CollectionAccess } from "../../Phase1/CollectionAccess";
 
-export default function ShareTab({ adapter, active = true }: { adapter: ListPageAdapter; active?: boolean }) {
+export default function ShareTab({ adapter, active = true, guide = false, onVisibilityRefresh }: { adapter: ListPageAdapter; active?: boolean; guide?: boolean; onVisibilityRefresh?:()=>void }) {
   const { t } = useTranslation();
   const card = useRef<HTMLDivElement>(null);
   const list = adapter.list;
@@ -38,16 +38,16 @@ export default function ShareTab({ adapter, active = true }: { adapter: ListPage
     <div className="grid gap-4 pt-3">
       {!isPublic ? (
         <p className="rounded-xl border border-white/10 p-3 text-sm text-gray-300">
-          {t("dashboard.wp3b.shareDraft", "Publish this list to share it. Only you can see drafts.")}
+          {guide?"Publish this Guide to share it.":t("dashboard.wp3b.shareDraft", "Publish this list to share it. Only you can see drafts.")}
         </p>
       ) : <>
       <div className="grid gap-2 rounded-2xl border border-white/10 bg-dashboard-sidebar p-4">
-        <h2 className="text-sm font-semibold">{t("dashboard.wp3b.shareTitle", "Share this list")}</h2>
+        <h2 className="text-sm font-semibold">{guide?"Share Guide":t("dashboard.wp3b.shareTitle", "Share this list")}</h2>
         <div className="flex gap-2">
           <input
             readOnly
             value={list.publicUrl}
-            aria-label={t("dashboard.wp3b.listLink", "List link")}
+            aria-label={guide?"Guide link":t("dashboard.wp3b.listLink", "List link")}
             className="min-w-0 flex-1 rounded-lg border border-white/10 bg-dashboard-muted px-3 py-2 text-xs"
           />
           <button type="button" onClick={copy} className="min-h-11 rounded-xl bg-blue-400 px-4 text-white">
@@ -70,5 +70,5 @@ export default function ShareTab({ adapter, active = true }: { adapter: ListPage
       </div></>}
     </div>
   );
-  return <CollectionAccess list={list} key={list.status}>{access=>content(list.status==="public"&&access.audience==="public"&&access.published&&access.publiclyVisible)}</CollectionAccess>;
+  return <CollectionAccess list={list} key={list.status} onRefreshed={onVisibilityRefresh}>{access=>content(list.status==="public"&&access.audience==="public"&&access.published&&access.publiclyVisible)}</CollectionAccess>;
 }

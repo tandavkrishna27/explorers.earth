@@ -115,7 +115,7 @@ describe('PublicGuideDetailPage photo boundary', () => {
   it('restores the supported Guide section and day directly from the reader URL',async()=>{
     state.data=freeze(payload([section('first',1),section('second',2)]));
     render(tree('/reader/guides/fixture?day=day-2&section=stay'));
-    expect(await screen.findByText('stay child')).toBeVisible();
+    await waitFor(()=>expect(screen.getByText('stay child')).toBeVisible());
     expect(screen.getByRole('button',{name:'Stay'})).toHaveAttribute('aria-pressed','true');
     const days=screen.getByRole('navigation',{name:'Guide itinerary days'});
     expect(within(days).getByRole('button',{name:'Day 2'})).toHaveAttribute('aria-pressed','true');

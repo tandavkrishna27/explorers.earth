@@ -9,6 +9,7 @@ import {request} from "../Phase1/shareEntry";
 import {useSessionBootstrap} from "../../lib/sessionBootstrap";
 import {ParticipationPanel,type ParticipationContinuation} from "../Participation/ParticipationPanel";
 import {ScheduledStart} from "../shared/ScheduledStart";
+import ReaderMapPreview from "../shared/ReaderMapPreview";
 import GooglePlaceModal from "../PublicHome/components/PublicGuideViews/GooglePlaceModal";
 import {AdvancedMarker,Map as GoogleMap,useMap} from "@vis.gl/react-google-maps";
 import {GoogleMapsProvider,withGoogleMapsProvider} from "../../components/GoogleMapsProvider";
@@ -75,6 +76,8 @@ function PublicItinerary({targetId}:{targetId:string}){
   const placeFocusKey=useRef<string|undefined>(undefined);
   const placeFocusTarget=useRef<HTMLElement|null>(null);
   const [mapOpen,setMapOpen]=useState(false);
+  const mapTrigger=useRef<HTMLButtonElement>(null);
+  const closeMap=()=>{setMapOpen(false);requestAnimationFrame(()=>mapTrigger.current?.focus({preventScroll:true}));};
   const mapsReady=useMapsUsable();
   function openPlace(place:NonNullable<PublicDay["items"][number]["place"]>,key:string,returnFocus?:HTMLElement|null){
     placeFocusKey.current=key;
@@ -134,12 +137,12 @@ function PublicItinerary({targetId}:{targetId:string}){
     }
     setSearchParams(next,{replace:true});
   }
+  const previewPoints=days.flatMap(day=>day.items.flatMap(item=>item.place?.geometry?[{id:day.id+":"+item.localId,...item.place.geometry.location}]:[]));
   return <section className="grid gap-3" aria-label="Itinerary">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-xl font-medium">Itinerary</h2>
-      {days.some(day=>day.items.some(item=>item.place?.geometry))&&<button type="button" className="min-h-10 underline"
-        onClick={()=>setMapOpen(true)}>Open trip map</button>}
     </div>
+    <ReaderMapPreview hidden={mapOpen} triggerRef={mapTrigger} points={previewPoints} label="Open trip map" onOpen={()=>setMapOpen(true)}/>
     <nav aria-label="Trip sections" className="flex justify-center gap-2 overflow-x-auto py-2 scrollbar-hide">
       <button type="button" aria-pressed={selectedSection==="journey"} className="flex min-h-14 min-w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-[var(--category-control-border,#374151)] bg-[var(--category-card,#111827)] px-3 text-[var(--category-muted,#9CA3AF)] aria-pressed:bg-[var(--category-accent,#374151)] aria-pressed:text-[var(--category-accent-ink,#FFFFFF)]" onClick={()=>select({section:"journey"})}>
         <JourneyIcon size="5"/><span>Journey</span>
@@ -228,10 +231,10 @@ function PublicItinerary({targetId}:{targetId:string}){
     {plan&&plan.nextOrder!==null&&<button className="justify-self-start underline" type="button" disabled={busy} onClick={()=>void more()}>Load more days</button>}
     {mapOpen&&createPortal(<>
       <div className="fixed inset-0 z-[150] bg-black/50" />
-      <DialogPanel active={!selectedPlace} ariaLabel="Trip map" onClose={()=>setMapOpen(false)} className="fixed inset-x-0 bottom-0 top-10 z-[151] mx-auto max-w-5xl overflow-y-auto rounded-t-2xl border border-[var(--category-control-border,#374151)] bg-[var(--category-page,#111827)] p-5 text-[var(--category-text,#F9FAFB)] md:inset-y-8 md:rounded-2xl">
+      <DialogPanel active={!selectedPlace} ariaLabel="Trip map" onClose={closeMap} className="fixed inset-x-0 bottom-0 top-10 z-[151] mx-auto max-w-5xl overflow-y-auto rounded-t-2xl border border-[var(--category-control-border,#374151)] bg-[var(--category-page,#111827)] p-5 text-[var(--category-text,#F9FAFB)] md:inset-y-8 md:rounded-2xl">
         <div className="mb-4 flex items-center justify-between gap-3">
           <h2 className="text-xl font-semibold">Trip map</h2>
-          <button type="button" className="min-h-11 underline" onClick={()=>setMapOpen(false)}>Close trip map</button>
+          <button type="button" className="min-h-11 underline" onClick={closeMap}>Close trip map</button>
         </div>
         {mapsReady&&<GoogleMapsProvider><GoogleMap aria-label="Trip map" mapId="tripJourneyMap" defaultCenter={{lat:0,lng:0}} defaultZoom={2}
           gestureHandling="greedy" style={{height:"min(55vh,32rem)",width:"100%"}}>

@@ -16,9 +16,8 @@ import PublicGuideStayView from "./PublicGuideViews/PublicGuideStayView";
 import PublicGuideTipsView from "./PublicGuideViews/PublicGuideTipsView";
 import { guideStops } from "../utils/guideStops";
 import GuideMapView from "./PublicGuideViews/GuideMapView";
+import ReaderMapPreview from "../../shared/ReaderMapPreview";
 import PublicGuideControlPortal from "./PublicGuideControlPortal";
-import Button from "../../../components/ui/Button";
-import WhiteMap from "../../../assets/icons/WhiteMap";
 import { parseTimeline, parseStay } from "../../Guides/utils/guideDataParser";
 import { getTransportSegments } from "../../Guides/utils/guideHelpers";
 import SEO from "../../../components/SEO";
@@ -118,6 +117,7 @@ const PublicGuideDetailPage = memo(() => {
   const [isMainTabsSticky, setIsMainTabsSticky] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const mainTabsRef = useRef<HTMLDivElement>(null);
+  const mapTrigger=useRef<HTMLButtonElement>(null);
   const coverImageRef = useRef<HTMLDivElement>(null);
   const dayTabsRef = useRef<HTMLElement | null>(null);
   const tabsScrollRef = useRef<HTMLDivElement | null>(null);
@@ -438,6 +438,7 @@ const PublicGuideDetailPage = memo(() => {
   }, [guide?.Place_Details]);
 
   const stops = useMemo(() => guideStops(sections), [sections]);
+  const previewPoints=useMemo(()=>stops.map(({id,lat,lng})=>({id:String(id),lat,lng})),[stops]);
   const hasPlacesForMap = stops.length > 0;
   const mapDay = stops.some(stop => "day-" + stop.day === selectedDay) ? selectedDay : "all";
 
@@ -912,6 +913,9 @@ const PublicGuideDetailPage = memo(() => {
             </div>
           </div>
 
+          {hasPlacesForMap&&<div hidden={isMapView} className="mx-auto mb-4 w-full max-w-5xl px-4">
+            <ReaderMapPreview hidden={isMapView} triggerRef={mapTrigger} points={previewPoints} label="Map View" onOpen={()=>updateSelection(mapDay,highlightedPlaceId,true)}/>
+          </div>}
           {/* Tabs - Sticky when scrolled - Centered - Below header */}
           <div
             ref={mainTabsRef}
@@ -1119,22 +1123,6 @@ const PublicGuideDetailPage = memo(() => {
         </div>
       </div>
 
-      {/* Floating Map Button - Only show if guide has places with coordinates */}
-      {hasPlacesForMap && !isMapView && (
-        <PublicGuideControlPortal kind="launcher">
-        <div className="min-h-11 bg-[var(--category-card,rgba(0,0,0,0.2))] rounded-lg p-0.5 backdrop-blur-sm">
-          <Button
-            startIcon={<WhiteMap />}
-            btnText="Map View"
-            variant="primary"
-            size="xsmall"
-            onClickHandler={() => updateSelection(mapDay, highlightedPlaceId, true)}
-            className="bg-[var(--category-accent,hsl(var(--blue-cta)))] hover:bg-[var(--category-accent,hsl(var(--blue-final)))] shadow-lg shadow-blue-500/20"
-          />
-        </div>
-        </PublicGuideControlPortal>
-      )}
-
       {/* Map View */}
       {isMapView && (
         <PublicGuideControlPortal kind="map">
@@ -1144,7 +1132,7 @@ const PublicGuideDetailPage = memo(() => {
             isMapView={isMapView}
             initialDay={mapDay}
             onSelection={(day, id) => updateSelection(day, id, true)}
-            onCloseMap={() => updateSelection(selectedDay, highlightedPlaceId, false)}
+            onCloseMap={() => {updateSelection(selectedDay,highlightedPlaceId,false);requestAnimationFrame(()=>mapTrigger.current?.focus({preventScroll:true}));}}
             highlightedPlaceId={highlightedPlaceId}
           />
         </PublicGuideControlPortal>

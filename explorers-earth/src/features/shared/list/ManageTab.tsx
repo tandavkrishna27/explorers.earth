@@ -9,7 +9,7 @@ import { ManageLinkedLists } from "./OwnerListLinks";
 
 type ManagedList = NonNullable<ListPageAdapter["list"]>;
 
-export default function ManageTab({ adapter, showLinkedLists = true }: { adapter: ListPageAdapter; showLinkedLists?: boolean }) {
+export default function ManageTab({ adapter, showLinkedLists = true, guideLifecycle = false }: { adapter: ListPageAdapter; showLinkedLists?: boolean; guideLifecycle?: boolean }) {
   const { t } = useTranslation();
   const { list, loading, error, retry } = adapter;
   if (!list) return null;
@@ -21,12 +21,12 @@ export default function ManageTab({ adapter, showLinkedLists = true }: { adapter
       <button type="button" onClick={retry} className="justify-self-start underline">{t("dashboard.wp3b.retry", "Try again")}</button>
     </div>}
     {ready && <fieldset className="min-w-0" disabled={loading || !!error} aria-busy={loading}>
-      <ManageForm key={list.id} adapter={adapter} list={list} showLinkedLists={showLinkedLists} />
+      <ManageForm key={list.id} adapter={adapter} list={list} showLinkedLists={showLinkedLists} guideLifecycle={guideLifecycle} />
     </fieldset>}
   </>;
 }
 
-function ManageForm({ adapter, list, showLinkedLists }: { adapter: ListPageAdapter; list: ManagedList; showLinkedLists: boolean }) {
+function ManageForm({ adapter, list, showLinkedLists, guideLifecycle }: { adapter: ListPageAdapter; list: ManagedList; showLinkedLists: boolean; guideLifecycle:boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const guide = (adapter.category as string) === "guides";
@@ -61,7 +61,7 @@ function ManageForm({ adapter, list, showLinkedLists }: { adapter: ListPageAdapt
       {adapter.renderManageExtras?.()}
       {/* WP11: a sample has no public URL to rename until it is made yours. */}
       {!list.isSample && <section className="grid gap-2 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4">
-        <label className="grid gap-1 text-xs">{t("dashboard.wp3b.listUrl", "List URL")}
+        <label className="grid gap-1 text-xs">{guideLifecycle?"Guide URL":t("dashboard.wp3b.listUrl", "List URL")}
           <input className={field} value={slug} onChange={(e) => setSlug(e.target.value.trim())} aria-invalid={!!slugError} /></label>
         {slugError ? <p className="text-xs text-red-300">{slugError}</p>
           : slug !== list.slug && <p className="text-xs text-gray-400">{t("dashboard.wp3b.slugKeepsWorking", "Old links and printed QR codes keep working.")}</p>}
@@ -71,8 +71,9 @@ function ManageForm({ adapter, list, showLinkedLists }: { adapter: ListPageAdapt
       <ListConnections key={list.id} collectionId={list.id} />
       {showLinkedLists && <ManageLinkedLists collectionId={list.id} rolesEnabled={(adapter.category as string) === "guides"} />}
       <section className="grid gap-3 rounded-2xl border border-red-400/30 p-4">
+        {guideLifecycle&&<><h2 className="font-semibold">Guide lifecycle</h2><p className="text-sm">Archiving pauses sharing. Trips already copied from this Guide keep their own itinerary.</p></>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setConfirming("archive")} className="min-h-11 rounded-xl border border-dashboard-border px-4">{t("dashboard.wp3b.archiveList", "Archive list")}</button>
+          <button type="button" onClick={() => setConfirming("archive")} className="min-h-11 rounded-xl border border-dashboard-border px-4">{guideLifecycle?"Archive Guide":t("dashboard.wp3b.archiveList", "Archive list")}</button>
           <button type="button" onClick={() => { setConfirming("delete"); setTyped(""); }} className="min-h-11 rounded-xl border border-red-400/40 px-4 text-red-300">{t("dashboard.wp3b.deleteList", "Delete permanently")}</button>
         </div>
         {confirming === "archive" && (

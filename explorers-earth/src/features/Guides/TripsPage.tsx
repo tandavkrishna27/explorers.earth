@@ -5,7 +5,8 @@ import {SharePanel} from "../Phase1/SharePanel";
 import {Roster} from "../Participation/Roster";
 import type {TripSummary} from "./PublicTrip";
 import {ScheduledStart} from "../shared/ScheduledStart";
-import {useEffect,useRef,useState} from "react";
+import {moveWorkspaceTabFocus} from "../shared/workspaceTabKeys";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import {useTranslation} from "react-i18next";
@@ -15,6 +16,7 @@ import {explorersApiClient} from "../../lib/explorersApiClient";
 import {tripDateConflict,type TripHostedDate,type PublicTripRelatedList,type TripRelatedListBinding} from "../../../../tunes/shared/phase1/trips";
 import {browserTimeZone,tripTimeZoneOptions} from "./tripTimeZones";
 import {GuideTripDashboardActions} from "./GuideTripDashboardActions";
+import TripListingCards,{type OwnedTripCard} from "./TripListingCards";
 import {useCategoryNavigation} from "../navigation/CategoryNavigationProvider";
 import {NavigationStatus} from "../navigation/NavigationStatus";
 import TripOwnerMap,{type TripMapStop} from "./TripOwnerMap";
@@ -94,9 +96,13 @@ export default function TripsPage(){
   const planKey=plan?plan.tripId+":"+plan.tripRevision+":"+plan.collectionRevision:"";
   const [loadedSummary,setOwnerSummary]=useState<TripSummary>();
   const ownerSummary=loadedSummary?.targetId===plan?.targetId?loadedSummary:undefined;
+  const [mapVisitedFor,setMapVisitedFor]=useState<string>();
+  const tripMapStops=useMemo(()=>plan?.sections.flatMap((day,index)=>day.blocks.items.flatMap(item=>item.kind==="place"&&item.place.geometry?
+    [{dayId:day.id,dayTitle:day.title,dayOrder:day.displayOrder??index,localId:item.localId,name:item.place.name,
+      lat:item.place.geometry.location.lat,lng:item.place.geometry.location.lng,tips:item.place.tips} satisfies TripMapStop]:[]))??[],[plan?.sections]);
   const requestedTab=query.get("tab");
   const workspaceTab=(requestedTab==="plan"||requestedTab==="map"||requestedTab==="share"||requestedTab==="manage"||requestedTab==="guests"?requestedTab:"trip") as "trip"|"plan"|"map"|"share"|"manage"|"guests";
-  const selectWorkspaceTab=(tab:typeof workspaceTab)=>{const next=new URLSearchParams(query);next.set("tab",tab);setQuery(next,{replace:true});};
+  const selectWorkspaceTab=(tab:typeof workspaceTab)=>{if(tab==="map")setMapVisitedFor(tripId);const next=new URLSearchParams(query);next.set("tab",tab);setQuery(next,{replace:true});};
   const stopToFocus=query.get("stop");
   const dayToFocus=query.get("stopDay");
   useEffect(()=>{
@@ -105,10 +111,14 @@ export default function TripsPage(){
       const target=document.getElementById("trip-stop-"+dayToFocus+"-"+stopToFocus);
       let details=target?.closest("details");
       while(details){details.open=true;details=details.parentElement?.closest("details")??null;}
+      target?.focus({preventScroll:true});
       target?.scrollIntoView({block:"center",behavior:"smooth"});
     });
   },[workspaceTab,stopToFocus,dayToFocus]);
-  const [items,setItems]=useState<(Pick<TripPlan,"tripId"|"title"|"startDate"|"endDate">&{archived?:boolean})[]>([]);
+  const [items,setItems]=useState<OwnedTripCard[]>([]);
+  const [listLoading,setListLoading]=useState(!tripId);
+  const [listReload,setListReload]=useState(0);
+  const createTitle=useRef<HTMLInputElement>(null);
   const [busy,setBusy]=useState(false);
   const [loadingDays,setLoadingDays]=useState(false);
   const [dayNotice,setDayNotice]=useState<"error"|"changed">();
@@ -121,14 +131,19 @@ export default function TripsPage(){
     setPlan(undefined);
     setOwnerSummary(undefined);
     setFailed(false);
+    if(!tripId)setListLoading(true);
     request(tripId?"trips/"+encodeURIComponent(tripId)+"/plan":"trips").then(data=>{
       if(current){
         if(tripId)setPlan(data);
-        else setItems(data.items);
+        else {setItems(data.items);setListLoading(false); }
       }
-    },()=>{if(current)setFailed(true);});
+    },()=>{if(current){setFailed(true);if(!tripId)setListLoading(false);}});
     return ()=>{current=false;};
-  },[tripId]);
+  },[tripId,listReload]);
+
+  useEffect(()=>{
+    if(!tripId&&query.get("new")==="1")createTitle.current?.focus();
+  },[tripId,query]);
 
   useEffect(()=>{
     if(!tripId||!plan){setOwnerSummary(undefined);return;}
@@ -291,7 +306,9 @@ export default function TripsPage(){
   const destinations=ownerSummary?.destinationLabels??[];
   const overview=ownerSummary?.overview??emptyTripOverview;
   const meeting=ownerSummary?.meeting??emptyTripMeeting;
-  const dates=plan?.startDate&&plan.endDate?[...new Set([plan.startDate,plan.endDate])].join(" – "):null;
+  const dateCount=plan?.startDate&&plan.endDate?(Date.parse(plan.endDate)-Date.parse(plan.startDate))/86400000+1:undefined;
+  const hasScheduleConflict=plan?.hostedDates?.some(session=>tripDateConflict(plan,session));
+  const dates=plan?.startDate&&plan.endDate?[...new Set([plan.startDate,plan.endDate])].join(" to "):null;
   const syncWorkspace=async(targetId:string,id:string)=>{
     const [freshPlan,freshSummary]=await Promise.all([request("trips/"+id+"/plan"),request("trips/targets/"+targetId)]);
     setPlan(current=>current?.tripId===id&&current.tripRevision<=freshPlan.tripRevision&&
@@ -299,7 +316,7 @@ export default function TripsPage(){
     setOwnerSummary(current=>!current||current.targetId===targetId&&current.revision<=freshSummary.revision&&
       current.accessRevision<=freshSummary.accessRevision?freshSummary:current);
   };
-  return <main className={"mx-auto space-y-5 p-4 pb-28 text-dashboard sm:p-5 md:pb-24 "+(tripId?"max-w-[74rem]":"max-w-3xl")}>
+  return <main className={"mx-auto space-y-5 p-4 pb-28 text-dashboard sm:p-5 md:pb-24 "+(tripId?"max-w-[74rem]":"max-w-[720px]")}>
     {tripId&&<Link to="/recommendations/guides" className={tripAction}>{t("trips.back","Guides and Trips")}</Link>}
     {!tripId&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<>
       <NavigationStatus navigation={navigation}/>
@@ -308,10 +325,10 @@ export default function TripsPage(){
         onVisibility={next=>{const origin=navigation.authority;if(origin&&!navigation.busy)void navigation.request({category:"public_guides",action:next==="public"?"publish":"unpublish"},origin);}}
         onNewGuide={()=>navigate("/recommendations/guides?new=1")}/>
     </>}
-    {failed&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
+    {failed&&tripId&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
     {tripId ? plan ? <>
       <GuideTripWorkspaceCover title={plan.title}
-        metadata={[destinations.join(" → "),dates].filter(Boolean).join(" · ")}
+        metadata={[destinations.join(" → "),dates??"Dates to be decided"].filter(Boolean).join(" · ")}
         media={<TripCoverImage mediaId={ownerSummary?.coverMediaId} fill/>}
         status={archived?<span role="status" className="inline-flex rounded-full border border-white/40 bg-[#131f31]/95 px-3 py-1 text-xs font-semibold">Archived Trip</span>:undefined}
         byline={ownerSummary?.owner?<PublicJourneyHost hosts={ownerSummary.hosts}/>:undefined}
@@ -330,15 +347,15 @@ export default function TripsPage(){
             onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}/>}
         </>}
       />
-      {plan.canManage&&<nav role="tablist" aria-label="Trip workspace" className="flex flex-wrap gap-x-2 border-b border-dashboard-border sm:gap-x-5">
-        {(["trip","plan","map","share","manage","guests"] as const).map(tab=><button key={tab} type="button" role="tab" aria-selected={workspaceTab===tab}
+      {plan.canManage&&<nav role="tablist" aria-label="Trip workspace" onKeyDown={moveWorkspaceTabFocus} className="flex flex-wrap gap-x-2 border-b border-dashboard-border sm:gap-x-5">
+        {(["trip","plan","map","share","manage","guests"] as const).map(tab=><button key={tab} type="button" role="tab" aria-selected={workspaceTab===tab} tabIndex={workspaceTab===tab?0:-1}
           className="min-h-11 shrink-0 border-b-2 border-transparent px-2 text-sm text-dashboard-muted focus-visible:outline-2 aria-selected:border-blue-400 aria-selected:font-semibold aria-selected:text-dashboard"
           onClick={()=>selectWorkspaceTab(tab)}>{tab[0].toUpperCase()+tab.slice(1)}</button>)}
       </nav>}
       <section hidden={plan.canManage&&workspaceTab!=="trip"} aria-label="Trip" className="space-y-4">
         <TripCard title="Trip summary" action={ownerSummary?.owner&&editableSummary&&
           <TripOverviewEditor kind="summary" trip={plan} overview={overview} onSaved={()=>syncWorkspace(plan.targetId,plan.tripId)}/>}>
-          <TripField label="Trip area">
+          <TripField label="Destinations">
             <p>{destinations.length?destinations.join(" → "):"To be decided"}</p>
             {ownerSummary?.owner&&!archived&&!outcome&&<TripDestinationsEditor key={plan.tripId} tripId={plan.tripId}
               tripRevision={plan.tripRevision} collectionRevision={plan.collectionRevision} destinations={destinations}
@@ -356,13 +373,17 @@ export default function TripsPage(){
             {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",...plan.sourceCredit})}
           </Link>}
         </TripCard>
+        {plan.canManage&&((dateCount!==undefined&&dateCount!==plan.sectionCount)||hasScheduleConflict)&&<div className="rounded-xl border border-amber-400/50 p-3">
+          <p>{hasScheduleConflict?"Some fixed hosted sessions need review.":"The date range and number of itinerary days differ."}</p>
+          <button type="button" className={tripAction} onClick={()=>selectWorkspaceTab("plan")}>Review in Plan</button>
+        </div>}
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <TripCard title="Departure" action={plan.canManage&&!archived&&!outcome&&
             <TripSchedule key={"schedule:"+plan.tripId+":"+plan.tripRevision} trip={plan} onSaved={setPlan}/>}>
-            <TripField label="Dates"><p>{dates&&plan.timeZone?dates+" · "+plan.timeZone:dates??"To be decided"}</p></TripField>
+            <TripField label="Dates"><p>{dates??"To be decided"}</p></TripField>
             <TripField label="Departure time and zone">
               {plan.startsAt&&plan.timeZone?<ScheduledStart instant={plan.startsAt} eventZone={plan.timeZone}
-                offset={plan.departureOffset??undefined}/>:"To be decided"}
+                offset={plan.departureOffset??undefined}/>:plan.timeZone??"To be decided"}
             </TripField>
             {plan.groupOrigin&&<TripField label="Group departure area">Group departure from {plan.groupOrigin}</TripField>}
             {plan.canManage&&ownerSummary?.restored&&<p className="pt-2 text-sm">Create a new Trip for a new departure. This Trip keeps its recorded departure and guest history.</p>}
@@ -407,13 +428,11 @@ export default function TripsPage(){
         activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"}
         onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}
         onDeleted={()=>navigate(path,{replace:true})}/>}
-      {plan.canManage&&workspaceTab==="map"&&<TripOwnerMap stops={plan.sections.flatMap((day,index)=>day.blocks.items.flatMap(item=>item.kind==="place"&&item.place.geometry?
-        [{dayId:day.id,dayTitle:day.title,dayOrder:day.displayOrder??index,localId:item.localId,name:item.place.name,
-          lat:item.place.geometry.location.lat,lng:item.place.geometry.location.lng,tips:item.place.tips} satisfies TripMapStop]:[]))}
+      {plan.canManage&&(workspaceTab==="map"||mapVisitedFor===plan.tripId)&&<div hidden={workspaceTab!=="map"}><TripOwnerMap stops={tripMapStops}
         hasMore={plan.nextOrder!==null} loadingMore={loadingDays} loadError={dayNotice==="error"} onLoadMore={()=>void loadDays(plan)}
         onViewInPlan={(dayId,localId)=>{
           const next=new URLSearchParams(query);next.set("tab","plan");next.set("stop",localId);next.set("stopDay",dayId);setQuery(next,{replace:true});
-        }}/>}
+        }}/></div>}
       <section hidden={plan.canManage&&workspaceTab!=="plan"} aria-label="Plan">
       <TripRelatedListsEditor key={plan.tripId} tripId={plan.tripId} tripTitle={plan.title} tripRevision={plan.tripRevision}
         collectionRevision={plan.collectionRevision} canEdit={Boolean(plan.canManage&&ownerSummary?.owner&&!archived&&!ownerSummary.cancelled&&!ownerSummary.endedEarly&&!ownerSummary.completed)}
@@ -473,6 +492,9 @@ export default function TripsPage(){
           </button>}
           <h3 className="font-semibold">{dayTitle}</h3>
         </div>
+        {plan.startDate&&!tripDayOutsideSchedule(plan,day.displayOrder)&&<p className="text-sm text-dashboard-muted">
+          Day {day.displayOrder+1} · {new Intl.DateTimeFormat(undefined,{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(Date.parse(plan.startDate+"T00:00:00Z")+day.displayOrder*86400000))}
+        </p>}
         {day.description&&<p>{day.description}</p>}
         {(plan.hostedDates??[]).filter(hosted=>hosted.sectionId===day.id).map(hosted=>{
           const conflict=tripDateConflict(plan,hosted,day.displayOrder);
@@ -481,7 +503,7 @@ export default function TripsPage(){
           </p>;
         })}
         {!readOnlyPlan&&<TripDayEditor key={plan.collectionRevision+":"+day.id} trip={plan} day={day} onSaved={setPlan}/>}
-        {readOnlyPlan?<ul>{day.blocks.items.map(item=><li key={item.localId} id={"trip-stop-"+day.id+"-"+item.localId}>
+        {readOnlyPlan?<ul>{day.blocks.items.map(item=><li key={item.localId} tabIndex={-1} id={"trip-stop-"+day.id+"-"+item.localId}>
           {item.kind==="note"?item.text:item.kind==="place"?item.place.name:item.snapshot.title}
         </li>)}</ul>:<TripDayContent trip={plan} day={day} onSaved={setPlan}/>}
         {!readOnlyPlan&&<details><summary>Day options</summary>
@@ -520,12 +542,7 @@ export default function TripsPage(){
       {dayNotice==="changed"&&<p role="status">{t("trips.daysChanged","This itinerary changed. The first page has been reloaded.")}</p>}
       </section>
     </> : !failed&&<p role="status">{t("trips.loading","Loading trip…")}</p> : <>
-      <h1 className="text-2xl font-semibold">{t("trips.trips","Trips")}</h1>
-      {!!items.length&&<ul className="space-y-2">{items.map(item=><li key={item.tripId}>
-        <Link className="underline" to={path+"/"+item.tripId}>{item.title}</Link>
-        {item.archived&&<span className="ml-2">Archived</span>}
-        {item.startDate&&<p>{item.startDate} – {item.endDate}</p>}
-      </li>)}</ul>}
+      <TripListingCards items={items} loading={listLoading} error={failed} onRetry={()=>setListReload(value=>value+1)}/>
       <h2 className="text-lg font-semibold">{t("trips.create","Create trip")}</h2>
       {(guideId||publicSource)&&<p>{publicSource
         ?t("trips.independentNamedCopy","Start with an independent copy of {{title}}.",{title:publicSource.title})
@@ -535,7 +552,7 @@ export default function TripsPage(){
         <button type="button" className="underline" onClick={()=>setSourceReload(value=>value+1)}>{t("trips.retrySource","Retry")}</button>
       </div>}
       <form className="grid gap-4" onSubmit={event=>{event.preventDefault();void create();}}>
-        <label>{t("trips.title","Trip title")}<input className="block w-full rounded border border-dashboard p-2" value={title} onChange={event=>setTitle(event.target.value)} required maxLength={200}/></label>
+        <label>{t("trips.title","Trip title")}<input ref={createTitle} className="block w-full rounded border border-dashboard bg-dashboard-input p-2 text-dashboard" value={title} onChange={event=>setTitle(event.target.value)} required maxLength={200}/></label>
         {!linkedGuideId&&!publicGuideId&&<div className="grid gap-2">
           <label>
             <input type="checkbox" checked={showGuidePicker} onChange={event=>{
@@ -641,7 +658,7 @@ function TripOverviewForm({kind,trip,overview,meeting,onSaved,onClose}:{
     const form=new FormData(event.currentTarget);
     const value=(key:string)=>String(form.get(key)??"").trim();
     const list=(key:string)=>value(key).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
-    const title=kind==="details"?value("title"):trip.title;
+    const title=about?value("title"):trip.title;
     if(!title){setError("Enter a Trip title.");return;}
     const nextOverview=kind==="expectations"?{...overview,included:list("included"),excluded:list("excluded"),optional:list("optional")}
       :{...overview,summary:value("summary"),relatedPostUrl:value("relatedPostUrl")||null};
@@ -674,7 +691,7 @@ function TripOverviewForm({kind,trip,overview,meeting,onSaved,onClose}:{
   return <TripEditorDialog title={editor.label} onClose={()=>{if(!busy)onClose();}}>
     <form className="grid gap-4" onSubmit={event=>void save(event)}>
       <fieldset disabled={busy} className="grid min-w-0 gap-3">
-        {kind==="details"&&<label>Trip title<input name="title" defaultValue={trip.title} maxLength={200} required className={tripField}/></label>}
+        {about&&<label>Trip title<input name="title" defaultValue={trip.title} maxLength={200} required className={tripField}/></label>}
         {about&&<>
           <label>Overview summary<textarea name="summary" defaultValue={overview.summary} maxLength={3000} className={tripField+" min-h-24"}/></label>
           <label>Related post HTTPS URL<input type="url" name="relatedPostUrl" defaultValue={overview.relatedPostUrl??""} className={tripField}/></label>
@@ -964,6 +981,7 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   const {t}=useTranslation();
   const [editing,setEditing]=useState(false);
   const [confirmChange,setConfirmChange]=useState(false);
+  const [review,setReview]=useState(false);
   const [date,setDate]=useState(trip.startDate??"");
   const [end,setEnd]=useState(trip.endDate??"");
   const [zone,setZone]=useState(trip.timeZone??"");
@@ -974,6 +992,18 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   const [error,setError]=useState("");
   const attempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
   const conflicts=(trip.hostedDates??[]).filter(hosted=>tripDateConflict({startDate:date,endDate:end,timeZone:zone},hosted));
+  const scheduleChanged=date!==(trip.startDate??"")||end!==(trip.endDate??"")||zone!==(trip.timeZone??"")||
+    time!==(trip.departureTime??"")||offset!==(trip.departureOffset??"");
+  const newStart=(next:string)=>{
+    if(!next){setEnd("");setTime("");setOffset("");}
+    else if(date&&end&&end>=date){
+      const days=Date.parse(end+"T00:00:00Z")-Date.parse(date+"T00:00:00Z");
+      setEnd(new Date(Date.parse(next+"T00:00:00Z")+days).toISOString().slice(0,10));
+    }else setEnd(next);
+    setDate(next);
+  };
+  const scheduleLabel=(first:string|null,last:string|null,departure:string|null|undefined,timezone:string|null)=>
+    first?[first,last&&first!==last?"to "+last:null,departure,timezone].filter(Boolean).join(" "):"Dates to be decided";
   async function save(){
     setBusy(true);setError("");
     try{
@@ -990,18 +1020,34 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
       await request("trips/"+trip.tripId,payload,undefined,"PATCH",attempt.current.key);
       onSaved(await request("trips/"+trip.tripId+"/plan"));
       setEditing(false);
+      setReview(false);
     }catch{
       setError(t("trips.scheduleError","Couldn’t save the schedule. Check the dates, time zone and UTC offset, then try again."));
     }finally{setBusy(false);}
   }
-  if(!editing)return <button type="button" className={tripAction} onClick={()=>{
+  return <><button type="button" className={tripAction} onClick={()=>{
     setGroupOrigin(trip.groupOrigin??"");setDate(trip.startDate??"");setEnd(trip.endDate??"");setZone(trip.timeZone??"");
-    setTime(trip.departureTime??"");setOffset(trip.departureOffset??"");setConfirmChange(false);setError("");setEditing(true);
+    setTime(trip.departureTime??"");setOffset(trip.departureOffset??"");setConfirmChange(false);setReview(false);setError("");setEditing(true);
   }}>
     {t("trips.editDeparture","Edit departure")}
   </button>;
-  return <TripEditorDialog title="Edit departure" onClose={()=>{if(!busy)setEditing(false);}}>
-    <form className="grid gap-3" onSubmit={event=>{event.preventDefault();void save();}}>
+  {editing&&<TripEditorDialog title={review?"Review departure change":"Edit departure"} onClose={()=>{if(!busy)setEditing(false);}}>
+    {review?<div className="grid gap-3">
+      <TripField label="Current departure">{scheduleLabel(trip.startDate,trip.endDate,trip.departureTime,trip.timeZone)}</TripField>
+      <TripField label="Proposed departure">{scheduleLabel(date,end,time,zone)}</TripField>
+      {date&&<section aria-label="Affected itinerary dates"><h3 className="font-semibold">Itinerary dates</h3><ol className="max-h-48 list-decimal overflow-auto pl-6">
+        {Array.from({length:trip.sectionCount},(_,index)=>{const shift=(day:string)=>new Date(Date.parse(day+"T00:00:00Z")+index*86400000).toISOString().slice(0,10);
+          return <li key={index}>Day {index+1}: {trip.startDate?shift(trip.startDate)+" → ":""}{shift(date)}</li>;})}
+      </ol></section>}
+      {!!conflicts.length&&<p role="status">Fixed hosted sessions to review: {[...new Set(conflicts.map(hosted=>hosted.title))].join(", ")}. Their dates and attendance stay unchanged.</p>}
+      {trip.startsAt&&<label><input type="checkbox" checked={confirmChange} onChange={event=>setConfirmChange(event.target.checked)}/> Keep existing places and notify participants if the schedule changes</label>}
+      {error&&<p role="alert">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+        <button type="button" disabled={busy} className={tripAction} onClick={()=>setReview(false)}>Back to departure</button>
+        <button type="button" disabled={busy} className={tripAction} onClick={()=>setEditing(false)}>Cancel</button>
+        <button type="button" disabled={busy} className={tripAction} onClick={()=>void save()}>Apply departure change</button>
+      </div>
+    </div>:<form className="grid gap-3" onSubmit={event=>{event.preventDefault();if(scheduleChanged)setReview(true);else void save();}}>
     <label className="grid gap-1">Group departure area (optional)
       <input value={groupOrigin} maxLength={120} aria-describedby={"group-origin-help-"+trip.tripId}
         onChange={event=>setGroupOrigin(event.currentTarget.value)} className={tripField}/>
@@ -1009,7 +1055,7 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
     <p id={"group-origin-help-"+trip.tripId} className="text-sm text-dashboard-muted">
       Use a city or region. Put exact meetup details in Meeting details.
     </p>
-    <label>{t("trips.start","Start date")} <input type="date" className={tripField} value={date} onChange={event=>setDate(event.target.value)}/></label>
+    <label>{t("trips.start","Start date")} <input type="date" className={tripField} value={date} onChange={event=>newStart(event.target.value)}/></label>
     {date&&<>
       <label>{t("trips.end","End date")} <input type="date" className={tripField} min={date} value={end} required onChange={event=>setEnd(event.target.value)}/></label>
       <label>{t("trips.zone","Time zone")} <select value={zone} className={tripField} required onChange={event=>{setZone(event.target.value);setOffset("");}}>
@@ -1023,13 +1069,12 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
       <ul>{[...new Set(conflicts.map(hosted=>hosted.title))].map(title=><li key={title}>{title}</li>)}</ul>
     </div>}
     {!!error&&<p role="alert">{error}</p>}
-    {trip.startsAt&&<label><input type="checkbox" checked={confirmChange} onChange={event=>setConfirmChange(event.target.checked)}/> Keep existing places and notify participants if the schedule changes</label>}
     <div className="flex justify-end gap-2">
       <button type="button" disabled={busy} className={tripAction} onClick={()=>setEditing(false)}>{t("trips.cancel","Cancel")}</button>
       <button type="submit" disabled={busy} className={tripAction}>{t("trips.saveSchedule","Save schedule")}</button>
     </div>
-    </form>
-  </TripEditorDialog>;
+    </form>}
+  </TripEditorDialog>}</>;
 }
 
 function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,onDeleted,activeTab:tab="manage"}:{targetId:string;timed:boolean;

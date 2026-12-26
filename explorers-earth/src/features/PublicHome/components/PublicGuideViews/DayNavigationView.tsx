@@ -1,5 +1,5 @@
 import { selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel";
-import { memo, useState, useMemo } from "react";
+import { memo, useState, useMemo, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { parseTimeline } from "../../../Guides/utils/guideDataParser";
 import { getTransportSegments } from "../../../Guides/utils/guideHelpers";
@@ -77,6 +77,15 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
     visible: false,
     place: null,
   });
+  const placeOpener=useRef<HTMLElement|null>(null);
+  function openPlace(place:unknown,opener:HTMLElement){
+    placeOpener.current=opener;
+    setSelectedGooglePlace({visible:true,place});
+  }
+  function closePlace(){
+    setSelectedGooglePlace({visible:false,place:null});
+    requestAnimationFrame(()=>placeOpener.current?.focus({preventScroll:true}));
+  }
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const categoryStyles = usePublicCategoryThemeStyles();
 
@@ -373,12 +382,10 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
                           initial={{ opacity: 0, y: 30 }}
                           animate={{ opacity: 1, y: 0 }}
                           transition={{ duration: 0.5, delay: placeIndex * 0.1 }}
-                          whileHover={{ scale: 1.02 }}
-                          className="relative group cursor-pointer w-full aspect-square max-w-[200px] md:max-w-md lg:max-w-lg mx-auto"
-                          onClick={() => {
-                            // Open Google Place modal for this specific place
-                            setSelectedGooglePlace({ visible: true, place });
-                          }}
+                          className="relative group cursor-pointer w-full aspect-square max-w-[200px] md:max-w-md lg:max-w-lg mx-auto rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--category-focus,#60a5fa)] active:brightness-90 motion-safe:transition-transform motion-safe:hover:scale-[1.02]"
+                          role="button" tabIndex={0} aria-label={`View details for ${place.name||"Place"}`}
+                          onClick={event=>openPlace(place,event.currentTarget)}
+                          onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openPlace(place,event.currentTarget);}}}
                         >
                           <div className="relative bg-gradient-to-br from-[var(--category-card,rgba(17,24,39,0.95))] to-[var(--category-card,rgba(31,41,55,0.95))] rounded-2xl overflow-hidden shadow-xl hover:shadow-2xl transition-all duration-300 border border-gray-700/50 hover:border-[hsl(var(--blue-cta))]/50">
                             {/* Enhanced Index Badge - Exact top-left corner, fully rounded to match card */}
@@ -627,12 +634,10 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
                               initial={{ opacity: 0, y: 30 }}
                               animate={{ opacity: 1, y: 0 }}
                               transition={{ duration: 0.5, delay: placeIndex * 0.1 }}
-                              whileHover={{ scale: 1.02 }}
-                              className="relative group cursor-pointer w-full aspect-square max-w-[200px] md:max-w-md lg:max-w-lg mx-auto"
-                              onClick={() => {
-                                // Open Google Place modal for this specific place
-                                setSelectedGooglePlace({ visible: true, place });
-                              }}
+                              className="relative group cursor-pointer w-full aspect-square max-w-[200px] md:max-w-md lg:max-w-lg mx-auto rounded-2xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--category-focus,#60a5fa)] active:brightness-90 motion-safe:transition-transform motion-safe:hover:scale-[1.02]"
+                          role="button" tabIndex={0} aria-label={`View details for ${place.name||"Place"}`}
+                          onClick={event=>openPlace(place,event.currentTarget)}
+                          onKeyDown={event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openPlace(place,event.currentTarget);}}}
                             >
                               <div className="bg-gradient-to-br from-[var(--category-card,rgba(17,24,39,0.95))] to-[var(--category-card,rgba(31,41,55,0.95))] rounded-2xl overflow-hidden shadow-xl hover:shadow-2xl transition-all duration-300 border border-gray-700/50 hover:border-[hsl(var(--blue-cta))]/50">
                                 {/* Standard Large Image Height */}
@@ -727,7 +732,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay: externalSelected
             <GooglePlaceModal
               place={selectedGooglePlace.place}
               isOpen={selectedGooglePlace.visible}
-              onClose={() => setSelectedGooglePlace({ visible: false, place: null })}
+              onClose={closePlace}
               sections={sections}
             />
           </div>

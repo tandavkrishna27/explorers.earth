@@ -158,7 +158,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   await expect(page.getByRole("heading",{level:1,name:"Typed Experience Guide"})).toBeVisible();
   const initialPlan=await readPlan();
   expect(initialPlan.sections.map((day:{blocks:{version:string}})=>day.blocks.version)).toEqual([GUIDE_SECTION_BLOCK_V3,GUIDE_SECTION_BLOCK_V3]);
-  await page.getByTestId("bottom-add-bar").getByRole("button",{name:"Add to Day 1",exact:true}).click();
+  await page.getByRole("region",{name:"Day 1",exact:true}).getByRole("button",{name:/Add to Day 1/}).click();
   await page.getByRole("combobox",{name:"Add to Day 1",exact:true}).fill("Hampta");
   const addedResponse=page.waitForResponse(response=>isPlanWrite(response.request()));
   await page.getByRole("option",{name:/Hampta Pass/}).click();
@@ -373,7 +373,7 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await openSection("Budget");
   await expect(budget.getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
 
-  await page.getByRole("tab", {name: "Day 2", exact: true}).click();
+  await page.getByLabel("Itinerary day",{exact:true}).selectOption({label:"Day 2"});
   await expect(budget.getByText("Day subtotal", {exact: false})).toHaveCount(0);
   await openSection("Tips");
   await expect(tips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");

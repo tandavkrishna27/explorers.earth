@@ -17,6 +17,8 @@ it("uploads owned collection media once and retries the same cover command",asyn
   render(<TripCoverEditor {...props} onSaved={onSaved}/>);
   const file=new File(["image"],"cover.png",{type:"image/png"});
   fireEvent.change(screen.getByLabelText("Choose Trip cover image"),{target:{files:[file]}});
+  expect(createMedia).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button",{name:"Save cover"}));
   expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t update the Trip cover");
   expect(onSaved).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button",{name:"Retry"}));
@@ -26,6 +28,14 @@ it("uploads owned collection media once and retries the same cover command",asyn
     expectedTripRevision:4,expectedCollectionRevision:8,mediaId:"replacement-cover",
   },undefined,"PATCH",expect.any(String));
   expect(request.mock.calls[1]).toEqual(request.mock.calls[0]);
+});
+
+it("cancels a selected replacement before uploading it",()=>{
+  render(<TripCoverEditor {...props} onSaved={vi.fn()}/>);
+  fireEvent.change(screen.getByLabelText("Choose Trip cover image"),{target:{files:[new File(["image"],"preview.png",{type:"image/png"})]}});
+  fireEvent.click(within(screen.getByRole("dialog",{name:"Edit Trip cover"})).getByRole("button",{name:"Cancel"}));
+  expect(createMedia).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("requires explicit removal and Cancel makes no request",async()=>{

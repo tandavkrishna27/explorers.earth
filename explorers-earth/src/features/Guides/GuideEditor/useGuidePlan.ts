@@ -155,6 +155,19 @@ export function useGuidePlan(initial: GuideObservation) {
  }) : send(
   (id, revision, key) => explorersApiClient.moveMyGuideDay(id, sectionId, {revision, toIndex}, key),
   {message: movedTo(toIndex + 1), undo: () => void moveDay(sectionId, fromIndex, toIndex)});
+ const renameDay = (sectionId:string,title:string):Promise<boolean> => {
+  const trimmed=title.trim();
+  if(!trimmed)return Promise.resolve(false);
+  if(isV3(sections().find(row=>row.id===sectionId)))return sendPlan(live=>{
+   const row=live.find(item=>item.id===sectionId);
+   return row?[{type:"section",sectionId,section:{title:trimmed,description:row.description,blocks:row.blocks}}]:[];
+  });
+  return send((id,revision,key)=>{
+   const row=sections().find(item=>item.id===sectionId);
+   if(!row||row.blocks.version!=="guide-section-blocks/v2")throw new ExplorersApiError(409,"CONFLICT","The day changed. Refresh before renaming it.");
+   return explorersApiClient.writeMyGuideSection(id,sectionId,{revision,title:trimmed,description:row.description,blocks:row.blocks},key);
+  });
+ };
  const duplicateDay = (sectionId: string) => isV3(sections()[0]) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);if(!row)return[];const index=live.indexOf(row);return [{type:'sections',sections:[...live.slice(0,index+1).map(item=>({id:item.id,title:item.title,description:item.description,blocks:item.blocks})),{copyFromId:row.id,title:row.title+' (copy)',description:row.description,blocks:row.blocks},...live.slice(index+1).map(item=>({id:item.id,title:item.title,description:item.description,blocks:item.blocks}))]}];}) : send((id, revision, key) => explorersApiClient.duplicateMyGuideDay(id, sectionId, revision, key));
  const clearDay = (sectionId: string) => isV3(sections()[0]) ? sendPlan(live=>{const row=live.find(item=>item.id===sectionId);return row?[{type:'section',sectionId,section:{title:row.title,description:row.description,blocks:{...row.blocks,items:[],transport:{segments:[]},stay:{accommodations:[]},activities:{activities:[]},budget:{entries:[],standalone:[]},mapDetails:null,packingList:{items:[]},preTasks:{items:[]},tags:[]}}}]:[];}) : send((id, revision, key) => explorersApiClient.clearMyGuideDay(id, sectionId, revision, key));
  /** Undo goes through the day commands so numberOfDays stays in step: the day comes back at its index with its title, then its items. */
@@ -299,5 +312,5 @@ export function useGuidePlan(initial: GuideObservation) {
    return explorersApiClient.writeMyGuideDetails(id,{revision,details},key);
   });
  };
- return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addFirstThemeItem, addDay, moveDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
+ return {guide: observation.aggregate, observation, incomplete, replace, saveSectionBlocks, saveDetails, addFirstThemeItem, addDay, moveDay, renameDay, duplicateDay, clearDay, deleteDay, addItem, replaceExperience, moveItem, setTimeLabel, setPlace, setNoteText, removeItem};
 }

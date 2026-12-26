@@ -8,9 +8,11 @@ describe("Guide and Trip dashboard action row",()=>{
     const onNewGuide=vi.fn(),onVisibility=vi.fn();
     render(<MemoryRouter><GuideTripDashboardActions active="trips" visibility="hidden" busy={false}
       onNewGuide={onNewGuide} onVisibility={onVisibility}/></MemoryRouter>);
+    expect(screen.getByRole("navigation",{name:"Guides and Trips"})).toHaveClass("justify-center");
+    expect(screen.getByRole("button",{name:"New Guide"})).toHaveClass("text-gray-50");
     expect(screen.getByRole("link",{name:"Guides"})).toHaveAttribute("href","/recommendations/guides");
     expect(screen.getByRole("link",{name:"Trips"})).toHaveAttribute("aria-current","page");
-    expect(screen.getByRole("link",{name:"Create Trip"})).toHaveAttribute("href","/recommendations/guides/trips");
+    expect(screen.getByRole("link",{name:"Create Trip"})).toHaveAttribute("href","/recommendations/guides/trips?new=1");
     fireEvent.click(screen.getByRole("button",{name:"New Guide"}));
     expect(onNewGuide).toHaveBeenCalledOnce();
     fireEvent.click(document.querySelector('[data-kind="category"][data-value="hidden"]')!);

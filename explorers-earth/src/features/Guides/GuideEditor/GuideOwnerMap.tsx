@@ -19,12 +19,16 @@ export function guideMapStops(sections:readonly GuidePlanSection[],label:(index:
 }
 
 type Props={stops:OwnerMapStop[];sections:readonly GuidePlanSection[];label:(index:number)=>string;selectedDay:string;theme:boolean;
- onSelectDay:(id:string)=>void;onViewInPlan:(dayId:string,localId:string)=>void};
+ onSelectDay:(id:string)=>void;onViewInPlan:(dayId:string,localId:string)=>void;onBackToPlan:()=>void};
 
-export default function GuideOwnerMap({stops,sections,label,selectedDay,theme,onSelectDay,onViewInPlan}:Props){
+export default function GuideOwnerMap({stops,sections,label,selectedDay,theme,onSelectDay,onViewInPlan,onBackToPlan}:Props){
  const {t}=useTranslation();
  const selected=sections.some(section=>section.id===selectedDay)?selectedDay:'';
  const visible=useMemo(()=>selected?stops.filter(stop=>stop.dayId===selected):stops,[stops,selected]);
+ if(stops.length===0)return <section className="mt-4 grid gap-2 rounded-xl border border-dashboard p-4">
+  <p>Add a mapped place to the itinerary to see it here.</p>
+  <button className="min-h-11 justify-self-start underline" type="button" onClick={onBackToPlan}>Back to Plan</button>
+ </section>;
  return <div className="mt-4 grid gap-3">
   {sections.length>1&&<label className="flex w-fit flex-col gap-1 text-sm">
    <span>{theme?t('dashboard.wp9.mapSectionFilter',{defaultValue:'Filter map by section'}):t('dashboard.wp9.mapDay',{defaultValue:'Filter map by day'})}</span>

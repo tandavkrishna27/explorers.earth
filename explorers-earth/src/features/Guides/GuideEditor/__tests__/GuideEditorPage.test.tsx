@@ -22,6 +22,8 @@ const ownerFixture={accountId:'a1',generation:1,observedAt:0,collectionId:'g1',r
  aggregate:{collectionId:'g1',revision:4,details:{guideType:null,multiCity:false,numberOfDays:2,estimatedBudget:null,budgetCurrency:null,budgetEstimatePublic:false,publicSections:{transport:true,stay:true,tips:true},budgetType:null,budgetTier:null,startDate:null,bestTimeToVisit:[],categories:[],tags:[],place:{name:'Goa'},locationEntityId:null,tipsNotes:null},sections:[section('d1',0),section('d2',1)],sectionCount:2,nextCursor:null,coverMediaId:null}};
 const ownerOverride=vi.hoisted(()=>({observation:undefined as unknown}));
 const mapFixture=vi.hoisted(()=>({usable:true}));
+const accessFixture=vi.hoisted(()=>({audience:"private",published:false,publiclyVisible:false}));
+vi.mock("../../../Phase1/CollectionAccess",()=>({CollectionAccess:({children}:{children:(value:typeof accessFixture)=>React.ReactNode})=>children(accessFixture)}));
 vi.mock('../../hooks/useGuidesOwner',()=>({invalidateGuides:vi.fn(),useGuidesOwner:()=>({loading:false,error:undefined,refresh:vi.fn(),
  guide:{documentId:'g1',Title:'Goa in two days',Description:'A quiet weekend on the coast.',Visibility:false},observation:ownerOverride.observation??ownerFixture})}));
 vi.mock('../../../../components/GoogleMapsProvider',()=>({GoogleMapsProvider:({children}:{children:React.ReactNode})=>children}));
@@ -39,7 +41,7 @@ vi.mock('../../../shared/list/ManageTab',()=>({default:({showLinkedLists=true}:{
 vi.mock('../../../shared/lists/NewListDialog',()=>({default:()=>null}));
 vi.mock('../MyListsPanel', () => ({default: () => <aside>panel</aside>}));
 import GuideEditorPage from '../GuideEditorPage';
-afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllEnvs();ownerOverride.observation=undefined;mapFixture.usable=true;});
+afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllEnvs();ownerOverride.observation=undefined;mapFixture.usable=true;accessFixture.audience="private";accessFixture.published=false;});
 // jsdom has no scrollIntoView; DayStrip jumps to the selected day with it.
 Element.prototype.scrollIntoView = vi.fn();
 const at=(path:string,client?:QueryClient)=>{
@@ -73,6 +75,22 @@ describe('GuideEditorPage', () => {
   expect(screen.getByText('share-tab')).toBeVisible();
   await userEvent.click(screen.getByRole('tab', {name: 'Plan'}));
   expect(screen.getByRole('region', {name: 'Day 1'})).toBeVisible();
+ });
+ it('shows the authoritative restricted audience and opens Share',async()=>{
+  accessFixture.audience='link';accessFixture.published=true;
+  at('/recommendations/guides/g1');
+  await userEvent.click(screen.getByRole('button',{name:'Link only'}));
+  expect(screen.getByText('share-tab')).toBeVisible();
+ });
+ it('renames a versioned day with the revisioned section writer and preserves its identity',async()=>{
+  const plan=stageVersionedPlan([{...section('d1',0),blocks:{...guideEmptySectionBlocks,version:'guide-section-blocks/v3'}}]);
+  const user=userEvent.setup();at('/recommendations/guides/g1');
+  await user.click(screen.getByRole('button',{name:'Day 1 options'}));
+  await user.click(screen.getByRole('menuitem',{name:'Rename day'}));
+  const title=screen.getByRole('textbox',{name:'Day title'});
+  await user.type(title,'Harbor morning');await user.click(screen.getByRole('button',{name:'Save title'}));
+  expect(await screen.findByText('Harbor morning')).toBeVisible();
+  expect(plan.sections()[0]).toMatchObject({id:'d1',title:'Harbor morning'});
  });
  it('shows the saved owner cover and ordered route, with controls available after image failure',async()=>{
   const coverId='4295fbdf-9129-4e97-8b49-b985b11b2de3';
@@ -197,11 +215,10 @@ describe('GuideEditorPage', () => {
   expect(attach).toHaveBeenCalledWith({},file);
   expect(screen.getByRole('button',{name:'Change cover image'})).toBeEnabled();
  });
- it('phone bottom button opens the add box for the selected day', async () => {
+ it('the day card opens its own add picker', async () => {
   at('/recommendations/guides/g1');
   await userEvent.click(screen.getByRole('tab', {name: 'Day 2'}));
-  // DayList's own per-day add shares the label; the phone bottom button renders last.
-  await userEvent.click(screen.getAllByRole('button', {name: '+ Add to Day 2'}).at(-1)!);
+  await userEvent.click(within(screen.getByRole('region',{name:'Day 2'})).getByRole('button',{name:'+ Add to Day 2'}));
   expect(screen.getByRole('combobox', {name: 'Add to Day 2'})).toBeTruthy();
  });
  it('cancels a v3 Note edit without writing and retries a stale save against the refreshed Plan',async()=>{
@@ -447,7 +464,7 @@ describe('GuideEditorPage', () => {
   const workspace=within(screen.getByRole('tablist',{name:'Guide workspace'}));
   await user.click(workspace.getByRole('tab',{name:'Map'}));
   const map=within(screen.getByRole('region',{name:'Guide map'}));
-  expect(map.getAllByRole('button',{name:'Map stop: Harbor'})).toHaveLength(2);
+  expect(map.getByRole('button',{name:'Map stop: 2 visits at this location'})).toBeVisible();
   const filter=screen.getByRole('combobox',{name:'Filter map by day'});
   await user.selectOptions(filter,'d2');
   await user.click(map.getByRole('button',{name:'Map stop: Harbor'}));
@@ -461,6 +478,7 @@ describe('GuideEditorPage', () => {
   mapFixture.usable=false;
   await user.click(workspace.getByRole('tab',{name:'Map'}));
   expect(screen.getByRole('combobox',{name:'Filter map by day'})).toHaveValue('d2');
+  expect(screen.getByRole('region',{name:'Selected map stop'})).toHaveTextContent('Day 2');
   expect(screen.getByText('Map unavailable. Use the mapped-stop list below.')).toBeVisible();
   const mapped=within(screen.getByRole('list',{name:'Mapped Guide stops'}));
   expect(mapped.getAllByRole('button')).toHaveLength(1);
@@ -469,13 +487,10 @@ describe('GuideEditorPage', () => {
   await waitFor(()=>expect(stopRow).toHaveFocus());
   expect(plan.write).not.toHaveBeenCalled();
  });
- it('phone opens My lists in a bottom sheet from the header', async () => {
-  // The shared setup's matchMedia matches nothing, i.e. a phone.
+ it('opens the add picker without a separate My lists sheet', async () => {
   at('/recommendations/guides/g1');
-  expect(screen.queryByText('panel')).toBeNull();
-  await userEvent.click(screen.getByRole('button', {name: 'My lists'}));
-  expect(screen.getByRole('dialog', {name: 'My lists'})).toHaveTextContent('panel');
-  await userEvent.click(screen.getByRole('button', {name: 'Done'}));
-  expect(screen.queryByRole('dialog', {name: 'My lists'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'My lists'})).toBeNull();
+  await userEvent.click(within(screen.getByRole('region',{name:'Day 1'})).getByRole('button',{name:'+ Add to Day 1'}));
+  expect(screen.getByRole('combobox',{name:'Add to Day 1'})).toHaveAttribute('placeholder','Search your lists, places, or type a note');
  });
 });

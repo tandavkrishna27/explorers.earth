@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import Switch from "../../../components/ui/Switch";
 import { CATEGORY_CONFIG, type CategoryKey } from "./categoryConfig";
 import type { ListCardModel, ListStatus } from "./models";
+import {listingCardClass} from "./listingPresentation";
 import { SampleBadge } from "../samples/SampleBadge";
 import { MakeMineSheet, SampleDeleteDialog } from "../samples/SampleActions";
 import { useSampleCommands } from "../samples/useSampleCommands";
@@ -60,7 +61,7 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
       onDragOver={(event) => { event.preventDefault(); grip.onDragOver(); }}
       onDrop={(event) => { event.preventDefault(); grip.onDrop(); }}
       onDragEnd={grip.onDragEnd}
-      className={`relative grid gap-2.5 rounded-[14px] border bg-[#151a25] p-3 text-left transition-colors hover:border-blue-400/50 ${dragging ? "opacity-40" : ""} ${over || picked ? "outline-2 outline-dashed outline-blue-400" : ""} ${sample ? "border-dashed border-yellow-400/30" : "border-white/[.09]"}`}
+      className={`${listingCardClass} ${dragging ? "opacity-40" : ""} ${over || picked ? "outline-2 outline-dashed outline-blue-400" : ""} ${sample ? "border-dashed border-yellow-400/30" : "border-white/[.09]"}`}
     >
       <button type="button" aria-label={t("dashboard.wp3a.card.grip", { name: list.title })} aria-pressed={picked}
         onKeyDown={grip.onKeyDown} onClick={stop}

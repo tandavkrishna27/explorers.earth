@@ -380,7 +380,7 @@ test('[G04] remove disposable Guide item, link, day and collection with recovery
 
   // Archive removes the disposable collection from active owners and Restore recovers the same ID.
   await manage().click();
-  await panel.getByRole('button',{name:'Archive list'}).click();
+  await panel.getByRole('button',{name:'Archive Guide'}).click();
   const archived=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}`);
   await panel.getByRole('button',{name:'Archive',exact:true}).click();
   expect((await archived).status()).toBe(200);

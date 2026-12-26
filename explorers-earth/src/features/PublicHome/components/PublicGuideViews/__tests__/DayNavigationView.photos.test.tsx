@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import DayNavigationView from '../DayNavigationView';
+import userEvent from '@testing-library/user-event';
 
 const photo = (id: string) => ({ id, documentId: id, url: `/fixture/${id}`, fileName: id, width: 800, height: 600, aspectRatio: '4:3' });
 const place = (id: string, photos = [photo(id)]) => ({ id, place_id: 'same-provider', name: id, formatted_address: 'Fixture street', photos });
@@ -10,6 +11,16 @@ describe('DayNavigationView entry photos', () => {
     render(<DayNavigationView sections={[section([place('timeline-own')])]} guide={{}} selectedDay={selectedDay} />);
     const images = screen.getAllByRole('img', { name: 'timeline-own' });
     expect(images.length).toBeGreaterThan(0); images.forEach(image => expect(image).toHaveAttribute('src', '/fixture/timeline-own'));
+  });
+  it.each(['overview','day-1'])('opens Place by keyboard and restores the exact %s card',async selectedDay=>{
+    const user=userEvent.setup();
+    render(<DayNavigationView sections={[section([place('Harbor')])]} guide={{}} selectedDay={selectedDay}/>);
+    const card=screen.getByRole('button',{name:'View details for Harbor'});
+    card.focus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog',{name:'Harbor'})).toBeVisible();
+    await user.keyboard('{Escape}');
+    await waitFor(()=>expect(card).toHaveFocus());
   });
   it('prefers direct timeline photos while preserving legacy activity fallback', () => {
     render(<DayNavigationView sections={[section([place('direct'), place('empty', [])], [place('old'), place('last', [photo('fallback'), photo('second')])])]} guide={{}} selectedDay="day-1" />);

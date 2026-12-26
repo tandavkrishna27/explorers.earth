@@ -4,7 +4,6 @@ import {Link, useNavigate, useParams, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import PublishPill from '../../../components/controls/PublishPill';
-import BottomAddButton from '../../../components/controls/BottomAddButton';
 import ConfirmationModal from '../../../components/ui/ConfirmationModal';
 import ShareTab from '../../shared/list/ShareTab';
 import ManageTab from '../../shared/list/ManageTab';
@@ -22,35 +21,21 @@ import DayStrip from './DayStrip';
 import DayList, {type DayListActions} from './DayList';
 import GuideNoteEditor from './GuideNoteEditor';
 import SmartAddBox from './SmartAddBox';
-import MyListsPanel from './MyListsPanel';
-import {loadMyListItems, loadMyListNames} from './myListsLoad';
+import {moveWorkspaceTabFocus} from '../../shared/workspaceTabKeys';
 import PlanChips, {type PlanSection} from './PlanChips';
 import {LinkedListsUnderItems, ManageLinkedLists} from '../../shared/list/OwnerListLinks';
 import {linkedListPath} from '../../shared/list/linkRoles';
 import {dayChipLabel, guideContent, itemTitle, type GuideEditorItemInput} from './dayItems';
 import {guideListAdapter} from './guideListAdapter';
 import {useCollectionReview} from '../../Phase1/useCollectionReview';
+import {CollectionAccess} from '../../Phase1/CollectionAccess';
 import {useOriginBack} from '../../../lib/navigation/useOriginBack';
 import {withOrigin} from '../../../lib/navigation/originBack';
 import {SampleListBanner, useSampleState} from '../../shared/samples/SampleListBanner';
 
 type Tab = 'plan' | 'map' | 'trips' | 'share' | 'manage';
 type OriginTrip = {tripId:string;title:string;startDate:string|null;endDate:string|null;sourceGuideId:string|null;cancelled:boolean;endedEarly?:boolean;archived?:boolean;completed?:boolean};
-const WIDE = '(min-width: 768px)';
 const coverAction = 'inline-flex min-h-11 items-center rounded-lg border border-white/35 bg-slate-950/90 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-60';
-/** md and up: the My lists column. Below md the panel lives in a bottom sheet instead. */
-function useWide() {
- const query = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(WIDE).matches;
- const [wide, setWide] = useState(query);
- useEffect(() => {
-  if (typeof window.matchMedia !== 'function') return;
-  const media = window.matchMedia(WIDE);
-  const changed = () => setWide(media.matches);
-  media.addEventListener?.('change', changed);
-  return () => media.removeEventListener?.('change', changed);
- }, []);
- return wide;
-}
 type GuideRow = {documentId: string; Title: string; Description?: string; slug?: string; Visibility?: boolean; isSample?: boolean};
 
 /**
@@ -133,12 +118,10 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    target?.focus({preventScroll:true});
   });
  };
- const wide = useWide();
- const [sheet, setSheet] = useState(false);
+ const [mapVisited,setMapVisited]=useState(false);
  useEffect(() => {if (!g.sections.some((s) => s.id === selected)) setSelected(g.sections[0]?.id ?? '');}, [g.sections, selected]);
  const days = useMemo(() => g.sections.map((s) => ({id: s.id, title: s.title, items: s.blocks.items,
   ownerListItems:s.blocks.version==='guide-section-blocks/v3'})), [g.sections]);
- const index = Math.max(0, days.findIndex((d) => d.id === selected));
  const themeItemLabel = t('dashboard.guides.addItem',{defaultValue:'Add item'});
  const themeItemsLabel = t('dashboard.guides.items',{defaultValue:'Items'});
  const dayName = (i: number) => themedPlan
@@ -149,7 +132,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   :dayChipLabel(i,g.details.startDate,i18n.language),[g.sections,g.details.guideType,g.details.startDate,i18n.language,t]);
  const mapStops=useMemo(()=>guideMapStops(g.sections,mapLabel),[g.sections,mapLabel]);
  const viewInPlan=(dayId:string,localId:string)=>{
-  setTab('plan');setSelected(dayId);setSection('itinerary');setSheet(false);
+  setTab('plan');setSelected(dayId);setSection('itinerary');
   requestAnimationFrame(()=>{
    const row=document.getElementById('guide-entry-'+dayId+'-'+localId);
    row?.focus({preventScroll:true});
@@ -203,24 +186,9 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const collectionId = initial.collectionId;
  const reread = useCallback(() => GuidesClient.observeWholeGuide(collectionId).then(replace).catch(() => {/* the next plan command re-reads on 409 */}), [collectionId, replace]);
  const adapter = useMemo(() => guideListAdapter({guide, list, stopCount: stops, username, refresh, onWritten: reread}), [guide, list, stops, username, refresh, reread]);
- // Mounted only when visible (desktop column or open phone sheet), so the lists load on open.
- const panel = <MyListsPanel loadLists={loadMyListNames} loadItems={loadMyListItems} selectedDayName={dayName(index)} onAdd={add(selected)}
-  ownerOnly={days[index]?.ownerListItems}
-  mapLabel={t('dashboard.guides.mappedStops',{defaultValue:'Mapped stops'})}
-  map={<div className="space-y-2 p-2">
-   <button type="button" className="min-h-11 underline" onClick={()=>{setTab('map');setSheet(false);requestAnimationFrame(()=>mapTab.current?.focus());}}>
-    {t('dashboard.guides.openMap',{defaultValue:'Open map'})}
-   </button>
-   {mapStops.length
-    ? <ul className="space-y-1">{mapStops.map(stop=><li key={stop.dayId+":"+stop.localId}>
-       <button type="button" className="min-h-[40px] text-left underline"
-        onClick={()=>viewInPlan(stop.dayId,stop.localId)}>
-        {stop.name} · {stop.dayTitle}
-       </button>
-      </li>)}</ul>
-    : <p>{t("dashboard.guides.noMappedStops",{defaultValue:"Add a place with a map location to see it here."})}</p>}
-  </div>} />;
  const access = useCollectionReview(collectionId);
+ const [visibilityEpoch,setVisibilityEpoch]=useState(0);
+ const reloadAudience=()=>setVisibilityEpoch(value=>value+1);
  const [copyingGuide,setCopyingGuide]=useState(false);
  const [coverBusy,setCoverBusy]=useState(false);
  const [coverRetry,setCoverRetry]=useState<GuidePlanCoverAttempt>();
@@ -264,15 +232,18 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   }
   const outcome = await access.review(adapter.list, next);
   if (outcome === 'cancelled') return false;
-  if (outcome !== 'legacy') { refresh(); reread(); return outcome === 'limited' ? false : undefined; }
+  if (outcome !== 'legacy') { reloadAudience(); refresh(); reread(); return outcome === 'limited' ? false : undefined; }
   try {
    await adapter.setStatus(next);
+   reloadAudience();
    toast.success(next === 'public' ? t('dashboard.wp9.nowPublic', {defaultValue: 'Guide is now Public'}) : t('dashboard.wp9.nowDraft', {defaultValue: 'Guide is now Draft'}));
   } catch (failure) {
    toast.error(failure instanceof Error ? failure.message : t('dashboard.wp9.statusFailed', {defaultValue: "Couldn't change the status."}));
    return false;
   }
  };
+ const publishControl=(value:'public'|'draft')=><PublishPill kind="guide" value={value} privateComingSoon
+  disabled={sample.publishDisabled || plan.incomplete} disabledReason={sample.publishReason} onChange={setStatus} />;
  return (
   <div className="mx-auto max-w-6xl px-4 pb-28 text-dashboard">
    {access.dialog}
@@ -311,9 +282,11 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
     {!readOnly&&!sample.isSample&&<div className="[&>button]:min-h-11 [&>button]:border-white/35 [&>button]:bg-slate-950/90 [&>button]:font-medium [&>button]:text-white [&>button:hover]:bg-slate-800 [&>button:focus-visible]:outline-2 [&>button:focus-visible]:outline-offset-2 [&>button:focus-visible]:outline-white">
      <GuideRouteDetailsEditor details={g.details} saveDetails={plan.saveDetails}/>
     </div>}
-    <PublishPill kind="guide" value={guide.Visibility ? 'public' : 'draft'} privateComingSoon disabled={sample.publishDisabled || plan.incomplete} disabledReason={sample.publishReason} onChange={setStatus} />
-    {!wide && tab === 'plan' && !readOnly && !emptyTheme && <button type="button" onClick={() => setSheet(true)} className={coverAction+" md:hidden"}>
-     {t('dashboard.wp9.myLists', {defaultValue: 'My lists'})}</button>}
+    {adapter.list&&!sample.isSample?<CollectionAccess key={visibilityEpoch} list={adapter.list} summaryOnly>{current=>
+     current.published&&(current.audience==='link'||current.audience==='invited')
+     ?<button type="button" className={coverAction} onClick={()=>setTab('share')}>{current.audience==='link'?'Link only':'Invited only'}</button>
+     :publishControl(current.published&&current.audience==='public'?'public':'draft')}</CollectionAccess>
+     :publishControl(guide.Visibility?'public':'draft')}
     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
      <a className={coverAction}
       href={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>{t("trips.fromGuide","Create trip")}</a>}
@@ -342,24 +315,25 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    {sample.isSample && <div className="mt-3"><SampleListBanner part="bar" collection={guide} listId={collectionId} listTitle={guide.Title}
     itemsLabel={t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})}
     onChanged={() => {refresh(); reread();}} onDeleted={() => navigate('/recommendations/guides')} /></div>}
-   <div role="tablist" aria-label={t('dashboard.wp9.guideWorkspace',{defaultValue:'Guide workspace'})} className="mt-4 flex justify-center gap-4 border-b border-dashboard sm:gap-6">
+   <div role="tablist" aria-label={t('dashboard.wp9.guideWorkspace',{defaultValue:'Guide workspace'})} className="mt-4 flex justify-center gap-4 border-b border-dashboard sm:gap-6" onKeyDown={moveWorkspaceTabFocus}>
     {(['plan','map','trips','share','manage'] as const).map((k) => (
-     <button key={k} ref={k==='map'?mapTab:undefined} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+     <button key={k} ref={k==='map'?mapTab:undefined} type="button" role="tab" aria-selected={tab === k} tabIndex={tab===k?0:-1} onClick={() => {if(k==='map')setMapVisited(true);setTab(k);}}
       className={`min-h-[44px] px-1 text-sm ${tab === k ? 'border-b-2 border-current font-semibold text-dashboard' : 'text-dashboard-muted'}`}>
       {t(`dashboard.wp9.tab.${k}`, {defaultValue: k === 'plan' ? 'Plan' : k === 'map' ? 'Map' : k === 'share' ? 'Share' : k === 'manage' ? 'Manage' : 'Trips'})}</button>
     ))}
    </div>
-   {tab==='map'&&(plan.incomplete?
+   {(tab==='map'||mapVisited)&&<div hidden={tab!=='map'}>{plan.incomplete?
     <p className="mt-4">{t('dashboard.wp9.mapIncomplete',{defaultValue:'Reload the Guide to show all mapped stops.'})}</p>:
-    <GuideOwnerMap stops={mapStops} sections={g.sections} label={mapLabel} selectedDay={mapDay} theme={g.details.guideType==='collection'} onSelectDay={setMapDay} onViewInPlan={viewInPlan} />)}
+    <GuideOwnerMap stops={mapStops} sections={g.sections} label={mapLabel} selectedDay={mapDay} theme={g.details.guideType==='collection'} onSelectDay={setMapDay} onViewInPlan={viewInPlan} onBackToPlan={()=>setTab('plan')} />}</div>}
    <div hidden={tab !== 'plan'}>
     <div className="mt-4"><PlanChips filled={filled} active={section} onSelect={setSection} themed={themedPlan} /></div>
-    {!themedPlan&&<DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected} onAddDay={readOnly ? undefined : () => void plan.addDay()}
+    {!themedPlan&&section==='itinerary'&&<DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected}
      onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} />}
-    <div className="mt-4 flex flex-col gap-6 md:flex-row">
-     <div className="min-w-0 flex-1">
+    <div className="mt-4 grid gap-4">
       {section === 'itinerary' ? (
        <div ref={themedPlan?themeItems:undefined} tabIndex={themedPlan?-1:undefined} role={themedPlan?'group':undefined} aria-label={themedPlan?themeItemsLabel:undefined}>
+       {!themedPlan&&<div className="mb-3 flex items-center justify-between gap-2"><h2 className="text-lg font-semibold">Itinerary</h2>
+        {!readOnly&&<button type="button" className="min-h-11 rounded-lg bg-blue-700 px-4 text-white" onClick={()=>void plan.addDay()}>+ Add day</button>}</div>}
        {emptyTheme&&!readOnly&&<div className="mb-4">
         <button ref={firstThemeTrigger} type="button" aria-expanded={addingFirstTheme} onClick={()=>setAddingFirstTheme(true)}
          className="min-h-11 rounded-lg border border-dashboard-border px-4 text-sm text-dashboard">{themeItemLabel}</button>
@@ -386,38 +360,32 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         onEditPlace={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
-        onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}
+        onRenameDay={plan.renameDay} onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}
         onDeleteDay={(id) => void plan.deleteDay(id)} onMoveDay={(id, to, from) => void plan.moveDay(id, to, from)} />
        </div>
       ) : (
+       <>
+       {!themedPlan&&days.length>1&&<label className="grid w-fit gap-1 text-sm">Itinerary day
+        <select value={selected} onChange={event=>setSelected(event.currentTarget.value)} className="min-h-11 rounded border border-dashboard bg-dashboard-input px-3 text-dashboard">
+         {days.map((day,index)=><option key={day.id} value={day.id}>{dayName(index)}</option>)}
+        </select></label>}
        <PlanDetails key={section+selected} section={section} themed={themedPlan} day={g.sections.find(day=>day.id===selected)}
         details={g.details} readOnly={readOnly} allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
+       </>
       )}
-      {!readOnly && !themedPlan && <button type="button" onClick={() => void plan.addDay()} className="mt-4 hidden min-h-[44px] rounded-lg border border-dashed border-dashboard-border px-4 text-sm text-dashboard md:inline-block">
-       {t('dashboard.wp9.addDay', {defaultValue: '+ Add day'})}</button>}
       {readOnly?<LinkedListsUnderItems collectionId={collectionId} originLabel={guide.Title} readOnly />:
        <ManageLinkedLists collectionId={collectionId} rolesEnabled title={t('dashboard.guides.relatedLists',{defaultValue:'Related lists'})} onChanged={reread}
         renderListTitle={({collection})=>collection.archived?collection.title:
          <Link to={linkedListPath(collection.category,collection.id)} state={withOrigin(location,guide.Title)} className="underline">{collection.title}</Link>} />}
-     </div>
-     {wide && !readOnly && !emptyTheme && <div className="hidden md:block">{panel}</div>}
     </div>
-    {sheet && !wide && !readOnly && !emptyTheme && (
-     <div role="dialog" aria-modal="true" aria-label={t('dashboard.wp9.myLists', {defaultValue: 'My lists'})} className="fixed inset-0 z-[60] flex items-end bg-black/40 md:hidden"
-      onClick={(e) => {if (e.target === e.currentTarget) setSheet(false);}} onKeyDown={(e) => {if (e.key === 'Escape') setSheet(false);}}>
-      <div className="max-h-[80vh] w-full overflow-y-auto rounded-t-2xl bg-slate-900 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-       <div className="mb-2 text-right"><button type="button" autoFocus onClick={() => setSheet(false)} className="min-h-[44px] px-3 text-sm text-gray-300">{t('dashboard.wp9.done', {defaultValue: 'Done'})}</button></div>
-       {panel}
-      </div>
-     </div>
-    )}
-    <BottomAddButton label={themedPlan?themeItemLabel:t('dashboard.wp9.addToDayLabel', {defaultValue: 'Add to {{day}}', day: dayName(index)})} onClick={() => setAdding(selected)} hidden={tab !== 'plan' || adding !== null || editingEntry !== null || readOnly || emptyTheme} />
    </div>
    <div hidden={tab !== 'share'}>{sample.hideSharing
     ? <p className="pt-3 text-sm text-gray-400">{t('samples.cannotShare', {defaultValue: "Samples can't be shared. Make it yours to publish and share it."})}</p>
-    : <ShareTab adapter={adapter} active={tab === 'share'} />}</div>
-   <div hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} /></div>
-   <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className="mt-4">
+    : <ShareTab adapter={adapter} active={tab === 'share'} guide onVisibilityRefresh={reloadAudience} />}</div>
+   <div hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} guideLifecycle /></div>
+   <div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} hidden={tab !== 'trips'} className="mt-4 grid gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold">Trips from this Guide</h2>
+     {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className="min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-white" to={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>Create Trip</Link>}</div>
     {originTripsFailed?<p role="alert">{t('dashboard.guides.tripsLoadFailed',{defaultValue:"Couldn't load Trips from this Guide."})}</p>
      :originTrips===null?<p role="status">{t('common.loading',{defaultValue:'Loading…'})}</p>
      :originTrips.length===0?<p>{t('dashboard.guides.noTripsFromGuide',{defaultValue:'No Trips have been created from this Guide yet.'})}</p>

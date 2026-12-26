@@ -1,4 +1,4 @@
-import {fireEvent,render,screen} from "@testing-library/react";
+import {fireEvent,render,screen,within} from "@testing-library/react";
 import {describe,expect,it,vi} from "vitest";
 import TripOwnerMap from "./TripOwnerMap";
 
@@ -21,8 +21,8 @@ describe("TripOwnerMap",()=>{
     render(<TripOwnerMap stops={stops} onViewInPlan={onViewInPlan} hasMore={false} loadingMore={false} onLoadMore={vi.fn()} loadError={false}/>);
     expect(screen.getByRole("region",{name:"Trip map"})).toBeTruthy();
     expect(screen.getByRole("list",{name:"Mapped Trip stops"})).toBeTruthy();
-    expect(screen.getAllByRole("button",{name:"Map stop: Harbor"})).toHaveLength(2);
-    fireEvent.click(screen.getAllByRole("button",{name:"Map stop: Harbor"})[1]);
+    fireEvent.click(screen.getByRole("button",{name:"Map stop: 2 visits at this location"}));
+    fireEvent.click(within(screen.getByRole("region",{name:"Visits at this map point"})).getByRole("button",{name:"Return · Harbor"}));
     expect(screen.getByRole("heading",{name:"Harbor"})).toBeTruthy();
     expect(screen.getByText("Return · 12.9, 77.6")).toBeTruthy();
     fireEvent.click(screen.getByRole("button",{name:"View in Plan"}));

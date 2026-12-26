@@ -15,7 +15,7 @@ it("same_key_one_use with a date-only private itinerary",async()=>{
   expect((await send().expect(200)).body).toEqual(body);
   expect((await sql.query("SELECT FROM participation_targets WHERE target_id=$1",[body.targetId])).rowCount).toBe(0);
   await get("trips/"+body.tripId+"/plan",host).expect(200);
-  expect((await get("trips",host).expect(200)).body.items).toContainEqual(expect.objectContaining({tripId:body.tripId,title:"Bali together"}));
+  expect((await get("trips",host).expect(200)).body.items).toContainEqual(expect.objectContaining({tripId:body.tripId,title:"Bali together",audience:"private",published:false,destinationLabels:[],coverMediaId:null}));
   expect((await get("trips",a).expect(200)).body.items).toEqual([]);
   await get("trips/"+body.tripId+"/plan",a).expect(404);
   await get("collections/"+body.itineraryId+"/guide",host).expect(404);
@@ -25,7 +25,7 @@ it("same_key_one_use with a date-only private itinerary",async()=>{
 it("two departures receive separate itineraries and owner Trip listing retains source and cancellation metadata",async()=>{
   const {host,a,sql,post,get}=await fixture();
   const {body:guide}=await post("guides",host).send({
-    title:"Bali plan",description:null,details:{...emptyGuideDetails,guideType:"itinerary"},
+    title:"Bali plan",description:null,details:{...emptyGuideDetails,guideType:"itinerary",multiCity:true,place:{isMultiCity:true,starting:{Place_Name:"Ubud",Place_Id:"",Place_Address:"",Geometry:null},intermediateCities:[],ending:{Place_Name:"Amed",Place_Id:"",Place_Address:"",Geometry:null}}},
     sections:[{title:"Day 1",description:null,blocks:guideEmptySectionBlocks}],
   }).expect(200);
   const read=await get("collections/"+guide.collectionId+"/guide/plan",host).expect(200);
@@ -43,6 +43,10 @@ it("two departures receive separate itineraries and owner Trip listing retains s
   expect(owned).toContainEqual(expect.objectContaining({tripId:second.tripId,sourceGuideId:guide.collectionId,cancelled:false}));
   expect((await get("trips",a).expect(200)).body.items).toEqual([]);
   const summary=(await get("trips/targets/"+first.targetId,host).expect(200)).body;
+  const card=owned.find((item:{tripId:string})=>item.tripId===first.tripId);
+  expect(card).toMatchObject({destinationLabels:["Ubud","Amed"],coverMediaId:summary.coverMediaId});
+  expect(card.destinationLabels).toEqual(summary.destinationLabels);
+  for(const key of ["meeting","overview","budget","grants","items"]) expect(card).not.toHaveProperty(key);
   await post("trips/targets/"+first.targetId+"/cancel",host).send({
     expectedRevision:summary.revision,expectedAccessRevision:summary.accessRevision,confirm:true,
   }).expect(200);

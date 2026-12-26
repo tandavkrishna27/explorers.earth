@@ -29,21 +29,21 @@ export type CollectionReview = {
   writing: { current: boolean };
 };
 type AccessView=Pick<Preview,"audience"|"published"|"publiclyVisible">;
-type Props = { list: Collection; children?: ReactNode|((access:AccessView)=>ReactNode); review?: CollectionReview };
+type Props = { list: Collection; children?: ReactNode|((access:AccessView)=>ReactNode); review?: CollectionReview; summaryOnly?:boolean; onRefreshed?:()=>void };
 
 const baseUrl = "/api/explorers/v1/targets";
 const options = { credentials: "include", cache: "no-store" } as const;
 
 // Public pages never pass a collection. Keep previews local to the open owner
 // surface and discard choices on navigation, sign-out and session changes.
-export function CollectionAccess({ list, review, children }: Props) {
+export function CollectionAccess({ list, review, children,summaryOnly,onRefreshed }: Props) {
   const { accountId, generation } = useAuthStore();
   if (!accountId) return null;
   return <AccessPanel key={`${generation}:${accountId}:${list.id}`} ownerId={accountId} generation={generation}
-    list={list} review={review}>{children}</AccessPanel>;
+    list={list} review={review} summaryOnly={summaryOnly} onRefreshed={onRefreshed}>{children}</AccessPanel>;
 }
 
-function AccessPanel({ list, review, children, ownerId, generation }: Props & { ownerId: string; generation: number }) {
+function AccessPanel({ list, review, children, ownerId, generation,summaryOnly,onRefreshed }: Props & { ownerId: string; generation: number }) {
   const { t } = useTranslation();
   const client = useContext(QueryClientContext);
   const fieldId = useId();
@@ -84,6 +84,7 @@ function AccessPanel({ list, review, children, ownerId, generation }: Props & { 
   }, [attempt, id, ownerId, generation, finish]);
 
   const reload = () => {
+    onRefreshed?.();
     setFailure(null);
     setData(null);
     setChoices({});
@@ -104,6 +105,7 @@ function AccessPanel({ list, review, children, ownerId, generation }: Props & { 
   );
   if (!data) return <p role="status" className="p-5 text-sm">{t("access.loading", "Checking visibility…")}</p>;
 
+  if(summaryOnly)return <>{typeof children==="function"?children(data):children}</>;
   const isPublic = data.published && data.audience === "public";
   if (!review && (!isPublic || !data.publiclyVisible)) return <><p className="p-4 text-sm" role="status">
     {isPublic

@@ -18,6 +18,7 @@ export type DayListActions = {
  onEditPlace?: (sectionId:string,localId:string,trigger:HTMLButtonElement|null)=>void;
  onEditExperience?: (sectionId:string,localId:string,trigger:HTMLButtonElement|null)=>void;
  onOpenAdd: (sectionId: string) => void;
+ onRenameDay?: (id:string,title:string)=>Promise<boolean>;
  onInsertDay: (at: number) => void; onDuplicateDay: (sectionId: string) => void; onClearDay: (sectionId: string) => void;
  onDeleteDay: (sectionId: string) => void; onMoveDay: (sectionId: string, toIndex: number, fromIndex: number) => void;
 };
@@ -65,6 +66,9 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
    a.onMoveItem(src.sectionId, src.localId, day.id, target, {fromIndex: src.index});
   } catch {/* ignore */}
  };
+ const [rename,setRename]=useState(false);
+ const [savingName,setSavingName]=useState(false);
+ const addEditor=readOnly?null:addBox?.(day.id);
  const item = (it: ReadableGuideItem) => {
   position += 1;
   // Headed groups are shown in time-of-day order; moves and drops still address the stored position.
@@ -74,7 +78,7 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
  return (
   <section id={`guide-day-${day.id}`} tabIndex={-1} aria-label={name} className="rounded-xl border border-white/10 bg-white/5 p-4 text-white"
    onDragOver={allowReorder ? (e) => e.preventDefault() : undefined} onDrop={allowReorder ? dropAt(day.items.length) : undefined}>
-   <header className="mb-3 flex items-center gap-2">
+   <header className="mb-3 flex flex-wrap items-center gap-2">
     {allowReorder && !themed && <span aria-hidden className="cursor-grab text-gray-400">⠿</span>}
     <h3 className="font-semibold">{name}</h3>
     {!themed && day.title && <span className="truncate text-gray-400" title={day.title}>{day.title}</span>}
@@ -89,6 +93,7 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
       onClick={event => {event.currentTarget.focus(); setMenu(v => !v);}} className="min-h-[44px] min-w-[44px] rounded text-gray-300 hover:bg-white/10">⋯</button>
      {menu && (
       <div role="menu" className={`${menuPanel} w-52`} onClick={() => setMenu(false)}>
+       {a.onRenameDay&&<MenuItem onClick={()=>setRename(true)}>Rename day</MenuItem>}
        <MenuItem onClick={() => a.onInsertDay(index)}>{t('dashboard.wp9.insertBefore', {defaultValue: 'Insert day before'})}</MenuItem>
        <MenuItem onClick={() => a.onInsertDay(index + 1)}>{t('dashboard.wp9.insertAfter', {defaultValue: 'Insert day after'})}</MenuItem>
        <MenuItem disabled={index === 0} onClick={() => a.onMoveDay(day.id, index - 1, index)}>{t('dashboard.wp9.moveEarlier', {defaultValue: 'Move earlier'})}</MenuItem>
@@ -99,18 +104,26 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
       </div>
      )}
     </span>}
+    {!readOnly&&!addEditor&&<button type="button" onClick={()=>a.onOpenAdd(day.id)} className="ml-auto min-h-11 rounded-lg bg-blue-700 px-3 text-sm text-white">
+     {themed?t('dashboard.guides.addItem',{defaultValue:'Add item'}):t('dashboard.wp9.addToDay',{defaultValue:'+ Add to {{day}}',day:name})}</button>}
    </header>
+   {rename&&a.onRenameDay&&<form className="mb-3 flex flex-wrap items-end gap-2" aria-label="Rename day" onSubmit={async event=>{
+    event.preventDefault();const title=String(new FormData(event.currentTarget).get("title")??"").trim();
+    if(!title||!a.onRenameDay)return;setSavingName(true);
+    try{if(await a.onRenameDay(day.id,title)){setRename(false);requestAnimationFrame(()=>trigger.current?.focus());}}finally{setSavingName(false);}
+   }}>
+    <label className="grid gap-1">Day title<input name="title" autoFocus required maxLength={200} defaultValue={day.title??""} className="min-h-11 rounded border border-dashboard bg-dashboard-input px-2 text-dashboard"/></label>
+    <button disabled={savingName} className="min-h-11 underline">Save title</button>
+    <button type="button" disabled={savingName} className="min-h-11 underline" onClick={()=>{setRename(false);requestAnimationFrame(()=>trigger.current?.focus());}}>Cancel</button>
+   </form>}
+   <p className="mb-2 text-xs text-gray-300">{day.items.length} {day.items.length===1?"entry":"entries"}</p>
    {groups.map((group, g) => (
     <div key={g}>
      {group.heading && <h4 className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-gray-400">{group.heading}</h4>}
      <ol className="space-y-1">{group.items.map(item)}</ol>
     </div>
    ))}
-   {!readOnly && (addBox?.(day.id) ?? (
-    <button type="button" onClick={() => a.onOpenAdd(day.id)} className="mt-3 hidden min-h-[44px] w-full rounded-lg border border-dashed border-white/20 text-sm text-gray-300 hover:bg-white/10 md:block">
-     {themed ? t('dashboard.guides.addItem', {defaultValue: 'Add item'}) : t('dashboard.wp9.addToDay', {defaultValue: '+ Add to {{day}}', day: name})}
-    </button>
-   ))}
+   {addEditor}
   </section>
  );
 }
