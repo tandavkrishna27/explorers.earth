@@ -3,11 +3,13 @@ import { memo, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { parseStay } from "../../../Guides/utils/guideDataParser";
 import GooglePlaceModal from "./GooglePlaceModal";
+import { undatedGuideSectionTitle } from "./undatedGuideSectionTitle";
 
 interface PublicGuideStayViewProps {
   guide: any;
   sections: any[];
   selectedDay?: string;
+  undated?: boolean;
 }
 
 function CheckoutDay({section,localId}:{section:any;localId:string|undefined}){
@@ -17,9 +19,9 @@ function CheckoutDay({section,localId}:{section:any;localId:string|undefined}){
     ?<p className="mb-1 text-sm text-white">Check out Day {checkout.sequence}</p>:null;
 }
 
-const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: externalSelectedDay }: PublicGuideStayViewProps) => {
+const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: externalSelectedDay, undated=false }: PublicGuideStayViewProps) => {
   const [internalSelectedDay] = useState<string>("overview");
-  const selectedDay = externalSelectedDay !== undefined ? externalSelectedDay : internalSelectedDay;
+  const selectedDay = undated ? "overview" : (externalSelectedDay ?? internalSelectedDay);
   const [selectedGooglePlace, setSelectedGooglePlace] = useState<{ visible: boolean; place: any | null }>({
     visible: false,
     place: null,
@@ -138,9 +140,9 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
                       MozOsxFontSmoothing: 'grayscale'
                     }}>
                       <span className="bg-gradient-to-r from-[var(--category-text,hsl(var(--blue-cta)))] via-[var(--category-text,hsl(var(--blue-cta)))] to-[var(--category-text,hsl(var(--blue-final)))] bg-clip-text text-transparent">
-                        Day {dayNum}
+                        {undated ? undatedGuideSectionTitle(section.Title, "Stay") : `Day ${dayNum}`}
                       </span>
-                      {section.Title && (
+                      {!undated && section.Title && (
                         <span className="text-[var(--category-text,#FFFFFF)] font-semibold ml-2.5 text-base sm:text-lg md:text-xl tracking-normal" style={{
                           textShadow: '0 2px 8px rgba(0,0,0,0.6)',
                           textRendering: 'optimizeLegibility',
@@ -204,7 +206,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
                                 }}>
                                   {accom.name || accom.formatted_address || "Accommodation"}
                                 </h3>
-                                <CheckoutDay section={section} localId={accom.localId??accom.id}/>
+                                {!undated && <CheckoutDay section={section} localId={accom.localId??accom.id}/>}
                                 {(accom.rating || accom.user_ratings_total) && (
                                   <div className="flex items-center gap-2">
                                     {accom.rating && (

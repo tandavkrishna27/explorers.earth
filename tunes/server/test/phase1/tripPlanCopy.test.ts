@@ -21,6 +21,7 @@ function sourceDay(title:string){
       {kind:"note",localId:"note",timeLabel:null,text:"Private meeting link"},
     ],
     stay:{accommodations:[{...place,localId:"stay"}]},
+    dayTips:[{localId:"day-tip",title:"Private day tip",scope:"Arrival",advice:"Owner instructions"}],
     transport:{segments:[{fromLocalId:"visit",toLocalId:"stay",mode:"walk",distanceKm:1,estimatedMinutes:15}]},
     budget:{entries:[{localId:"visit",placeId:"place",name:"Cafe",priceLevel:null,priceRange:null,customBudget:null,
       budgetAmount:"0.005",budgetCurrency:"KWD"}]},
@@ -48,7 +49,8 @@ it("remaps the same local IDs independently in separate days with consistent tra
       sourceRecommendationId:sourceItem,sourceRequired:true}]);
     expect(day.blocks.preTasks.items[0].done).toBe(false);
   }
-  expect(JSON.stringify(copied)).not.toMatch(/Private|Old book title/);
+  expect(copied.every(day=>day.blocks.dayTips===undefined)).toBe(true);
+  expect(JSON.stringify(copied)).not.toMatch(/Private|Old book title|Owner instructions/);
 });
 
 it("leaves source data alone, drops protected references and does not export source-owned assets",()=>{

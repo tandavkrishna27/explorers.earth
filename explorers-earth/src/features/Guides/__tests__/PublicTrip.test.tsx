@@ -44,6 +44,16 @@ function tree(entry="/guide/trips/target"){return <PublicCategoryThemeProvider s
 beforeEach(()=>{state.request.mockReset();state.modal.mockReset();state.participation.mockReset();state.request.mockImplementation((path:string)=>
   Promise.resolve(path==="public/trips/target"?trip:plan));});
 describe("PublicTrip place details",()=>{
+  it("shows an eligible Stay checkout day number without requiring that day to be loaded",async()=>{
+    const projected={...plan,nextOrder:0,sections:[{...plan.sections[0],stays:[{name:"Harbor Lodge",checkoutDay:16},{name:"Camp"}]}]};
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:projected));
+    render(tree());
+    fireEvent.click(await screen.findByRole("button",{name:"Stay",exact:true}));
+    const checkout=await screen.findByText(/Check out Day 16/);
+    expect(checkout.closest("li")).toHaveTextContent("Harbor Lodge · Check out Day 16");
+    expect(screen.getByText("Camp").closest("li")).not.toHaveTextContent("Check out");
+    expect(state.request.mock.calls.some(([path])=>path.includes("afterOrder"))).toBe(false);
+  });
   it("opens only projected related lists and drops a revoked link on fresh continuation",async()=>{
     const relatedLists=[{title:"Coastal reading",handle:"guide",category:"books",slug:"coastal-reading"}];
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:
@@ -426,6 +436,24 @@ describe("PublicTrip place details",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Tips"}));
     expect(screen.getByText("Kayak")).toBeTruthy();
     expect(screen.queryByText(/Walk · 12 min/)).toBeNull();
+  });
+
+  it.each([true,false])("shows day-only tips only when the Tips section is visible (%s)",async(tips)=>{
+    const withDayTip={...plan,publicSections:{transport:true,stay:true,tips},sections:[
+      {...plan.sections[0],dayTips:[{title:"Bring a light",scope:"After sunset",advice:"Charge it before leaving."}]},
+    ]};
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:withDayTip));
+    render(tree("/guide/trips/target?day=day&section=tips"));
+    if(tips){
+      expect(await screen.findByRole("button",{name:"Tips"})).toHaveAttribute("aria-pressed","true");
+      expect(screen.getByText("Bring a light")).toBeVisible();
+      expect(screen.getByText("After sunset")).toBeVisible();
+      expect(screen.getByText("Charge it before leaving.")).toBeVisible();
+    }else{
+      expect(await screen.findByRole("button",{name:"Day one"})).toHaveAttribute("aria-pressed","true");
+      expect(screen.queryByRole("button",{name:"Tips"})).not.toBeInTheDocument();
+      expect(screen.queryByText("Bring a light")).not.toBeInTheDocument();
+    }
   });
 
   it("keeps the Trip title and dates clear in the no-image cover",async()=>{

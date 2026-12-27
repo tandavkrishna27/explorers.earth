@@ -681,9 +681,9 @@ const PublicGuideDetailPage = memo(() => {
               <h2 className="text-lg font-semibold">Guide estimate</h2>
               <p className="mt-1">{formatMoney(guide.Estimated_Budget,guide.Estimated_Budget_Currency)}{estimateBasis&&` ${estimateBasis}`}</p>
             </section>}
-            {activeTab==="transportation"&&guide.publicSections?.transport!==false&&<PublicGuideTransportView guide={guide} sections={sections} selectedDay={selectedDay}/>}
-            {activeTab==="stay"&&guide.publicSections?.stay!==false&&<PublicGuideStayView guide={guide} sections={sections} selectedDay={selectedDay}/>}
-            {activeTab==="tips"&&guide.publicSections?.tips!==false&&<PublicGuideTipsView guide={guide} sections={sections} selectedDay={selectedDay}/>}
+            {activeTab==="transportation"&&guide.publicSections?.transport!==false&&<PublicGuideTransportView guide={guide} sections={sections} selectedDay={selectedDay} undated={undated}/>}
+            {activeTab==="stay"&&guide.publicSections?.stay!==false&&<PublicGuideStayView guide={guide} sections={sections} selectedDay={selectedDay} undated={undated}/>}
+            {activeTab==="tips"&&guide.publicSections?.tips!==false&&<PublicGuideTipsView guide={guide} sections={sections} selectedDay={selectedDay} undated={undated}/>}
             {activeTab!=="details"&&(selectedDay==="overview"||!selectedDayLoaded)&&<PublicScrollContinuation {...page} label={undated?"items":"days"} className="mt-6"/>}
           </div>
         </div>

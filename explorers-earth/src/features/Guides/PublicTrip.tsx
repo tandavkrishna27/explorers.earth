@@ -47,9 +47,10 @@ export type TripSummary={
 
 type PublicDay={id:string;title:string;displayOrder:number;description:string|null;
   items:{localId:string;kind:string;timeLabel:string|null;path?:string;scheduleConflict?:"outside-trip"|"different-day";text?:string;place?:{name:string;tips:string|null;placeId:string|null;geometry:{location:{lat:number;lng:number}}|null};snapshot?:{title:string}}[];
-  stays:{name:string}[];activities:{name:string}[];
+  stays:{name:string;checkoutDay?:number}[];activities:{name:string}[];
   transport:{fromLocalId:string;toLocalId:string;mode:string;distanceKm?:number|null;estimatedMinutes:number|null}[];
   packingList:string[];preTasks:string[];
+  dayTips?:{title:string;scope?:string|null;advice:string}[];
 };
 type PublicPlan={sections:PublicDay[];nextOrder:number|null;tripRevision:number;collectionRevision:number;
   relatedLists?:PublicTripRelatedList[];
@@ -146,7 +147,7 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
     ...(hasDetails?[{id:"details" as const,label:"Details",icon:<Info size={20}/>}]:[]),
     ...(visibleSections.transport&&plan?.sections.some(day=>day.transport.length)?[{id:"transport" as const,label:"Transport",icon:<TransportationIcon size="5" color="currentColor"/>}]:[]),
     ...(visibleSections.stay&&plan?.sections.some(day=>day.stays.length)?[{id:"stay" as const,label:"Stay",icon:<StayIcon size="5" color="currentColor"/>}]:[]),
-    ...(visibleSections.tips&&plan?.sections.some(day=>day.activities.length||day.packingList.length||day.preTasks.length||day.items.some(item=>item.place?.tips))?[{id:"tips" as const,label:"Tips",icon:<TipsIcon size="5" color="currentColor"/>}]:[]),
+    ...(visibleSections.tips&&plan?.sections.some(day=>day.activities.length||day.packingList.length||day.preTasks.length||day.dayTips?.length||day.items.some(item=>item.place?.tips))?[{id:"tips" as const,label:"Tips",icon:<TipsIcon size="5" color="currentColor"/>}]:[]),
   ];
   useEffect(()=>{if(plan&&selectedSection!=="journey"&&!sectionTabs.some(tab=>tab.id===selectedSection)){
     const next=new URLSearchParams(searchParams);next.delete("section");setSearchParams(next,{replace:true});
@@ -244,7 +245,17 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
         {selectedSection==="transport"&&visibleSections.transport&&day.transport.length>0&&<ul aria-label="Transport">{day.transport.map(leg=><li key={leg.fromLocalId+":"+leg.toLocalId}>
           {names.get(leg.fromLocalId)} → {names.get(leg.toLocalId)} · {leg.mode}{leg.estimatedMinutes!==null&&" · "+leg.estimatedMinutes+" min"}
         </li>)}</ul>}
-        {selectedSection==="stay"&&visibleSections.stay&&day.stays.length>0&&<div className="mt-2"><h3 className="font-medium">Stay</h3><ul>{day.stays.map((stay,index)=><li key={index}>{stay.name}</li>)}</ul></div>}
+        {selectedSection==="stay"&&visibleSections.stay&&day.stays.length>0&&<div className="mt-2"><h3 className="font-medium">Stay</h3><ul>{day.stays.map((stay,index)=><li key={index}>
+          {stay.name}{stay.checkoutDay!==undefined&&<span> · Check out Day {stay.checkoutDay}</span>}
+        </li>)}</ul></div>}
+        {selectedSection==="tips"&&visibleSections.tips&&Boolean(day.dayTips?.length)&&<div className="mt-2">
+          <h3 className="font-medium">Day tips</h3>
+          <ul className="grid gap-2">{day.dayTips?.map((tip,index)=><li key={index}>
+            <p className="font-medium">{tip.title}</p>
+            {tip.scope&&<p className="text-sm text-[var(--category-muted,#9CA3AF)]">{tip.scope}</p>}
+            <p className="whitespace-pre-wrap">{tip.advice}</p>
+          </li>)}</ul>
+        </div>}
         {selectedSection==="tips"&&visibleSections.tips&&([
           ["Activities",day.activities.map(activity=>activity.name)],
           ["Packing list",day.packingList],["Before the Trip",day.preTasks],

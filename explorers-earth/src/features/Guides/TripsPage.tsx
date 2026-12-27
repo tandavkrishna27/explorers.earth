@@ -43,6 +43,7 @@ type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sect
   publicSections:{transport:boolean;stay:boolean;tips:boolean};
   relatedLists?:PublicTripRelatedList[];relatedListBindings?:TripRelatedListBinding[];
   overview?:TripOverview;
+  stayDays?:{id:string;displayOrder:number;title:string}[];
   sourceCredit?:{title:string;author:string;slug:string;handle:string}|null;
   hostedDates?: (TripHostedDate & {sectionId:string;localId:string})[];
   timeZone:string|null;startsAt?:string|null;departureOffset?:string|null;departureTime?:string|null;sections:{id:string;displayOrder:number;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
@@ -55,6 +56,7 @@ type TripPlanPanel=keyof typeof tripPlanPanels;
 const tripDayDate=new Intl.DateTimeFormat(undefined,{weekday:"short",day:"numeric",month:"short",timeZone:"UTC"});
 const tripPlanAddAction="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-3 text-sm font-medium text-white hover:bg-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50";
 const tripDayOption="min-h-11 rounded-lg px-2 py-1 text-left text-sm hover:bg-[var(--dash-search-bg)] focus-visible:outline-2 disabled:opacity-50";
+const tripStayOrderError="Choose or clear the affected checkout in Stay before changing the itinerary days.";
 
 function TripTimeZoneField({label,value,onChange,searchable=false,disabled=false}:{
   label:string;value:string;onChange:(value:string)=>void;searchable?:boolean;disabled?:boolean;
@@ -127,6 +129,7 @@ export default function TripsPage(){
   const [addingToDay,setAddingToDay]=useState<string>();
   const [dayReorder,setDayReorder]=useState<(TripDayReorderSelection&{planKey:string;closeOptions?:()=>void})>();
   const [dayRemoval,setDayRemoval]=useState<{planKey:string;dayId:string;label:string}>();
+  const [dayRemovalError,setDayRemovalError]=useState("");
   const [dragTarget,setDragTarget]=useState<string>();
   const draggedDay=useRef<{dayId:string;planKey:string}|undefined>(undefined);
   const planKey=plan?plan.tripId+":"+plan.tripRevision+":"+plan.collectionRevision:"";
@@ -137,6 +140,9 @@ export default function TripsPage(){
   const tripMapStops=useMemo(()=>plan?.sections.flatMap((day,index)=>day.blocks.items.flatMap(item=>item.kind==="place"&&item.place.geometry?
     [{dayId:day.id,dayTitle:day.title,dayOrder:day.displayOrder??index,localId:item.localId,name:item.place.name,
       lat:item.place.geometry.location.lat,lng:item.place.geometry.location.lng,tips:item.place.tips} satisfies TripMapStop]:[]))??[],[plan?.sections]);
+  const stayOptions=useMemo(()=>plan?.stayDays?.map(day=>({
+    id:day.id,label:["Day "+(day.displayOrder+1),day.title].filter(Boolean).join(" · "),
+  })),[plan?.stayDays]);
   const requestedTab=query.get("tab");
   const workspaceTab=(requestedTab==="plan"||requestedTab==="map"||requestedTab==="share"||requestedTab==="manage"||requestedTab==="guests"?requestedTab:"trip") as "trip"|"plan"|"map"|"share"|"manage"|"guests";
   useEffect(()=>{if(workspaceTab==="map")setMapVisitedFor(tripId);},[workspaceTab,tripId]);
@@ -317,13 +323,16 @@ export default function TripsPage(){
     if(busy)return false;
     setBusy(true);
     setFailed(false);
+    setDayRemovalError("");
     const path="trips/"+trip.tripId;
     try{
       await request(path+"/days/"+dayId+"/order",tripDayOrderRequest(trip,change));
       setPlan(await request(path+"/plan"));
       return true;
-    }catch{
-      setFailed(true);
+    }catch(error){
+      if(change==="remove")setDayRemovalError((error as {status?:number}).status===422
+        ?tripStayOrderError:"Couldn’t remove this day. Refresh the Trip before trying again.");
+      else setFailed(true);
       return false;
     }finally{
       setBusy(false);
@@ -614,6 +623,7 @@ export default function TripsPage(){
                     onClick={()=>setDayReorder({planKey,dayId:day.id,action:"duplicate",closeOptions})}>Duplicate day…</button>}
                   <button type="button" className={tripDayOption} disabled={busy||!plan.canManage||plan.sectionCount<=1} onClick={()=>{
                     closeOptions();
+                    setDayRemovalError("");
                     setDayRemoval({planKey,dayId:day.id,label:dayNumber});
                   }}>Remove day</button>
               </>}</TripDayOptions>}
@@ -628,13 +638,13 @@ export default function TripsPage(){
         </>}
         {readOnlyPlan?<ol className="mt-2 divide-y divide-[var(--dash-border)]">{day.blocks.items.map(item=><TripItineraryRow key={item.localId} dayId={day.id} item={item}/>)}</ol>
           :<TripDayContent trip={plan} day={day} panel={planPanel} onSaved={setPlan}
-            active={!plan.canManage||workspaceTab==="plan"} adding={addingToDay===day.id} closeAdd={()=>setAddingToDay(undefined)}/>}
+            stayDays={stayOptions} active={!plan.canManage||workspaceTab==="plan"} adding={addingToDay===day.id} closeAdd={()=>setAddingToDay(undefined)}/>}
       </li>;})}</ol>
       {workspaceTab==="plan"&&plan.canManage&&!readOnlyPlan&&dayReorder?.planKey===planKey&&<TripReorderDay key={planKey}
         trip={plan} selection={dayReorder} onClose={()=>setDayReorder(undefined)} onSaved={updated=>{setPlan(updated);dayReorder.closeOptions?.();}}/>}
       {dayRemoval?.planKey===planKey&&!readOnlyPlan&&<TripEditorDialog title={"Remove "+dayRemoval.label+"?"} busy={busy} onClose={()=>setDayRemoval(undefined)}>
         <p>This removes the itinerary day and its entries from the Trip.</p>
-        {failed&&<p role="alert">Couldn’t remove this day. Refresh the Trip before trying again.</p>}
+        {dayRemovalError&&<p role="alert">{dayRemovalError}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" className={tripAction} disabled={busy} onClick={()=>setDayRemoval(undefined)}>Cancel</button>
           <button type="button" className={tripAction+" bg-red-800"} disabled={busy} onClick={async()=>{
@@ -1017,7 +1027,8 @@ function TripReorderDay({trip,selection,onClose,onSaved}:{
    onSaved(await request(path+"/plan"));
    onClose();
   }catch(failure){
-   setError((failure as {status?:number}).status===409
+   const status=(failure as {status?:number}).status;
+   setError(status===422?tripStayOrderError:status===409
     ?duplicate?"Refresh the Trip and review any unavailable links before duplicating this day."
      :"The Trip changed. Refresh it and review the new order before trying again."
     :"Couldn’t finish changing the order. Try again to get the latest itinerary.");
@@ -1416,8 +1427,9 @@ type TripSearchSource="recommendations"|"experiences"|"saved"|"lists";
 type TripChoice={title:string}&({collectionId:string;recommendationId:string;listTitle:string;handle:string}|
   {targetId:string;detail:string|null;kind:"catalogItem"|"experience"|"list"});
 
-function TripDayContent({trip,day,onSaved,panel,active,adding,closeAdd}:{
+function TripDayContent({trip,day,onSaved,panel,stayDays,active,adding,closeAdd}:{
   trip:TripPlan;day:TripPlan["sections"][number];onSaved:(plan:TripPlan)=>void;panel:TripPlanPanel;
+  stayDays?:readonly {id:string;label:string}[];
   active:boolean;adding:boolean;closeAdd:()=>void;
 }){
   const [error,setError]=useState(false);
@@ -1674,7 +1686,7 @@ function TripDayContent({trip,day,onSaved,panel,active,adding,closeAdd}:{
         </form>
       </section>)}
       {panel!=="itinerary"&&panel!=="checklists"&&<GuidePracticalDay section={panel} day={day}
-        heading={"Day "+(day.displayOrder+1)} readOnly={false}
-        allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==="true"} saveDay={saveDay}/>}
+        heading={"Day "+(day.displayOrder+1)} readOnly={false} allowDayTips
+        allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==="true"} stayDays={stayDays} saveDay={saveDay}/>}
   </div>;
 }

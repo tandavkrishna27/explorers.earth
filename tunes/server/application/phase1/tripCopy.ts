@@ -151,7 +151,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     selectReference:(sectionId,localId)=>resolved.get(sectionId+"/"+localId),
     copyNote:()=>preserveNotes,
     copyDescription:()=>preserveNotes,
-    copyStayCheckout:copyOwnGuide&&(preserveNotes||original?.publicSections.stay!==false),
+    copyStayCheckout:guide.account_id===accountId||original?.publicSections.stay===true,
     omitSourceDetails:true,
   })};
 }
@@ -210,8 +210,13 @@ async function itineraryHostedDates(pool:Pick<Pool,"query">,sections:TripDateSec
 
 export async function presentTripPlan(pool:Pick<Pool,"query">,actor:CommandActor,id:string,page?:TripPlanContinuation){
   const {rows:[row]}=await pool.query(`WITH base AS MATERIALIZED (SELECT public.phase1_read_trip($1,$2,$3) AS trip)
-    SELECT CASE WHEN related.data IS NOT NULL THEN base.trip||related.data
-      WHEN base.trip->>'canManage'='true' THEN base.trip END AS trip
+    SELECT (CASE WHEN related.data IS NOT NULL THEN base.trip||related.data
+      WHEN base.trip->>'canManage'='true' THEN base.trip END)
+      || CASE WHEN base.trip->>'canManage'='true' THEN jsonb_build_object('stayDays',(
+        SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'displayOrder',display_order,'title',title)
+          ORDER BY display_order,id),'[]'::jsonb) FROM public.guide_sections
+        WHERE collection_id=(base.trip->>'itineraryId')::uuid AND archived_at IS NULL
+      )) ELSE '{}'::jsonb END AS trip
     FROM base CROSS JOIN LATERAL (
       SELECT public.phase1_trip_related_lists((base.trip->>'targetId')::uuid,$4,$1,false) AS data OFFSET 0
     ) related`,[actor.sessionId,id,page?.afterOrder??null,actor.userId]);
@@ -252,13 +257,18 @@ async function publicTripLink(db:Pick<Pool,"query">,binding:TripReferenceBinding
 
 export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,afterOrder?:number){
   const readPlan=async()=>{
-    const {rows:[row]}=await pool.query(`SELECT public.phase1_public_trip_plan($1,$2)||
-      public.phase1_trip_related_lists($1,NULL,NULL,true) AS plan`,[targetId,afterOrder??null]);
+    const {rows:[row]}=await pool.query(`WITH base AS MATERIALIZED (SELECT public.phase1_public_trip_plan($1,$2) AS plan)
+      SELECT base.plan || public.phase1_trip_related_lists($1,NULL,NULL,true)
+        || CASE WHEN base.plan#>>'{publicSections,stay}'='true' THEN jsonb_build_object('stayDayOrders',(
+          SELECT coalesce(jsonb_object_agg(id,display_order),'{}'::jsonb) FROM public.guide_sections
+          WHERE collection_id=(base.plan->>'itineraryId')::uuid AND archived_at IS NULL
+        )) ELSE '{}'::jsonb END AS plan FROM base`,[targetId,afterOrder??null]);
     if(!row?.plan)throw new CommandError("NOT_FOUND");
     return row.plan;
   };
   const plan=await readPlan();
   const settings=plan.publicSections as {transport:boolean;stay:boolean;tips:boolean};
+  const stayDayOrders=plan.stayDayOrders as Record<string,number>|undefined;
   const sections=[];
   const hostedDates=await itineraryHostedDates(pool,plan.sections);
   const hostedByEntry=new Map(hostedDates.map(hosted=>[hosted.sectionId+":"+hosted.localId,hosted]));
@@ -288,6 +298,7 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
       }
     }
     const stays=settings.stay?blocks.stay.accommodations:[];
+    const checkoutByStay=new Map(blocks.stay.checkoutDays?.map(checkout=>[checkout.localId,stayDayOrders?.[checkout.sectionId.toLowerCase()]]));
     const publicItems=settings.tips?items:items.map(item=>{
       if(item.kind==="place")return {...item,place:{...item.place,tips:null}};
       if("tip" in item)return {...item,tip:null};
@@ -296,9 +307,13 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
     const available=new Set([...publicItems.map(item=>item.localId),...stays.map(stay=>stay.localId),
       ...blocks.activities.activities.map(activity=>activity.localId)]);
     sections.push({id:day.id,title:day.title,displayOrder:day.displayOrder,description:day.description,items:publicItems,
-      stays:stays.map(stay=>({name:stay.name})),
+      stays:stays.map(stay=>{
+        const checkoutOrder=checkoutByStay.get(stay.localId);
+        return {name:stay.name,...(checkoutOrder!==undefined&&checkoutOrder>=day.displayOrder&&{checkoutDay:checkoutOrder+1})};
+      }),
       activities:blocks.activities.activities.map(activity=>({name:activity.name})),
       transport:settings.transport?blocks.transport.segments.filter(leg=>available.has(leg.fromLocalId)&&available.has(leg.toLocalId)):[],
+      ...(settings.tips&&blocks.dayTips?.length&&{dayTips:blocks.dayTips.map(({title,scope,advice})=>({title,scope,advice}))}),
       // Trip planning costs are organizer-only. Never include any budget surface publicly.
       packingList:blocks.packingList.items.map(item=>item.label),preTasks:blocks.preTasks.items.map(item=>item.label)});
   }
@@ -346,7 +361,7 @@ export async function tripExportPlan(client:PoolClient,actor:CommandActor,id:str
   const details=trip.details;
   try{
     const copied = sections.length
-      ? copyTripPlan(sections,{selectReference:(sectionId,localId)=>references.get(sectionId+"/"+localId),omitSourceDetails:true})
+      ? copyTripPlan(sections,{selectReference:(sectionId,localId)=>references.get(sectionId+"/"+localId),omitSourceDetails:true,copyStayCheckout:true})
       : blankTripPlan();
     // An itinerary with linked entries needs the v3 writer for every day, including any
     // v2 days following the linked entries in the exported order.

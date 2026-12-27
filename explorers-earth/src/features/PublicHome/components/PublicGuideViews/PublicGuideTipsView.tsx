@@ -3,16 +3,18 @@ import { parseTimeline } from "../../../Guides/utils/guideDataParser";
 import TipsIcon from "../../../../assets/icons/TipsIcon";
 import { usePublicCategoryThemeStyles } from "../PublicCategoryThemeContext";
 import { guideDayTipsSchema } from "../../../../../../tunes/shared/explorersGuideContract";
+import { undatedGuideSectionTitle } from "./undatedGuideSectionTitle";
 
 interface PublicGuideTipsViewProps {
   guide: any;
   sections: any[];
   selectedDay?: string;
+  undated?: boolean;
 }
 
-const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelectedDay }: PublicGuideTipsViewProps) => {
+const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelectedDay, undated=false }: PublicGuideTipsViewProps) => {
   const [internalSelectedDay] = useState<string>("overview");
-  const selectedDay = externalSelectedDay !== undefined ? externalSelectedDay : internalSelectedDay;
+  const selectedDay = undated ? "overview" : (externalSelectedDay ?? internalSelectedDay);
   const [isMasterTipsExpanded, setIsMasterTipsExpanded] = useState<boolean>(false);
   const [expandedTips, setExpandedTips] = useState<Set<string>>(new Set());
   const categoryStyles = usePublicCategoryThemeStyles();
@@ -209,7 +211,7 @@ const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelect
       {displayedGroups.length === 0 ? (
         <div className="bg-[var(--category-card,#111827)] rounded-lg border border-[var(--category-control-border,#374151)] p-6 sm:p-8 text-center">
           <p className="text-[var(--category-muted,#9CA3AF)] text-sm sm:text-base font-poppins">
-            No tips available for this day.
+            {undated ? "No tips available yet." : "No tips available for this day."}
           </p>
         </div>
       ) : (
@@ -222,9 +224,9 @@ const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelect
                   <div className="w-1 h-8 sm:h-10 bg-gradient-to-b from-[var(--category-accent,hsl(var(--blue-cta)))] to-[var(--category-accent,hsl(var(--blue-final)))] rounded-full"></div>
                   <h2 className="text-[var(--category-text,#FFFFFF)] font-poppins font-bold text-xl sm:text-2xl md:text-3xl tracking-tight">
                     <span className="text-[var(--category-text,hsl(var(--blue-cta)))]">
-                      Day {group.sectionSequence || 0}
+                      {undated ? undatedGuideSectionTitle(group.sectionTitle, "Tips") : `Day ${group.sectionSequence || 0}`}
                     </span>
-                    {group.sectionTitle && (() => {
+                    {!undated && group.sectionTitle && (() => {
                       const cleanedTitle = cleanTitle(group.sectionTitle, group.sectionSequence);
                       return cleanedTitle ? (
                         <>

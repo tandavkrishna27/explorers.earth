@@ -184,6 +184,50 @@ it("returns to the Guides listing action when canceling a new Trip",async()=>{
   expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
 });
 
+it("selects a checkout beyond the loaded itinerary page and writes only on Save stay",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  const stay={localId:"lodge",placeId:"lodge",name:"Harbor Lodge",formattedAddress:null,geometry:null,types:[],tips:null,
+    photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:"manual",verified:false};
+  const stayDays=Array.from({length:16},(_,index)=>({id:`ca6d03f1-be52-4558-ab52-${String(index).padStart(12,"0")}`,
+    displayOrder:index,title:index===15?"Departure":""}));
+  const arrival=stayDays[1];
+  const departure=stayDays[15];
+  const day={...arrival,description:null,blocks:{...guideEmptySectionBlocks,stay:{accommodations:[stay]}}};
+  const plan={tripId:"trip",targetId:"target",canManage:true,title:"Harbor Trip",sectionCount:16,nextOrder:14,
+    tripRevision:2,collectionRevision:5,startDate:null,endDate:null,timeZone:null,sections:[day],stayDays,
+    publicSections:{transport:true,stay:true,tips:true}};
+  request.mockImplementation(async(route:string)=>{
+    if(route==="trips/trip/plan")return plan;
+    if(route==="trips/targets/target")return {targetId:"target",owner:true,revision:2,accessRevision:1,mode:"view"};
+    if(route===`trips/trip/days/${arrival.id}/blocks`)return {collectionRevision:6};
+    throw new Error("Unexpected request: "+route);
+  });
+  const user=userEvent.setup();
+  renderTrip("?tab=plan");
+  await user.click(await screen.findByRole("button",{name:"Stay",exact:true}));
+  const edit=async()=>{
+    await user.click(screen.getByRole("button",{name:"Edit stays"}));
+    const dialog=within(screen.getByRole("dialog",{name:"Edit stays · Day 2"}));
+    const form=within(dialog.getByRole("button",{name:"Save stay"}).closest("form")!);
+    return {form,picker:form.getByRole("combobox",{name:"Checkout day (optional)"})};
+  };
+  let {picker}=await edit();
+  expect(within(picker).queryByRole("option",{name:"Day 1",exact:true})).not.toBeInTheDocument();
+  await user.selectOptions(picker,await within(picker).findByRole("option",{name:"Day 16 · Departure"}));
+  await user.keyboard("{Escape}");
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
+  const {form,picker:reopened}=await edit();
+  expect(reopened).toHaveValue("");
+  await user.selectOptions(reopened,departure.id);
+  await user.click(form.getByRole("button",{name:"Save stay"}));
+  await user.keyboard("{Escape}");
+  expect(await screen.findByText("Check out Day 16 · Departure")).toBeVisible();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([[`trips/trip/days/${arrival.id}/blocks`,{
+    expectedRevision:2,expectedPlanRevision:5,blocks:{...day.blocks,stay:{accommodations:[stay],
+      checkoutDays:[{localId:stay.localId,sectionId:departure.id}]}},
+  },undefined,"PUT"]]);
+});
+
 it("reads Trip summary cards first and saves the meeting from its own editor",async()=>{
   vi.stubEnv("VITE_PHASE1_TRIPS","true");
   const plan={tripId:"trip",targetId:"target",canManage:true,title:"Coastal Trip",sectionCount:2,nextOrder:null,

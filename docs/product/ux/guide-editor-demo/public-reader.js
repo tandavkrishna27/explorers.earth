@@ -99,10 +99,13 @@ const practicalEntries={transport:'legs',stay:'stays',tips:'tips'};
 function readerLegSummary(leg){
   return [leg.mode,leg.distance?leg.distance+' km':'',leg.minutes?leg.minutes+' min':''].filter(Boolean).join(' · ');
 }
-function readerPracticalRow(panel,item){
+function readerPracticalRow(panel,item,undated){
   if(panel==='transport')return row(item.from+' → '+item.to,[readerLegSummary(item),item.notes].filter(Boolean).join(' · '));
-  if(panel==='stay')return row(item.title,[item.address,item.checkout?'Check out '+item.checkout:'',item.notes].filter(Boolean).join(' · '));
+  if(panel==='stay')return row(item.title,[item.address,!undated&&item.checkout?'Check out '+item.checkout:'',item.notes].filter(Boolean).join(' · '));
   return row(item.title,item.notes);
+}
+function readerThemeHeading(title,fallback){
+  return title?.trim().replace(/^Day \d+(?::\s*|\s+|$)/i,'').trim()||fallback;
 }
 function readerDayDetails(day,index,label,safeEntries,isTrip,undated){
   const entries=safeEntries(day);
@@ -112,9 +115,9 @@ function readerDayDetails(day,index,label,safeEntries,isTrip,undated){
     const hint=leg&&readerLegSummary(leg);
     return (hint?'<div class="reader-leg">'+readerIcon('transport')+'<span>'+escapeText(hint)+'</span></div>':'')+readerStory(item,isTrip);
   }).join('');
-  const title=undated?day.title?.replace(/^Day \d+(?::\s*|\s+|$)/i,'').trim():day.title;
+  const title=undated?readerThemeHeading(day.title,'Items'):(day.title||'Day '+(index+1));
   return '<section class="reader-day" data-reader-day="'+index+'"><div class="reader-day-header">'+
-    (label?'<small>'+escapeText(label)+'</small>':'')+'<h2>'+escapeText(title||(undated?'Items':'Day '+(index+1)))+
+    (label?'<small>'+escapeText(label)+'</small>':'')+'<h2>'+escapeText(title)+
     '</h2></div><div class="reader-stories">'+(stories||empty(undated?'No items yet.':'Nothing planned for this day yet.'))+'</div></section>';
 }
 function renderPublicReader(record,options){
@@ -149,7 +152,8 @@ function renderPublicReader(record,options){
     const generalTips=panel==='tips'&&record.advice?'<section data-reader-day="all" class="panel reader-overview"><h2>Before you go</h2><p class="plain">'+escapeText(record.advice)+'</p></section>':'';
     const content=panel==='journey'?journey:generalTips+allDays.flatMap(({day,index})=>{
       const items=day[practicalEntries[panel]]||[];
-      return items.length?['<section class="panel" data-reader-day="'+index+'"><h2>'+escapeText(undated?readerSections[panel]:dayTitle(index))+'</h2>'+items.map(item=>readerPracticalRow(panel,item)).join('')+'</section>']:[];
+      const title=undated?readerThemeHeading(day.title,readerSections[panel]):dayTitle(index);
+      return items.length?['<section class="panel" data-reader-day="'+index+'"><h2>'+escapeText(title)+'</h2>'+items.map(item=>readerPracticalRow(panel,item,undated)).join('')+'</section>']:[];
     }).join('');
     return '<div class="reader-content" data-reader-panel="'+panel+'">'+content+
       '<p class="empty" data-reader-empty hidden>No '+readerSections[panel].toLowerCase()+' information'+(undated?'':' for this day')+'.</p></div>';

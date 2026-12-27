@@ -1,4 +1,4 @@
-export const EXPECTED_MUSIC_MIGRATION_ID = "0126_trip_guest_extra_costs" as const;
+export const EXPECTED_MUSIC_MIGRATION_ID = "0127_trip_stay_checkout" as const;
 export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0001_runtime_baseline",
   "0002_identity_lifecycle",
@@ -125,6 +125,7 @@ export const EXPECTED_MUSIC_MIGRATION_CHAIN = [
   "0123_trip_owner_guest_counts",
   "0124_trip_create_departure",
   "0125_guide_related_post",
+  "0126_trip_guest_extra_costs",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 export const LEGACY_CONTAINMENT_MIGRATION_MARKER = "containment-no-schema-change" as const;
@@ -255,6 +256,7 @@ export const DEPLOYABLE_MUSIC_MIGRATION_MARKERS = [
   "0123_trip_owner_guest_counts",
   "0124_trip_create_departure",
   "0125_guide_related_post",
+  "0126_trip_guest_extra_costs",
   EXPECTED_MUSIC_MIGRATION_ID,
 ] as const;
 

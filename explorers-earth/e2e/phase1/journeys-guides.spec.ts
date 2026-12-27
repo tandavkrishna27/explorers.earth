@@ -534,7 +534,8 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await expect(tips.getByText("Pack a rain jacket.",{exact:true})).toBeVisible();
   const restoredTips=await editPracticalDay(1,"Edit tips");
   await expect(restoredTips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
-  await expect(restoredTips.getByDisplayValue("Download it before leaving the lodge.")).toBeVisible();
+  await expect(restoredTips.locator("form").filter({has:page.getByRole("button",{name:"Remove tip Bring a map"})})
+    .getByLabel("Tip advice")).toHaveValue("Download it before leaving the lodge.");
   await closeEditor(restoredTips);
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
   const dayOne = page.getByRole("region", {name: "Day 1", exact: true});

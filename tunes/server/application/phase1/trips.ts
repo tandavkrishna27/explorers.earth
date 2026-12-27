@@ -326,5 +326,8 @@ export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,day
       :await client.query("SELECT public.phase1_edit_trip_day($1,$2,$3,$4,$5,$6,$7,$8,$9)::float8 AS revision",[...args,input.title,input.description]);
     if(!row?.revision)throw new CommandError("NOT_FOUND");
     return {resultRef:changesDays&&input.change==="duplicate"?actionId:selectedDay,revision:row.revision};
+  }).catch(error=>{
+    if((error as {code?:string})?.code==="P4229")throw new CommandError("STAY_CHECKOUT_CONFLICT");
+    throw error;
   });
 }

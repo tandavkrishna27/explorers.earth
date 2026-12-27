@@ -4,16 +4,18 @@ import { parseTimeline } from "../../../Guides/utils/guideDataParser";
 import { getTravelModeLabel, getTravelModeConfig } from "../../../Guides/utils/travelModeConfig";
 import TransportationIcon from "../../../../assets/icons/TransportationIcon";
 import { TravelMode } from "../../../Guides/types/guideSectionTypes";
+import { undatedGuideSectionTitle } from "./undatedGuideSectionTitle";
 
 interface PublicGuideTransportViewProps {
   guide: any;
   sections: any[];
   selectedDay?: string;
+  undated?: boolean;
 }
 
-const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelectedDay }: PublicGuideTransportViewProps) => {
+const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelectedDay, undated=false }: PublicGuideTransportViewProps) => {
   const [internalSelectedDay] = useState<string>("overview");
-  const selectedDay = externalSelectedDay !== undefined ? externalSelectedDay : internalSelectedDay;
+  const selectedDay = undated ? "overview" : (externalSelectedDay ?? internalSelectedDay);
 
   // Get all sections with transport data
   const daysWithTransport = useMemo(() => {
@@ -52,11 +54,13 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
       }
 
       segments.forEach((segment) => {
+        const fromLocalId = undated && "fromLocalId" in segment ? segment.fromLocalId : undefined;
+        const toLocalId = undated && "toLocalId" in segment ? segment.toLocalId : undefined;
         const fromPlace = allPlaces.find(
-          (p: any) => p.place_id === segment.fromPlaceId
+          (p) => typeof fromLocalId === "string" ? p.id === fromLocalId : p.place_id === segment.fromPlaceId
         );
         const toPlace = allPlaces.find(
-          (p: any) => p.place_id === segment.toPlaceId
+          (p) => typeof toLocalId === "string" ? p.id === toLocalId : p.place_id === segment.toPlaceId
         );
 
         if (fromPlace && toPlace) {
@@ -72,7 +76,7 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
     });
 
     return grouped;
-  }, [sections]);
+  }, [sections, undated]);
 
   // Get all transport segments for Overview
   const allTransportSegments = useMemo(() => {
@@ -143,7 +147,7 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
 
     return (
       <div
-        key={`${place.place_id}-${nextPlace.place_id}`}
+        key={`${place.id ?? place.place_id}-${nextPlace.id ?? nextPlace.place_id}`}
         className={`relative ${isLast ? "pb-0" : "pb-4 sm:pb-5 md:pb-6"} ${side === "left" ? "sm:pr-1/2" : "sm:pl-1/2"}`}
       >
         {/* Period Heading - Above first card, positioned to align with card - Subtle design */}
@@ -232,7 +236,7 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
     return (
       <div className="bg-[var(--category-card,#111827)] rounded-lg p-3 sm:p-4 md:p-6 border border-[var(--category-control-border,#374151)]">
         <h2 className="text-[var(--category-text,#FFFFFF)] text-base sm:text-lg md:text-xl font-poppins font-bold mb-1 sm:mb-2">
-          Transportation
+          {undated ? "Transport" : "Transportation"}
         </h2>
         <p className="text-[var(--category-muted,#9CA3AF)] text-xs sm:text-sm font-poppins">
           No transportation information available yet.
@@ -281,9 +285,9 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
             const morningPlaces = timeline.morning || [];
             const afternoonPlaces = timeline.afternoon || [];
             const eveningPlaces = timeline.evening || [];
-            const hasRoutes = transportSegments.length > 0;
+            const themeRoutes = undated ? transportSegmentsByDay[`day-${section.Sequence || 0}`] ?? [] : undefined;
 
-            if (!hasRoutes) return null;
+            if ((themeRoutes ?? transportSegments).length === 0) return null;
 
             return (
               <div key={section.documentId || dayNum} className="space-y-5 sm:space-y-6">
@@ -298,9 +302,9 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
                       MozOsxFontSmoothing: 'grayscale'
                     }}>
                       <span className="bg-gradient-to-r from-[var(--category-text,hsl(var(--blue-cta)))] via-[var(--category-text,hsl(var(--blue-cta)))] to-[var(--category-text,hsl(var(--blue-final)))] bg-clip-text text-transparent">
-                        Day {dayNum}
+                        {undated ? undatedGuideSectionTitle(section.Title, "Transport") : `Day ${dayNum}`}
                       </span>
-                      {section.Title && (
+                      {!undated && section.Title && (
                         <span className="text-[var(--category-text,#FFFFFF)] font-semibold ml-2.5 text-base sm:text-lg md:text-xl tracking-normal" style={{
                           textShadow: '0 2px 8px rgba(0,0,0,0.6)',
                           textRendering: 'optimizeLegibility',
@@ -319,10 +323,10 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
             <div className="relative">
               {/* Calculate total routes for timeline height */}
               {(() => {
-                const totalRoutes = 
+                const totalRoutes = themeRoutes?.length ?? (
                   (morningPlaces.length > 1 ? morningPlaces.length - 1 : 0) +
                   (afternoonPlaces.length > 1 ? afternoonPlaces.length - 1 : 0) +
-                  (eveningPlaces.length > 1 ? eveningPlaces.length - 1 : 0);
+                  (eveningPlaces.length > 1 ? eveningPlaces.length - 1 : 0));
                 const hasRoutes = totalRoutes > 0;
                 
                 return hasRoutes ? (
@@ -337,6 +341,9 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
               })()}
 
               <div className="space-y-3 sm:space-y-3 md:space-y-4">
+                {themeRoutes ? themeRoutes.map(({fromPlace,toPlace,segment},index)=>
+                  renderRoute(fromPlace,toPlace,segment,"amber",index%2===0?"left":"right",index===themeRoutes.length-1)
+                ) : <>
                 {/* Morning Routes - Left Side */}
                 {morningPlaces.length > 1 && (
                   <>
@@ -387,6 +394,7 @@ const PublicGuideTransportView = memo(({ sections, selectedDay: externalSelected
                     })}
                   </>
                 )}
+                </>}
               </div>
             </div>
               </div>
