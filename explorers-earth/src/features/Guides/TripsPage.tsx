@@ -1,4 +1,4 @@
-import {guideReadableBlocksSchema,type GuideDayPlace,type GuidePlanSection} from "../../../../tunes/shared/explorersGuideContract";
+import {guideReadableBlocksSchema,normalizeTimeLabel,type GuideDayPlace,type GuidePlanSection,type GuideTimeLabel} from "../../../../tunes/shared/explorersGuideContract";
 import {GuidePracticalDay} from "./GuideEditor/PlanDetails";
 import {useGooglePlaceResults} from "./GuideEditor/GooglePlaceResults";
 import {SharePanel} from "../Phase1/SharePanel";
@@ -1440,7 +1440,7 @@ function TripDayContent({trip,day,onSaved,panel,stayDays,active,adding,closeAdd}
   const [source,setSource]=useState<TripSearchSource>("recommendations");
   const [choices,setChoices]=useState<TripChoice[]>();
   const [replaceLocalId,setReplaceLocalId]=useState<string|null>(null);
-  const [placeEditor,setPlaceEditor]=useState<GuideDayPlace|null|false>(false);
+  const [placeEditor,setPlaceEditor]=useState<Extract<GuidePlanSection["blocks"]["items"][number],{kind:"place"}>|null|false>(false);
   const addingEntry=active&&panel==="itinerary"&&adding;
   const replacingEntry=active&&panel==="itinerary"&&replaceLocalId!==null;
   function closePicker(){
@@ -1520,10 +1520,10 @@ function TripDayContent({trip,day,onSaved,panel,stayDays,active,adding,closeAdd}
       return false;
     }finally{setSaving(false);}
   }
-  async function saveTripPlace(place:GuideDayPlace){
+  async function saveTripPlace(place:GuideDayPlace,timeLabel:GuideTimeLabel|null=null){
     const localId=place.localId;
     const existing=day.blocks.items.some(item=>item.localId===localId);
-    const items=existing?day.blocks.items.map(item=>item.localId===localId&&item.kind==="place"?{...item,place:{...place,localId}}:item):
+    const items=existing?day.blocks.items.map(item=>item.localId===localId&&item.kind==="place"?{...item,timeLabel,place:{...place,localId}}:item):
       [...day.blocks.items,{kind:"place" as const,localId,timeLabel:null,place:{...place,localId}}];
     const saved=await saveDay(day.id,{...day.blocks,items});
     if(saved&&!existing)closePicker();
@@ -1563,14 +1563,19 @@ function TripDayContent({trip,day,onSaved,panel,stayDays,active,adding,closeAdd}
               <span aria-hidden="true">⋯</span>
             </summary>
             <div className={tripPanel+" absolute right-0 top-full z-20 mt-1 grid w-40 gap-2 p-3"}>
-              {item.kind==="place"&&<button type="button" disabled={saving} className={tripAction} onClick={()=>setPlaceEditor(item.place)}>Edit place</button>}
+              {item.kind==="place"&&<button type="button" disabled={saving} className={tripAction} onClick={()=>setPlaceEditor(item)}>Edit place</button>}
               {index>0&&<button type="button" disabled={saving} className={tripAction} aria-label={"Move entry "+(index+1)+" up"} onClick={()=>{
                 const items=[...day.blocks.items];[items[index-1],items[index]]=[items[index],items[index-1]];
                 withItems(items);
               }}>Move up</button>}
-              <label className="text-sm">Time <input type="time" className={tripField} key={String(item.timeLabel)}
+              <label className="text-sm">Time <input className={tripField} key={String(item.timeLabel)} maxLength={20}
                 defaultValue={item.timeLabel??""} disabled={saving}
-                onBlur={event=>{const timeLabel=event.target.value||null;if(timeLabel!==item.timeLabel)
+                onBlur={event=>{
+                  const input=event.currentTarget;
+                  const timeLabel=normalizeTimeLabel(input.value);
+                  if(input.value.trim()&&!timeLabel){input.value=item.timeLabel??"";return;}
+                  input.value=timeLabel??"";
+                  if(timeLabel!==item.timeLabel)
                   withItems(day.blocks.items.map(row=>row.localId===item.localId?{...row,timeLabel}:row));}}/></label>
               <button type="button" className={tripAction} disabled={saving}
                 onClick={()=>withItems(day.blocks.items.filter(row=>row.localId!==item.localId))}>Remove</button>
@@ -1586,8 +1591,9 @@ function TripDayContent({trip,day,onSaved,panel,stayDays,active,adding,closeAdd}
           </div>}
         </TripItineraryRow>;
       })}</ol>
-      {active&&placeEditor&&<TripEditorDialog title="Edit place" onClose={()=>{if(!saving)setPlaceEditor(false);}}>
-        <TripManualPlaceForm initial={placeEditor} onSave={saveTripPlace} onCancel={()=>setPlaceEditor(false)}/>
+      {active&&placeEditor&&<TripEditorDialog title="Edit place" busy={saving} onClose={()=>setPlaceEditor(false)}>
+        <TripManualPlaceForm initial={placeEditor.place} initialTime={placeEditor.timeLabel}
+          onSave={saveTripPlace} onCancel={()=>setPlaceEditor(false)}/>
       </TripEditorDialog>}
     </>}
     {(addingEntry||replacingEntry)&&<TripEditorDialog title={replacingEntry?"Choose replacement session":"Add to Day "+(day.displayOrder+1)}

@@ -9,14 +9,19 @@ const place={localId:"visit-1",placeId:"provider-1",name:"Old name",formattedAdd
 describe("TripManualPlaceForm",()=>{
  it("does not write on cancel and revision payload keeps identity, provider and photos on save",async()=>{
   const onSave=vi.fn(async()=>true),onCancel=vi.fn();
-  const view=render(<TripManualPlaceForm initial={place} onSave={onSave} onCancel={onCancel}/>);
+  const view=render(<TripManualPlaceForm initial={place} initialTime="morning" onSave={onSave} onCancel={onCancel}/>);
   fireEvent.change(screen.getByLabelText("Place name"),{target:{value:"Updated name"}});
+  const time=screen.getByLabelText("Time (optional)");
+  expect(time).toHaveValue("morning");
+  fireEvent.change(time,{target:{value:"25:00"}});
+  expect(screen.getByRole("button",{name:"Save place"})).toBeDisabled();
   fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
   expect(onSave).not.toHaveBeenCalled();
-  view.rerender(<TripManualPlaceForm initial={place} onSave={onSave} onCancel={onCancel}/>);
+  view.rerender(<TripManualPlaceForm initial={place} initialTime="morning" onSave={onSave} onCancel={onCancel}/>);
   fireEvent.change(screen.getByLabelText("Place name"),{target:{value:"Updated name"}});
+  fireEvent.change(screen.getByLabelText("Time (optional)"),{target:{value:"Evening"}});
   fireEvent.click(screen.getByRole("button",{name:"Save place"}));
-  await waitFor(()=>expect(onSave).toHaveBeenCalledWith(expect.objectContaining({localId:"visit-1",placeId:"provider-1",name:"Updated name",source:"google",verified:true,photos:place.photos})));
+  await waitFor(()=>expect(onSave).toHaveBeenCalledWith(expect.objectContaining({localId:"visit-1",placeId:"provider-1",name:"Updated name",source:"google",verified:true,photos:place.photos}),"evening"));
  });
  it("adds a manual coordinate place only after explicit save",async()=>{
   const onSave=vi.fn(async()=>true),onCancel=vi.fn();

@@ -228,6 +228,58 @@ it("selects a checkout beyond the loaded itinerary page and writes only on Save 
   },undefined,"PUT"]]);
 });
 
+it("saves a Trip place and visit time together while keeping the quick Time action",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  const place={localId:"visit",placeId:"provider",name:"Harbor",formattedAddress:"Old address",geometry:null,types:["park"],tips:null,
+    photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:"google",verified:true};
+  const visit={kind:"place",localId:place.localId,timeLabel:"morning",place};
+  const blocks={...guideEmptySectionBlocks,items:[visit]};
+  const plan={tripId:"trip",targetId:"target",canManage:true,title:"Harbor Trip",sectionCount:1,nextOrder:null,
+    tripRevision:2,collectionRevision:5,startDate:null,endDate:null,timeZone:null,
+    sections:[{id:"day",displayOrder:0,title:"Arrival",description:null,blocks}],publicSections:{transport:true,stay:true,tips:true}};
+  const path="trips/trip/days/day/blocks";
+  let writes=0;
+  request.mockImplementation(async(route:string)=>{
+    if(route==="trips/trip/plan")return plan;
+    if(route==="trips/targets/target")return {targetId:"target",owner:true,revision:2,accessRevision:1,mode:"view"};
+    if(route===path)return {collectionRevision:5+(++writes)};
+    throw new Error("Unexpected request: "+route);
+  });
+  const user=userEvent.setup();
+  renderTrip("?tab=plan");
+  await user.click(await screen.findByLabelText("Options for Harbor"));
+  const edit=screen.getByRole("button",{name:"Edit place"});
+  await user.click(edit);
+  let dialog=within(screen.getByRole("dialog",{name:"Edit place"}));
+  const time=dialog.getByLabelText("Time (optional)");
+  expect(time).toHaveValue("morning");
+  await user.clear(time);
+  await user.type(time,"night");
+  await user.click(dialog.getByRole("button",{name:"Cancel"}));
+  expect(writes).toBe(0);
+  expect(edit).toHaveFocus();
+
+  await user.click(edit);
+  dialog=within(screen.getByRole("dialog",{name:"Edit place"}));
+  expect(dialog.getByLabelText("Time (optional)")).toHaveValue("morning");
+  fireEvent.change(dialog.getByLabelText("Time (optional)"),{target:{value:"6.45pm"}});
+  fireEvent.change(dialog.getByLabelText("Place name"),{target:{value:"New harbor"}});
+  await user.click(dialog.getByRole("button",{name:"Save place"}));
+  await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Edit place"})).not.toBeInTheDocument());
+  expect(screen.getByText(/18:45 · Place/)).toBeVisible();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([[path,{
+    expectedRevision:2,expectedPlanRevision:5,blocks:{...blocks,items:[{...visit,timeLabel:"18:45",place:{...place,name:"New harbor"}}]},
+  },undefined,"PUT"]]);
+
+  const quickTime=screen.getByLabelText("Time",{exact:true});
+  expect(quickTime).toHaveValue("18:45");
+  fireEvent.change(quickTime,{target:{value:"Evening"}});
+  fireEvent.blur(quickTime);
+  expect(await screen.findByText(/evening · Place/)).toBeVisible();
+  expect(request).toHaveBeenLastCalledWith(path,{expectedRevision:2,expectedPlanRevision:6,
+    blocks:{...blocks,items:[{...visit,timeLabel:"evening",place:{...place,name:"New harbor"}}]}},undefined,"PUT");
+});
+
 it("reads Trip summary cards first and saves the meeting from its own editor",async()=>{
   vi.stubEnv("VITE_PHASE1_TRIPS","true");
   const plan={tripId:"trip",targetId:"target",canManage:true,title:"Coastal Trip",sectionCount:2,nextOrder:null,
