@@ -2,8 +2,8 @@ import {useRef,useState,type ReactNode} from "react";
 
 export const listingMenuItemClass="rounded-md px-2.5 py-1.5 text-left hover:bg-white/5 disabled:opacity-50";
 
-export default function ListingCardMenu({label,children}:{
-  label:string;children:(close:()=>void)=>ReactNode;
+export default function ListingCardMenu({label,children,className=""}:{
+  label:string;children:(close:()=>void)=>ReactNode;className?:string;
 }){
   const [open,setOpen]=useState(false);
   const trigger=useRef<HTMLButtonElement>(null);
@@ -11,7 +11,7 @@ export default function ListingCardMenu({label,children}:{
     setOpen(false);
     trigger.current?.focus({preventScroll:true});
   };
-  return <div className="relative z-20 shrink-0"
+  return <div className={"relative z-20 shrink-0 "+className}
     onKeyDown={event=>{
       if(event.key!=="Escape"||!open)return;
       event.stopPropagation();

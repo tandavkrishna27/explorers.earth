@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import Switch from "../../../components/ui/Switch";
 import { CATEGORY_CONFIG, type CategoryKey } from "./categoryConfig";
 import type { ListCardModel, ListStatus } from "./models";
-import {listingCardClass,listingDraftClass,listingHeaderClass,listingPublicClass,listingStatusClass,listingTitleClass} from "./listingPresentation";
+import {listingCardClass,listingCompactHeaderClass,listingControlsClass,listingDraftClass,listingHeaderClass,listingPublicClass,listingStatusClass,listingTitleClass} from "./listingPresentation";
 import ListingCardMenu,{listingMenuItemClass} from "./ListingCardMenu";
 import { SampleBadge } from "../samples/SampleBadge";
 import { MakeMineSheet, SampleDeleteDialog } from "../samples/SampleActions";
@@ -66,25 +66,27 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
       <button type="button" aria-label={t("dashboard.wp3a.card.grip", { name: list.title })} aria-pressed={picked}
         onKeyDown={grip.onKeyDown} onClick={stop}
         className="absolute left-1/2 top-0.5 z-10 -translate-x-1/2 cursor-grab px-2 text-[10px] tracking-[2px] text-gray-600 min-h-[24px]">⋮⋮</button>
-      <div className={listingHeaderClass}>
-        <div className={`flex min-w-0 flex-1 items-start gap-2 ${category === "guides" ? "flex-wrap" : ""}`}>
+      <div className={category==="guides"?listingCompactHeaderClass:listingHeaderClass}>
+        <div className={category==="guides"?"contents":"flex min-w-0 flex-1 items-start gap-2"}>
           <a role="link" href="#" title={list.title.length > 47 ? list.title : undefined}
             onClick={(event) => { event.preventDefault(); onOpen(list.id); }}
-            className={listingTitleClass+(category === "guides" ? " basis-full" : " flex-1")}>
+            className={listingTitleClass+(category==="guides"?" col-start-1 row-start-1":" flex-1")}>
             {list.title}
           </a>
-          {sample ? <SampleBadge className="relative z-10" /> : <>
-            <span className={listingStatusClass+" "+(list.status === "public" ? listingPublicClass : listingDraftClass)}>
-              {list.status === "public" ? t("dashboard.wp3a.card.public") : t("dashboard.wp3a.card.draft")}
-            </span>
-            <span className="relative z-10 hidden md:inline-flex" onClick={stop} title={empty ? t("dashboard.wp3a.card.emptyCantPublish") : undefined}>
-              <Switch checked={list.status === "public"} disabled={(cannotPublish && list.status !== "public") || busy} loading={busy}
-                ariaLabel={t("dashboard.wp3a.card.publishSwitch", { name: list.title })}
-                onChange={() => onSetStatus(list.id, list.status === "public" ? "draft" : "public")} />
-            </span>
-          </>}
+          <div className={category==="guides"?listingControlsClass:"contents"}>
+            {sample ? <SampleBadge className="relative z-10" /> : <>
+              <span className={listingStatusClass+" "+(list.status === "public" ? listingPublicClass : listingDraftClass)}>
+                {list.status === "public" ? t("dashboard.wp3a.card.public") : t("dashboard.wp3a.card.draft")}
+              </span>
+              <span className="relative z-10 hidden md:inline-flex" onClick={stop} title={empty ? t("dashboard.wp3a.card.emptyCantPublish") : undefined}>
+                <Switch checked={list.status === "public"} disabled={(cannotPublish && list.status !== "public") || busy} loading={busy}
+                  ariaLabel={t("dashboard.wp3a.card.publishSwitch", { name: list.title })}
+                  onChange={() => onSetStatus(list.id, list.status === "public" ? "draft" : "public")} />
+              </span>
+            </>}
+          </div>
         </div>
-        <ListingCardMenu label={t("dashboard.wp3a.card.more", { name: list.title })}>{close=>sample ? <>
+        <ListingCardMenu className={category==="guides"?"col-start-2 row-start-1":undefined} label={t("dashboard.wp3a.card.more", { name: list.title })}>{close=>sample ? <>
           <button role="menuitem" type="button" disabled={sampleBusy} className={listingMenuItemClass}
             onClick={() => { close(); setAskMine(true); }}>{t("samples.makeMine", "Make it mine")}</button>
           <button role="menuitem" type="button" className={listingMenuItemClass}

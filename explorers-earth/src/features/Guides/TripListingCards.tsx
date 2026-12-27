@@ -7,7 +7,7 @@ import {SharePanel} from "../Phase1/SharePanel";
 import {request} from "../Phase1/shareEntry";
 import TopPicksHero from "../shared/topPicks/TopPicksHero";
 import ListingCardMenu,{listingMenuItemClass} from "../shared/category/ListingCardMenu";
-import {listingCardClass,listingCreateClass,listingDraftClass,listingGridClass,listingHeaderClass,
+import {listingCardClass,listingCompactHeaderClass,listingControlsClass,listingCreateClass,listingDraftClass,listingGridClass,
   listingPublicClass,listingStatusClass,listingTitleClass} from "../shared/category/listingPresentation";
 import {createTripPath,tripListingPath} from "./GuideTripDashboardActions";
 import TripCoverImage from "./TripCoverImage";
@@ -67,10 +67,10 @@ function TripListingCard({trip,onChanged}:{trip:OwnedTripCard;onChanged:()=>void
   }
 
   return <article className={listingCardClass+" border-white/[.09]"}>
-    <div className={listingHeaderClass}>
-      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
-        <Link className={listingTitleClass+" basis-full"} to={path}
-          title={trip.title.length>47?trip.title:undefined}>{trip.title}</Link>
+    <div className={listingCompactHeaderClass}>
+      <Link className={listingTitleClass+" col-start-1 row-start-1"} to={path}
+        title={trip.title.length>47?trip.title:undefined}>{trip.title}</Link>
+      <div className={listingControlsClass}>
         <span className={listingStatusClass+" "+(status==="Public"?listingPublicClass:listingDraftClass)}>{status}</span>
         {canChangeVisibility&&<span className="relative z-10 hidden md:inline-flex"
           onPointerDown={event=>{if(event.target instanceof HTMLElement)event.target.closest("button")?.focus({preventScroll:true});}}>
@@ -78,7 +78,7 @@ function TripListingCard({trip,onChanged}:{trip:OwnedTripCard;onChanged:()=>void
             onChange={published=>void openVisibility(published)}/>
         </span>}
       </div>
-      <ListingCardMenu label={t("dashboard.wp3a.card.more",{name:trip.title})}>{close=><>
+      <ListingCardMenu className="col-start-2 row-start-1" label={t("dashboard.wp3a.card.more",{name:trip.title})}>{close=><>
         <button role="menuitem" type="button" className={listingMenuItemClass}
           onClick={()=>{close();navigate(path);}}>Open Trip</button>
         {canChangeVisibility&&<button role="menuitem" type="button" className={listingMenuItemClass}
