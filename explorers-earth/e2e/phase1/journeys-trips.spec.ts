@@ -1570,15 +1570,18 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await expect(tripParticipation.locator("xpath=ancestor::header[@aria-label='Trip cover']")).toHaveCount(1);
   await ownerPage.getByRole("tab", { name: "Manage" }).click();
   await ownerPage.getByRole("button", { name: "Cancel trip" }).click();
-  await expect(ownerPage.getByText("Cancel this departure and notify everyone with a confirmed place or pending request?")).toBeVisible();
-  await ownerPage.getByRole("button", { name: "Keep trip" }).click();
+  const cancelTripDialog=ownerPage.getByRole("dialog",{name:"Cancel Trip?",exact:true});
+  await expect(cancelTripDialog.getByText("Everyone with a confirmed place or pending request will be notified.")).toBeVisible();
+  await cancelTripDialog.getByRole("button",{name:"Keep trip",exact:true}).click();
+  await expect(cancelTripDialog).toHaveCount(0);
+  await expect(ownerPage.getByRole("button",{name:"Cancel trip",exact:true})).toBeFocused();
   await expect(ownerPage.getByRole("button", { name: "Cancel trip" })).toBeVisible();
   await friendPage.reload();
   await expect(tripParticipation.getByRole("status")).toHaveText("You’re going.");
   await ownerPage.getByRole("button", { name: "Cancel trip" }).click();
   const cancelled = ownerPage.waitForResponse(response => new URL(response.url()).pathname.includes("/trips/targets/")
     && new URL(response.url()).pathname.endsWith("/cancel") && response.request().method() === "POST");
-  await ownerPage.getByRole("button", { name: "Confirm cancellation", exact: true }).click();
+  await cancelTripDialog.getByRole("button",{name:"Confirm cancellation",exact:true}).click();
   expect((await cancelled).ok()).toBe(true);
   await expect(ownerPage.getByRole("region", { name: "Trip management" }).getByRole("status")).toHaveText("This trip was cancelled.");
   await friendPage.bringToFront();
@@ -1630,13 +1633,14 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await ownerPage.getByRole("tab", { name: "Manage" }).click();
   await expect(ownerPage.getByRole("button", { name: "End Trip early" })).toBeVisible();
   await ownerPage.getByRole("button", { name: "End Trip early" }).click();
-  await expect(ownerPage.getByText(/confirmed places and history will stay intact/)).toBeVisible();
-  await ownerPage.getByRole("button", { name: "Keep Trip open" }).click();
+  const endEarlyDialog=ownerPage.getByRole("dialog",{name:"End Trip early?",exact:true});
+  await expect(endEarlyDialog.getByText(/confirmed places and history will stay intact/)).toBeVisible();
+  await endEarlyDialog.getByRole("button", { name: "Keep Trip open" }).click();
   await expect(ownerPage.getByRole("button", { name: "End Trip early" })).toBeVisible();
   await ownerPage.getByRole("button", { name: "End Trip early" }).click();
   const endedEarly = ownerPage.waitForResponse(response => new URL(response.url()).pathname.endsWith("/end-early")
     && response.request().method() === "POST");
-  await ownerPage.getByRole("button", { name: "Confirm End Trip early" }).click();
+  await endEarlyDialog.getByRole("button", { name: "Confirm End Trip early" }).click();
   expect((await endedEarly).ok()).toBe(true);
   await expect(ownerPage.getByText("This trip ended early. Confirmed places and trip history are retained.", { exact: true })).toBeVisible();
 });
@@ -1707,7 +1711,7 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   await manage.getByRole("button",{name:"Cancel trip",exact:true}).click();
   const cancelResponse=page.waitForResponse(response=>new URL(response.url()).pathname===base+targetPath+"/cancel"
     &&response.request().method()==="POST");
-  await manage.getByRole("button",{name:"Confirm cancellation",exact:true}).click();
+  await page.getByRole("dialog",{name:"Cancel Trip?",exact:true}).getByRole("button",{name:"Confirm cancellation",exact:true}).click();
   expect((await cancelResponse).ok()).toBe(true);
   await expect(manage.getByText("This trip was cancelled.",{exact:true})).toBeVisible();
 

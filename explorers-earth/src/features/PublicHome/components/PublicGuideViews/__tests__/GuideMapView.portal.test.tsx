@@ -39,13 +39,27 @@ describe('GuideMapView public portal stacking', () => {
     const portal = document.querySelector<HTMLElement>('[data-public-guide-map-portal]')!;
     expect(portal.parentElement).toBe(document.body);
     expect(portal.style.getPropertyValue('--category-page')).toBe('#F8FAFC');
-    expect(portal.style.width).toBe('100vw');
-    expect(portal.style.height).toBe('100vh');
+    expect(portal).toHaveClass('fixed', 'inset-0');
     const exit = screen.getByRole('button', { name: 'Exit fullscreen map' });
     fireEvent.click(exit);
     await waitFor(() => expect(document.body.querySelector('[data-public-guide-map-portal]')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Expand map' })).toHaveFocus());
   });
+  it('opens directly within the public map surface and keeps its return control usable', async () => {
+    const close = vi.fn();
+    render(<div data-testid="reader-map-surface">
+      <GuideMapView sections={[{ Sequence: 1, Timeline: 'fixture' }]} guide={{}}
+        isMapView initiallyFullscreen onCloseMap={close} />
+    </div>);
+
+    const surface = screen.getByTestId('reader-map-surface');
+    expect(surface.querySelector('[data-public-guide-map-portal]')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Expand map' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Exit fullscreen map' })).toHaveFocus();
+    await userEvent.click(screen.getByRole('button', { name: 'List View' }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   afterEach(() => {
     document.querySelectorAll('style[data-guide-map-portal-test]').forEach(style => style.remove());
   });
