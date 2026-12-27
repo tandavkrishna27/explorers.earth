@@ -50,12 +50,11 @@ it('answers an exhausted pool with a retryable status and logs the cause without
   const held=await tight.connect(),errors=vi.spyOn(console,'error').mockImplementation(()=>{});
   try{
     const response=await request(app).get(`/api/explorers/v1/recommendations/${f.recommendations[0]}/editable`).set('cookie',f.cookie);
-    // The session lookup is the first read to wait for the pool; Better Auth reports it
-    // without a SQLSTATE, so this is the transient 503 rather than the 429 of a pg timeout.
-    expect(response.status).toBe(503);expect(response.headers['retry-after']).toBe('1');
-    expect(response.body.error).toMatchObject({code:'UNAVAILABLE',retryable:true});
+    // Better Auth preserves the pool acquisition timeout from the session lookup.
+    expect(response.status).toBe(429);expect(response.headers['retry-after']).toBe('1');
+    expect(response.body.error).toMatchObject({code:'RATE_LIMITED',retryable:true});
     const lines=errors.mock.calls.map(c=>c.map(String).join(' '));
-    expect(JSON.parse(lines.find(l=>l.includes('"api_5xx"'))!)).toMatchObject({requestId:response.body.error.requestId,status:503,kind:'connection',route:'/api/explorers/v1/recommendations/:id/editable'});
+    expect(JSON.parse(lines.find(l=>l.includes('"api_transient"'))!)).toMatchObject({requestId:response.body.error.requestId,status:429,kind:'capacity',route:'/api/explorers/v1/recommendations/:id/editable'});
     expect(lines.join(' ')).not.toContain(token);
   }finally{held.release();errors.mockRestore();await tight.end();}
 });
