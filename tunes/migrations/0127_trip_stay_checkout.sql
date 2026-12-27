@@ -201,3 +201,81 @@ BEGIN
  UPDATE public.collections SET revision=revision+1,updated_at=clock_timestamp() WHERE id=tr.itinerary_id RETURNING revision INTO plan_version;
  RETURN plan_version;
 END $$;
+
+-- Resolve checkout days within the existing authority and pagination boundaries.
+CREATE OR REPLACE FUNCTION public.phase1_read_trip(sid text,trip_id uuid,after_order integer) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT jsonb_build_object('tripId',t.id,'targetId',t.target_id,'itineraryId',c.id,'tripRevision',t.revision,
+   'collectionRevision',c.revision,'title',t.title,'canManage',p.account_id=t.account_id,'startDate',t.start_date,'endDate',t.end_date,
+   'timeZone',t.departure_zone,'departureTime',substring(t.departure_time::text,1,5),
+   'departureOffset',t.departure_offset,'startsAt',t.starts_at,'sourceGuideId',t.source_guide_id,'sourceRevision',t.source_revision,
+   'groupOrigin',t.group_origin,
+   'publicSections',t.public_sections,
+   'details',(SELECT to_jsonb(d)-ARRAY['account_id','collection_id','category','tips_notes','start_date'] FROM public.guide_collection_details d WHERE d.collection_id=c.id),
+   'estimatedBudgetText',(SELECT d.estimated_budget::text FROM public.guide_collection_details d WHERE d.collection_id=c.id),
+   'sectionCount',(SELECT count(*) FROM public.guide_sections s WHERE s.collection_id=c.id AND s.archived_at IS NULL),
+   'stayDays',CASE WHEN p.account_id=t.account_id THEN (
+     SELECT coalesce(jsonb_agg(jsonb_build_object('id',s.id,'displayOrder',s.display_order,'title',s.title)
+       ORDER BY s.display_order,s.id),'[]') FROM public.guide_sections s
+     WHERE s.collection_id=c.id AND s.archived_at IS NULL
+   ) END,
+   'sections',coalesce(page.sections,'[]'),'nextOrder',page.next_order)
+ FROM public.trips t
+ CROSS JOIN LATERAL (SELECT (public.phase1_policy('target',t.target_id,s.user_id,s.id,NULL)->>'editor')::boolean AS editor,
+   (SELECT principal.account_id FROM public.phase1_trip_principal(sid) principal) account_id
+   FROM public.auth_session s WHERE s.id=sid OFFSET 0) p
+ JOIN public.collections c ON c.id=t.itinerary_id AND c.trip_copy=t.id
+ CROSS JOIN LATERAL (
+   SELECT jsonb_agg(data ORDER BY display_order) FILTER(WHERE rownum<=15) sections,
+     CASE WHEN count(*)>15 THEN max(display_order) FILTER(WHERE rownum<=15) END next_order
+   FROM (SELECT s.display_order,row_number() OVER(ORDER BY s.display_order,s.id) rownum,
+      jsonb_build_object('id',s.id,'displayOrder',s.display_order,'title',s.title,'description',s.description,'blocks',s.blocks,
+        'referenceBindings',coalesce((SELECT jsonb_object_agg(r.local_id,jsonb_build_object(
+          'targetId',r.target_id,'sourceRequired',r.source_required,'collectionId',r.source_list_id,
+          'recommendationId',r.source_recommendation_id,'category',linked.category))
+          FROM public.guide_entry_refs r LEFT JOIN public.recommendations linked ON linked.id=r.source_recommendation_id
+          WHERE r.section_id=s.id),'{}'::jsonb)) data
+      FROM public.guide_sections s WHERE s.collection_id=c.id AND s.archived_at IS NULL
+      AND (after_order IS NULL OR s.display_order>after_order)
+      ORDER BY s.display_order,s.id LIMIT 16) bounded
+ ) page WHERE t.id=trip_id AND (p.account_id=t.account_id OR p.editor)
+$$;
+REVOKE ALL ON FUNCTION public.phase1_read_trip(text,uuid,integer) FROM PUBLIC,music_runtime;
+GRANT EXECUTE ON FUNCTION public.phase1_read_trip(text,uuid,integer) TO music_runtime;
+
+CREATE OR REPLACE FUNCTION public.phase1_public_trip_plan(target uuid,after_order integer) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+ SELECT jsonb_build_object('tripId',t.id,'targetId',t.target_id,'itineraryId',c.id,'tripRevision',t.revision,
+   'collectionRevision',c.revision,'title',t.title,'startDate',t.start_date,'endDate',t.end_date,
+   'timeZone',t.departure_zone,'departureTime',substring(t.departure_time::text,1,5),
+   'departureOffset',t.departure_offset,'startsAt',t.starts_at,'sourceGuideId',t.source_guide_id,'sourceRevision',t.source_revision,
+   'publicSections',t.public_sections,
+   'details',(SELECT to_jsonb(d)-ARRAY['account_id','collection_id','category','tips_notes','start_date'] FROM public.guide_collection_details d WHERE d.collection_id=c.id),
+   'estimatedBudgetText',(SELECT d.estimated_budget::text FROM public.guide_collection_details d WHERE d.collection_id=c.id),
+   'sectionCount',(SELECT count(*) FROM public.guide_sections s WHERE s.collection_id=c.id AND s.archived_at IS NULL),
+   'sections',coalesce(page.sections,'[]'),'nextOrder',page.next_order)
+ FROM public.trips t
+ JOIN public.collections c ON c.id=t.itinerary_id AND c.trip_copy=t.id
+ CROSS JOIN LATERAL (
+   SELECT jsonb_agg(data ORDER BY display_order) FILTER(WHERE rownum<=15) sections,
+     CASE WHEN count(*)>15 THEN max(display_order) FILTER(WHERE rownum<=15) END next_order
+   FROM (SELECT s.display_order,row_number() OVER(ORDER BY s.display_order,s.id) rownum,
+      jsonb_build_object('id',s.id,'displayOrder',s.display_order,'title',s.title,'description',s.description,'blocks',s.blocks,
+        'stayCheckoutOrders',CASE WHEN t.public_sections->>'stay'='true' THEN (
+          SELECT jsonb_object_agg(binding->>'localId',checkout.display_order)
+          FROM jsonb_array_elements(coalesce(s.blocks#>'{stay,checkoutDays}','[]')) binding
+          JOIN public.guide_sections checkout ON checkout.id::text=binding->>'sectionId'
+             AND checkout.collection_id=c.id AND checkout.archived_at IS NULL AND checkout.display_order>=s.display_order
+        ) END,
+        'referenceBindings',coalesce((SELECT jsonb_object_agg(r.local_id,jsonb_build_object(
+          'targetId',r.target_id,'sourceRequired',r.source_required,'collectionId',r.source_list_id,
+          'recommendationId',r.source_recommendation_id,'category',linked.category))
+          FROM public.guide_entry_refs r LEFT JOIN public.recommendations linked ON linked.id=r.source_recommendation_id
+          WHERE r.section_id=s.id),'{}'::jsonb)) data
+      FROM public.guide_sections s WHERE s.collection_id=c.id AND s.archived_at IS NULL
+      AND (after_order IS NULL OR s.display_order>after_order)
+      ORDER BY s.display_order,s.id LIMIT 16) bounded
+ ) page WHERE t.target_id=target AND (public.phase1_policy('target',target,NULL,NULL,NULL)->>'publiclyVisible')::boolean
+$$;
+REVOKE ALL ON FUNCTION public.phase1_public_trip_plan(uuid,integer) FROM PUBLIC,music_runtime;
+GRANT EXECUTE ON FUNCTION public.phase1_public_trip_plan(uuid,integer) TO music_runtime;

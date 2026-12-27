@@ -600,6 +600,22 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await page.getByRole("menuitem",{name:"Swap with another day",exact:true}).click();
   const swap=page.getByRole("dialog",{name:"Swap with another day",exact:true});
   await swap.getByRole("combobox",{name:"Destination day"}).selectOption(second.id);
+  await expect(swap.getByText(/Choose or clear the affected checkout/)).toBeVisible();
+  await expect(swap.getByRole("button",{name:"Apply day order",exact:true})).toBeDisabled();
+  await swap.getByRole("button",{name:"Cancel",exact:true}).click();
+  await openSection("Stay");
+  const repairStay=await editPracticalDay(1,"Edit stays");
+  const savedStay=repairStay.locator("form").filter({has:page.getByRole("heading",{name:"Lodge",exact:true})});
+  await savedStay.getByLabel("Checkout day (optional)").selectOption({label:"Day 1"});
+  await save(savedStay.getByRole("button",{name:"Save stay",exact:true}),"PATCH",sectionWrite);
+  await closeEditor(repairStay);
+  const {guide:repaired}=await (await reader.request.get(base+"/collections/"+guide.id+"/guide")).json();
+  expect(repaired.sections[0].blocks.stay.checkoutDays).toEqual([{localId:first.blocks.stay.accommodations[0].localId,sectionId:first.id}]);
+
+  await page.getByRole("tab",{name:"Itinerary",exact:true}).click();
+  await page.getByRole("button",{name:"Day 1 options",exact:true}).click();
+  await page.getByRole("menuitem",{name:"Swap with another day",exact:true}).click();
+  await swap.getByRole("combobox",{name:"Destination day"}).selectOption(second.id);
   const swapped=page.waitForResponse(response=>response.request().method()==="PATCH"&&
     new URL(response.url()).pathname===base+"/collections/"+guide.id+"/guide/sections/order");
   await swap.getByRole("button",{name:"Apply day order",exact:true}).click();
@@ -608,7 +624,7 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await expect(swap).toHaveCount(0);
   const {guide:afterSwap}=await (await reader.request.get(base+"/collections/"+guide.id+"/guide")).json();
   expect(afterSwap.sections.map((row:{id:string})=>row.id)).toEqual([second.id,first.id]);
-  expect(afterSwap.sections[1].blocks).toEqual(first.blocks);
+  expect(afterSwap.sections[1].blocks).toEqual(repaired.sections[0].blocks);
 });
 
 test("[T04] save a Guide estimate and standalone charges by currency",async({session})=>{
