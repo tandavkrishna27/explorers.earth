@@ -133,12 +133,13 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
   finally{setBusy(false);}
  };
  return <>
-  <button type="button" className={buttonClass} onClick={()=>{
+  <button type="button" className={buttonClass} onClick={event=>{
+   event.currentTarget.focus({preventScroll:true});
    setOpenedVersion(version);setOpenedIdentity(identity);
    setTitle(identity.title);setDescription(identity.description??"");setRouteMode(details.multiCity);setStops(stopsFrom(details));
    setCategories([...new Set(details.categories)]);setTags([...new Set(details.tags)]);setMonths([...new Set(details.bestTimeToVisit)]);setMessage("");setOpen(true);
   }}>Edit Guide details</button>
-  {open&&<WorkspaceEditorDialog title="Edit Guide details" onClose={close}>
+  {open&&<WorkspaceEditorDialog title="Edit Guide details" onClose={close} busy={busy}>
    <form onSubmit={event=>{event.preventDefault();if(valid&&!busy&&!outdated)void save();}}>
     <fieldset disabled={busy} className="grid gap-3">
      <label className="grid gap-1 text-sm">Guide name

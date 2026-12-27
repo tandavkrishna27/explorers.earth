@@ -364,7 +364,15 @@ test('[G04] remove disposable Guide item, link, day and collection with recovery
 
   // Day deletion is undoable while the itinerary retains at least one day.
   const stageTwo=page.getByRole('region',{name:'Day 2',exact:true});
-  const deleteDay=async()=>{await stageTwo.getByRole('button',{name:'Day 2 options'}).click();const pending=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname.includes('/guide/days/'));await page.getByRole('menuitem',{name:'Delete day'}).click();expect((await pending).status()).toBe(200);};
+  const deleteDay=async()=>{
+   await stageTwo.getByRole('button',{name:'Day 2 options'}).click();
+   await page.getByRole('menuitem',{name:'Delete day'}).click();
+   const confirmation=page.getByRole('dialog',{name:'Remove Day 2?'});
+   await expect(confirmation).toBeVisible();
+   const pending=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname.includes('/guide/days/'));
+   await confirmation.getByRole('button',{name:'Remove day',exact:true}).click();
+   expect((await pending).status()).toBe(200);
+  };
   const beforeDays=(await aggregate()).sections.map((section:{id:string})=>section.id);
   await deleteDay();
   saved=await aggregate();

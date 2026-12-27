@@ -163,7 +163,7 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
    <div className="flex flex-wrap items-start justify-between gap-2">
     <div><h3 className="font-medium">{heading}</h3><p className="whitespace-pre-wrap break-words text-sm text-dashboard-muted">{summary}</p></div>
     {!readOnly&&<button type="button" aria-haspopup="dialog" className={button}
-     onClick={()=>{setMessage("");setOverviewEdit(true);}}>{action}</button>}
+     onClick={event=>{event.currentTarget.focus({preventScroll:true});setMessage("");setOverviewEdit(true);}}>{action}</button>}
    </div>
    {!readOnly&&overviewEdit&&<WorkspaceEditorDialog title={action} onClose={closeOverview} busy={busy}>
     <fieldset disabled={busy}>{form}</fieldset>
@@ -372,7 +372,7 @@ export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneE
  return <section aria-label={heading} className={tripPanel+" min-w-0 p-4 sm:p-5"}>
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="font-semibold">{heading}{day.title?" · "+day.title:""}</h3>
-   {!readOnly&&<button type="button" aria-haspopup="dialog" onClick={()=>setEditing(true)}
+   {!readOnly&&<button type="button" aria-haspopup="dialog" onClick={event=>{event.currentTarget.focus({preventScroll:true});setEditing(true);}}
     className={tripAction}>{dayEditor[section]}</button>}
   </div>
   {rows.length?<ul className="mt-2 divide-y divide-dashboard-border">

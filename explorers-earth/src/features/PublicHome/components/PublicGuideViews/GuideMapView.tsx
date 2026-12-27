@@ -730,6 +730,19 @@ const GuideMapView = memo(({
     </div>
   );
 
+  const fullscreenMap = isFullscreen && typeof document !== "undefined" && (
+    <motion.div
+      data-public-guide-map-portal
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      className={categoryStyles ? "public-guide-map-portal fixed inset-0 bg-[var(--category-page)]" : "public-guide-map-portal fixed inset-0 bg-black"}
+      style={categoryStyles ?? undefined}
+    >
+      {MapContent}
+    </motion.div>
+  );
+
   return (
     <>
       {/* Normal view container - always rendered but hidden when fullscreen */}
@@ -742,21 +755,7 @@ const GuideMapView = memo(({
         {!isFullscreen && MapContent}
       </div>
 
-      {/* Fullscreen overlay - render same map content via portal when fullscreen */}
-      {/* Using same mapId ensures Google Maps reuses the instance, preventing blinking */}
-      {isFullscreen && typeof document !== "undefined" && createPortal(
-        <motion.div
-          data-public-guide-map-portal
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className={categoryStyles ? "public-guide-map-portal fixed inset-0 bg-[var(--category-page)]" : "public-guide-map-portal fixed inset-0 bg-black"}
-          style={{ ...categoryStyles, width: '100vw', height: '100vh' }}
-        >
-          {MapContent}
-        </motion.div>,
-        document.body
-      )}
+      {fullscreenMap && (initiallyFullscreen ? fullscreenMap : createPortal(fullscreenMap, document.body))}
       {selectedGooglePlace.visible && selectedGooglePlace.place && (
         <>
           <div className="fixed inset-0 bg-black md:bg-opacity-40 md:backdrop-blur-md z-[60]"></div>
