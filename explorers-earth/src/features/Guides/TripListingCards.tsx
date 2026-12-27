@@ -1,14 +1,20 @@
 import {useState} from "react";
 import {Link,useNavigate} from "react-router-dom";
+import {useTranslation} from "react-i18next";
+import type {Audience} from "../../../../tunes/shared/phase1/access";
+import Switch from "../../components/ui/Switch";
+import {SharePanel} from "../Phase1/SharePanel";
+import {request} from "../Phase1/shareEntry";
 import TopPicksHero from "../shared/topPicks/TopPicksHero";
-import {listingCardClass,listingCreateClass,listingGridClass} from "../shared/category/listingPresentation";
+import ListingCardMenu,{listingMenuItemClass} from "../shared/category/ListingCardMenu";
+import {listingCardClass,listingCreateClass,listingDraftClass,listingGridClass,listingHeaderClass,
+  listingPublicClass,listingStatusClass,listingTitleClass} from "../shared/category/listingPresentation";
 import {createTripPath,tripListingPath} from "./GuideTripDashboardActions";
-import {GuideTripTopics} from "./GuideTripTopics";
 import TripCoverImage from "./TripCoverImage";
 
 export type OwnedTripCard={
   tripId:string;title:string;startDate:string|null;endDate:string|null;
-  destinationLabels?:string[];coverMediaId?:string|null;audience?:"public"|"link"|"invited"|"private"|null;
+  destinationLabels?:string[];coverMediaId?:string|null;audience?:Audience|null;
   published?:boolean;publiclyVisible?:boolean;cancelled?:boolean;endedEarly?:boolean;archived?:boolean;completed?:boolean;
 };
 
@@ -31,40 +37,92 @@ function tripImage(trip:OwnedTripCard){
   return trip.coverMediaId?"/api/explorers/v1/media/"+encodeURIComponent(trip.coverMediaId)+"/content":null;
 }
 
+type TripCardAccess={
+  targetId:string;accessRevision:number;audience:Audience;published:boolean;owner:boolean;archived?:boolean;
+};
+
+function TripListingCard({trip,onChanged}:{trip:OwnedTripCard;onChanged:()=>void}){
+  const navigate=useNavigate();
+  const {t}=useTranslation();
+  const [access,setAccess]=useState<{details:TripCardAccess;initialAudience?:Audience}>();
+  const [loading,setLoading]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const path=tripListingPath+"/"+trip.tripId;
+  const status=tripStatus(trip);
+  const canChangeVisibility=!trip.archived&&trip.audience!=null&&typeof trip.published==="boolean";
+
+  async function openVisibility(publish?:boolean){
+    if(loading||access||!canChangeVisibility)return;
+    setLoading(true);
+    setFailed(false);
+    try{
+      const plan:{targetId:string}=await request("trips/"+encodeURIComponent(trip.tripId)+"/plan");
+      const details:TripCardAccess=await request("trips/targets/"+encodeURIComponent(plan.targetId));
+      if(!details.owner||details.archived)throw new Error("Trip visibility is unavailable");
+      const initialAudience=publish===undefined?undefined:publish?(details.audience==="invited"?"invited":"public"):"private";
+      setAccess({details,initialAudience});
+    }catch{
+      setFailed(true);
+    }finally{setLoading(false);}
+  }
+
+  return <article className={listingCardClass+" border-white/[.09]"}>
+    <div className={listingHeaderClass}>
+      <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2">
+        <Link className={listingTitleClass+" basis-full"} to={path}
+          title={trip.title.length>47?trip.title:undefined}>{trip.title}</Link>
+        <span className={listingStatusClass+" "+(status==="Public"?listingPublicClass:listingDraftClass)}>{status}</span>
+        {canChangeVisibility&&<span className="relative z-10 hidden md:inline-flex"
+          onPointerDown={event=>{if(event.target instanceof HTMLElement)event.target.closest("button")?.focus({preventScroll:true});}}>
+          <Switch checked={trip.published===true} ariaLabel={"Published: "+trip.title}
+            onChange={published=>void openVisibility(published)}/>
+        </span>}
+      </div>
+      <ListingCardMenu label={t("dashboard.wp3a.card.more",{name:trip.title})}>{close=><>
+        <button role="menuitem" type="button" className={listingMenuItemClass}
+          onClick={()=>{close();navigate(path);}}>Open Trip</button>
+        {canChangeVisibility&&<button role="menuitem" type="button" className={listingMenuItemClass}
+          onClick={()=>{close();void openVisibility();}}>Change visibility</button>}
+      </>}</ListingCardMenu>
+    </div>
+    {trip.coverMediaId?<div className="h-10 w-[60px] overflow-hidden rounded-[5px]">
+      <TripCoverImage mediaId={trip.coverMediaId} fill/>
+    </div>:
+      <div aria-hidden="true" className="h-12 rounded-lg border border-dashed border-white/10"/>}
+    <p className="text-[11px] text-gray-400">{tripDates(trip)}</p>
+    {!!trip.destinationLabels?.length&&<p className="break-words text-[11px] text-gray-400">{trip.destinationLabels.join(" → ")}</p>}
+    {loading&&<p role="status" className="text-xs text-gray-300">Loading Trip visibility…</p>}
+    {failed&&<p role="alert" className="text-xs text-red-300">Couldn’t load Trip visibility. Try again.</p>}
+    {access&&<SharePanel data={{targetId:access.details.targetId,revision:access.details.accessRevision,
+      audience:access.details.audience,published:access.details.published}} allowPublic subject="trip"
+      visibilityDialog={{initialAudience:access.initialAudience,onClose:()=>setAccess(undefined)}}
+      reload={()=>{setAccess(undefined);onChanged();}}/>}
+  </article>;
+}
+
 export default function TripListingCards({items,loading,error,onRetry}:{
   items:OwnedTripCard[];loading:boolean;error:boolean;onRetry:()=>void;
 }){
   const navigate=useNavigate();
-  const [topic,setTopic]=useState("");
-  const topics=[...new Set(items.flatMap(item=>item.destinationLabels??[]))].sort((a,b)=>a.localeCompare(b));
-  const selected=topics.includes(topic)?topic:"";
-  const visible=selected?items.filter(item=>item.destinationLabels?.includes(selected)):items;
   const today=new Date().toISOString().slice(0,10);
-  const picks=visible.filter(item=>tripStatus(item)==="Public"&&(item.startDate??"")>=today)
+  const picks=items.filter(item=>tripStatus(item)==="Public"&&(item.startDate??"")>=today)
     .sort((a,b)=>a.startDate!.localeCompare(b.startDate!)).slice(0,3).map(item=>({
       id:item.tripId,listId:item.tripId,title:item.title,listTitle:item.title,
       subtitle:[...(item.destinationLabels??[]),tripDates(item)].join(" · "),imageUrl:tripImage(item),pinned:false,pinnable:false,
     }));
   if(loading)return <p role="status">Loading Trips…</p>;
-  if(error)return <div role="alert" className="rounded-xl border border-dashboard p-4">
+  const errorNotice=error&&<div role="alert" className="rounded-xl border border-dashboard p-4">
     Couldn’t load Trips. <button className="min-h-11 underline" type="button" onClick={onRetry}>Try again</button>
   </div>;
+  if(error&&!items.length)return errorNotice;
   return <div className="grid gap-3.5">
     <h1 className="sr-only">Trips</h1>
     <TopPicksHero category="guides" variant="trips" state={picks.length?"picks":"empty"} picks={picks}
       onOpenPick={pick=>navigate(tripListingPath+"/"+pick.listId)}/>
-    <GuideTripTopics topics={topics} selected={selected} onSelect={setTopic}/>
+    {errorNotice}
     <div className={listingGridClass} aria-label="Your Trips">
       <Link to={createTripPath} className={listingCreateClass+" text-dashboard"}><span>＋<br/>Create Trip</span></Link>
-      {visible.map(trip=><article className={listingCardClass+" border-white/[.09]"} key={trip.tripId}>
-        <div className="flex flex-wrap items-start justify-between gap-1.5">
-          <Link className="min-w-0 break-words text-sm font-semibold text-gray-50 after:absolute after:inset-0" to={tripListingPath+"/"+trip.tripId}>{trip.title}</Link>
-          <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-gray-200">{tripStatus(trip)}</span>
-        </div>
-        {trip.coverMediaId&&<TripCoverImage mediaId={trip.coverMediaId}/>}
-        <p className="text-xs text-gray-300">{tripDates(trip)}</p>
-        {!!trip.destinationLabels?.length&&<p className="text-xs text-gray-300">{trip.destinationLabels.join(" → ")}</p>}
-      </article>)}
+      {items.map(trip=><TripListingCard key={trip.tripId} trip={trip} onChanged={onRetry}/>)}
     </div>
   </div>;
 }

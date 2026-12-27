@@ -37,7 +37,6 @@ export interface CategoryPageProps {
   newList: { kind: "dialog"; username: string; onCreated: (id: string) => void; create?: NewListCreate } | { kind: "navigate"; onNew: () => void };
   /** Category-specific row under the header (Guides' location filter until WP9). */
   toolbar?: ReactNode;
-  listingTopics?: ReactNode;
   /** Shared category action row when a related dashboard has multiple tabs. */
   dashboardActions?: ReactNode;
 }
@@ -135,7 +134,6 @@ export default function CategoryPage(props: CategoryPageProps) {
       ) : (
         <>
           <TopPicksHero category={category} state={heroState} picks={props.topPicks} onOpenPick={(pick) => props.onOpenList(pick.listId)} onManage={openManager} />
-          {props.listingTopics}
           {lists.length === 0 && !showError ? (
             <button type="button" onClick={startNew}
               className="grid min-h-[130px] place-items-center rounded-2xl border-[1.5px] border-dashed border-blue-400/45 px-4 py-8 text-center text-[15px] font-semibold text-blue-400">

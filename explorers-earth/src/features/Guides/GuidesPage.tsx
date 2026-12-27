@@ -19,7 +19,6 @@ import useAuthStore from "../../store/store";
 import type { Guide } from "./types";
 import { useTranslation } from "react-i18next";
 import { GuideTripDashboardActions } from "./GuideTripDashboardActions";
-import {GuideTripTopics} from "./GuideTripTopics";
 
 interface FilterState {
   guideType: string | null;
@@ -585,8 +584,6 @@ const GuidesPage: React.FC = () => {
           visibility={categoryVisible?"public":"hidden"} busy={navigation.busy||!navigation.authority}
           onVisibility={next=>{const origin=navigation.authority;if(origin&&!navigation.busy)void navigation.request({category:"public_guides",action:next==="public"?"publish":"unpublish"},origin);}}
           onNewGuide={()=>setNewGuideOpen(true)}/>:undefined}
-        listingTopics={import.meta.env.VITE_PHASE1_TRIPS==="true"&&!isLoading&&!error?
-          <GuideTripTopics topics={filterOptions.locations} selected={selectedLocation} onSelect={setSelectedLocation}/>:undefined}
         toolbar={import.meta.env.VITE_PHASE1_TRIPS==="true"?undefined:<>
             {!isLoading && !error && filterOptions.locations.length > 0 && (
               <div className="mb-4">

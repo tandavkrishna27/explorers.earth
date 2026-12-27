@@ -162,6 +162,7 @@ export default function TripsPage(){
   },[workspaceTab,planPanel,stopToFocus,dayToFocus,plan?.sections.length]);
   const [items,setItems]=useState<OwnedTripCard[]>([]);
   const [listLoading,setListLoading]=useState(!tripId);
+  const listLoaded=useRef(false);
   const [listFailed,setListFailed]=useState(false);
   const [listReload,setListReload]=useState(0);
   const createOpen=!tripId&&(query.get("new")==="1"||!!linkedGuideId||!!publicGuideId);
@@ -177,11 +178,11 @@ export default function TripsPage(){
     setPlan(undefined);
     setOwnerSummary(undefined);
     setFailed(false);
-    if(!tripId){setListLoading(true);setListFailed(false);}
+    if(!tripId){setListLoading(!listLoaded.current);setListFailed(false);}
     request(tripId?"trips/"+encodeURIComponent(tripId)+"/plan":"trips").then(data=>{
       if(current){
         if(tripId)setPlan(data);
-        else {setItems(data.items);setListLoading(false); }
+        else {listLoaded.current=true;setItems(data.items);setListLoading(false);}
       }
     },()=>{if(current){if(tripId)setFailed(true);else {setListLoading(false);setListFailed(true);}}});
     return ()=>{current=false;};

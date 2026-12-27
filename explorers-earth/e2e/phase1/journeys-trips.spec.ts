@@ -716,10 +716,11 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   expect(januarySummary.destinationLabels).toEqual(["Ubud","Amed"]);
   const listing=await owner.newPage();
   await listing.goto(tripsPath);
-  await listing.getByRole("region",{name:"Topics"}).getByRole("button",{name:longSidemen,exact:true}).click();
-  const cardLinks=await listing.locator('[aria-label="Your Trips"] a').evaluateAll(cards=>cards.map(card=>card.getAttribute("href")));
-  expect(cardLinks).toContain(tripsPath+"/"+feb.tripId);
-  expect(cardLinks).not.toContain(tripsPath+"/"+jan.tripId);
+  const tripCards=listing.getByLabel("Your Trips");
+  await expect(tripCards.getByText(orderedDestinations,{exact:true})).toBeVisible();
+  await expect(tripCards.locator('a[href="'+tripsPath+"/"+feb.tripId+'"]')).toBeVisible();
+  await expect(tripCards.locator('a[href="'+tripsPath+"/"+jan.tripId+'"]')).toBeVisible();
+  await expect(listing.getByRole("region",{name:"Topics"})).toHaveCount(0);
   await listing.close();
 
   const readingTitle="Bali Trip reading list";
@@ -1152,6 +1153,38 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   expect(publicQr).toBe(publicUrl);
   await guestPage.goto(publicQr);
   await expect(guestPage.getByRole("heading",{name:title,exact:true})).toBeVisible();
+
+  const cardsPage=await owner.newPage();
+  await cardsPage.setViewportSize({width:768,height:900});
+  await cardsPage.goto("/recommendations/guides/trips");
+  const listingCard=cardsPage.getByLabel("Your Trips").locator("article").filter({hasText:title});
+  const cardSwitch=listingCard.getByRole("switch",{name:"Published: "+title});
+  const cardMenu=listingCard.getByRole("button",{name:"More actions for "+title});
+  await expect(cardSwitch).toBeChecked();
+  await expect(cardMenu).toBeVisible();
+  const cardRect=(await listingCard.boundingBox())!;
+  const menuRect=(await cardMenu.boundingBox())!;
+  expect(menuRect.y-cardRect.y).toBeLessThan(24);
+  expect(cardRect.x+cardRect.width-menuRect.x-menuRect.width).toBeLessThan(24);
+  const cardVisibility=cardsPage.getByRole("dialog",{name:"Trip visibility"});
+  await cardSwitch.click();
+  await expect(cardVisibility.getByLabel("Audience",{exact:true})).toHaveValue("private");
+  await cardVisibility.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(cardSwitch).toBeFocused();
+  expect((await guest.request.get(base+"/public/trips/"+receipt.targetId)).status()).toBe(200);
+  await cardSwitch.click();
+  await cardVisibility.getByRole("button",{name:"Save visibility",exact:true}).click();
+  await expect(cardVisibility).toHaveCount(0);
+  await expect(cardSwitch).not.toBeChecked();
+  await expect(cardSwitch).toBeFocused();
+  expect((await guest.request.get(base+"/public/trips/"+receipt.targetId)).status()).toBe(404);
+  await cardSwitch.click();
+  await expect(cardVisibility.getByLabel("Audience",{exact:true})).toHaveValue("public");
+  await cardVisibility.getByRole("button",{name:"Save visibility",exact:true}).click();
+  await expect(cardSwitch).toBeChecked();
+  await cardsPage.close();
+  await page.reload();
+  await page.getByRole("tab",{name:"Share"}).click();
 
   await changeAudience("link");
   await expect(publicLink).toHaveCount(0);

@@ -17,6 +17,7 @@ type Props = {
   subject?:"list"|"trip"|"guide";
   editorOnly?:boolean;
   audienceInPlace?:boolean;
+  visibilityDialog?:{initialAudience?:Audience;onClose:()=>void};
 };
 const button="min-h-11 rounded-xl border border-dashboard px-4 disabled:opacity-50";
 const audienceLabels:Record<Audience,string>={
@@ -25,7 +26,7 @@ const audienceLabels:Record<Audience,string>={
 const linkActions={issue:"Create link",rotate:"Rotate link",revoke:"Revoke link"};
 type LinkAction=keyof typeof linkActions;
 
-export function SharePanel({data,reload,children,allowPublic,subject="list",editorOnly=false,audienceInPlace=false}:Props){
+export function SharePanel({data,reload,children,allowPublic,subject="list",editorOnly=false,audienceInPlace=false,visibilityDialog}:Props){
   const client=useContext(QueryClientContext);
   const card=useRef<HTMLDivElement>(null);
   const working=useRef(false);
@@ -37,13 +38,13 @@ export function SharePanel({data,reload,children,allowPublic,subject="list",edit
   const [role,setRole]=useState<InvitationRole>(data.published?"viewer":"editor");
   const [rows,setRows]=useState<InvitationStatus[]>();
   const [more,setMore]=useState(false);
-  const [draft,setDraft]=useState(false);
-  const [choice,setChoice]=useState<Audience>(data.audience);
-  const [dialog,setDialog]=useState<"audience"|LinkAction>();
+  const [draft,setDraft]=useState(Boolean(visibilityDialog&&visibilityDialog.initialAudience===undefined&&data.audience==="invited"&&!data.published));
+  const [choice,setChoice]=useState<Audience>(visibilityDialog?.initialAudience??data.audience);
+  const [dialog,setDialog]=useState<"audience"|LinkAction|undefined>(visibilityDialog?"audience":undefined);
   const path="targets/"+data.targetId;
   const expectedRevision=data.revision;
   const workspace=subject!=="list";
-  const audienceDialog=workspace&&!audienceInPlace;
+  const audienceDialog=Boolean(visibilityDialog)||(workspace&&!audienceInPlace);
   const field=workspace?" rounded-lg border border-dashboard-border bg-[var(--dash-search-bg)] px-3 py-2 text-dashboard":"";
   const subjectName=subject==="guide"?"Guide":subject==="trip"?"Trip":"list";
   async function run(work:()=>Promise<void>){
@@ -72,6 +73,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list",edit
     setChoice(data.audience);
     setDraft(false);
     setDialog(undefined);
+    visibilityDialog?.onClose();
   }
   function link(action:LinkAction){
     setUrl("");
@@ -158,7 +160,7 @@ export function SharePanel({data,reload,children,allowPublic,subject="list",edit
   const visibleRows=editorOnly?rows?.filter(row=>row.role==="editor"):rows;
   if(editorOnly&&data.audience!=="invited") return null;
   return <>
-    <fieldset disabled={busy} className="grid min-w-0 gap-3 p-4 text-sm">
+    {!visibilityDialog&&<fieldset disabled={busy} className="grid min-w-0 gap-3 p-4 text-sm">
     <legend className="font-semibold">{editorOnly?"Editor access":`Who can see this ${subjectName}?`}</legend>
     {!editorOnly && (audienceDialog?<div className="flex flex-wrap items-center gap-3">
       <span>{data.audience==="private"?"Draft · Only me":audienceLabels[data.audience]}</span>
@@ -212,8 +214,8 @@ export function SharePanel({data,reload,children,allowPublic,subject="list",edit
     </>}
     {status && <p role="status">{status}</p>}
     {!dialog&&failure}
-  </fieldset>
-    {!dirty && !busy && children}
+  </fieldset>}
+    {!visibilityDialog && !dirty && !busy && children}
     {dialog==="audience"&&<WorkspaceEditorDialog title={`${subjectName} visibility`} onClose={closeDialog} busy={busy}>
       <fieldset className="grid min-w-0 gap-3 text-sm" disabled={busy}>
         <label className="grid gap-2">Who can see this {subjectName}?{audienceSelect}</label>

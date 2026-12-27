@@ -17,6 +17,13 @@ test('[UAT-004] hub and editor counts', async ({session}) => {
   const name=card.getByRole('link',{name:'Two days',exact:true});
   await expect(name).toBeVisible();
   expect((await name.boundingBox())?.width).toBeGreaterThan(24);
+  const menu=card.getByRole('button',{name:'More actions for Two days',exact:true});
+  await expect(menu).toBeVisible();
+  const bounds=(await card.boundingBox())!;
+  const menuBounds=(await menu.boundingBox())!;
+  expect(menuBounds.y-bounds.y).toBeLessThan(24);
+  expect(bounds.x+bounds.width-menuBounds.x-menuBounds.width).toBeLessThan(24);
+  await expect(page.getByRole('region',{name:'Topics'})).toHaveCount(0);
  };
  await check('0 stops');
  await guide.add(1, {kind: 'note', text: 'Departure'});
