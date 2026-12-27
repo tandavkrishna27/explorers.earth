@@ -4,7 +4,7 @@ import {listSlugPredicate} from '../application/collectionSlug';
 import {catalogRecommendationGate} from '../application/phase1/catalog';
 import {publicProfileCursorStart} from './publicProfileContract';
 import {publicJourneyHostsSql} from './publicJourneyHosts';
-import {type GuideDayPlace, GUIDE_SECTION_BLOCK_V3, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
+import {type GuideDayPlace, GUIDE_SECTION_BLOCK_V3, GUIDE_TYPE_LABELS, guideReadableBlocksSchema, guideRelatedPostUrlSchema, legacyTimelineFromItems} from '../../shared/explorersGuideContract';
 
 /**
  * Ticket 5.3. The public Guides read.
@@ -131,6 +131,7 @@ function projectSection(row: any, refs:EntryVisibility[], settings:{transport:bo
   Timeline: {morning:timeline.morning.map(sanitizeTip),afternoon:timeline.afternoon.map(sanitizeTip),evening:timeline.evening.map(sanitizeTip)},
   Transport: transport,
   Stay: {accommodations:stays},
+  ...(settings.tips&&data.dayTips?.length&&{Day_Tips:data.dayTips}),
   Recommendation_Activity: {activities},
   // Per-stop and standalone costs are private planning data. The separately consented
   // Guide estimate is projected at the Guide level only.
@@ -173,10 +174,12 @@ export async function publicGuideCredit(db:Pick<Pool,"query">,guideId:string,isC
 
 function projectGuide(row: any, account: {id: string; handle: string}) {
  const showEstimate = row.budget_estimate_public === true && row.estimated_budget != null;
+ const relatedPostUrl=guideRelatedPostUrlSchema.safeParse(row.related_post_url);
  return {
   documentId: row.id,
   Title: row.title,
   Description: row.description,
+  Related_Post_Url:relatedPostUrl.success?relatedPostUrl.data:null,
   // The labels the guide surfaces show and filter on (Theme for a collection guide, the
   // tier under its legacy Budget_Type name). Unset stays null; nothing is guessed.
   Guide_Type: row.guide_type === null || row.guide_type === undefined ? null : GUIDE_TYPE_LABELS[row.guide_type as keyof typeof GUIDE_TYPE_LABELS] ?? null,
@@ -217,7 +220,7 @@ function projectGuide(row: any, account: {id: string; handle: string}) {
 const GUIDE_COLUMNS = `c.id,c.title,c.description,c.slug,c.display_order,c.pin_order,c.created_at,c.updated_at,
  cm.media_id AS cover_media_id,
  d.guide_type,d.multi_city,d.number_of_days,d.estimated_budget::text AS estimated_budget,d.budget_currency,d.budget_estimate_public,d.budget_type,
- d.best_time_to_visit,d.categories,d.tags,d.tips_notes,d.place_snapshot,d.public_sections`;
+ d.best_time_to_visit,d.categories,d.tags,d.tips_notes,d.place_snapshot,d.public_sections,d.related_post_url`;
 const GUIDE_JOIN = `FROM collections c
  JOIN creator_accounts a ON a.id=c.account_id
  JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category

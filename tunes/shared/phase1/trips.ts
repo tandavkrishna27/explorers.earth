@@ -14,6 +14,7 @@ const timeZone=z.string().trim().min(1).max(80).refine(zone=>{
     return false;
   }
 },"Use a named time zone");
+const groupOrigin=z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/u);
 
 export const tripSource=z.discriminatedUnion("kind",[
   z.strictObject({kind:z.literal("blank")}),
@@ -35,10 +36,15 @@ export const tripInput=z.strictObject({
   startDate:z.iso.date().optional(),
   endDate:z.iso.date().optional(),
   timeZone:timeZone.optional(),
+  departure:localTime.optional(),
+  groupOrigin:groupOrigin.optional(),
 }).superRefine((trip,ctx)=>{
-  const {startDate,endDate,timeZone:zone}=trip;
+  const {startDate,endDate,timeZone:zone,departure}=trip;
   if((startDate||endDate||zone)&&(!startDate||!zone||endDate&&endDate<startDate)){
     ctx.addIssue({code:"custom",path:["endDate"],message:"Enter a start date and time zone, and an end date on or after the start if you choose one."});
+  }
+  if(departure&&(departure.date!==startDate||departure.zone!==zone)){
+    ctx.addIssue({code:"custom",path:["departure"],message:"Use the selected start date and time zone for the departure."});
   }
 });
 
@@ -86,6 +92,7 @@ export const tripOverviewSchema=z.strictObject({
   included:z.array(z.string().trim().min(1).max(200)).max(20),
   excluded:z.array(z.string().trim().min(1).max(200)).max(20),
   optional:z.array(z.string().trim().min(1).max(200)).max(20),
+  estimatedExtraCosts:z.string().trim().min(1).max(2000).nullable().optional(),
 });
 export type TripOverview=z.infer<typeof tripOverviewSchema>;
 export const emptyTripOverview:TripOverview={summary:"",relatedPostUrl:null,included:[],excluded:[],optional:[]};
@@ -109,7 +116,7 @@ export const tripUpdate=z.strictObject({
   expectedAccessRevision:revision.optional(),confirmScheduleChange:z.boolean().optional(),
   overview:tripOverviewSchema.optional(),
   meeting:tripMeetingSchema.optional(),
-  groupOrigin:z.string().trim().min(1).max(120).regex(/^[^\u0000-\u001f\u007f-\u009f\u2028\u2029]+$/u).nullable().optional(),
+  groupOrigin:groupOrigin.nullable().optional(),
   publicSections:z.object({transport:z.boolean(),stay:z.boolean(),tips:z.boolean()}).strict().optional(),
   schedule:z.strictObject({startDate:z.iso.date(),endDate:z.iso.date(),timeZone,
     departure:localTime.optional()}).nullable()

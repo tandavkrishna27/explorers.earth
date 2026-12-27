@@ -15,7 +15,8 @@ it("saves the owner Trip overview by revision and exposes only those safe fields
   }).expect(200)).body;
   const current=(await get(path,host).expect(200)).body;
   const overview={summary:"A relaxed coastal trip.",relatedPostUrl:"https://example.invalid/trip-notes",
-    included:["Local transport"],excluded:["International flights"],optional:["Surf lesson"]};
+    included:["Local transport"],excluded:["International flights"],optional:["Surf lesson"],
+    estimatedExtraCosts:"Allow around 40 USD per person for meals."};
   const saved=await patch("trips/"+trip.tripId,host).send({title:"Overview trip",expectedTripRevision:current.revision,
     expectedCollectionRevision:trip.collectionRevision,expectedAccessRevision:access.revision,confirmScheduleChange:false,
     schedule:null,overview});
@@ -31,6 +32,10 @@ it("saves the owner Trip overview by revision and exposes only those safe fields
     expectedTripRevision:(await get("trips/"+trip.tripId+"/plan",host).expect(200)).body.tripRevision,
     expectedCollectionRevision:updated.collectionRevision,schedule:null,overview:{...overview,relatedPostUrl:"http://example.invalid/private"}});
   expect(invalid.status).toBe(422);
+  const beforeClear=(await get("trips/"+trip.tripId+"/plan",host).expect(200)).body;
+  await patch("trips/"+trip.tripId,host).send({title:"Overview trip",expectedTripRevision:beforeClear.tripRevision,
+    expectedCollectionRevision:beforeClear.collectionRevision,schedule:null,overview:{...overview,estimatedExtraCosts:null}}).expect(200);
+  expect((await get("public/trips/"+trip.targetId).expect(200)).body.overview.estimatedExtraCosts).toBeNull();
 });
 
 it("reveals exact meeting details only to owners or currently confirmed guests",async()=>{

@@ -1,11 +1,12 @@
 import {QueryClient,QueryClientProvider} from "@tanstack/react-query";
 import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {MemoryRouter,Route,Routes} from "react-router-dom";
+import {MemoryRouter,Route,Routes,useLocation} from "react-router-dom";
 import {afterEach,expect,it,vi} from "vitest";
 import {guideEmptySectionBlocks} from "../../../../../tunes/shared/explorersGuideContract";
 import TripsPage from "../TripsPage";
 import {publicTripDepartureRange} from "../../shared/publicJourneyCoverMetadata";
+import {TripCreateLink} from "../TripCreateLink";
 
 const {request,getAllMyCollections}=vi.hoisted(()=>({request:vi.fn(),getAllMyCollections:vi.fn()}));
 vi.mock("../../Phase1/shareEntry",()=>({request}));
@@ -88,6 +89,99 @@ it("passes a reviewed public Guide identity without inventing an explicit end da
     title:"Coastal weekend",startDate:"2035-03-10",timeZone:"America/New_York",
     source:{kind:"guide",guideId:"public-guide",expectedRevision:5,expectedLegacyRevision:2},
   },undefined,"POST",expect.any(String)]]);
+});
+
+it("stages an optional departure and retries the same complete create command after a network failure",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  let writes=0;
+  request.mockImplementation(async(route:string,body:unknown)=>{
+    if(route==="trips"&&!body)return {items:[]};
+    if(route==="trips"&&body){
+      if(++writes===1)throw new Error("Network failure");
+      return {tripId:"new-trip"};
+    }
+    throw new Error("Unexpected request: "+route);
+  });
+  const user=userEvent.setup();
+  render(<MemoryRouter initialEntries={["/recommendations/guides/trips?new=1"]}>
+    <Routes>
+      <Route path="/recommendations/guides/trips" element={<TripsPage/>}/>
+      <Route path="/recommendations/guides/trips/:tripId" element={<p>Private Trip workspace</p>}/>
+    </Routes>
+  </MemoryRouter>);
+  const form=within(screen.getByRole("dialog",{name:"Create Trip"}));
+  const timeLabel="Departure time (optional)";
+  const originLabel="Group departure area (optional)";
+  expect(form.queryByLabelText(timeLabel)).not.toBeInTheDocument();
+  expect(form.queryByLabelText(originLabel)).not.toBeInTheDocument();
+  await user.type(form.getByLabelText("Trip title"),"New York Trip");
+  fireEvent.change(form.getByLabelText("Start date"),{target:{value:"2027-11-07"}});
+  await user.selectOptions(form.getByLabelText("Time zone"),"America/New_York");
+  fireEvent.change(form.getByLabelText(timeLabel),{target:{value:"01:30"}});
+  await user.type(form.getByLabelText("UTC offset for repeated local times"),"-05:00");
+  await user.type(form.getByLabelText(originLabel),"  New York  ");
+  expect(writes).toBe(0);
+  const submit=form.getByRole("button",{name:"Create trip",exact:true});
+  await user.click(submit);
+  await form.findByRole("alert");
+  await user.click(submit);
+  expect(await screen.findByText("Private Trip workspace")).toBeVisible();
+  const commands=request.mock.calls.filter(([,body])=>body!==undefined);
+  expect(commands).toHaveLength(2);
+  expect(commands[0]).toEqual(["trips",{title:"New York Trip",source:{kind:"blank"},
+    startDate:"2027-11-07",timeZone:"America/New_York",groupOrigin:"New York",
+    departure:{date:"2027-11-07",time:"01:30",zone:"America/New_York",offset:"-05:00"},
+  },undefined,"POST",expect.any(String)]);
+  expect(commands[1]).toEqual(commands[0]);
+});
+
+it("returns to the invoking Guide Trips tab and link when canceling after changing source",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  request.mockImplementation(async(route:string)=>{
+    if(route==="trips")return {items:[]};
+    if(route==="trips/sources/guide")return {title:"Coastal route",dayCount:3,expectedRevision:5,expectedLegacyRevision:2};
+    throw new Error("Unexpected request: "+route);
+  });
+  function Guide(){
+    const {state}=useLocation();
+    return <>
+      <h1>Guide {state?.tab??"plan"}</h1>
+      <TripCreateLink origin={{kind:"guide",guideId:"guide",tab:"trips",trigger:"guide-cover"}}>Cover action</TripCreateLink>
+      <TripCreateLink origin={{kind:"guide",guideId:"guide",tab:"trips",trigger:"guide-trips"}}>Trips action</TripCreateLink>
+    </>;
+  }
+  const user=userEvent.setup();
+  render(<MemoryRouter initialEntries={[{pathname:"/recommendations/guides/guide",state:{tab:"trips"}}]}>
+    <Routes>
+      <Route path="/recommendations/guides/guide" element={<Guide/>}/>
+      <Route path="/recommendations/guides/trips" element={<TripsPage/>}/>
+    </Routes>
+  </MemoryRouter>);
+  await user.click(screen.getByRole("link",{name:"Trips action"}));
+  const dialog=within(screen.getByRole("dialog",{name:"Create Trip"}));
+  await waitFor(()=>expect(dialog.getByRole("button",{name:"Create trip",exact:true})).toBeEnabled());
+  await user.click(dialog.getByRole("button",{name:"Change source"}));
+  await user.click(dialog.getByRole("button",{name:"Cancel"}));
+  expect(await screen.findByRole("heading",{name:"Guide trips"})).toBeVisible();
+  expect(screen.getByRole("link",{name:"Trips action"})).toHaveFocus();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
+});
+
+it("returns to the Guides listing action when canceling a new Trip",async()=>{
+  vi.stubEnv("VITE_PHASE1_TRIPS","true");
+  request.mockResolvedValue({items:[]});
+  const user=userEvent.setup();
+  render(<MemoryRouter initialEntries={["/recommendations/guides"]}>
+    <Routes>
+      <Route path="/recommendations/guides" element={<TripCreateLink origin={{kind:"guides"}}>Create Trip</TripCreateLink>}/>
+      <Route path="/recommendations/guides/trips" element={<TripsPage/>}/>
+    </Routes>
+  </MemoryRouter>);
+  await user.click(screen.getByRole("link",{name:"Create Trip"}));
+  const dialog=within(screen.getByRole("dialog",{name:"Create Trip"}));
+  await user.click(dialog.getByRole("button",{name:"Cancel"}));
+  expect(screen.getByRole("link",{name:"Create Trip"})).toHaveFocus();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toEqual([]);
 });
 
 it("reads Trip summary cards first and saves the meeting from its own editor",async()=>{

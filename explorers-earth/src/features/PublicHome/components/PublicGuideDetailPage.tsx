@@ -3,7 +3,8 @@ import { isGuideReaderSection, type GuideReaderSection } from "../../Authenticat
 import { convertPublicGuideSection } from "../utils/publicGuidePhotoViewModel";
 import { memo, useState, useMemo, useEffect, useRef, useCallback, type CSSProperties } from "react";
 import { Link, useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
-import { Info, BriefcaseBusiness, X } from "lucide-react";
+import { ExternalLink, Info, BriefcaseBusiness, X } from "lucide-react";
+import { guideDayTipsSchema, guideRelatedPostUrlSchema } from "../../../../../tunes/shared/explorersGuideContract";
 import { useTranslation } from "react-i18next";
 import JourneyIcon from "../../../assets/icons/JourneyIcon";
 import TransportationIcon from "../../../assets/icons/TransportationIcon";
@@ -80,8 +81,10 @@ const normalizeRenderableGuide = (value: unknown) => {
       return sequence(a) - sequence(b);
     });
 
+  const relatedPost=guideRelatedPostUrlSchema.safeParse(value.Related_Post_Url);
   return {
     ...value,
+    Related_Post_Url:relatedPost.success?relatedPost.data:undefined,
     Source_Credit: isNonNullObject(value.Source_Credit)&&hasNonEmptyString(value.Source_Credit.title)&&
       hasNonEmptyString(value.Source_Credit.author)&&hasNonEmptyString(value.Source_Credit.handle)&&
       hasNonEmptyString(value.Source_Credit.slug)?value.Source_Credit:undefined,
@@ -103,7 +106,7 @@ const PublicGuideDetailPage = memo(() => {
   const params = new URLSearchParams(location.search);
   const requestedSection = params.get("section");
   const activeTab = isGuideReaderSection(requestedSection) ? requestedSection : "journey";
-  const selectedDay = /^day-[1-9]\d*$/.test(params.get("day") ?? "") ? params.get("day")! : "overview";
+  const requestedDay = /^day-[1-9]\d*$/.test(params.get("day") ?? "") ? params.get("day")! : "overview";
   const isMapView = params.get("view") === "map";
   const highlightedPlaceId = params.get("entry");
   const updateSelection = useCallback((day: string, entry: string | null, map: boolean, section=activeTab) => {
@@ -148,6 +151,9 @@ const PublicGuideDetailPage = memo(() => {
   const page = usePublicProfileDetail(username, "guides", guideSlug);
   const { data, loading, error, refetch: refetchGuide } = page;
   const guide = useMemo(() => normalizeRenderableGuide((Array.isArray(data?.guides) ? data.guides : [])[0]), [data?.guides]);
+  const guideFormat = guide?.Guide_Type || "Itinerary";
+  const undated = guideFormat === "Theme";
+  const selectedDay = undated ? "overview" : requestedDay;
   const hasUsableData = Boolean(guide);
   const queryError = accountError || error;
   const loadingState = accountLoading || loading;
@@ -303,8 +309,10 @@ const PublicGuideDetailPage = memo(() => {
           break;
 
         case "tips":
-          // Tips: sections with tips in places or guide-level tips
+          // A day's own tips do not require associated places.
           filteredSections = sections.filter((section: any) => {
+            const dayTips=guideDayTipsSchema.safeParse(section.Day_Tips);
+            if(dayTips.success&&dayTips.data.length>0)return true;
             const timeline = parseTimeline(section.Timeline);
             const allPlaces = [
               ...(timeline.morning || []),
@@ -473,10 +481,7 @@ const PublicGuideDetailPage = memo(() => {
     return publicJourneyDestinations(locations);
   }, [placeDetails]);
 
-  const coverDuration = publicJourneyDuration(guide?.Number_Of_Days);
-
-  // Determine guide format (Itinerary or Theme)
-  const guideFormat = guide?.Guide_Type || "Itinerary";
+  const coverDuration = undated ? null : publicJourneyDuration(guide?.Number_Of_Days);
 
   // SEO data
   const seoTitle = guide
@@ -640,6 +645,10 @@ const PublicGuideDetailPage = memo(() => {
               </button>
             </>}
           />
+          {guide.Related_Post_Url&&<a className="inline-flex min-h-11 w-fit items-center gap-2 underline focus-visible:outline-2 focus-visible:outline-offset-2"
+            href={guide.Related_Post_Url} target="_blank" rel="noopener noreferrer">
+            {t("guides.relatedPost","View related post")} <ExternalLink size={16} aria-hidden="true"/>
+          </a>}
           {hasPlacesForMap&&<ReaderMapPreview hidden={isMapView} triggerRef={mapTrigger} points={previewPoints}
             label="Map View" onOpen={()=>updateSelection(mapDay,highlightedPlaceId,true)}/>}
 
@@ -648,7 +657,7 @@ const PublicGuideDetailPage = memo(() => {
             <PublicJourneySectionRail label="Guide sections" items={availableTabs} selected={activeTab} onSelect={handleTabChange}/>
           </div>
 
-          {activeTab!=="details"&&(daysWithData.length>0||page.hasMore||page.loadMoreError!=null)&&<nav
+          {!undated&&activeTab!=="details"&&(daysWithData.length>0||page.hasMore||page.loadMoreError!=null)&&<nav
             ref={dayTabsRef} aria-label="Guide itinerary days"
             style={{"--guide-main-tabs-height":`${stickyMainTabsHeight}px`} as CSSProperties}
             className={`z-30 min-w-0 ${isDayTabsSticky
@@ -666,7 +675,7 @@ const PublicGuideDetailPage = memo(() => {
             {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",title:guide.Source_Credit.title,author:guide.Source_Credit.author})}
           </Link>}
           <div className="min-w-0">
-            {activeTab==="journey"&&<DayNavigationView sections={sections} guide={guide} selectedDay={selectedDay}
+            {activeTab==="journey"&&<DayNavigationView sections={sections} guide={guide} selectedDay={selectedDay} undated={undated}
               transportVisible={guide.publicSections?.transport!==false} tipsVisible={guide.publicSections?.tips!==false}/>}
             {activeTab==="details"&&showEstimate&&<section aria-label="Guide estimate" className={readerDetailsCardClass}>
               <h2 className="text-lg font-semibold">Guide estimate</h2>
@@ -675,7 +684,7 @@ const PublicGuideDetailPage = memo(() => {
             {activeTab==="transportation"&&guide.publicSections?.transport!==false&&<PublicGuideTransportView guide={guide} sections={sections} selectedDay={selectedDay}/>}
             {activeTab==="stay"&&guide.publicSections?.stay!==false&&<PublicGuideStayView guide={guide} sections={sections} selectedDay={selectedDay}/>}
             {activeTab==="tips"&&guide.publicSections?.tips!==false&&<PublicGuideTipsView guide={guide} sections={sections} selectedDay={selectedDay}/>}
-            {activeTab!=="details"&&(selectedDay==="overview"||!selectedDayLoaded)&&<PublicScrollContinuation {...page} label="days" className="mt-6"/>}
+            {activeTab!=="details"&&(selectedDay==="overview"||!selectedDayLoaded)&&<PublicScrollContinuation {...page} label={undated?"items":"days"} className="mt-6"/>}
           </div>
         </div>
       </div>
@@ -688,6 +697,7 @@ const PublicGuideDetailPage = memo(() => {
             guide={guide}
             isMapView={isMapView}
             initiallyFullscreen
+            undated={undated}
             initialDay={mapDay}
             onSelection={(day, id) => updateSelection(day, id, true)}
             onCloseMap={() => {restoreMapFocus.current=true;updateSelection(selectedDay,highlightedPlaceId,false);}}

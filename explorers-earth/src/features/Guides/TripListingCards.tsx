@@ -55,10 +55,10 @@ export default function TripListingCards({items,loading,error,onRetry}:{
       onOpenPick={pick=>navigate(tripListingPath+"/"+pick.listId)}/>
     <GuideTripTopics topics={topics} selected={selected} onSelect={setTopic}/>
     <div className={listingGridClass} aria-label="Your Trips">
-      <Link to={createTripPath} className={listingCreateClass}><span>＋<br/>Create Trip</span></Link>
+      <Link to={createTripPath} className={listingCreateClass+" text-dashboard"}><span>＋<br/>Create Trip</span></Link>
       {visible.map(trip=><article className={listingCardClass+" border-white/[.09]"} key={trip.tripId}>
         <div className="flex flex-wrap items-start justify-between gap-1.5">
-          <Link className="break-words text-sm font-semibold text-gray-50 after:absolute after:inset-0" to={tripListingPath+"/"+trip.tripId}>{trip.title}</Link>
+          <Link className="min-w-0 break-words text-sm font-semibold text-gray-50 after:absolute after:inset-0" to={tripListingPath+"/"+trip.tripId}>{trip.title}</Link>
           <span className="rounded bg-white/10 px-1.5 py-0.5 text-xs text-gray-200">{tripStatus(trip)}</span>
         </div>
         {trip.coverMediaId&&<TripCoverImage mediaId={trip.coverMediaId}/>}

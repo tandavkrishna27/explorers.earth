@@ -110,9 +110,10 @@ interface DayNavigationViewProps {
   selectedDay?: string;
   transportVisible?: boolean;
   tipsVisible?: boolean;
+  undated?: boolean;
 }
 
-const DayNavigationView = memo(({ sections, guide, selectedDay="overview", transportVisible=true, tipsVisible=true }: DayNavigationViewProps) => {
+const DayNavigationView = memo(({ sections, guide, selectedDay="overview", transportVisible=true, tipsVisible=true, undated=false }: DayNavigationViewProps) => {
   const [selectedPlace, setSelectedPlace] = useState<DayPlace>();
   const placeOpener = useRef<HTMLElement|null>(null);
   const description = guideDescriptionText(guide?.Description);
@@ -218,14 +219,14 @@ const DayNavigationView = memo(({ sections, guide, selectedDay="overview", trans
     {selectedDay==="overview"&&<PublicJourneyOverview summary={description}/>}
     {displayedDays.map((day,index)=>{
       const number = day.Sequence ?? index+1;
-      const label = "Day "+number;
+      const label = undated ? "Items" : "Day "+number;
       const title = day.Title?.replace(new RegExp(`^Day ${number}(:\\s*|\\s+|$)`,"i"),"").trim();
       const location = getDayLocation(day);
       const body = guideDescriptionText(day.Description);
       const visits = guideVisits(day, sections);
       const connectors = guideConnectors(day, visits, transportVisible);
       return <section key={day.documentId??number} className="min-w-0">
-        {title&&<p className="text-sm text-[var(--category-muted,#9CA3AF)]">{label}</p>}
+        {!undated&&title&&<p className="text-sm text-[var(--category-muted,#9CA3AF)]">{label}</p>}
         <h3 className="break-words text-xl font-semibold text-[var(--category-text,#F9FAFB)] sm:text-2xl">{title||label}</h3>
         {location&&selectedDay!=="overview"&&<p className="mt-1 break-words text-sm text-[var(--category-muted,#9CA3AF)]">{location}</p>}
         {body&&<p className="mt-2 max-w-prose whitespace-pre-line break-words">{body}</p>}
@@ -237,7 +238,9 @@ const DayNavigationView = memo(({ sections, guide, selectedDay="overview", trans
               <GuideVisitCard visit={tipsVisible?visit:{...visit,tip:undefined}} onOpen={openPlace}/>
             </li>;
           })}
-        </ol>:<p className="mt-3 text-sm text-[var(--category-muted,#9CA3AF)]">Nothing planned for this day yet.</p>}
+        </ol>:<p className="mt-3 text-sm text-[var(--category-muted,#9CA3AF)]">
+          {undated?"No items yet.":"Nothing planned for this day yet."}
+        </p>}
       </section>;
     })}
     {!displayedDays.length&&!description&&<p className="text-sm text-[var(--category-muted,#9CA3AF)]">No journey information available yet.</p>}

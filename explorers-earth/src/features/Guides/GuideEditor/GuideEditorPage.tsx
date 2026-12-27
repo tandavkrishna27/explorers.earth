@@ -1,5 +1,6 @@
 import {request} from "../../Phase1/shareEntry";
-import {useCallback, useMemo, useState, useEffect, useRef} from 'react';
+import {useCallback, useId, useMemo, useState, useEffect, useRef} from 'react';
+import {GUIDE_TIME_LABELS,normalizeTimeLabel} from '../../../../../tunes/shared/explorersGuideContract';
 import {Link, useNavigate, useParams, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
@@ -12,7 +13,7 @@ import {invalidateGuides,useGuidesOwner} from '../hooks/useGuidesOwner';
 import {GuideRefreshRequired, GuidesClient, type GuideObservation, type GuidePlanCoverAttempt} from '../api/guidesClient';
 import {mediaContentUrl} from '../api/guidesViewModel';
 import GuideTripWorkspaceCover from '../GuideTripWorkspaceCover';
-import {WorkspaceEditorDialog,tripAction,tripPanel,workspaceLine} from '../TripWorkspacePresentation';
+import {WorkspaceEditorDialog,tripAction,tripField,tripPanel,workspaceLine} from '../TripWorkspacePresentation';
 import PlanDetails,{GuidePracticalDay} from "./PlanDetails";
 import GuideRouteDetailsEditor,{type GuideIdentity} from "./GuideRouteDetailsEditor";
 import GuideOwnerMap, {guideMapStops} from './GuideOwnerMap';
@@ -21,6 +22,7 @@ import DayStrip from './DayStrip';
 import DayList, {type DayListActions} from './DayList';
 import GuideNoteEditor from './GuideNoteEditor';
 import SmartAddBox from './SmartAddBox';
+import {TripCreateLink} from '../TripCreateLink';
 import {moveWorkspaceTabFocus} from '../../shared/workspaceTabKeys';
 import PlanChips, {type PlanSection} from './PlanChips';
 import {LinkedListsUnderItems, ManageLinkedLists} from '../../shared/list/OwnerListLinks';
@@ -109,6 +111,9 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const [addingFirstTheme,setAddingFirstTheme]=useState(false);
  const firstThemeTrigger=useRef<HTMLButtonElement>(null);
  const themeItems=useRef<HTMLDivElement>(null);
+ const [placeTimeDraft,setPlaceTimeDraft]=useState('');
+ const placeTimeOptions=useId();
+ const placeTime=normalizeTimeLabel(placeTimeDraft);
  const [editingEntry,setEditingEntry]=useState<{sectionId:string;localId:string;trigger?:HTMLButtonElement|null}|null>(null);
  const [savingEntry,setSavingEntry]=useState(false);
  const saveEntry=async(action:()=>Promise<boolean>)=>{
@@ -172,13 +177,17 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   }finally{setSavingAdd(false);}
  };
  const closeFirstTheme=(saved=false)=>{
+  if(savingAdd&&!saved)return;
   setAddingFirstTheme(false);
   requestAnimationFrame(()=>(saved?themeItems.current:firstThemeTrigger.current)?.focus({preventScroll:true}));
  };
  const saveFirstTheme=async(item:GuideEditorItemInput)=>{
-  const saved=await plan.addFirstThemeItem(item);
-  if(saved)closeFirstTheme(true);
-  return saved;
+  setSavingAdd(true);
+  try{
+   const saved=await plan.addFirstThemeItem(item);
+   if(saved)closeFirstTheme(true);
+   return saved;
+  }finally{setSavingAdd(false);}
  };
  const requestRemoval:DayListActions['onRemoveItem']=(...args)=>{
   const [sectionId,localId]=args;
@@ -347,8 +356,9 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
       {identity.description?.trim()&&<p className="line-clamp-3 whitespace-pre-line wrap-break-word text-sm text-slate-100">{identity.description}</p>}
       <div className="flex flex-wrap gap-2 pt-2">
     {import.meta.env.VITE_PHASE1_TRIPS==="true"&&!sample.isSample&&
-     <a className={coverAction}
-      href={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>{t("trips.fromGuide","Create trip")}</a>}
+     <TripCreateLink className={coverAction} origin={{kind:'guide',guideId:collectionId,tab,trigger:'guide-cover'}}>
+      {t("trips.fromGuide","Create trip")}
+     </TripCreateLink>}
     {import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true"&&!sample.isSample&&
      <button type="button" disabled={copyingGuide} className={coverAction}
        onClick={async()=>{
@@ -434,10 +444,12 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
        {!themedPlan&&days.length>1&&<div className="mb-3"><DayStrip days={days} startDate={g.details.startDate} selectedId={selected} onSelect={setSelected}
         onDropItem={readOnly ? undefined : (from, localId, to, fromIndex) => void plan.moveItem(from, localId, to, days.find((d) => d.id === to)?.items.length ?? 0, {fromIndex})} /></div>}
        {emptyTheme&&!readOnly&&<div className="mb-4">
-        <button ref={firstThemeTrigger} type="button" aria-expanded={addingFirstTheme} onClick={()=>setAddingFirstTheme(true)}
+        <button ref={firstThemeTrigger} type="button" aria-haspopup="dialog" aria-expanded={addingFirstTheme} onClick={()=>setAddingFirstTheme(true)}
          className="min-h-11 rounded-lg border border-dashboard-border px-4 text-sm text-dashboard">{themeItemLabel}</button>
-        {addingFirstTheme&&<SmartAddBox dayName={themeItemsLabel} themed ownerListItems allowTypedExperiences onSaveItem={saveFirstTheme}
-         onClose={()=>closeFirstTheme()} />}
+        {addingFirstTheme&&<WorkspaceEditorDialog title={themeItemLabel} onClose={()=>closeFirstTheme()} busy={savingAdd}>
+         <SmartAddBox dayName={themeItemsLabel} themed chooseSource ownerListItems allowTypedExperiences onSaveItem={saveFirstTheme}
+          onClose={()=>closeFirstTheme()} />
+        </WorkspaceEditorDialog>}
        </div>}
        <DayList themed={themedPlan} days={days} startDate={g.details.startDate} readOnly={readOnly} allowReorder
         addBox={(id) => {
@@ -448,10 +460,21 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
           <GuideNoteEditor key={editing.localId} note={editing.text}
            onSave={text=>saveEntry(()=>plan.setNoteText(id,editing.localId,text))} onClose={closeEntry}/>
          </WorkspaceEditorDialog>;
-         if(editing?.kind==='place')return <WorkspaceEditorDialog title="Edit place" onClose={closeEntry} busy={savingEntry}>
-          <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} initialPlace={editing.place}
-           onUpdatePlace={place=>saveEntry(()=>plan.setPlace(id,editing.localId,place))} onClose={closeEntry}/>
-         </WorkspaceEditorDialog>;
+         if(editing?.kind==='place'){
+          const invalidTime=!themedPlan&&!!placeTimeDraft.trim()&&placeTime===null;
+          return <WorkspaceEditorDialog title="Edit place" onClose={closeEntry} busy={savingEntry}>
+           <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} initialPlace={editing.place}
+            placeFieldsInvalid={invalidTime}
+            placeFields={!themedPlan&&<label className="grid gap-1 text-sm">Time (optional)
+             <input className={tripField} list={placeTimeOptions} value={placeTimeDraft} maxLength={20} aria-invalid={invalidTime||undefined}
+              placeholder="Morning or 9:30" disabled={savingEntry} onChange={event=>setPlaceTimeDraft(event.currentTarget.value)}/>
+             <datalist id={placeTimeOptions}>{GUIDE_TIME_LABELS.map(label=><option key={label} value={label}/>)}</datalist>
+             {invalidTime&&<span className="text-dashboard-danger">Use a time like 9:30 or choose a time of day.</span>}
+            </label>}
+            onUpdatePlace={place=>saveEntry(()=>plan.setPlace(id,editing.localId,place,themedPlan?undefined:placeTime))}
+            onClose={closeEntry}/>
+          </WorkspaceEditorDialog>;
+         }
          if(editing?.kind==='experience')return <WorkspaceEditorDialog title="Edit Experience" onClose={closeEntry} busy={savingEntry}>
           <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} onClose={closeEntry}
            experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>saveEntry(()=>plan.replaceExperience(id,editing.localId,choice))}}/>
@@ -466,7 +489,12 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         }}
         onOpenAdd={id=>{setEditingEntry(null);setAdding(id);}} onMoveItem={(...a) => void plan.moveItem(...a)} onSetTimeLabel={(...a) => void plan.setTimeLabel(...a)}
         onRemoveItem={requestRemoval} onEditNote={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
-        onEditPlace={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
+        onEditPlace={(sectionId,localId,trigger)=>{
+         const item=g.sections.find(row=>row.id===sectionId)?.blocks.items.find(row=>row.localId===localId);
+         setPlaceTimeDraft(item?.timeLabel??'');
+         setAdding(null);
+         setEditingEntry({sectionId,localId,trigger});
+        }}
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
         onRenameDay={plan.renameDay} onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={plan.clearDay}
@@ -477,7 +505,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
        <PlanDetails key={section} section={section} presentation="overview" themed={themedPlan}
         details={g.details} readOnly={readOnly} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
        {g.sections.map((day,index)=><GuidePracticalDay key={section+day.id} section={section} day={day}
-        heading={dayName(index)} readOnly={readOnly}
+        heading={dayName(index)} readOnly={readOnly} allowDayTips
         allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={plan.saveSectionBlocks}/>)}
        </>
       )}
@@ -493,7 +521,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
    <div className="mt-4" hidden={tab !== 'manage'}><ManageTab adapter={adapter} showLinkedLists={false} guideLifecycle /></div>
    {tab==='trips'&&<div role="tabpanel" aria-label={t('dashboard.wp9.tab.trips',{defaultValue:'Trips'})} className={"mt-4 grid gap-3 p-4 sm:p-5 "+tripPanel}>
     <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold sm:text-xl">Trips from this Guide</h2>
-     {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white focus-visible:outline-2" to={"/recommendations/guides/trips?guide="+encodeURIComponent(collectionId)}>Create Trip</Link>}</div>
+     {!sample.isSample&&import.meta.env.VITE_PHASE1_TRIPS==="true"&&<TripCreateLink className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-3 text-sm font-semibold text-white focus-visible:outline-2"
+      origin={{kind:'guide',guideId:collectionId,tab,trigger:'guide-trips'}}>Create Trip</TripCreateLink>}</div>
     {originTripsFailed?<p role="alert">{t('dashboard.guides.tripsLoadFailed',{defaultValue:"Couldn't load Trips from this Guide."})}</p>
      :originTrips===null?<p role="status">{t('common.loading',{defaultValue:'Loading…'})}</p>
      :originTrips.length===0?<p>{t('dashboard.guides.noTripsFromGuide',{defaultValue:'No Trips have been created from this Guide yet.'})}</p>

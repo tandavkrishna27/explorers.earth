@@ -4,6 +4,7 @@ import {itinerary, nairobi, visit} from './guide-seed';
 test('[UAT-004] hub and editor counts', async ({session}) => {
  const ctx = await session('owner');
  const page = await ctx.newPage();
+ await page.setViewportSize({width:768,height:900});
  const guide = await itinerary(ctx);
  const check = async (stops: string) => {
   await page.goto(guide.path);
@@ -11,7 +12,11 @@ test('[UAT-004] hub and editor counts', async ({session}) => {
   await expect(page.getByRole('heading', {name: 'Two days'})).toBeVisible();
   await expect(page.getByText(stops, {exact: false}).first()).toBeVisible();
   await page.getByRole('button', {name: /Back to Guides/i}).click();
-  await expect(page.getByTestId('list-card').filter({hasText: 'Two days'})).toContainText(stops);
+  const card=page.getByTestId('list-card').filter({hasText:'Two days'});
+  await expect(card).toContainText(stops);
+  const name=card.getByRole('link',{name:'Two days',exact:true});
+  await expect(name).toBeVisible();
+  expect((await name.boundingBox())?.width).toBeGreaterThan(24);
  };
  await check('0 stops');
  await guide.add(1, {kind: 'note', text: 'Departure'});
@@ -52,11 +57,7 @@ test('[UAT-014] exact source and back', async ({session}) => {
  const day = page.getByRole('tab', {name: 'Day 2'});
  const ready = async () => {
   await expect(day).toHaveAttribute('aria-selected', 'true');
-  // The day becomes visible before the editor finishes reloading the source lists.
-  if ((page.viewportSize()?.width ?? 0) >= 768) {
-   const picker = page.getByRole('combobox', {name: 'List'});
-   await expect(picker.locator('option[value="' + ref.collectionId + '"]')).toHaveCount(1);
-  }
+  await expect(page.getByRole('button',{name:'Actions for Chosen venue'})).toBeVisible();
  };
  const open = async () => {
   await page.getByRole('button', {name: 'Actions for Chosen venue'}).click();

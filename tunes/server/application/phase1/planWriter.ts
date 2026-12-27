@@ -86,14 +86,16 @@ async function storeSection(tx:CommandTx,actor:CommandActor,accountId:string,col
     return createGuideSection(client,collectionId,accountId,revision,{...section,blocks:section.blocks},allowStandaloneExpenses);
   }
   let priorExpenses:Section["blocks"]["budget"]["standalone"];
-  if(existingId&&(section.blocks.budget.standalone===undefined||!allowStandaloneExpenses)){
+  let dayTips=section.blocks.dayTips;
+  if(existingId&&(section.blocks.budget.standalone===undefined||!allowStandaloneExpenses||dayTips===undefined)){
     const {rows:[row]}=await client.query(
-      "SELECT blocks#>'{budget,standalone}' AS standalone FROM guide_sections WHERE id=$1 AND collection_id=$2 AND account_id=$3",
+      "SELECT blocks#>'{budget,standalone}' AS standalone,blocks->'dayTips' AS day_tips FROM guide_sections WHERE id=$1 AND collection_id=$2 AND account_id=$3",
       [existingId,collectionId,accountId]);
     priorExpenses=row?.standalone??undefined;
+    dayTips??=row?.day_tips??undefined;
   }
   const prepared=prepareGuideSectionBudget(section.blocks,priorExpenses,allowStandaloneExpenses);
-  const validated=guideReadableBlocksSchema.safeParse(prepared);
+  const validated=guideReadableBlocksSchema.safeParse(dayTips===undefined?prepared:{...prepared,dayTips});
   if(!validated.success||validated.data.version===GUIDE_SECTION_BLOCK_VERSION) throw new CommandError("INVALID_INPUT");
   const blocks=validated.data;
   if(await countGuideSections(client,collectionId,accountId)>=GUIDE_SECTION_LIMIT&&!existingId)
@@ -321,11 +323,14 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
       const ordered:string[]=[];
       for(const section of change.sections){
         let copiedRefs:CopiedRef[]=[];
+        let blocks=section.blocks;
         if(section.copyFromId){
           const source=existing.find(row=>row.id===section.copyFromId);
           const sourceBlocks=source&&guideReadableBlocksSchema.safeParse(source.blocks);
           const destination=guideReadableBlocksSchema.safeParse(section.blocks);
           if(!sourceBlocks||!sourceBlocks.success||!destination.success)throw new CommandError("CONFLICT");
+          if(sourceBlocks.data.dayTips)blocks={...blocks,
+            dayTips:sourceBlocks.data.dayTips.map(tip=>({...tip,localId:globalThis.crypto.randomUUID()}))};
           const sourceRefs=(await client.query<{local_id:string;target_id:string;source_list_id:string|null;source_recommendation_id:string|null;source_required:boolean}>(
             "SELECT local_id,target_id,source_list_id,source_recommendation_id,source_required FROM guide_entry_refs WHERE section_id=$1 ORDER BY local_id",
             [section.copyFromId])).rows;
@@ -345,7 +350,7 @@ export async function writePlan(tx:CommandTx,actor:CommandActor,accountId:string
         }
         const previous=existing.find(row=>row.id===(section.id??section.copyFromId));
         ordered.push(await storeSection(tx,actor,accountId,collectionId,
-          {title:section.title,description:section.description,blocks:section.blocks},section.id,copiedRefs,allowStandaloneExpenses,ownedListItems(previous?.blocks)));
+          {title:section.title,description:section.description,blocks},section.id,copiedRefs,allowStandaloneExpenses,ownedListItems(previous?.blocks)));
       }
       await client.query("DELETE FROM guide_sections WHERE collection_id=$1 AND account_id=$2 AND NOT(id=ANY($3::uuid[]))",
         [collectionId,accountId,ordered]);

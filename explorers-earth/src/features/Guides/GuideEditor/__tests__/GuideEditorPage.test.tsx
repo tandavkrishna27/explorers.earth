@@ -120,8 +120,8 @@ describe('GuideEditorPage', () => {
   expect(within(screen.getByRole('region',{name:'Day 1'})).getByText('Arrive before noon')).toBeVisible();
   const dayTwo=within(screen.getByRole('region',{name:'Day 2'}));
   expect(dayTwo.getByText('Bring water')).toBeVisible();
-  await user.click(dayTwo.getByRole('button',{name:'Edit visit tips'}));
-  const editor=within(screen.getByRole('dialog',{name:'Edit visit tips · Day 2'}));
+  await user.click(dayTwo.getByRole('button',{name:'Edit tips'}));
+  const editor=within(screen.getByRole('dialog',{name:'Edit tips · Day 2'}));
   expect(screen.getAllByRole('button',{name:'Save visit tip'})).toHaveLength(1);
   fireEvent.change(editor.getByLabelText('Forest trail visit tip'),{target:{value:'Bring two water bottles'}});
   await user.click(editor.getByRole('button',{name:'Save visit tip'}));
@@ -177,28 +177,52 @@ describe('GuideEditorPage', () => {
    sections:[{...section('items',0),blocks:{...guideEmptySectionBlocks,version:'guide-section-blocks/v3',items:[item]}}]}};
   const intent={collectionId:'g1',collectionRevision:5,legacyRevision:4,commandKey:'theme-first'};
   vi.spyOn(GuidesClient,'preparePlanIntent').mockReturnValue(intent);
-  const write=vi.spyOn(GuidesClient,'writePlan').mockRejectedValueOnce(new Error('Disposable save failure')).mockResolvedValueOnce(updated);
+  let failFirstSave:(error:Error)=>void=()=>{};
+  const firstSave=new Promise<GuideObservation>((_resolve,reject)=>{failFirstSave=reject;});
+  const write=vi.spyOn(GuidesClient,'writePlan').mockReturnValueOnce(firstSave).mockResolvedValueOnce(updated);
   const user=userEvent.setup();
   at('/recommendations/guides/g1');
   expect(screen.queryByRole('heading',{name:/Day 1/})).toBeNull();
   expect(screen.queryByRole('button',{name:/Add day|Add to Day/})).toBeNull();
   const opener=screen.getByRole('button',{name:'Add item',exact:true});
+  expect(opener).toHaveAttribute('aria-haspopup','dialog');
   await user.click(opener);
-  let picker=screen.getByRole('combobox',{name:'Add item'});
+  let dialog=screen.getByRole('dialog',{name:'Add item'});
+  expect(dialog).toHaveAttribute('aria-modal','true');
+  let picker=within(dialog).getByRole('combobox',{name:'Add item'});
   expect(picker).toHaveFocus();
   await user.type(picker,'Abandoned idea');
   await user.keyboard('{Escape}');
   await waitFor(()=>expect(opener).toHaveFocus());
+  expect(screen.queryByRole('dialog',{name:'Add item'})).toBeNull();
   expect(write).not.toHaveBeenCalled();
   await user.click(opener);
-  picker=screen.getByRole('combobox',{name:'Add item'});
+  dialog=screen.getByRole('dialog',{name:'Add item'});
+  const source=within(dialog).getByRole('combobox',{name:'Add',exact:true});
+  expect(within(source).getAllByRole('option').map(option=>option.textContent)).toEqual(
+   ['All sources','Place','Experience','My lists','Manual place','Note'],
+  );
+  await user.selectOptions(source,'note');
+  picker=within(dialog).getByRole('combobox',{name:'Add item'});
+  expect(picker).toHaveValue('');
   await user.type(picker,item.text);
-  await user.click(screen.getByRole('option',{name:/Add as a note/}));
+  await user.click(within(dialog).getByRole('option',{name:/Add as a note/}));
+  await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+  expect(picker).toBeDisabled();
+  expect(source).toBeDisabled();
+  expect(within(dialog).getByRole('button',{name:'Close dialog'})).toBeDisabled();
+  expect(within(dialog).getByRole('button',{name:'Cancel'})).toBeDisabled();
+  await user.keyboard('{Escape}');
+  expect(dialog).toBeVisible();
+  expect(screen.queryByRole('button',{name:'Actions for '+item.text})).toBeNull();
+  failFirstSave(new Error('Disposable save failure'));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not add this item. Try again.');
   expect(picker).toHaveValue(item.text);
-  expect(screen.queryByText(item.text,{exact:true})).toBeNull();
-  await user.click(screen.getByRole('option',{name:/Add as a note/}));
+  expect(source).toHaveValue('note');
+  expect(screen.queryByRole('button',{name:'Actions for '+item.text})).toBeNull();
+  await user.click(within(dialog).getByRole('option',{name:/Add as a note/}));
   expect(await screen.findByText(item.text,{exact:true})).toBeVisible();
+  expect(screen.queryByRole('dialog',{name:'Add item'})).toBeNull();
   const expected={type:'firstThemeItem',item:{kind:'note',text:item.text,timeLabel:null}};
   expect(write.mock.calls).toEqual([[intent,[expected]],[intent,[expected]]]);
   await waitFor(()=>expect(screen.getByRole('group',{name:'Items'})).toHaveFocus());
@@ -367,7 +391,7 @@ describe('GuideEditorPage', () => {
   expect(write).toHaveBeenCalledExactlyOnceWith('g1','d1','legacy-note',{revision:4,text:'Edited note'},'legacy-note-key');
   expect(writePlan).not.toHaveBeenCalled();
  });
- it('edits the selected legacy Place through the section writer and keeps photos, attribution, and repeat visits',async()=>{
+ it('saves Place and time in one legacy section write and keeps photos, attribution, and repeat visits',async()=>{
   const place={localId:'early-visit',placeId:'same-provider-place',name:'Morning lookout',formattedAddress:'Old track',
    geometry:{location:{lat:15,lng:74}},types:['park'],tips:'Bring binoculars',
    photos:[{mediaId:'4295fbdf-9129-4e97-8b49-b985b11b2de3',fileName:'lookout.jpg',width:400,height:300,aspectRatio:'4:3'}],
@@ -379,7 +403,7 @@ describe('GuideEditorPage', () => {
   const day={...section('d1',0),title:'Coastal stops',description:'Independent visits',blocks};
   const before={...ownerFixture,aggregate:{...ownerFixture.aggregate,sections:[day]}} as unknown as GuideObservation;
   const nextPlace={...place,name:'Clifftop lookout',formattedAddress:'New track',geometry:{location:{lat:16,lng:75}}};
-  const nextBlocks={...blocks,items:[{...selected,place:nextPlace},repeat]};
+  const nextBlocks={...blocks,items:[{...selected,place:nextPlace,timeLabel:'08:45'},repeat]};
   const after:GuideObservation={...before,revision:5,aggregate:{...before.aggregate,revision:5,sections:[{...day,blocks:nextBlocks}]}};
   ownerOverride.observation=before;
   vi.spyOn(GuidesClient,'prepareIntent').mockReturnValue({collectionId:'g1',revision:4,commandKey:'legacy-place-key'});
@@ -402,7 +426,7 @@ describe('GuideEditorPage', () => {
   expect(write).not.toHaveBeenCalled();
   await waitFor(()=>expect(trigger).toHaveFocus());
   await open();
-  for(const [label,value] of [['Place name','Clifftop lookout'],['Address (optional)','New track'],['Coordinates (optional)','16, 75']]){
+  for(const [label,value] of [['Place name','Clifftop lookout'],['Address (optional)','New track'],['Coordinates (optional)','16, 75'],['Time (optional)','8:45']]){
    const field=screen.getByLabelText(label);
    await user.clear(field);
    await user.type(field,value);

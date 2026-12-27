@@ -187,6 +187,39 @@ it("preserves existing stay endpoints when editing older transport legs",async()
  });
 });
 
+it("adds, edits and removes a day tip without linking it to a visit",async()=>{
+ const user=userEvent.setup();
+ const dayWithoutVisits={...day,blocks:{...day.blocks,items:[]}};
+ const saveDay=vi.fn(async (_id:string,_blocks:GuideSectionDto["blocks"])=>true);
+ const view=render(<GuidePracticalDay section="tips" day={dayWithoutVisits} heading="Day 1" readOnly={false}
+  allowDayTips allowStandaloneExpenses saveDay={saveDay}/>);
+ const opener=screen.getByRole("button",{name:"Edit tips"});
+ await user.click(opener);
+ let editor=within(screen.getByRole("dialog",{name:"Edit tips · Day 1"}));
+ expect(editor.getByRole("textbox",{name:"Tip title"})).toHaveFocus();
+ await user.type(editor.getByRole("textbox",{name:"Tip title"}),"Early check-in");
+ await user.keyboard("{Escape}");
+ expect(opener).toHaveFocus();
+ expect(saveDay).not.toHaveBeenCalled();
+ await user.click(opener);
+ editor=within(screen.getByRole("dialog",{name:"Edit tips · Day 1"}));
+ await user.type(editor.getByRole("textbox",{name:"Tip title"}),"Early check-in");
+ await user.type(editor.getByRole("textbox",{name:"Applies to (optional)"}),"Before breakfast");
+ await user.type(editor.getByRole("textbox",{name:"Tip advice"}),"Leave bags at reception");
+ await user.click(editor.getByRole("button",{name:"Add day tip"}));
+ const saved=saveDay.mock.calls[0][1];
+ expect(saved).toEqual({...dayWithoutVisits.blocks,dayTips:[{
+  localId:expect.any(String),title:"Early check-in",scope:"Before breakfast",advice:"Leave bags at reception",
+ }]});
+ view.rerender(<GuidePracticalDay section="tips" day={{...dayWithoutVisits,blocks:saved}} heading="Day 1" readOnly={false}
+  allowDayTips allowStandaloneExpenses saveDay={saveDay}/>);
+ fireEvent.change(editor.getAllByRole("textbox",{name:"Tip advice"})[0],{target:{value:"Leave bags with the host"}});
+ await user.click(editor.getByRole("button",{name:"Save day tip"}));
+ expect(saveDay.mock.calls[1][1].dayTips).toEqual([{...saved.dayTips![0],advice:"Leave bags with the host"}]);
+ await user.click(editor.getByRole("button",{name:"Remove tip Early check-in"}));
+ expect(saveDay.mock.calls[2][1].dayTips).toEqual([]);
+});
+
 it("edits an existing transport leg by visit IDs and rejects a nonconsecutive change",async()=>{
  const leg={fromLocalId:"one",toLocalId:"two",mode:"walk" as const,estimatedMinutes:12,distanceKm:0.4};
  const nextLeg={fromLocalId:"two",toLocalId:"three",mode:"drive" as const,estimatedMinutes:null,distanceKm:null};

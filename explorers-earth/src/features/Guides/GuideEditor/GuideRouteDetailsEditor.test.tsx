@@ -150,3 +150,34 @@ it("keeps a drafted name after the guide revision changes and disables stale sub
  fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
  expect(screen.getByLabelText("Description")).toHaveValue("A more recent note");
 });
+
+it("validates, persists and explicitly clears a related HTTPS post",async()=>{
+ const saveDetails=vi.fn<(details:GuideCollectionDetails,identity:{title:string;description:string|null})=>Promise<boolean>>().mockResolvedValue(true);
+ const view=render(<GuideRouteDetailsEditor details={details} identity={identity} saveDetails={saveDetails}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ const link=screen.getByLabelText("Related reel or post (optional)");
+ const save=screen.getByRole("button",{name:"Save Guide details"});
+ fireEvent.change(link,{target:{value:"http://example.org/post"}});
+ fireEvent.click(save);
+ expect(await screen.findByRole("alert")).toHaveTextContent("Enter a full HTTPS link");
+ expect(saveDetails).not.toHaveBeenCalled();
+ fireEvent.change(link,{target:{value:"https://author:secret@example.org/post"}});
+ fireEvent.click(save);
+ expect(await screen.findByRole("alert")).toHaveTextContent("without credentials");
+ expect(saveDetails).not.toHaveBeenCalled();
+ fireEvent.change(link,{target:{value:"https://example.org/reel?post=5"}});
+ fireEvent.click(save);
+ await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+ expect(saveDetails).toHaveBeenCalledWith(expect.objectContaining({relatedPostUrl:"https://example.org/reel?post=5"}),identity);
+ view.rerender(<GuideRouteDetailsEditor details={saveDetails.mock.calls[0][0]} identity={identity} saveDetails={saveDetails}/>);
+ fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ const savedLink=screen.getByLabelText("Related reel or post (optional)");
+ expect(savedLink).toHaveValue("https://example.org/reel?post=5");
+ fireEvent.change(savedLink,{target:{value:""}});
+ fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
+ expect(saveDetails).toHaveBeenCalledTimes(1);
+ fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ fireEvent.change(screen.getByLabelText("Related reel or post (optional)"),{target:{value:""}});
+ fireEvent.click(screen.getByRole("button",{name:"Save Guide details"}));
+ await waitFor(()=>expect(saveDetails).toHaveBeenNthCalledWith(2,expect.objectContaining({relatedPostUrl:null}),identity));
+});

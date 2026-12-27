@@ -144,7 +144,7 @@ export default function CategoryPage(props: CategoryPageProps) {
           ) : lists.length > 0 ? (
             <div data-testid="list-grid" className={listingGridClass}>
               <button type="button" onClick={startNew}
-                className={listingCreateClass}>
+                className={listingCreateClass + (category === "guides" ? " text-dashboard" : "")}>
                 <span>＋<br />{newLabel}</span>
               </button>
               {reorder.order.map((id) => byId.get(id)).filter((list): list is ListCardModel => Boolean(list)).map((list) => (

@@ -139,7 +139,7 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
   const days=plan?.sections.filter(day=>selectedDay==="overview"||selectedDay===day.id)??[];
   const visibleSections=plan?.publicSections??{transport:true,stay:true,tips:true};
   const relatedPost=trip.overview?.relatedPostUrl?.startsWith("https://")?trip.overview.relatedPostUrl:undefined;
-  const expectations=(trip.overview?.included.length??0)+(trip.overview?.excluded.length??0)+(trip.overview?.optional.length??0)>0;
+  const expectations=Boolean(trip.overview?.included.length||trip.overview?.excluded.length||trip.overview?.optional.length||trip.overview?.estimatedExtraCosts);
   const hasDetails=Boolean(trip.overview?.summary||relatedPost||expectations||trip.meeting||trip.groupOrigin||trip.timeZone);
   const sectionTabs=[
     {id:"journey" as const,label:"Journey",icon:<JourneyIcon size="5" color="currentColor"/>},
@@ -339,6 +339,10 @@ function PublicTripDetails({trip,expectations,relatedPost}:{trip:TripSummary;exp
           <ul className="mt-1 list-disc break-words pl-5">{trip.overview[key].map((item,index)=><li key={index}>{item}</li>)}</ul>
         </article>:null)}
       </div>
+      {trip.overview.estimatedExtraCosts&&<div className="mt-3 min-w-0">
+        <h3 className="font-semibold">Estimated extra costs</h3>
+        <p className="mt-1 whitespace-pre-wrap break-words">{trip.overview.estimatedExtraCosts}</p>
+      </div>}
     </section>}
   </section>;
 }

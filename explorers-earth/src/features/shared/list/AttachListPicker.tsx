@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CATEGORY_KEYS, type CategoryKey } from "../category/categoryConfig";
+import DialogPanel from "../../../components/ui/DialogPanel";
 
 export type PickableList = { id: string; category: string; title: string; isSample?: boolean };
 type Props = {
@@ -22,8 +23,7 @@ export function AttachListPicker({ open, onOpenChange, lists, isAttachable, onPi
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const [newCategory, setNewCategory] = useState<CategoryKey>("products");
-  const search = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (open) { setQuery(""); search.current?.focus(); } }, [open]);
+  useEffect(() => { if (open) setQuery(""); }, [open]);
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     // WP11: a sample is never offered; the server refuses a link to one.
@@ -35,14 +35,13 @@ export function AttachListPicker({ open, onOpenChange, lists, isAttachable, onPi
   const categoryLabel = (key: string) => t(`dashboard.wp1.back.categories.${key}`, key);
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm md:p-6" role="presentation" onClick={close}>
-      <div role="dialog" aria-modal="true" aria-label={t("dashboard.wp10.attachTitle", "Attach a list")} onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => { if (e.key === "Escape") close(); }}
+      <DialogPanel ariaLabel={t("dashboard.wp10.attachTitle", "Attach a list")} onClick={(e) => e.stopPropagation()} onClose={close}
         className="flex max-h-[85vh] w-full max-w-lg flex-col gap-3 overflow-hidden rounded-xl border border-dashboard-border bg-dashboard-sidebar p-4 shadow-2xl md:p-6">
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-lg font-bold text-dashboard">{t("dashboard.wp10.attachTitle", "Attach a list")}</h2>
           <button type="button" onClick={close} aria-label={t("dashboard.wp3a.dialog.cancel", "Cancel")} className="rounded-full bg-white/5 p-1.5 text-dashboard-muted">✕</button>
         </div>
-        <input ref={search} type="search" aria-label={t("dashboard.wp10.findList", "Find a list")} placeholder={t("dashboard.wp10.findList", "Find a list")}
+        <input data-autofocus type="search" aria-label={t("dashboard.wp10.findList", "Find a list")} placeholder={t("dashboard.wp10.findList", "Find a list")}
           value={query} onChange={(e) => setQuery(e.target.value)}
           className="w-full rounded-lg border border-dashboard-border bg-dashboard-muted px-3 py-2 text-sm text-dashboard" />
         <div role="listbox" aria-label={t("dashboard.wp10.yourLists", "Your lists")} className="min-h-0 overflow-y-auto">
@@ -67,7 +66,7 @@ export function AttachListPicker({ open, onOpenChange, lists, isAttachable, onPi
             {t("dashboard.wp10.createNew", "Create a new list")}
           </button>
         </div>}
-      </div>
+      </DialogPanel>
     </div>
   );
 }

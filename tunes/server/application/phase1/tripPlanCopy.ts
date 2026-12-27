@@ -61,7 +61,7 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
       })};
     }
 
-    const blocks=original.data;
+    const {dayTips:_privateDayTips,...blocks}=original.data;
     const items:unknown[]=[];
     for(const item of blocks.items){
       if(item.kind==="place"){

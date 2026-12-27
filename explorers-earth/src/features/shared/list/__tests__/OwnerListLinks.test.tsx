@@ -72,6 +72,18 @@ describe("OwnerListLinks mounting points", () => {
     expect(screen.getByTestId("where").textContent).toBe(`/recommendations/movies/${host}`);
   });
 
+  it("returns focus to Attach after cancelling the list picker without writing", async () => {
+    render(wrap(<ManageLinkedLists collectionId={host} />));
+    const opener=await screen.findByRole("button",{name:"Attach"});
+    fireEvent.click(opener);
+    const search=screen.getByRole("searchbox",{name:"Find a list"});
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search,{key:"Escape"});
+    expect(screen.queryByRole("dialog",{name:"Attach a list"})).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    expect(writes).toEqual([]);
+  });
+
   it("enables roles only for guides by default", async () => {
     render(wrap(<ManageLinkedLists collectionId={host} />));
     await screen.findByRole("button", { name: "Detach Packing" });

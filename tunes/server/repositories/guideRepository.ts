@@ -56,7 +56,7 @@ export const amountText=(value:string,currency?:string|null):string=>
 
 const DETAIL_COLUMNS=`guide_type,multi_city,number_of_days,estimated_budget::text AS estimated_budget,budget_currency,budget_estimate_public,budget_type,budget_tier,
  best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,to_char(start_date,'YYYY-MM-DD') AS start_date,
- public_sections`;
+ public_sections,related_post_url`;
 
 /**
  * The guide's own fields, or null when the collection has none yet.
@@ -73,7 +73,7 @@ export async function readGuideDetails(db:Pick<Pool,'query'>,collectionId:string
   budgetEstimatePublic:row.budget_estimate_public??false,budgetType:row.budget_type,budgetTier:row.budget_tier,startDate:row.start_date,
   publicSections:row.public_sections??{transport:true,stay:true,tips:true},
   bestTimeToVisit:row.best_time_to_visit,categories:row.categories,tags:row.tags,tipsNotes:row.tips_notes,
-  place:row.place_snapshot,locationEntityId:row.location_entity_id,
+  place:row.place_snapshot,locationEntityId:row.location_entity_id,relatedPostUrl:row.related_post_url??undefined,
  });
  // Stored content that no longer satisfies the contract is a 422 rather than a silent
  // coercion: returning a half-understood guide is how an editor saves back a guide with
@@ -187,19 +187,21 @@ export async function writeGuideDetails(db:PoolClient,collectionId:string,accoun
  const budgetEstimatePublic=allowBudgetEstimateConsent?details.budgetEstimatePublic:(prior?.budget_estimate_public??false);
  try{
   await db.query(`INSERT INTO guide_collection_details(collection_id,account_id,guide_type,multi_city,number_of_days,
-    estimated_budget,budget_currency,budget_estimate_public,public_sections,budget_type,best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,budget_tier,start_date)
-   VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9::jsonb,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16,$17,$18::date)
+    estimated_budget,budget_currency,budget_estimate_public,public_sections,budget_type,best_time_to_visit,categories,tags,tips_notes,place_snapshot,location_entity_id,budget_tier,start_date,related_post_url)
+   VALUES($1,$2,$3,$4,$5,$6::numeric,$7,$8,$9::jsonb,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15::jsonb,$16,$17,$18::date,$19)
    ON CONFLICT(collection_id) DO UPDATE SET guide_type=excluded.guide_type,multi_city=excluded.multi_city,
     number_of_days=excluded.number_of_days,estimated_budget=excluded.estimated_budget,budget_currency=excluded.budget_currency,
     budget_estimate_public=excluded.budget_estimate_public,
     public_sections=excluded.public_sections,
     budget_type=excluded.budget_type,best_time_to_visit=excluded.best_time_to_visit,categories=excluded.categories,
     tags=excluded.tags,tips_notes=excluded.tips_notes,place_snapshot=excluded.place_snapshot,
-    location_entity_id=excluded.location_entity_id,budget_tier=excluded.budget_tier,start_date=excluded.start_date`,
+    location_entity_id=excluded.location_entity_id,budget_tier=excluded.budget_tier,start_date=excluded.start_date,
+    related_post_url=CASE WHEN $20::boolean THEN excluded.related_post_url ELSE guide_collection_details.related_post_url END`,
    [collectionId,accountId,details.guideType,details.multiCity,details.numberOfDays,details.estimatedBudget,
     details.budgetCurrency,budgetEstimatePublic,JSON.stringify(details.publicSections??{transport:true,stay:true,tips:true}),details.budgetType,JSON.stringify(details.bestTimeToVisit),JSON.stringify(details.categories),
     JSON.stringify(details.tags),details.tipsNotes===null?null:JSON.stringify(details.tipsNotes),
-    JSON.stringify(details.place),details.locationEntityId,details.budgetTier,details.startDate]);
+    JSON.stringify(details.place),details.locationEntityId,details.budgetTier,details.startDate,
+    details.relatedPostUrl??null,details.relatedPostUrl!==undefined]);
  }catch(error){mapWriteFailure(error);}
 }
 
@@ -253,22 +255,24 @@ export async function updateGuideSection(db:PoolClient,collectionId:string,accou
  await lockGuideAtRevision(db,collectionId,accountId,revision);
  try{
   let prior:SectionBudget["standalone"];
-  if(input.blocks.budget.standalone===undefined||!allowStandaloneExpenses){
-   const {rows:[row]}=await db.query(`SELECT blocks#>'{budget,standalone}' AS standalone
+  let dayTips=input.blocks.dayTips;
+  if(input.blocks.budget.standalone===undefined||!allowStandaloneExpenses||dayTips===undefined){
+   const {rows:[row]}=await db.query(`SELECT blocks#>'{budget,standalone}' AS standalone,blocks->'dayTips' AS day_tips
     FROM guide_sections WHERE id=$3 AND collection_id=$1 AND account_id=$2`,[collectionId,accountId,sectionId]);
    if(!row) throw new RecommendationFailure(404,'Resource unavailable');
    prior=row.standalone??undefined;
+   dayTips??=row.day_tips??undefined;
   }
   const blocks=prepareGuideSectionBudget(input.blocks,prior,allowStandaloneExpenses);
-  const checked=guideSectionBlocksSchema.safeParse(blocks);
+  const checked=guideSectionBlocksSchema.safeParse(dayTips===undefined?blocks:{...blocks,dayTips});
   if(!checked.success) throw new RecommendationFailure(422,checked.error.issues[0]?.message??'Invalid Guide section');
   // The collection_id in the predicate is what makes a section id from another guide a
   // 404 rather than a cross-guide write.
   const result=await db.query(`UPDATE guide_sections SET title=$4,description=$5,blocks=$6::jsonb,block_version=$7,updated_at=now()
     WHERE id=$3 AND collection_id=$1 AND account_id=$2`,
-   [collectionId,accountId,sectionId,input.title,input.description,JSON.stringify(blocks),GUIDE_SECTION_BLOCK_VERSION]);
+   [collectionId,accountId,sectionId,input.title,input.description,JSON.stringify(checked.data),GUIDE_SECTION_BLOCK_VERSION]);
   if(!result.rowCount)throw new RecommendationFailure(404,'Resource unavailable');
-  await syncSectionPhotos(db,sectionId,accountId,blocks);
+  await syncSectionPhotos(db,sectionId,accountId,checked.data);
  }catch(error){
   if(error instanceof RecommendationFailure)throw error;
   mapWriteFailure(error);
@@ -362,6 +366,7 @@ export async function duplicateGuideDay(db:PoolClient,collectionId:string,accoun
  const blocks:GuideSectionBlocks={...b,
   items:b.items.map(i=>i.kind==='place'?{...i,localId:remap(i.localId),place:{...i.place,localId:remap(i.localId)}}:{...i,localId:remap(i.localId)}),
   stay:{accommodations:b.stay.accommodations.map(p=>({...p,localId:remap(p.localId)}))},
+  ...(b.dayTips&&{dayTips:b.dayTips.map(tip=>({...tip,localId:freshId()}))}),
   activities:{activities:b.activities.activities.map(p=>({...p,localId:remap(p.localId)}))},
   transport:{segments:b.transport.segments.map(s=>({...s,fromLocalId:remap(s.fromLocalId),toLocalId:remap(s.toLocalId)}))},
   budget:{entries:b.budget.entries.map(e=>({...e,localId:remap(e.localId)})),

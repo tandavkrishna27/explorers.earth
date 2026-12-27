@@ -1,5 +1,5 @@
 import {useId,useRef,useState} from "react";
-import {guideCollectionDetailsSchema,guideJourneySnapshotSchema,type GuideCollectionDetails} from "../../../../../tunes/shared/explorersGuideContract";
+import {guideCollectionDetailsSchema,guideJourneySnapshotSchema,guideRelatedPostUrlSchema,type GuideCollectionDetails} from "../../../../../tunes/shared/explorersGuideContract";
 import GuideRouteStops,{GuideDestinationMode,type GuideRouteStop} from "../components/GuideRouteStops";
 import {WorkspaceEditorDialog,tripAction,tripField,workspaceLine} from "../TripWorkspacePresentation";
 
@@ -111,6 +111,7 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
  const [categories,setCategories]=useState(()=>[...new Set(details.categories)]);
  const [tags,setTags]=useState(()=>[...new Set(details.tags)]);
  const [months,setMonths]=useState(()=>[...new Set(details.bestTimeToVisit)]);
+ const [relatedPostUrl,setRelatedPostUrl]=useState(details.relatedPostUrl??"");
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const valid=title.trim().length>0&&(!routeMode||(stops.length>=2&&stops.every(stop=>stop.name.trim())));
  const close=()=>{if(!busy)setOpen(false);};
@@ -124,7 +125,11 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
    const place=samePlace?details.place:routeMode?routeSnapshot(stops):stops[0]?.name.trim()?{
     name:stops[0].name.trim(),address:stops[0].address,placeId:stops[0].placeId,rating:null,ratingsCount:null,lat:stops[0].lat,lng:stops[0].lng,
    }:{};
-   const checked=guideCollectionDetailsSchema.safeParse({...details,multiCity:routeMode,place,categories,tags,bestTimeToVisit:months});
+   const postLink=relatedPostUrl.trim();
+   if(postLink&&!guideRelatedPostUrlSchema.safeParse(postLink).success)
+    throw new Error("Enter a full HTTPS link without credentials for the related post.");
+   const checked=guideCollectionDetailsSchema.safeParse({...details,multiCity:routeMode,place,categories,tags,bestTimeToVisit:months,
+    relatedPostUrl:postLink||null});
    if(!checked.success)throw new Error(checked.error.issues[0]?.message??"Check the Guide details.");
    if(!await saveDetails(checked.data,{title:title.trim(),description:description.trim()||null}))
     throw new Error("Unable to save Guide details. Your edits are still here.");
@@ -137,6 +142,7 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
    event.currentTarget.focus({preventScroll:true});
    setOpenedVersion(version);setOpenedIdentity(identity);
    setTitle(identity.title);setDescription(identity.description??"");setRouteMode(details.multiCity);setStops(stopsFrom(details));
+   setRelatedPostUrl(details.relatedPostUrl??"");
    setCategories([...new Set(details.categories)]);setTags([...new Set(details.tags)]);setMonths([...new Set(details.bestTimeToVisit)]);setMessage("");setOpen(true);
   }}>Edit Guide details</button>
   {open&&<WorkspaceEditorDialog title="Edit Guide details" onClose={close} busy={busy}>
@@ -155,6 +161,9 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
       ...calendarMonths.filter(month=>next.includes(month)),...next.filter(month=>!calendarMonths.includes(month)),
      ])}/>
      <GuideMetadataPicker label="Tags" choices={suggestedTags} selected={tags} onChange={setTags} customTag/>
+     <label className="grid gap-1 text-sm">Related reel or post (optional)
+      <input type="url" value={relatedPostUrl} maxLength={2048} onChange={e=>setRelatedPostUrl(e.currentTarget.value)}
+       placeholder="https://www.instagram.com/reel/…" className={tripField}/></label>
     </fieldset>
     {(outdated||message)&&<p role="alert" className="mt-3 text-sm">{outdated
       ?"The Guide changed. Close and reopen Guide details to review the latest version."

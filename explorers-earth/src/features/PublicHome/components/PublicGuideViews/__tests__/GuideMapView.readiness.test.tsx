@@ -1,4 +1,4 @@
-import {act, fireEvent, render, screen} from '@testing-library/react';
+import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {useState, type ReactNode} from 'react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import GuideMapView from '../GuideMapView';
@@ -60,6 +60,22 @@ describe('UAT-001 map availability', () => {
   view.rerender(<GuideMapView sections={[]} guide={{}} isMapView onCloseMap={vi.fn()} />);
   expect(screen.getByText('No places with coordinates found')).toBeVisible();
   expect(screen.queryByText('Map Unavailable')).toBeNull();
+ });
+ it('keeps both Theme map markers and stop details without a calendar filter', () => {
+  vi.stubGlobal('google', {maps:{marker:{AdvancedMarkerElement:class {},PinElement},LatLng:class {},LatLngBounds:class {}}});
+  const onSelection=vi.fn();
+  render(<GuideMapView sections={[...sections,{Sequence:3,Timeline:{morning:[
+   {localId:'trail',name:'Trail',geometry:{location:{lat:3,lng:0}}},
+  ]}}]} guide={{}} isMapView undated initialDay="day-2" onCloseMap={vi.fn()} onPlaceClick={vi.fn()} onSelection={onSelection}/>);
+  expect(screen.queryByRole('button',{name:'All'})).toBeNull();
+  expect(screen.queryByRole('button',{name:/^Day \d+$/})).toBeNull();
+  expect(screen.getByTitle('Zero')).toBeInTheDocument();
+  fireEvent.click(screen.getByTitle('Trail'));
+  expect(onSelection).toHaveBeenCalledWith('all','trail');
+  const popup=within(screen.getByRole('button',{name:'Close',exact:true}).parentElement!);
+  expect(popup.getByRole('heading',{name:'Trail'})).toBeVisible();
+  expect(popup.getByText('Stop #2')).toBeVisible();
+  expect(popup.queryByText(/^Day \d+$/)).toBeNull();
  });
  it('renders the cover sequence and opens its details from the marker', () => {
   vi.stubGlobal('google', {maps: {marker: {AdvancedMarkerElement: class {}, PinElement}}});

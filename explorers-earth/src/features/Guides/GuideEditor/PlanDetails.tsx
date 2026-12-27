@@ -1,7 +1,7 @@
 import {isKnownCurrency} from "../../../../../tunes/shared/currency";
 import {sumCosts} from "../../../../../tunes/shared/phase1/planBudget";
 import {useEffect,useRef,useState,type FormEvent,type ReactNode} from "react";
-import {guideBudgetTierSchema,guideCollectionDetailsSchema,guideReadableBlocksSchema,guideStandaloneExpenseSchema,travelModeSchema,type GuideStandaloneExpense,type GuideCollectionDetails,type GuideDayPlace,type GuidePlanSection} from "../../../../../tunes/shared/explorersGuideContract";
+import {guideBudgetTierSchema,guideCollectionDetailsSchema,guideReadableBlocksSchema,guideStandaloneExpenseSchema,travelModeSchema,type GuideStandaloneExpense,type GuideCollectionDetails,type GuideDayPlace,type GuideDayTip,type GuidePlanSection} from "../../../../../tunes/shared/explorersGuideContract";
 import type {PlanSection} from "./PlanChips";
 import {tripAction,tripField,tripPanel,WorkspaceEditorDialog} from "../TripWorkspacePresentation";
 
@@ -13,6 +13,7 @@ type Props={
  details?:GuideCollectionDetails;
  readOnly?:boolean;
  allowStandaloneExpenses?:boolean;
+ allowDayTips?:boolean;
  publicVisible?:boolean;
  publicVisibilityBusy?:boolean;
  onPublicVisibilityChange?:(visible:boolean)=>void;
@@ -58,13 +59,14 @@ function plainAdvice(value:unknown):string {
  return "";
 }
 
-export default function PlanDetails({section,day,details,presentation,readOnly,themed=false,allowStandaloneExpenses=true,publicVisible,publicVisibilityBusy=false,
+export default function PlanDetails({section,day,details,presentation,readOnly,themed=false,allowStandaloneExpenses=true,allowDayTips=false,publicVisible,publicVisibilityBusy=false,
  onPublicVisibilityChange,dialog,saveDay,saveDetails}:Props){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
  const [overviewEdit,setOverviewEdit]=useState(false);
  const [editLeg,setEditLeg]=useState<Pick<GuideTransportLeg,"fromLocalId"|"toLocalId">|null>(null);
  const pendingExpenseId=useRef<string|null>(null);
+ const pendingTipId=useRef<string|null>(null);
  const fromInput=useRef<HTMLSelectElement>(null);
  useEffect(()=>{if(editLeg)fromInput.current?.focus({preventScroll:true});},[editLeg]);
  const blocks=day?.blocks;
@@ -76,6 +78,7 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
   ...stays.map(place=>({...place,kind:"stay"})),
  ];
  const standalone=blocks?.budget.standalone??[];
+ const dayTips=blocks?.dayTips??[];
  const entries=[...(blocks?.budget.entries??[]),...standalone].map(entry=>({amount:entry.budgetAmount,currency:entry.budgetCurrency}));
  const supported=entries.filter(entry=>{
   try {sumCosts([entry]);return true;} catch {return false;}
@@ -145,6 +148,31 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
   <button className={button}>{expense?"Save expense":"Add expense"}</button>
   {expense&&blocks&&<button type="button" className={button} aria-label={"Remove expense "+expense.name}
    onClick={()=>void update({...blocks,budget:{...blocks.budget,standalone:standalone.filter(prior=>prior.localId!==expense.localId)}})}>Remove expense</button>}
+ </form>;
+ const saveDayTip=async(event:FormEvent<HTMLFormElement>,tip?:GuideDayTip)=>{
+  event.preventDefault();
+  if(!blocks||busy||readOnly||!allowDayTips)return;
+  const form=event.currentTarget;
+  const data=new FormData(form);
+  const localId=tip?.localId??(pendingTipId.current??=crypto.randomUUID());
+  const nextTip={localId,title:read(data,"title"),scope:read(data,"scope")||null,advice:read(data,"advice")};
+  const next=dayTips.some(prior=>prior.localId===localId)
+   ?dayTips.map(prior=>prior.localId===localId?nextTip:prior):[...dayTips,nextTip];
+  if(await update({...blocks,dayTips:next})&&!tip){
+   pendingTipId.current=null;
+   form.reset();
+  }
+ };
+ const dayTipForm=(tip?:GuideDayTip)=><form key={tip?.localId??"new-tip"} className={formGroup}
+  onSubmit={event=>void saveDayTip(event,tip)}>
+  <label className="grid">Tip title<input data-autofocus={!items.some(item=>item.kind==="place")&&!tip||undefined} name="title" required
+   maxLength={200} defaultValue={tip?.title??""} className={control}/></label>
+  <label className="grid">Applies to (optional)<input name="scope" maxLength={200} defaultValue={tip?.scope??""} className={control}/></label>
+  <label className="grid">Tip advice<textarea name="advice" required maxLength={4000} defaultValue={tip?.advice??""} className={control}/></label>
+  <div className="flex flex-wrap gap-2"><button className={button}>{tip?"Save day tip":"Add day tip"}</button>
+   {tip&&blocks&&<button type="button" className={button} aria-label={"Remove tip "+tip.title}
+    onClick={()=>void update({...blocks,dayTips:dayTips.filter(prior=>prior.localId!==tip.localId)})}>Remove tip</button>}
+  </div>
  </form>;
  const title={stay:"Stay",transport:"Transport",budget:"Budget",tips:"Tips"}[section];
  const visibilityKey=section==="stay"?"stay":section==="transport"?"transport":section==="tips"?"tips":null;
@@ -328,6 +356,11 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
      <label className="grid">{item.place.name} visit tip<textarea data-autofocus name="tip" defaultValue={item.place.tips??""} className={control}/></label>
      <button className={button}>Save visit tip</button>
     </form>)}
+    {allowDayTips&&blocks&&<>
+     <h3 className="font-medium">Day tips</h3>
+     {dayTips.map(tip=>dayTipForm(tip))}
+     {dayTips.length<20&&dayTipForm()}
+    </>}
    </>}
   </fieldset>
   {message&&!overviewEdit&&<p role="alert">{message}</p>}
@@ -335,7 +368,7 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
  return dialog?<WorkspaceEditorDialog title={dialog.title} onClose={dialog.onClose} busy={busy}>{content}</WorkspaceEditorDialog>:content;
 }
 
-function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"]){
+function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"],allowDayTips:boolean){
  if(section==="stay")return blocks.stay.accommodations.map(stay=>({
   id:stay.localId,name:stay.name,detail:[stay.formattedAddress,stay.tips].filter(Boolean).join(" · "),
  }));
@@ -351,9 +384,14 @@ function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"
     leg.distanceKm===null?null:leg.distanceKm+" km"].filter(Boolean).join(" · "),
   }));
  }
- if(section==="tips")return blocks.items.flatMap(item=>item.kind==="place"&&item.place.tips?[
-  {id:item.localId,name:item.place.name,detail:item.place.tips},
- ]:[]);
+ if(section==="tips")return [
+  ...(allowDayTips?blocks.dayTips??[]:[]).map(tip=>({
+   id:"tip-"+tip.localId,name:tip.title,detail:[tip.scope,tip.advice].filter(Boolean).join(" · "),
+  })),
+  ...blocks.items.flatMap(item=>item.kind==="place"&&item.place.tips?[
+   {id:"visit-"+item.localId,name:item.place.name,detail:item.place.tips},
+  ]:[]),
+ ];
  return [...blocks.budget.entries,...(blocks.budget.standalone??[])].map(expense=>({
   id:expense.localId,name:expense.name??"Expense",
   detail:expense.budgetAmount===null?"Amount unknown":[expense.budgetCurrency,expense.budgetAmount].filter(Boolean).join(" "),
@@ -363,26 +401,28 @@ function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"
 const dayEditor = {stay:"Edit stays",transport:"Edit legs",budget:"Edit expenses",tips:"Edit visit tips"};
 const dayEmpty = {stay:"No stays planned",transport:"No transport planned",budget:"No expenses recorded",tips:"No visit tips yet"};
 
-export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneExpenses,saveDay}:{
+export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneExpenses,allowDayTips=false,saveDay}:{
  section:Props["section"];day:NonNullable<Props["day"]>;heading:string;readOnly:boolean;
- allowStandaloneExpenses:boolean;saveDay:Props["saveDay"];
+ allowStandaloneExpenses:boolean;allowDayTips?:boolean;saveDay:Props["saveDay"];
 }){
- const rows=practicalRows(section,day.blocks);
+ const rows=practicalRows(section,day.blocks,allowDayTips);
+ const canEditDayTips=section==="tips"&&allowDayTips;
+ const action=canEditDayTips?"Edit tips":dayEditor[section];
  const [editing,setEditing]=useState(false);
  return <section aria-label={heading} className={tripPanel+" min-w-0 p-4 sm:p-5"}>
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="font-semibold">{heading}{day.title?" · "+day.title:""}</h3>
    {!readOnly&&<button type="button" aria-haspopup="dialog" onClick={event=>{event.currentTarget.focus({preventScroll:true});setEditing(true);}}
-    className={tripAction}>{dayEditor[section]}</button>}
+    className={tripAction}>{action}</button>}
   </div>
   {rows.length?<ul className="mt-2 divide-y divide-dashboard-border">
    {rows.map(row=><li key={row.id} className="py-2 text-sm">
     <p className="break-words font-medium">{row.name}</p>
     {row.detail&&<p className="break-words text-dashboard-muted">{row.detail}</p>}
    </li>)}
-  </ul>:<p className="mt-2 text-sm text-dashboard-muted">{dayEmpty[section]}</p>}
+  </ul>:<p className="mt-2 text-sm text-dashboard-muted">{canEditDayTips?"No tips yet":dayEmpty[section]}</p>}
   {!readOnly&&editing&&<PlanDetails section={section} presentation="day" day={day}
-   dialog={{title:dayEditor[section]+" · "+heading,onClose:()=>setEditing(false)}}
-   allowStandaloneExpenses={allowStandaloneExpenses} saveDay={saveDay}/>}
+   dialog={{title:action+" · "+heading,onClose:()=>setEditing(false)}}
+   allowStandaloneExpenses={allowStandaloneExpenses} allowDayTips={allowDayTips} saveDay={saveDay}/>}
  </section>;
 }

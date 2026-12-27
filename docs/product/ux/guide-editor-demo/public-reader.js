@@ -104,7 +104,7 @@ function readerPracticalRow(panel,item){
   if(panel==='stay')return row(item.title,[item.address,item.checkout?'Check out '+item.checkout:'',item.notes].filter(Boolean).join(' · '));
   return row(item.title,item.notes);
 }
-function readerDayDetails(day,index,label,safeEntries,isTrip){
+function readerDayDetails(day,index,label,safeEntries,isTrip,undated){
   const entries=safeEntries(day);
   const stories=entries.map((item,position)=>{
     const previous=entries[position-1];
@@ -112,9 +112,10 @@ function readerDayDetails(day,index,label,safeEntries,isTrip){
     const hint=leg&&readerLegSummary(leg);
     return (hint?'<div class="reader-leg">'+readerIcon('transport')+'<span>'+escapeText(hint)+'</span></div>':'')+readerStory(item,isTrip);
   }).join('');
-  return '<section class="reader-day" data-reader-day="'+index+'"><div class="reader-day-header"><small>'+escapeText(label)+'</small><h2>'+
-    escapeText(day.title||'Day '+(index+1))+'</h2></div><div class="reader-stories">'+
-    (stories||empty('Nothing planned for this day yet.'))+'</div></section>';
+  const title=undated?day.title?.replace(/^Day \d+(?::\s*|\s+|$)/i,'').trim():day.title;
+  return '<section class="reader-day" data-reader-day="'+index+'"><div class="reader-day-header">'+
+    (label?'<small>'+escapeText(label)+'</small>':'')+'<h2>'+escapeText(title||(undated?'Items':'Day '+(index+1)))+
+    '</h2></div><div class="reader-stories">'+(stories||empty(undated?'No items yet.':'Nothing planned for this day yet.'))+'</div></section>';
 }
 function renderPublicReader(record,options){
   $('#hub').hidden=true;
@@ -123,9 +124,11 @@ function renderPublicReader(record,options){
   document.title=record.title+' · Explorers.earth';
   readerStops=[];
   const isTrip=kind==='Trip', allDays=record.days.map((day,index)=>({day,index}));
+  const undated=!isTrip&&record.type==='theme';
+  if(undated)readerDay='all';
   const safeEntries=day=>day.entries.filter(item=>!isTrip||!item.confirmedOnly||meetingVisible);
   const shortDay=index=>isTrip&&record.start?formatTripDay(addLocalDays(record.start,index)):'Day '+(index+1);
-  const dayTitle=index=>isTrip&&record.start?'Day '+(index+1)+' · '+shortDay(index):shortDay(index);
+  const dayTitle=index=>undated?'':isTrip&&record.start?'Day '+(index+1)+' · '+shortDay(index):shortDay(index);
   readerMapItems=allDays.flatMap(({day,index})=>safeEntries(day).filter(item=>item.point).map(item=>({item,index,label:dayTitle(index)})));
   const budget=readerBudgetVisible(record,kind)?'<section class="panel reader-overview"><h2>Guide estimate</h2><p>'+escapeText(estimateAmount(record.estimate))+'</p></section>':'';
   const details=departure+intro+notice+budget;
@@ -135,25 +138,25 @@ function renderPublicReader(record,options){
   const panels='<div class="reader-main-nav" role="group" aria-label="Page sections">'+tabs.map(panel=>
     '<button type="button" data-action="reader-panel/'+panel+'" aria-label="'+readerSections[panel]+'" aria-pressed="'+(panel===readerPanel)+'">'+
     readerIcon(panel)+'<span>'+readerSections[panel]+'</span></button>').join('')+'</div>';
-  const navigation=allDays.length?'<div class="reader-day-nav" role="group" aria-label="Itinerary days">'+
+  const navigation=!undated&&allDays.length?'<div class="reader-day-nav" role="group" aria-label="Itinerary days">'+
     [['all','Overview'],...allDays.map(({index})=>[String(index),shortDay(index)])].map(([value,label])=>
       '<button type="button" aria-pressed="'+(value===readerDay)+'" data-action="reader-day/'+value+'">'+escapeText(label)+'</button>').join('')+'</div>':'';
   const journey='<section data-reader-day="all" class="reader-overview"><h2>Overview</h2>'+
     (record.description?'<p class="plain">'+escapeText(record.description)+'</p>':'')+relatedPost(record.sourceUrl)+'</section>'+
-    allDays.map(({day,index})=>readerDayDetails(day,index,dayTitle(index),safeEntries,isTrip)).join('');
+    allDays.map(({day,index})=>readerDayDetails(day,index,dayTitle(index),safeEntries,isTrip,undated)).join('');
   const views=tabs.map(panel=>{
     if(panel==='details')return '<div class="reader-content" data-reader-panel="details">'+details+'</div>';
     const generalTips=panel==='tips'&&record.advice?'<section data-reader-day="all" class="panel reader-overview"><h2>Before you go</h2><p class="plain">'+escapeText(record.advice)+'</p></section>':'';
     const content=panel==='journey'?journey:generalTips+allDays.flatMap(({day,index})=>{
       const items=day[practicalEntries[panel]]||[];
-      return items.length?['<section class="panel" data-reader-day="'+index+'"><h2>'+escapeText(dayTitle(index))+'</h2>'+items.map(item=>readerPracticalRow(panel,item)).join('')+'</section>']:[];
+      return items.length?['<section class="panel" data-reader-day="'+index+'"><h2>'+escapeText(undated?readerSections[panel]:dayTitle(index))+'</h2>'+items.map(item=>readerPracticalRow(panel,item)).join('')+'</section>']:[];
     }).join('');
     return '<div class="reader-content" data-reader-panel="'+panel+'">'+content+
-      '<p class="empty" data-reader-empty hidden>No '+readerSections[panel].toLowerCase()+' information for this day.</p></div>';
+      '<p class="empty" data-reader-empty hidden>No '+readerSections[panel].toLowerCase()+' information'+(undated?'':' for this day')+'.</p></div>';
   }).join('');
   const destinations=(record.destinations||[]).map(stop=>stop.label).filter(Boolean);
   const destinationText=record.locationMode==='multi'&&destinations.length?destinations.join(', '):record.destination;
-  const duration=allDays.length?allDays.length+' '+(allDays.length===1?'day':'days'):'';
+  const duration=!undated&&allDays.length?allDays.length+' '+(allDays.length===1?'day':'days'):'';
   const summary=[destinationText,duration].filter(Boolean).join(' · ');
   const hosts=isTrip?tripHostNames(record):['Maya'];
   const sharing=ownerPreview?'':readerIconButton('Share '+kind,'reader-share','share');
@@ -279,7 +282,8 @@ function handleReaderAction(cmd,arg,trigger=document.activeElement){
     document.querySelector('[data-action="reader-pin/'+Number(arg)+'"]').classList.add('current');
     const selection=$('.reader-map-selection');
     selection.hidden=false;
-    selection.innerHTML=row(current.item.title,current.label,(readerStopKind(current.item)?btn('View details','reader-map-stop/'+Number(arg)):'')+btn('View day','reader-map-day/'+current.index));
+    selection.innerHTML=row(current.item.title,current.label,(readerStopKind(current.item)?btn('View details','reader-map-stop/'+Number(arg)):'')+
+      (current.label?btn('View day','reader-map-day/'+current.index):''));
     return true;
   }
   if(cmd==='reader-save'){

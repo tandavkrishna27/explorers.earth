@@ -267,11 +267,19 @@ export const guidePublicSectionsSchema=z.object({transport:z.boolean().default(t
 // partially-understood object, which is the failure the ticket calls out. Each block is
 // present and complete - an empty section is empty arrays, never a missing key, so a reader
 // never has to distinguish "no places" from "this version had no timeline".
+export const guideDayTipSchema=z.object({
+ localId:itemLocalId,title:filled(200),scope:filled(200).nullable(),advice:filled(4000),
+}).strict();
+export const guideDayTipsSchema=z.array(guideDayTipSchema).max(20)
+ .refine(tips=>new Set(tips.map(tip=>tip.localId)).size===tips.length,'Duplicate day tip');
+export type GuideDayTip=z.infer<typeof guideDayTipSchema>;
+
 const guideBaseSectionBlocks=z.object({
  version:guideSectionBlockVersionSchema,
  items:z.array(guideDayItemSchema).max(GUIDE_DAY_ITEM_LIMIT),
  transport:guideTransportSchema,
  stay:guideStaySchema,
+ dayTips:guideDayTipsSchema.optional(),
  activities:guideActivitiesSchema,
  budget:guideBudgetEntriesSchema,
  mapDetails:guideMapDetailsSchema.nullable(),
@@ -386,6 +394,14 @@ export function guideBudgetTierFromLabel(label:string|null|undefined):GuideBudge
 
 // The parent guide's own fields. Title, description, slug, visibility, display order and
 // pin order live on the collection itself and are not repeated here.
+export const guideRelatedPostUrlSchema=z.string().trim().max(2048).url().refine(value=>{
+ if(!/^https:\/\//i.test(value)||/[\u0000-\u0020\u007f\\]/.test(value))return false;
+ try{
+  const url=new URL(value);
+  return url.protocol==='https:'&&!url.username&&!url.password;
+ }catch{return false;}
+},'Enter a full HTTPS link without credentials.');
+
 export const guideCollectionDetailsSchema=z.object({
  guideType:guideTypeSchema.nullable(),
  multiCity:z.boolean(),
@@ -404,6 +420,7 @@ export const guideCollectionDetailsSchema=z.object({
  bestTimeToVisit:z.array(filled(100)).max(24),
  categories:z.array(filled(100)).max(24),
  tags,
+ relatedPostUrl:guideRelatedPostUrlSchema.nullable().optional(),
  // Free-form authored tips. Rich text, so it is the one field a malicious author could use
  // to smuggle markup into the public renderer; the public projection sanitises it there
  // rather than trusting storage.

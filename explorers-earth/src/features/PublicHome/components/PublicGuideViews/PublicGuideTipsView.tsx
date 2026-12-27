@@ -2,6 +2,7 @@ import { memo, useMemo, useState } from "react";
 import { parseTimeline } from "../../../Guides/utils/guideDataParser";
 import TipsIcon from "../../../../assets/icons/TipsIcon";
 import { usePublicCategoryThemeStyles } from "../PublicCategoryThemeContext";
+import { guideDayTipsSchema } from "../../../../../../tunes/shared/explorersGuideContract";
 
 interface PublicGuideTipsViewProps {
   guide: any;
@@ -41,7 +42,9 @@ const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelect
       sectionTitle: string;
       sectionSequence: number;
       tipPlaces: Array<{
+        key: string;
         placeName: string;
+        scope: string | null;
         tip: string;
       }>;
     }> = [];
@@ -56,17 +59,23 @@ const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelect
 
       const tipPlaces = allPlaces
         .filter((place) => place && typeof place.tips === "string" && place.tips.trim().length > 0)
-        .map((place) => ({
+        .map((place,index) => ({
+          key:"visit-"+(place.id||index),
           placeName: place.name || "",
+          scope:null,
           tip: place.tips!.trim(),
         }));
+      const dayTips=guideDayTipsSchema.safeParse(section.Day_Tips);
 
-      if (tipPlaces.length > 0) {
+      if (tipPlaces.length>0||(dayTips.success&&dayTips.data.length>0)) {
         groups.push({
           sectionId: section.documentId || `section-${section.Sequence}`,
           sectionTitle: section.Title || `Day ${section.Sequence || 1}`,
           sectionSequence: section.Sequence || 0,
-          tipPlaces,
+          tipPlaces:[
+            ...(dayTips.success?dayTips.data:[]).map(tip=>({key:"day-"+tip.localId,placeName:tip.title,scope:tip.scope,tip:tip.advice})),
+            ...tipPlaces,
+          ],
         });
       }
     });
@@ -119,6 +128,7 @@ const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelect
 
 
   // Show empty state only if there are no tips at all (neither master nor day-wise)
+  if (guide?.publicSections?.tips===false)return null;
   if (sectionGroups.length === 0 && !masterTips) {
     return (
       <div className="bg-[var(--category-card,#111827)] rounded-lg p-3 sm:p-4 md:p-6 border border-[var(--category-control-border,#374151)]">
@@ -231,8 +241,8 @@ const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelect
 
               {/* Tips Cards - Full Width Responsive */}
               <div className="space-y-3 sm:space-y-4">
-                {group.tipPlaces.map((item, idx) => {
-                  const tipId = `${group.sectionId}-${idx}`;
+                {group.tipPlaces.map((item) => {
+                  const tipId = `${group.sectionId}-${item.key}`;
                   const isExpanded = expandedTips.has(tipId);
                   // Approximate 3 lines: ~60-80 chars per line = ~180-240 chars, using 200 as threshold
                   const needsExpansion = item.tip.length > 200;
@@ -253,8 +263,9 @@ const PublicGuideTipsView = memo(({ guide, sections, selectedDay: externalSelect
                           <h4 className="text-[var(--category-text,#FFFFFF)] font-poppins font-semibold text-sm sm:text-base md:text-lg mb-2 sm:mb-3">
                             {item.placeName}
                           </h4>
+                          {item.scope&&<p className="mb-2 break-words text-sm text-[var(--category-muted,#9CA3AF)]">{item.scope}</p>}
                           <p 
-                            className={`text-[var(--category-muted,#E5E7EB)] font-poppins text-sm sm:text-base leading-relaxed transition-all duration-300 ${
+                            className={`whitespace-pre-wrap break-words text-[var(--category-muted,#E5E7EB)] font-poppins text-sm sm:text-base leading-relaxed transition-all duration-300 ${
                               !isExpanded && needsExpansion ? 'line-clamp-3' : ''
                             }`}
                           >

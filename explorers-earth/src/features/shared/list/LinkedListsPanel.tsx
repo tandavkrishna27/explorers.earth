@@ -21,7 +21,7 @@ export function LinkedListsPanel({ linkedLists, links, onToast, onAttach, rolesE
     <section aria-labelledby={headingId} className="grid gap-3 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4 text-dashboard">
       <div className="flex items-center justify-between gap-3">
         <h3 id={headingId} className="font-semibold text-dashboard">{title ?? t("dashboard.wp10.linkedLists", "Linked lists")}</h3>
-        <button type="button" onClick={onAttach} disabled={links.busy || sample} aria-describedby={sample ? sampleNoteId : undefined}
+        <button type="button" onClick={event=>{event.currentTarget.focus({preventScroll:true});onAttach();}} disabled={links.busy || sample} aria-describedby={sample ? sampleNoteId : undefined}
           className="min-h-11 rounded-xl border border-dashboard-border px-4 text-dashboard hover:bg-white/5 disabled:opacity-50">{t("dashboard.wp10.attach", "Attach")}</button>
       </div>
       {/* WP11: a sample is read-only until it is made yours; the server refuses links on it too. */}

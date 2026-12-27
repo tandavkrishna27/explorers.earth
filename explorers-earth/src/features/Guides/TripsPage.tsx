@@ -10,7 +10,7 @@ import {moveWorkspaceTabFocus} from "../shared/workspaceTabKeys";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {GripVertical,PencilLine,Plus} from "lucide-react";
 import {TripItineraryRow,tripEntryTitle} from "./TripItineraryRow";
-import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
+import {Link,useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import {useTranslation} from "react-i18next";
 import {request} from "../Phase1/shareEntry";
 import {explorersApiClient} from "../../lib/explorersApiClient";
@@ -36,8 +36,8 @@ import TripLifecycleControls from "./TripLifecycleControls";
 import GuideTripWorkspaceCover from "./GuideTripWorkspaceCover";
 import {TripCard,TripEditorDialog,TripField,dayHeader,tripAction,tripCoverAction,tripField,tripPanel,workspaceLine} from "./TripWorkspacePresentation";
 import DashboardPageContainer from "../../components/layout/DashboardPageContainer";
+import {tripCreationReturn,tripListingPath as path} from "./TripCreateLink";
 
-const path="/recommendations/guides/trips";
 export const tripsEnabled=()=>import.meta.env.VITE_PHASE1_TRIPS==="true";
 type TripPlan={tripId:string;targetId:string;canManage:boolean;title:string;sectionCount:number;nextOrder:number|null;tripRevision:number;collectionRevision:number;startDate:string|null;endDate:string|null;groupOrigin?:string|null;
   publicSections:{transport:boolean;stay:boolean;tips:boolean};
@@ -94,6 +94,7 @@ export default function TripsPage(){
   const [query,setQuery]=useSearchParams();
   const {t,i18n}=useTranslation();
   const navigate=useNavigate();
+  const location=useLocation();
   const categoryVisible=navigation.snapshot?.visibility.public_guides==="Yes";
   const linkedGuideId=query.get("guide");
   const publicGuideId=query.get("source");
@@ -116,6 +117,10 @@ export default function TripsPage(){
   const [start,setStart]=useState("");
   const [end,setEnd]=useState("");
   const [zone,setZone]=useState(browserTimeZone);
+  const [creationTime,setCreationTime]=useState("");
+  const [creationOffset,setCreationOffset]=useState("");
+  const [creationGroupOrigin,setCreationGroupOrigin]=useState("");
+  const [invalidCreation,setInvalidCreation]=useState(false);
   const [plan,setPlan]=useState<TripPlan>();
   const [detailsFor,setDetailsFor]=useState<string>();
   const [planPanel,setPlanPanel]=useState<TripPlanPanel>("itinerary");
@@ -252,17 +257,21 @@ export default function TripsPage(){
     if(busy||!title.trim()||!sourceReady||invalidEnd||start&&!end&&!inferredEnd)return;
     setBusy(true);
     setFailed(false);
+    setInvalidCreation(false);
     try {
-      const form=JSON.stringify([title.trim(),start,end,zone,selectedGuide,showSavedPicker,savedSelection]);
+      const source=selectedGuide?{kind:"guide",guideId:selectedGuide.id,expectedRevision:selectedGuide.expectedRevision,
+        expectedLegacyRevision:selectedGuide.expectedLegacyRevision}
+        :showSavedPicker?{kind:"saved",targetIds:savedSelection}:{kind:"blank"};
+      const timeZone=zone.trim();
+      const groupOrigin=creationGroupOrigin.trim();
+      const payload={title:title.trim(),source,...(start&&{startDate:start,timeZone,...(end&&{endDate:end}),
+        ...(creationTime&&{departure:{date:start,time:creationTime,zone:timeZone,offset:creationOffset.trim()||undefined}}),
+        ...(groupOrigin&&{groupOrigin})})};
+      const form=JSON.stringify(payload);
       if(attempt.current?.form!==form){
-        const source=selectedGuide?{kind:"guide",guideId:selectedGuide.id,expectedRevision:selectedGuide.expectedRevision,
-          expectedLegacyRevision:selectedGuide.expectedLegacyRevision}
-          :showSavedPicker?{kind:"saved",targetIds:savedSelection}:{kind:"blank"};
-        const payload={title:title.trim(),source,...(start&&{startDate:start,timeZone:zone.trim(),...(end&&{endDate:end})})};
         attempt.current={payload,key:crypto.randomUUID(),form};
       }
-      const {payload,key}=attempt.current;
-      const result=await request("trips",payload,undefined,"POST",key);
+      const result=await request("trips",attempt.current.payload,undefined,"POST",attempt.current.key);
       navigate(path+"/"+result.tripId);
     }catch(error){
       const status=(error as {status?:number}).status;
@@ -270,7 +279,8 @@ export default function TripsPage(){
         attempt.current=undefined;
         if(guideId||showSavedPicker)setSourceReload(value=>value+1);
       }
-      setFailed(true);
+      if(status===422)setInvalidCreation(true);
+      else setFailed(true);
     }finally{setBusy(false);}
   }
 
@@ -340,9 +350,11 @@ export default function TripsPage(){
   const closeCreation=()=>{
     if(busy)return;
     setTitle("");setStart("");setEnd("");setZone(browserTimeZone());setSelectedGuideId("");
+    setCreationTime("");setCreationOffset("");setCreationGroupOrigin("");setInvalidCreation(false);
     setShowGuidePicker(false);setShowSavedPicker(false);setSavedSelection([]);setFailed(false);setSourceFailed(false);
     attempt.current=undefined;
-    navigate(path,{replace:true});
+    const returnTo=tripCreationReturn(location.state);
+    navigate(returnTo.path,{replace:true,state:returnTo.state});
   };
 
   if(!tripsEnabled())return null;
@@ -479,6 +491,9 @@ export default function TripsPage(){
               <TripField key={key} label={label}>{overview[key].length?<ul className="space-y-1">
                 {overview[key].map((text,index)=><li key={index}>{text}</li>)}
               </ul>:"None listed"}</TripField>)}
+            {overview.estimatedExtraCosts&&<TripField label="Estimated extra costs">
+              <p className="whitespace-pre-wrap">{overview.estimatedExtraCosts}</p>
+            </TripField>}
           </TripCard>
           <TripCard title="Participation" action={ownerSummary?.owner&&!!plan.startsAt&&!archived&&!outcome&&
             <TripParticipationSettings key={ownerSummary.revision} summary={ownerSummary}
@@ -654,10 +669,11 @@ export default function TripsPage(){
       <TripListingCards items={items} loading={listLoading} error={listFailed} onRetry={()=>setListReload(value=>value+1)}/>
       {createOpen&&<TripEditorDialog title="Create Trip" busy={busy} onClose={closeCreation}>
       {failed&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
+      {invalidCreation&&<p role="alert">{t("trips.invalidCreation","Check the Trip details and try again. If the local departure time occurs twice, enter its UTC offset.")}</p>}
       {selectedGuide&&<p>{t("trips.independentNamedCopy","Start with an independent copy of {{title}}.",{title:selectedGuide.title})}</p>}
       {guideId&&!selectedGuide&&!sourceFailed&&<p role="status">Loading Guide itinerary…</p>}
       {(linkedGuideId||publicGuideId)&&<button type="button" disabled={busy} className={tripAction}
-        onClick={()=>{setGuideSource(undefined);setSourceFailed(false);setQuery({new:"1"},{replace:true});}}>
+        onClick={()=>{setGuideSource(undefined);setSourceFailed(false);setQuery({new:"1"},{replace:true,state:location.state});}}>
         Change source
       </button>}
       {sourceFailed&&(guideId||showSavedPicker)&&<div role="alert">
@@ -715,7 +731,8 @@ export default function TripsPage(){
         </fieldset>}
         <fieldset className={"grid gap-3 border-t pt-3 sm:grid-cols-2 "+workspaceLine}>
           <legend className="text-sm font-semibold">Dates</legend>
-          <label>{t("trips.start","Start date")}<input className={tripField} type="date" value={start} disabled={busy} onChange={event=>setStart(event.target.value)}/></label>
+          <label>{t("trips.start","Start date")}<input className={tripField} type="date" value={start} disabled={busy}
+            onChange={event=>{setStart(event.target.value);setCreationOffset("");}}/></label>
           {!!start&&<label>{t("trips.end","End date")}
             <input className={tripField} type="date" min={start} value={end} disabled={busy}
               aria-invalid={invalidEnd||undefined} aria-describedby="trip-create-end-note" onChange={event=>setEnd(event.target.value)}/>
@@ -728,7 +745,25 @@ export default function TripsPage(){
               :inferredEnd?"End date follows the itinerary: "+inferredEnd
               :"The end date will follow the itinerary when it is loaded."}
           </p>
-          <TripTimeZoneField label={t("trips.zone","Time zone")} value={zone} onChange={setZone} disabled={busy}/>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label>{t("trips.departure","Departure time (optional)")}
+              <input className={tripField} type="time" value={creationTime} disabled={busy}
+                onChange={event=>{setCreationTime(event.target.value);setCreationOffset("");}}/>
+            </label>
+            <TripTimeZoneField label={t("trips.zone","Time zone")} value={zone}
+              onChange={value=>{setZone(value);setCreationOffset("");}} disabled={busy}/>
+          </div>
+          {creationTime&&<label>{t("trips.offset","UTC offset for repeated local times")}
+            <input className={tripField} placeholder="-05:00" value={creationOffset} disabled={busy}
+              onChange={event=>setCreationOffset(event.target.value)}/>
+          </label>}
+          <label>{t("trips.groupOrigin","Group departure area (optional)")}
+            <input className={tripField} maxLength={120} value={creationGroupOrigin} disabled={busy}
+              aria-describedby="trip-create-origin-note" onChange={event=>setCreationGroupOrigin(event.target.value)}/>
+          </label>
+          <p id="trip-create-origin-note" className="text-sm text-dashboard-muted">
+            {t("trips.groupOriginHelp","Use a city or region. Add exact meetup information in Meeting details.")}
+          </p>
         </>}
         <div className="flex justify-end gap-2">
           <button type="button" className={tripAction} disabled={busy} onClick={closeCreation}>Cancel</button>
@@ -787,8 +822,10 @@ function TripOverviewForm({kind,trip,overview,meeting,onSaved,onClose}:{
     const form=new FormData(event.currentTarget);
     const value=(key:string)=>String(form.get(key)??"").trim();
     const list=(key:string)=>value(key).split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+    const extraCosts=value("estimatedExtraCosts");
     const checked=kind==="meeting"?undefined:tripOverviewSchema.safeParse({
       ...overview,included:list("included"),excluded:list("excluded"),optional:list("optional"),
+      ...(extraCosts||overview.estimatedExtraCosts!==undefined?{estimatedExtraCosts:extraCosts||null}:{}),
     });
     if(checked&&!checked.success){setError(checked.error.issues[0]?.message??"Check the Trip overview.");return;}
     const lat=latitude.trim()?Number(latitude):null;
@@ -823,6 +860,8 @@ function TripOverviewForm({kind,trip,overview,meeting,onSaved,onClose}:{
           <label>What’s included<textarea name="included" defaultValue={overview.included.join("\n")} className={tripField}/></label>
           <label>What’s excluded<textarea name="excluded" defaultValue={overview.excluded.join("\n")} className={tripField}/></label>
           <label>Optional activities<textarea name="optional" defaultValue={overview.optional.join("\n")} className={tripField}/></label>
+          <label>Estimated extra costs (optional)<textarea name="estimatedExtraCosts" maxLength={2000}
+            defaultValue={overview.estimatedExtraCosts??""} placeholder="e.g. Allow around 40 USD per person for meals" className={tripField}/></label>
         </>}
         {kind==="meeting"&&<>
           <label>General area<textarea name="generalArea" defaultValue={meeting.generalArea??""} maxLength={300}

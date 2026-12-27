@@ -55,6 +55,28 @@ describe('PublicGuideDetailPage photo boundary', () => {
     expect(state.seen.transportVisibility.at(-1)).toBe(false);
   });
 
+  it('shows an authorized HTTPS post and independent Tips days while fresh settings can remove both', async () => {
+    const dayTip={localId:'ferry-tip',title:'Early ferry',scope:'Before departure',advice:'Bring a printed ticket'};
+    const blankDay={...section('ferry-day',2),Timeline:{morning:[],afternoon:[],evening:[]},Day_Tips:[dayTip]};
+    const guide={...payload([section('one',1),blankDay]).guides[0],Related_Post_Url:'https://example.org/reel?post=5',
+      publicSections:{transport:true,stay:true,tips:true}};
+    state.data=freeze({guides:[guide]});
+    const view=render(tree());
+    const link=await screen.findByRole('link',{name:'View related post'});
+    expect(link).toHaveAttribute('href',guide.Related_Post_Url);
+    expect(link).toHaveAttribute('rel','noopener noreferrer');
+    fireEvent.click(screen.getByRole('button',{name:'Tips'}));
+    fireEvent.click(screen.getByRole('button',{name:'Day 2'}));
+    expect(screen.getByRole('heading',{name:'Early ferry'})).toBeVisible();
+    expect(screen.getByText('Before departure')).toBeVisible();
+    expect(screen.getByText('Bring a printed ticket')).toBeVisible();
+    state.data=freeze({guides:[{...guide,Related_Post_Url:'javascript:alert(1)',publicSections:{...guide.publicSections,tips:false}}]});
+    view.rerender(tree());
+    expect(screen.queryByRole('link',{name:'View related post'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Tips'})).not.toBeInTheDocument();
+    expect(screen.queryByText('Bring a printed ticket')).not.toBeInTheDocument();
+  });
+
   it('shows the authorized Guide host on the cover and retains source credit', async () => {
     state.data = freeze({ guides: [{ ...payload([]).guides[0], Source_Credit: {
       title: 'Coastal route', author: 'Original author', handle: 'source-owner', slug: 'coastal-route',

@@ -22,7 +22,9 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   await expect(page.getByRole("tab",{name:"Items",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/Add day|Add to Day/})).toHaveCount(0);
   const themeOpener=page.getByRole("button",{name:"Add item",exact:true});
-  const themeInput=page.getByRole("combobox",{name:"Add item",exact:true});
+  const firstThemeDialog=page.getByRole("dialog",{name:"Add item",exact:true});
+  const themeInput=firstThemeDialog.getByRole("combobox",{name:"Add item",exact:true});
+  const themeSource=firstThemeDialog.getByRole("combobox",{name:"Add",exact:true});
   const themePlanPath=base+"/collections/"+themeResult.collectionId+"/guide/plan";
   const themePlan=async()=>{
     const response=await context.request.get(themePlanPath);
@@ -35,9 +37,12 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   };
   page.on("request",collectThemeWrite);
   await themeOpener.click();
+  await expect(firstThemeDialog).toBeVisible();
   await expect(themeInput).toBeFocused();
+  await expect(themeSource.locator("option")).toHaveText(["All sources","Place","Experience","My lists","Manual place","Note"]);
   await themeInput.fill("Abandoned theme note");
-  await page.getByRole("button",{name:"Cancel",exact:true}).click();
+  await firstThemeDialog.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(firstThemeDialog).toHaveCount(0);
   await expect(themeOpener).toBeFocused();
   expect(firstThemeRequests).toEqual([]);
   expect((await themePlan()).sectionCount).toBe(0);
@@ -48,15 +53,17 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   };
   await page.route("**"+themePlanPath,rejectFirstThemeSave);
   await themeOpener.click();
+  await themeSource.selectOption("note");
   await themeInput.fill("Pack a field journal");
-  await page.getByRole("option",{name:/Add as a note/}).click();
-  await expect(page.getByRole("alert").filter({hasText:"Could not add this item. Try again."})).toBeVisible();
+  await firstThemeDialog.getByRole("option",{name:/Add as a note/}).click();
+  await expect(firstThemeDialog.getByRole("alert").filter({hasText:"Could not add this item. Try again."})).toBeVisible();
   await expect(themeInput).toHaveValue("Pack a field journal");
   expect((await themePlan()).sectionCount).toBe(0);
   await page.unroute("**"+themePlanPath,rejectFirstThemeSave);
   const firstThemeSaved=page.waitForResponse(response=>new URL(response.url()).pathname===themePlanPath&&response.request().method()==="PATCH");
-  await page.getByRole("option",{name:/Add as a note/}).click();
+  await firstThemeDialog.getByRole("option",{name:/Add as a note/}).click();
   expect((await firstThemeSaved).ok()).toBeTruthy();
+  await expect(firstThemeDialog).toHaveCount(0);
   await expect(page.getByRole("button",{name:"Actions for Pack a field journal",exact:true})).toBeVisible();
   expect(firstThemeRequests).toHaveLength(2);
   page.off("request",collectThemeWrite);

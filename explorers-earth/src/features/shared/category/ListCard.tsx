@@ -66,10 +66,10 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
       <button type="button" aria-label={t("dashboard.wp3a.card.grip", { name: list.title })} aria-pressed={picked}
         onKeyDown={grip.onKeyDown} onClick={stop}
         className="absolute left-1/2 top-0.5 z-10 -translate-x-1/2 cursor-grab px-2 text-[10px] tracking-[2px] text-gray-600 min-h-[24px]">⋮⋮</button>
-      <div className="flex items-start gap-2">
+      <div className={`flex items-start gap-2 ${category === "guides" ? "flex-wrap" : ""}`}>
         <a role="link" href="#" title={list.title.length > 47 ? list.title : undefined}
           onClick={(event) => { event.preventDefault(); onOpen(list.id); }}
-          className="flex-1 min-w-0 text-[13px] font-semibold leading-tight text-gray-50 [overflow-wrap:anywhere] line-clamp-2 after:absolute after:inset-0 after:content-['']">
+          className={`min-w-0 text-[13px] font-semibold leading-tight text-gray-50 [overflow-wrap:anywhere] line-clamp-2 after:absolute after:inset-0 after:content-[''] ${category === "guides" ? "basis-full" : "flex-1"}`}>
           {list.title}
         </a>
         {sample ? <SampleBadge className="relative z-10" /> : <>

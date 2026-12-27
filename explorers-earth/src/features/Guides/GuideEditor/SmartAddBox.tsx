@@ -15,6 +15,7 @@ type AddHandler = {onAdd: (item: GuideEditorItemInput) => void; onSaveItem?: nev
  | {onAdd?: never; onSaveItem: (item: GuideEditorItemInput) => Promise<boolean>};
 type Props = AddHandler & {dayName: string; onClose: () => void; chooseSource?:boolean; allowTypedExperiences?:boolean; ownerListItems?:boolean; themed?:boolean;
  initialPlace?:ManualPlace; onUpdatePlace?:(place:ManualPlace)=>Promise<boolean>;
+ placeFields?:React.ReactNode; placeFieldsInvalid?:boolean;
  experienceEdit?:{current:GuideExperienceChoice;hasLinks:boolean;save:(choice:GuideExperienceChoice)=>Promise<boolean>}};
 type Option = {id: string; group: 'experiences'|'lists' | 'google' | 'note'; label: React.ReactNode; item: GuideEditorItemInput};
 type Source = Option['group']|'all'|'manual';
@@ -30,7 +31,7 @@ const placeItem = (p: GooglePick): GuideDayItemInput => ({kind: 'place', timeLab
  * GD-18/25: in place at the end of a day; saved items → Google → note; stays open for the next item; Esc closes.
  * Enter adds the typed text as a note unless an option was chosen with the arrow keys (aria-activedescendant).
  */
-export default function SmartAddBox({dayName,onAdd,onSaveItem,onClose,chooseSource=false,allowTypedExperiences=false,ownerListItems,themed=false,initialPlace,onUpdatePlace,experienceEdit}:Props) {
+export default function SmartAddBox({dayName,onAdd,onSaveItem,onClose,chooseSource=false,allowTypedExperiences=false,ownerListItems,themed=false,initialPlace,onUpdatePlace,placeFields,placeFieldsInvalid,experienceEdit}:Props) {
  const {t} = useTranslation();
  const [query, setQuery] = useState('');
  const [source,setSource]=useState<Source>('all');
@@ -176,14 +177,15 @@ export default function SmartAddBox({dayName,onAdd,onSaveItem,onClose,chooseSour
     <button type="button" className="min-h-[44px] rounded-lg border border-white/10 px-3" disabled={saving} onClick={()=>{setManualName(note);setManualAddress('');setManualCoordinates(parseDestinationCoordinates(note)?note:'');setManualError('');setManualOpen(true);}}>Add manual place</button>
    </div>}
    {(manualOpen||source==='manual')&&<section aria-label={initialPlace?'Edit place':'Manual place'} className="mt-3 grid gap-2 rounded-lg border border-dashboard-border p-3">
-    <label className="grid gap-1 text-sm">Place name<input ref={placeNameInput} autoFocus disabled={savingPlace||savingItem} value={manualName} onChange={event=>setManualName(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
-    <label className="grid gap-1 text-sm">Address (optional)<input disabled={savingPlace||savingItem} value={manualAddress} onChange={event=>setManualAddress(event.currentTarget.value)} className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
-    <label className="grid gap-1 text-sm">Coordinates (optional)<input disabled={savingPlace||savingItem} value={manualCoordinates} onChange={event=>setManualCoordinates(event.currentTarget.value)} placeholder="Latitude, longitude" className="min-h-[44px] rounded border border-white/10 bg-transparent px-3" /></label>
+    <label className="grid gap-1 text-sm">Place name<input ref={placeNameInput} autoFocus disabled={savingPlace||savingItem} value={manualName} onChange={event=>setManualName(event.currentTarget.value)} className={tripField} /></label>
+    <label className="grid gap-1 text-sm">Address (optional)<input disabled={savingPlace||savingItem} value={manualAddress} onChange={event=>setManualAddress(event.currentTarget.value)} className={tripField} /></label>
+    <label className="grid gap-1 text-sm">Coordinates (optional)<input disabled={savingPlace||savingItem} value={manualCoordinates} onChange={event=>setManualCoordinates(event.currentTarget.value)} placeholder="Latitude, longitude" className={tripField} /></label>
     <button type="button" disabled={locationBusy||savingPlace||savingItem} onClick={async()=>{setManualError('');setLocationBusy(true);try{const point=await requestCurrentCoordinates();setManualCoordinates(formatDestinationCoordinates(point));}catch{setManualError('Could not get your location. Check browser permission or enter coordinates.');}finally{setLocationBusy(false);}}} className="min-h-[44px] justify-self-start rounded-lg border border-white/10 px-3">{locationBusy?'Getting location…':'Use my current location'}</button>
+    {placeFields}
     {manualError&&<p role="alert" className="text-sm text-amber-300">{manualError}</p>}
     <div className="flex justify-end gap-2">
      <button type="button" disabled={savingPlace||savingItem} onClick={onClose} className="min-h-[44px] px-3">Cancel</button>
-     <button type="button" disabled={savingPlace||savingItem||locationBusy} onClick={()=>void saveManualPlace()} className="min-h-[44px] rounded-lg border border-white/10 px-3">
+     <button type="button" disabled={savingPlace||savingItem||locationBusy||placeFieldsInvalid} onClick={()=>void saveManualPlace()} className="min-h-[44px] rounded-lg border border-white/10 px-3">
       {savingPlace||savingItem?t('common.saving',{defaultValue:'Saving…'}):initialPlace?'Save place':'Add place'}
      </button>
     </div>

@@ -26,6 +26,7 @@ interface PlaceWithCoords {
 
 interface GuideMapViewProps {
   initiallyFullscreen?: boolean;
+  undated?: boolean;
   sections: any[];
   guide: any;
   isMapView: boolean;
@@ -165,11 +166,12 @@ const GuideMapView = memo(({
   isMapView,
   onCloseMap,
   onPlaceClick,
-  highlightedPlaceId, initialDay, onSelection, initiallyFullscreen = false
+  highlightedPlaceId, initialDay, onSelection, initiallyFullscreen = false, undated = false
 }: GuideMapViewProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const mapsUsable = useMapsUsable();
-  const [selectedDay, setDay] = useState(initialDay ?? "all");
+  const [dayFilter, setDay] = useState(initialDay ?? "all");
+  const selectedDay = undated ? "all" : dayFilter;
   const [isFullscreen, setIsFullscreen] = useState(initiallyFullscreen);
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -388,14 +390,14 @@ const GuideMapView = memo(({
     return (
       <div className="h-full overflow-auto px-6 py-16 text-[var(--category-text,#FFFFFF)]">
         <h2 className="text-xl font-semibold" role="status">Map Unavailable</h2>
-        <p>Use the itinerary while the map service is unavailable.</p>
+        <p>Use the {undated?"list":"itinerary"} while the map service is unavailable.</p>
         {/* The Maps loader only starts once per document. The URL carries the selected stop on retry. */}
         <button type="button" onClick={() => window.location.reload()} className="min-h-11 underline">Retry</button>
         <button type="button" onClick={onCloseMap} className="ml-6 min-h-11 underline">Back to list</button>
         <ol className="list-decimal pl-5">{filteredPlaces.map(({id, place, dayNumber}) => (
           <li key={id}><button type="button" aria-pressed={activeMarker === id}
             className="min-h-11 text-left aria-pressed:underline" onClick={() => setActiveMarker(id)}>
-            Day {dayNumber} · {place.name || place.formatted_address || "Place"}
+            {!undated&&`Day ${dayNumber} · `}{place.name || place.formatted_address || "Place"}
           </button></li>
         ))}</ol>
       </div>
@@ -405,7 +407,7 @@ const GuideMapView = memo(({
   const MapContent = (
     <div className="relative w-full" style={{ height: '100vh' }}>
       {/* Day Filter Buttons - Positioned just below map controls like recommendations page */}
-      <div
+      {!undated&&<div
         className="absolute top-12 left-0 right-0 z-40 flex flex-row gap-2 items-center flex-nowrap whitespace-nowrap py-3 px-2 overflow-x-auto"
         style={{ scrollbarWidth: "none" }}
       >
@@ -437,7 +439,7 @@ const GuideMapView = memo(({
             <span className="text-[var(--category-text,#FFFFFF)] text-sm">Loading days...</span>
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Map - Single instance with same mapId to prevent re-initialization */}
       {/* Mobile: full viewport height, Desktop: fixed height */}
@@ -607,8 +609,7 @@ const GuideMapView = memo(({
 
                           {/* Day and Sequence Info */}
                           <div className="flex items-center gap-2 text-xs text-[var(--category-muted,#6B7280)] pt-2 border-t border-[var(--category-control-border,#E5E7EB)] mt-2">
-                            <span>Day {placeWithCoords.dayNumber}</span>
-                            <span>•</span>
+                            {!undated&&<><span>Day {placeWithCoords.dayNumber}</span><span>•</span></>}
                             <span>Stop #{placeWithCoords.sequence}</span>
                           </div>
                         </div>

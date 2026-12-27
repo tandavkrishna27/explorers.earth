@@ -8,6 +8,7 @@ import {readHosted,readTripHostedDates} from "../../publicProfile/publicHostingP
 import {readCatalogExperienceTitle} from "./catalog";
 import {authorize} from "./access";
 import {CommandError,runCommand,type CommandActor} from "./command";
+import {resolveSchedule} from "./schedule";
 
 async function account(db:Pick<Pool,"query">,actor:CommandActor){
   const {rows:[owner]}=await db.query<{account_id:string}>(
@@ -386,11 +387,13 @@ export async function createTrip(pool:Pool,actor:CommandActor,input:TripInput,re
         return trip;
       },
     },{logins:[actor.userId],accounts:[accountId],categories:[{accountId,category:"guides"}]},async tx=>{
+      const departure=input.departure?resolveSchedule(input.departure):undefined;
       const plan=await tripPlan(tx.client,actor,accountId,input);
       const endDate=input.startDate?input.endDate??tripEndFromDayCount(input.startDate,plan.sections.length):undefined;
       if(input.startDate&&!endDate)throw new CommandError("INVALID_INPUT");
       const {rows:[row]}=await tx.client.query("SELECT public.phase1_create_trip($1,$2,$3,$4) AS trip",
-        [actor.sessionId,tx.actionId,{...input,endDate},plan]);
+        [actor.sessionId,tx.actionId,{...input,endDate,departureTime:departure?.time,
+          departureOffset:departure?.offset,startsAt:departure?.instant},plan]);
       if(!row?.trip) throw new CommandError("NOT_FOUND");
       const trip=tripReceipt.parse(row.trip);
       return {resultRef:trip.tripId,revision:trip.tripRevision};
