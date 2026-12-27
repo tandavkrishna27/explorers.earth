@@ -21,6 +21,7 @@ type Options={
   copyNote?:(sectionId:string,localId:string)=>boolean;
   /** Section descriptions are off by default because they can contain operational instructions. */
   copyDescription?:(sectionId:string)=>boolean;
+  copyStayCheckout?:boolean;
   omitSourceDetails?:boolean;
   /** Supply the already-authorized recipient-owned asset or omit the photo. */
   photoForRecipient?:(mediaId:string)=>string|undefined;
@@ -41,6 +42,8 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
   if(sections.length>GUIDE_SECTION_LIMIT) throw new TripCopyNeedsReview("This plan has too many sections.");
   if(new Set(sections.map(section=>section.id)).size!==sections.length) throw new TripCopyNeedsReview("Duplicate source section.");
   const newId=options.newId??randomUUID;
+  const newSectionIds=new Map(sections.map(section=>[section.id,newId()]));
+  const sectionOrder=new Map(sections.map((section,index)=>[section.id,index]));
   return sections.map(section=>{
     const original=guideReadableBlocksSchema.safeParse(section.blocks);
     if(!original.success) throw new TripCopyNeedsReview("A source section needs review.");
@@ -85,7 +88,14 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
       }
     }
 
-    const stay={accommodations:blocks.stay.accommodations.map(copyPlace)};
+    const accommodations=blocks.stay.accommodations.map(copyPlace);
+    const checkoutDays=options.copyStayCheckout?blocks.stay.checkoutDays?.flatMap(checkout=>{
+      const departure=newSectionIds.get(checkout.sectionId);
+      const localId=localIds.get(checkout.localId);
+      if(!departure||!localId||(sectionOrder.get(checkout.sectionId)??-1)<sectionOrder.get(section.id)!)return [];
+      return [{localId,sectionId:departure}];
+    }):undefined;
+    const stay={accommodations,...(checkoutDays?.length&&{checkoutDays})};
     const activities={activities:blocks.activities.activities.map(copyPlace)};
     type Checklist=Blocks["packingList"];
     const resetChecklist=(list:Checklist)=>({items:list.items.map(item=>({...item,localId:allocate(item.localId),done:false}))});
@@ -110,7 +120,7 @@ export function copyTripPlan(sections:readonly SourceDay[],options:Options):Copi
       mapDetails:sourceEntries.size?null:blocks.mapDetails
     });
     if(!copy.success) throw new TripCopyNeedsReview("A copied section exceeds its plan limits.");
-    return {id:newId(),title:section.title,description:options.copyDescription?.(section.id)?section.description:null,
+    return {id:newSectionIds.get(section.id)!,title:section.title,description:options.copyDescription?.(section.id)?section.description:null,
       blocks:copy.data,references};
   });
 }

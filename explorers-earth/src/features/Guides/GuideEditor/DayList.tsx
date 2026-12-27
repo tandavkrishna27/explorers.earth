@@ -12,7 +12,7 @@ import {DRAG_TYPE} from './DayStrip';
 import {NEW_ITEM_DRAG_TYPE} from './MyListsPanel';
 import {dayChipLabel, groupByTimeLabel, itemTitle, timeLabelText, type ReadableGuideItem} from './dayItems';
 
-export type PlanDay = {id: string; title: string; items: ReadableGuideItem[]; ownerListItems?: boolean};
+export type PlanDay = {id: string; title: string; items: ReadableGuideItem[]; ownerListItems?: boolean; stayCheckouts?:readonly string[]};
 type OrderChange = 'move' | 'swap';
 type OrderRequest = {dayId: string; change: OrderChange; targetId?: string; opener?: HTMLButtonElement | null};
 const DAY_DRAG_TYPE = 'application/x-guide-day';
@@ -65,6 +65,11 @@ export default function DayList({days, startDate, addBox, onDropNew, readOnly, a
  const from=days.findIndex(day=>day.id===pending?.dayId);
  const to=days.findIndex(day=>day.id===target);
  const preview=pending&&!changed?previewTripDayOrder(days.map((day,displayOrder)=>({...day,displayOrder})),pending.dayId,to,pending.change):[];
+ const proposedOrder=new Map([...days.map((day,index)=>[day.id,index] as const),...preview.map(({day,toOrder})=>[day.id,toOrder] as const)]);
+ const hasStayConflict=preview.length>0&&days.some(day=>day.stayCheckouts?.some(checkout=>
+  (proposedOrder.get(checkout)??-1)<proposedOrder.get(day.id)!));
+ const reviewsStays=preview.length>0&&days.some(day=>day.stayCheckouts?.some(checkout=>
+  preview.some(row=>row.day.id===day.id||row.day.id===checkout)));
  const requestOrder=(request:OrderRequest)=>{
   if(!available||!order.includes(request.dayId)||(request.targetId&&(!order.includes(request.targetId)||request.targetId===request.dayId)))return;
   setTarget(request.targetId??'');
@@ -79,7 +84,7 @@ export default function DayList({days, startDate, addBox, onDropNew, readOnly, a
   setPending(null);
  };
  const save=async()=>{
-  if(!pending||!preview.length||saving)return;
+  if(!pending||!preview.length||saving||hasStayConflict)return;
   setSaving(true);
   try{
    if(await a.onReorderDay(pending.dayId,target,pending.change,pending.order))close();
@@ -106,10 +111,12 @@ export default function DayList({days, startDate, addBox, onDropNew, readOnly, a
      {preview.map(({day,toOrder})=><li key={day.id}>{day.title||dayChipLabel(day.displayOrder,startDate,i18n.language)} · {dayChipLabel(day.displayOrder,startDate,i18n.language)} → {dayChipLabel(toOrder,startDate,i18n.language)}</li>)}
     </ol>}
     {preview.some(({day})=>day.items.some(item=>item.kind==='experience'))&&<p>Linked Experiences keep their scheduled times and attendance.</p>}
+    {reviewsStays&&<p>{hasStayConflict?"Choose or clear the affected checkout in Stay before changing the Guide days."
+     :"Review the stays on these days. Checkouts still point to the same itinerary day."}</p>}
     {(error||changed)&&<p role="alert">{changed?'The Guide changed. Close this review and check the latest day order.':'Could not save the order. Review it and try again.'}</p>}
     <div className="flex justify-end gap-2">
      <button type="button" disabled={saving} className="min-h-11 px-3" onClick={close}>Cancel</button>
-     <button type="button" disabled={saving||!preview.length} className="min-h-11 rounded-lg bg-blue-700 px-3 text-white disabled:opacity-50" onClick={()=>void save()}>Apply day order</button>
+     <button type="button" disabled={saving||!preview.length||hasStayConflict} className="min-h-11 rounded-lg bg-blue-700 px-3 text-white disabled:opacity-50" onClick={()=>void save()}>Apply day order</button>
     </div>
    </WorkspaceEditorDialog>}
  </div>;

@@ -475,11 +475,14 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
     item.localId===cafeVisit.localId?{...item,place:{...cafeVisit.place,formattedAddress:"Library courtyard entrance"}}:item));
 
   const tips = await openSection("Tips");
-  const firstDayTips=await editPracticalDay(1,"Edit visit tips");
+  const firstDayTips=await editPracticalDay(1,"Edit tips");
   await firstDayTips.getByLabel("Corner Café visit tip").fill("Ask for the house-roasted coffee.");
   // The visit tip and the Guide-wide advice use separate writes.
   await save(firstDayTips.locator("form").filter({has: page.getByLabel("Corner Café visit tip")})
     .getByRole("button", {name: "Save visit tip"}), "PATCH", sectionWrite);
+  await firstDayTips.getByLabel("Tip title",{exact:true}).fill("Bring a map");
+  await firstDayTips.getByLabel("Tip advice").fill("Download it before leaving the lodge.");
+  await save(firstDayTips.getByRole("button",{name:"Add day tip"}),"PATCH",sectionWrite);
   await expect(firstDayTips).not.toContainText("Meet the group at 08:00");
   await closeEditor(firstDayTips);
   await tips.getByRole("button",{name:"Edit Guide advice",exact:true}).click();
@@ -492,9 +495,11 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   const stay=await editPracticalDay(1,"Edit stays");
   await stay.getByLabel("Place for this stay").selectOption({label: "Lodge"});
   await stay.getByLabel("Notes", {exact: true}).fill("One overnight booking");
+  await stay.getByLabel("Checkout day (optional)").selectOption({label:"Day 2"});
   await save(stay.getByRole("button", {name: "Add stay"}), "PATCH", sectionWrite);
   await expect(stay.getByLabel("Stay notes")).toHaveValue("One overnight booking");
   await closeEditor(stay);
+  await expect(page.getByRole("region",{name:"Day 1",exact:true}).getByText(/Check out Day 2/)).toBeVisible();
 
   await openSection("Budget");
   const budget=await editPracticalDay(1,"Edit expenses");
@@ -527,8 +532,9 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await page.reload();
   await openSection("Tips");
   await expect(tips.getByText("Pack a rain jacket.",{exact:true})).toBeVisible();
-  const restoredTips=await editPracticalDay(1,"Edit visit tips");
+  const restoredTips=await editPracticalDay(1,"Edit tips");
   await expect(restoredTips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await expect(restoredTips.getByDisplayValue("Download it before leaving the lodge.")).toBeVisible();
   await closeEditor(restoredTips);
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
   const dayOne = page.getByRole("region", {name: "Day 1", exact: true});
@@ -549,7 +555,7 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await closeEditor(restoredBudget);
   await expect(page.getByRole("region",{name:"Day 2",exact:true}).getByText("No expenses recorded")).toBeVisible();
   await openSection("Tips");
-  const movedTips=await editPracticalDay(2,"Edit visit tips");
+  const movedTips=await editPracticalDay(2,"Edit tips");
   await expect(movedTips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
   await closeEditor(movedTips);
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();

@@ -119,7 +119,21 @@ export const guideTransportSegmentSchema=z.object({
 const segment=z.array(guideDayPlaceSchema).max(40);
 export const guideTimelineSchema=z.object({morning:segment,afternoon:segment,evening:segment}).strict();
 export const guideTransportSchema=z.object({segments:z.array(guideTransportSegmentSchema).max(200)}).strict();
-export const guideStaySchema=z.object({accommodations:z.array(guideDayPlaceSchema).max(20)}).strict();
+export const guideStayCheckoutSchema=z.object({
+ localId:filled(100),sectionId:z.string().uuid().transform(value=>value.toLowerCase()),
+}).strict();
+export type GuideStayCheckout=z.infer<typeof guideStayCheckoutSchema>;
+export const guideStaySchema=z.object({
+ accommodations:z.array(guideDayPlaceSchema).max(20),
+ checkoutDays:z.array(guideStayCheckoutSchema).max(20).optional(),
+}).strict().superRefine(({accommodations,checkoutDays},ctx)=>{
+ if(!checkoutDays)return;
+ const available=new Set(accommodations.map(stay=>stay.localId));
+ for(const checkout of checkoutDays){
+  if(!available.delete(checkout.localId))
+   ctx.addIssue({code:"custom",path:["checkoutDays"],message:"A checkout must belong to one stay in this day."});
+ }
+});
 export const guideActivitiesSchema=z.object({activities:z.array(guideDayPlaceSchema).max(60)}).strict();
 
 // The budget is a projection of the timeline, so it carries only what the budget table

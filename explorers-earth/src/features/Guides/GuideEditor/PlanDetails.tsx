@@ -5,6 +5,7 @@ import {guideBudgetTierSchema,guideCollectionDetailsSchema,guideReadableBlocksSc
 import type {PlanSection} from "./PlanChips";
 import {tripAction,tripField,tripPanel,WorkspaceEditorDialog} from "../TripWorkspacePresentation";
 
+type StayDay={id:string;label:string};
 type Props={
  section:Exclude<PlanSection,"itinerary">;
  day?:Pick<GuidePlanSection,"id"|"blocks"|"title">;
@@ -14,6 +15,7 @@ type Props={
  readOnly?:boolean;
  allowStandaloneExpenses?:boolean;
  allowDayTips?:boolean;
+ stayDays?:readonly StayDay[];
  publicVisible?:boolean;
  publicVisibilityBusy?:boolean;
  onPublicVisibilityChange?:(visible:boolean)=>void;
@@ -59,7 +61,7 @@ function plainAdvice(value:unknown):string {
  return "";
 }
 
-export default function PlanDetails({section,day,details,presentation,readOnly,themed=false,allowStandaloneExpenses=true,allowDayTips=false,publicVisible,publicVisibilityBusy=false,
+export default function PlanDetails({section,day,details,presentation,readOnly,themed=false,allowStandaloneExpenses=true,allowDayTips=false,stayDays,publicVisible,publicVisibilityBusy=false,
  onPublicVisibilityChange,dialog,saveDay,saveDetails}:Props){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
@@ -73,6 +75,9 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
  const chooseSection=themed?"Add an item to continue.":"Choose a day to continue.";
  const items=blocks?.items.filter(item=>item.kind!=="note")??[];
  const stays=blocks?.stay.accommodations??[];
+ const checkoutDays=blocks?.stay.checkoutDays??[];
+ const arrivalIndex=stayDays?.findIndex(candidate=>candidate.id===day?.id)??-1;
+ const checkoutChoices=arrivalIndex<0?undefined:stayDays?.slice(arrivalIndex);
  const charges=[
   ...items.flatMap(item=>item.kind==="place"?[{...item.place,kind:"visit"}]:[]),
   ...stays.map(place=>({...place,kind:"stay"})),
@@ -117,6 +122,32 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
  };
  const read=(data:FormData,key:string)=>String(data.get(key)??"").trim();
  const number=(data:FormData,key:string)=>read(data,key)===""?null:Number(read(data,key));
+ const checkoutPicker=(localId?:string)=>{
+  if(!checkoutChoices)return null;
+  const current=checkoutDays.find(checkout=>checkout.localId===localId)?.sectionId;
+  const selected=current&&checkoutChoices.some(choice=>choice.id===current)?current:"";
+  return <label className="grid">Checkout day (optional)
+   <select className={control} name="checkout" defaultValue={selected}>
+    <option value="">Unspecified</option>
+    {checkoutChoices.map(choice=><option key={choice.id} value={choice.id}>{choice.label}</option>)}
+   </select>
+   {current&&!selected&&<span className="text-sm text-dashboard-muted">Choose a new checkout day or leave it unspecified.</span>}
+  </label>;
+ };
+ const saveStay=async(stay:GuideDayPlace,data:FormData)=>{
+  if(!blocks)return false;
+  const checkoutId=read(data,"checkout");
+  if(checkoutId&&!checkoutChoices?.some(choice=>choice.id===checkoutId)){
+   setMessage("Choose a checkout on or after the arrival day.");
+   return false;
+  }
+  const saved={...stay,tips:read(data,"tips")||null};
+  const accommodations=stays.some(entry=>entry.localId===stay.localId)
+   ?stays.map(entry=>entry.localId===stay.localId?saved:entry):[...stays,saved];
+  const retained=checkoutDays.filter(checkout=>checkout.localId!==stay.localId);
+  const nextCheckoutDays=checkoutId?[...retained,{localId:stay.localId,sectionId:checkoutId}]:retained;
+  return update({...blocks,stay:{...blocks.stay,accommodations,...(checkoutChoices&&{checkoutDays:nextCheckoutDays})}});
+ };
  const saveExpense=async(event:FormEvent<HTMLFormElement>,expense?:GuideStandaloneExpense)=>{
   event.preventDefault();
   if(!blocks||busy||readOnly||!allowStandaloneExpenses) return;
@@ -209,23 +240,23 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
   <fieldset disabled={busy||readOnly} className="min-w-0 space-y-4">
    {section==="stay"&&blocks&&<>
     {stays.map(stay=><form className={formGroup} key={stay.localId} onSubmit={e=>submit(e,data=>{
-     const stayNext={...stay,tips:read(data,"tips")||null};
-     update({...blocks,stay:{accommodations:stays.map(s=>s.localId===stay.localId?stayNext:s)}});
+     void saveStay(stay,data);
     })}>
      <h3 className="font-medium">{stay.name}</h3>
      <label className="block">Stay notes<textarea data-autofocus name="tips" defaultValue={stay.tips??""} className={control}/></label>
+     {checkoutPicker(stay.localId)}
      <button className={button}>Save stay</button>
     </form>)}
     {items.some(item=>item.kind==="place")?<form onSubmit={e=>submit(e,data=>{
      const item=items.find(item=>item.localId===read(data,"place"));
      if(item?.kind!=="place")return;
-     const stay:GuideDayPlace={...item.place,localId:crypto.randomUUID(),tips:read(data,"tips")||null};
-     update({...blocks,stay:{accommodations:[...stays,stay]}});
+     void saveStay({...item.place,localId:crypto.randomUUID()},data);
     })} className={formGroup}>
      <label>Place for this stay <select data-autofocus required name="place" className={control}>
       {items.map(item=>item.kind==="place"&&<option key={item.localId} value={item.localId}>{item.place.name}</option>)}
      </select></label>
      <label>Notes <textarea name="tips" className={control}/></label>
+     {checkoutPicker()}
      <button className={button}>Add stay</button>
     </form>:<p>Add the stay location to the itinerary first.</p>}
    </>}
@@ -368,10 +399,16 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
  return dialog?<WorkspaceEditorDialog title={dialog.title} onClose={dialog.onClose} busy={busy}>{content}</WorkspaceEditorDialog>:content;
 }
 
-function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"],allowDayTips:boolean){
- if(section==="stay")return blocks.stay.accommodations.map(stay=>({
-  id:stay.localId,name:stay.name,detail:[stay.formattedAddress,stay.tips].filter(Boolean).join(" · "),
- }));
+function practicalRows(section:Props["section"],day:NonNullable<Props["day"]>,allowDayTips:boolean,stayDays?:readonly StayDay[]){
+ const {blocks}=day;
+ if(section==="stay")return blocks.stay.accommodations.map(stay=>{
+  const checkout=stayDays&&blocks.stay.checkoutDays?.find(binding=>binding.localId===stay.localId);
+  const arrivalIndex=stayDays?.findIndex(candidate=>candidate.id===day.id)??-1;
+  const checkoutIndex=stayDays?.findIndex(candidate=>candidate.id===checkout?.sectionId)??-1;
+  const checkoutLabel=checkout&&(arrivalIndex>=0&&checkoutIndex>=arrivalIndex
+   ?"Check out "+stayDays![checkoutIndex].label:"Checkout day needs review");
+  return {id:stay.localId,name:stay.name,detail:[stay.formattedAddress,checkoutLabel,stay.tips].filter(Boolean).join(" · ")};
+ });
  if(section==="transport"){
   const names=travelStopNames(blocks.items);
   for(const place of [...blocks.stay.accommodations,...blocks.activities.activities]){
@@ -401,11 +438,11 @@ function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"
 const dayEditor = {stay:"Edit stays",transport:"Edit legs",budget:"Edit expenses",tips:"Edit visit tips"};
 const dayEmpty = {stay:"No stays planned",transport:"No transport planned",budget:"No expenses recorded",tips:"No visit tips yet"};
 
-export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneExpenses,allowDayTips=false,saveDay}:{
+export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneExpenses,allowDayTips=false,stayDays,saveDay}:{
  section:Props["section"];day:NonNullable<Props["day"]>;heading:string;readOnly:boolean;
- allowStandaloneExpenses:boolean;allowDayTips?:boolean;saveDay:Props["saveDay"];
+ allowStandaloneExpenses:boolean;allowDayTips?:boolean;stayDays?:readonly StayDay[];saveDay:Props["saveDay"];
 }){
- const rows=practicalRows(section,day.blocks,allowDayTips);
+ const rows=practicalRows(section,day,allowDayTips,stayDays);
  const canEditDayTips=section==="tips"&&allowDayTips;
  const action=canEditDayTips?"Edit tips":dayEditor[section];
  const [editing,setEditing]=useState(false);
@@ -423,6 +460,6 @@ export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneE
   </ul>:<p className="mt-2 text-sm text-dashboard-muted">{canEditDayTips?"No tips yet":dayEmpty[section]}</p>}
   {!readOnly&&editing&&<PlanDetails section={section} presentation="day" day={day}
    dialog={{title:action+" · "+heading,onClose:()=>setEditing(false)}}
-   allowStandaloneExpenses={allowStandaloneExpenses} allowDayTips={allowDayTips} saveDay={saveDay}/>}
+   allowStandaloneExpenses={allowStandaloneExpenses} allowDayTips={allowDayTips} stayDays={stayDays} saveDay={saveDay}/>}
  </section>;
 }

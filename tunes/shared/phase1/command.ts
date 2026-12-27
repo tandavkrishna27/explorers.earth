@@ -18,6 +18,7 @@ export const commandErrors = {
   REQUEST_EXPIRED: [409, "The result of this action is no longer available."],
   RESOURCE_TOO_LARGE: [413, "The request is too large."],
   MAPPED_STOP_REQUIRED: [422, "Add at least one mapped stop before publishing this itinerary."],
+  STAY_CHECKOUT_CONFLICT: [422, "Choose or clear the affected checkout in Stay before changing the Guide days."],
   INVALID_INPUT: [422, "Check the request fields."],
   RATE_LIMITED: [429, "Too many requests. Try again shortly."],
   UNAVAILABLE: [503, "The service is temporarily unavailable."],

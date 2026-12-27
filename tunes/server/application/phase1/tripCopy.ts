@@ -151,6 +151,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     selectReference:(sectionId,localId)=>resolved.get(sectionId+"/"+localId),
     copyNote:()=>preserveNotes,
     copyDescription:()=>preserveNotes,
+    copyStayCheckout:copyOwnGuide&&(preserveNotes||original?.publicSections.stay!==false),
     omitSourceDetails:true,
   })};
 }

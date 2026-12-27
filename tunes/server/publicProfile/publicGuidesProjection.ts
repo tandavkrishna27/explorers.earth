@@ -102,7 +102,7 @@ export async function entryVisibility(db:Pick<Pool,"query">,sectionIds:string[])
  return (await db.query<EntryVisibility>(sql,[sectionIds])).rows;
 }
 
-function projectSection(row: any, refs:EntryVisibility[], settings:{transport:boolean;stay:boolean;tips:boolean}) {
+function projectSection(row: any, refs:EntryVisibility[], settings:{transport:boolean;stay:boolean;tips:boolean},stayDays:ReadonlyMap<string,number>) {
  const blocks = guideReadableBlocksSchema.safeParse(row.blocks);
  if (!blocks.success || row.block_version!==blocks.data.version) return null;
  const data = blocks.data;
@@ -117,11 +117,22 @@ function projectSection(row: any, refs:EntryVisibility[], settings:{transport:bo
   return settings.tips?publicEntry:{...publicEntry,tips:null};
  };
  const stays=settings.stay?data.stay.accommodations.map(sanitizeTip):[];
+ const checkouts=settings.stay?data.stay.checkoutDays?.flatMap(checkout=>{
+  const order=stayDays.get(checkout.sectionId);
+  return order!==undefined&&order>=row.display_order?[{localId:checkout.localId,sequence:order+1}]:[];
+ }):undefined;
  const visibleIds=new Set([...items,...stays,...data.activities.activities,...data.packingList.items,...data.preTasks.items].map(item=>item.localId));
  const transport={segments:settings.transport?data.transport.segments.filter(segment=>visibleIds.has(segment.fromLocalId)&&visibleIds.has(segment.toLocalId)):[]};
- const publicItems=items.map(item=>item.kind==='place'?{...item,place:sanitizeTip(item.place)}:item);
+ const publicItems=items.map(item=>{
+  if(item.kind==='place')return {...item,place:sanitizeTip(item.place)};
+  if(!settings.tips&&"tip" in item){
+   const {tip:_tip,...entry}=item;
+   return entry;
+  }
+  return item;
+ });
  const timeline=legacyTimelineFromItems(items.filter(item=>item.kind==='place'));
- const activities=settings.tips?data.activities.activities:data.activities.activities.map(sanitizeTip);
+ const activities=data.activities.activities.map(sanitizeTip);
  return {
   documentId: row.id,
   Title: row.title,
@@ -131,6 +142,7 @@ function projectSection(row: any, refs:EntryVisibility[], settings:{transport:bo
   Timeline: {morning:timeline.morning.map(sanitizeTip),afternoon:timeline.afternoon.map(sanitizeTip),evening:timeline.evening.map(sanitizeTip)},
   Transport: transport,
   Stay: {accommodations:stays},
+  ...(checkouts?.length&&{Stay_Checkouts:checkouts}),
   ...(settings.tips&&data.dayTips?.length&&{Day_Tips:data.dayTips}),
   Recommendation_Activity: {activities},
   // Per-stop and standalone costs are private planning data. The separately consented
@@ -154,7 +166,18 @@ async function sections(db: PoolClient, accountId: string, collectionId: string,
  const selected=rows.slice(0,limit);
  const ids=selected.filter(row=>row.block_version===GUIDE_SECTION_BLOCK_V3).map(row=>row.id);
  const visibility=await entryVisibility(db,ids);
- const projected = selected.map(row=>projectSection(row,visibility.filter(ref=>ref.section_id===row.id),settings)).filter((section): section is NonNullable<ReturnType<typeof projectSection>> => section !== null);
+ // Checkout can refer to an active section beyond the current public page.
+ const stayDays=new Map<string,number>();
+ if(settings.stay&&selected.some(row=>row.blocks?.stay?.checkoutDays?.length)){
+  const targets=Array.from(new Set(selected.flatMap(row=>{
+   const parsed=guideReadableBlocksSchema.safeParse(row.blocks);
+   return parsed.success?parsed.data.stay.checkoutDays?.map(checkout=>checkout.sectionId)??[]:[];
+  })));
+  const {rows}=await db.query<{id:string;display_order:number}>(`SELECT gs.id,gs.display_order FROM guide_sections gs
+   WHERE gs.account_id=$1 AND gs.collection_id=$2 AND ${sectionGate} AND gs.id=ANY($3::uuid[])`,[accountId,collectionId,targets]);
+  for(const row of rows)stayDays.set(row.id,row.display_order);
+ }
+ const projected = selected.map(row=>projectSection(row,visibility.filter(ref=>ref.section_id===row.id),settings,stayDays)).filter((section): section is NonNullable<ReturnType<typeof projectSection>> => section !== null);
  return {sections: projected,ids,visibility,nextCursor: hasMore ? `o${offset + limit}` : null};
 }
 

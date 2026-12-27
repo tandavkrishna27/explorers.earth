@@ -10,6 +10,13 @@ interface PublicGuideStayViewProps {
   selectedDay?: string;
 }
 
+function CheckoutDay({section,localId}:{section:any;localId:string|undefined}){
+  const checkout=Array.isArray(section.Stay_Checkouts)?section.Stay_Checkouts.find((entry:unknown)=>
+    typeof entry==="object"&&entry!==null&&"localId" in entry&&entry.localId===localId):undefined;
+  return Number.isInteger(checkout?.sequence)&&checkout.sequence>=section.Sequence
+    ?<p className="mb-1 text-sm text-white">Check out Day {checkout.sequence}</p>:null;
+}
+
 const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: externalSelectedDay }: PublicGuideStayViewProps) => {
   const [internalSelectedDay] = useState<string>("overview");
   const selectedDay = externalSelectedDay !== undefined ? externalSelectedDay : internalSelectedDay;
@@ -197,6 +204,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
                                 }}>
                                   {accom.name || accom.formatted_address || "Accommodation"}
                                 </h3>
+                                <CheckoutDay section={section} localId={accom.localId??accom.id}/>
                                 {(accom.rating || accom.user_ratings_total) && (
                                   <div className="flex items-center gap-2">
                                     {accom.rating && (
@@ -326,6 +334,7 @@ const PublicGuideStayView = memo(({ sections, guide: _guide, selectedDay: extern
                             }}>
                               {accom.name || accom.formatted_address || "Accommodation"}
                             </h3>
+                            <CheckoutDay section={section} localId={accom.localId??accom.id}/>
                             {(accom.rating || accom.user_ratings_total) && (
                               <div className="flex items-center gap-2">
                                 {accom.rating && (

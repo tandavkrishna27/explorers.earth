@@ -71,6 +71,26 @@ describe('DayList', () => {
   expect(a.onReorderDay).toHaveBeenCalledExactlyOnceWith('d1','d3','swap',['d1','d2','d3']);
  });
 
+ it('previews Stay checkout impact and prevents reordering a checkout before arrival',async()=>{
+  const a=actions(),user=userEvent.setup();
+  render(<DayList days={[{...days[0],stayCheckouts:['d3']},days[1],day('d3',[])]} startDate={null} {...a}/>);
+  await user.click(screen.getByRole('button',{name:'Day 1 options'}));
+  await user.click(screen.getByRole('menuitem',{name:'Move to day',exact:true}));
+  const dialog=within(screen.getByRole('dialog',{name:'Move to day'}));
+  const picker=dialog.getByRole('combobox',{name:'Destination day'});
+  const save=dialog.getByRole('button',{name:'Apply day order'});
+  await user.selectOptions(picker,'d3');
+  expect(dialog.getByText(/Choose or clear the affected checkout/)).toBeVisible();
+  expect(save).toBeDisabled();
+  await user.click(save);
+  expect(a.onReorderDay).not.toHaveBeenCalled();
+  await user.selectOptions(picker,'d2');
+  expect(dialog.getByText(/Checkouts still point to the same itinerary day/)).toBeVisible();
+  expect(save).toBeEnabled();
+  await user.click(save);
+  expect(a.onReorderDay).toHaveBeenCalledExactlyOnceWith('d1','d2','move',['d1','d2','d3']);
+ });
+
  it('numbers an unlabelled day and heads a labelled one', () => {
   render(<DayList days={days} startDate={null} {...actions()} />);
   const first = screen.getByRole('region', {name: 'Day 1'});

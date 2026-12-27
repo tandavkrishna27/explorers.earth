@@ -3,9 +3,10 @@ import {randomUUID} from 'node:crypto';
 import {
  GUIDE_DAY_ITEM_LIMIT,GUIDE_SECTION_BLOCK_VERSION,GUIDE_SECTION_LIMIT,GUIDE_SECTION_PAGE_LIMIT,
  guideCollectionDetailsSchema,guideEmptySectionBlocks,guideSectionBlocksSchema,guideSectionDtoSchema,guidePlanSectionSchema,guideReadableBlocksSchema,
- type GuideCollectionDetails,type GuideDayItem,type GuideDayPlace,type GuideSectionBlocks,type GuideSectionDto,type GuideTimeLabel,
+ type GuideCollectionDetails,type GuideDayItem,type GuideDayPlace,type GuideSectionBlocks,type GuideSectionDto,type GuideStayCheckout,type GuideTimeLabel,
 } from '../../shared/explorersGuideContract';
 import {minorUnitsOf} from '../../shared/currency';
+import {commandErrors} from '../../shared/phase1/command';
 import {RecommendationFailure} from './explorersRecommendationRepository';
 
 /**
@@ -161,6 +162,25 @@ export function sectionPlaces(blocks:GuideSectionBlocks):GuideDayPlace[]{
  return [...blocks.items.flatMap(item=>item.kind==='place'?[item.place]:[]),...blocks.activities.activities,...blocks.stay.accommodations];
 }
 
+/** Call within the writer's collection lock, once the final section order is in place. */
+export async function assertGuideStayCheckout(db:PoolClient,collectionId:string,accountId:string):Promise<void>{
+ const {rowCount}=await db.query(`SELECT 1 FROM guide_sections arrival
+  JOIN collections plan ON plan.id=arrival.collection_id AND plan.account_id=arrival.account_id
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(arrival.blocks#>'{stay,checkoutDays}','[]'::jsonb)) checkout(value)
+  LEFT JOIN guide_sections departure ON departure.collection_id=arrival.collection_id
+   AND departure.account_id=arrival.account_id AND departure.archived_at IS NULL AND departure.id::text=(checkout.value->>'sectionId')
+  WHERE arrival.collection_id=$1 AND arrival.account_id=$2 AND arrival.archived_at IS NULL
+   AND (plan.trip_copy IS NOT NULL OR departure.id IS NULL OR departure.display_order<arrival.display_order)
+  LIMIT 1`,[collectionId,accountId]);
+ if(rowCount)throw new RecommendationFailure(...commandErrors.STAY_CHECKOUT_CONFLICT,'STAY_CHECKOUT_CONFLICT');
+}
+
+export function preserveGuideStayCheckout<T extends {stay:GuideSectionBlocks["stay"]}>(blocks:T,prior?:GuideStayCheckout[]):T{
+ if(blocks.stay.checkoutDays!==undefined||!prior?.length)return blocks;
+ const localIds=new Set(blocks.stay.accommodations.map(stay=>stay.localId));
+ return {...blocks,stay:{...blocks.stay,checkoutDays:prior.filter(checkout=>localIds.has(checkout.localId))}};
+}
+
 export async function syncSectionPhotos(db:PoolClient,sectionId:string,accountId:string,blocks:GuideSectionBlocks):Promise<void>{
  const ids=new Set<string>();
  for(const place of sectionPlaces(blocks))
@@ -226,7 +246,7 @@ export function prepareGuideSectionBudget<T extends {budget:SectionBudget}>(bloc
 }
 
 export async function createGuideSection(db:PoolClient,collectionId:string,accountId:string,revision:number,
- input:{title:string;description:string|null;blocks:GuideSectionBlocks;position?:number},allowStandaloneExpenses=true):Promise<string>{
+ input:{title:string;description:string|null;blocks:GuideSectionBlocks;position?:number;id?:string;deferCheckoutValidation?:boolean},allowStandaloneExpenses=true):Promise<string>{
  const blocks=prepareGuideSectionBudget(input.blocks,undefined,allowStandaloneExpenses);
  await lockGuideAtRevision(db,collectionId,accountId,revision);
  const count=await countGuideSections(db,collectionId,accountId);
@@ -235,10 +255,11 @@ export async function createGuideSection(db:PoolClient,collectionId:string,accou
  try{
   if(position<count)await db.query('UPDATE guide_sections SET display_order=display_order+1 WHERE collection_id=$1 AND account_id=$2 AND display_order>=$3',
    [collectionId,accountId,position]);
-  const id=(await db.query(`INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,description,blocks)
-    VALUES($1,$2,$3,$4,$5,$6,$7::jsonb) RETURNING id`,
-   [collectionId,accountId,position,GUIDE_SECTION_BLOCK_VERSION,input.title,input.description,JSON.stringify(blocks)])).rows[0].id as string;
+  const id=(await db.query(`INSERT INTO guide_sections(collection_id,account_id,display_order,block_version,title,description,blocks,id)
+    VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,coalesce($8::uuid,gen_random_uuid())) RETURNING id`,
+   [collectionId,accountId,position,GUIDE_SECTION_BLOCK_VERSION,input.title,input.description,JSON.stringify(blocks),input.id??null])).rows[0].id as string;
   await syncSectionPhotos(db,id,accountId,blocks);
+  if(blocks.stay.checkoutDays?.length&&!input.deferCheckoutValidation)await assertGuideStayCheckout(db,collectionId,accountId);
   return id;
  }catch(error){mapWriteFailure(error);}
 }
@@ -251,19 +272,22 @@ export async function createGuideSection(db:PoolClient,collectionId:string,accou
  * null that erases what another modal wrote.
  */
 export async function updateGuideSection(db:PoolClient,collectionId:string,accountId:string,revision:number,
- sectionId:string,input:{title:string;description:string|null;blocks:GuideSectionBlocks},allowStandaloneExpenses=true):Promise<void>{
+ sectionId:string,input:{title:string;description:string|null;blocks:GuideSectionBlocks;deferCheckoutValidation?:boolean},allowStandaloneExpenses=true):Promise<void>{
  await lockGuideAtRevision(db,collectionId,accountId,revision);
  try{
   let prior:SectionBudget["standalone"];
   let dayTips=input.blocks.dayTips;
-  if(input.blocks.budget.standalone===undefined||!allowStandaloneExpenses||dayTips===undefined){
-   const {rows:[row]}=await db.query(`SELECT blocks#>'{budget,standalone}' AS standalone,blocks->'dayTips' AS day_tips
+  let priorCheckout:GuideStayCheckout[]|undefined;
+  if(input.blocks.budget.standalone===undefined||!allowStandaloneExpenses||dayTips===undefined||input.blocks.stay.checkoutDays===undefined){
+   const {rows:[row]}=await db.query(`SELECT blocks#>'{budget,standalone}' AS standalone,blocks->'dayTips' AS day_tips,
+    blocks#>'{stay,checkoutDays}' AS checkout_days
     FROM guide_sections WHERE id=$3 AND collection_id=$1 AND account_id=$2`,[collectionId,accountId,sectionId]);
    if(!row) throw new RecommendationFailure(404,'Resource unavailable');
    prior=row.standalone??undefined;
    dayTips??=row.day_tips??undefined;
+   priorCheckout=row.checkout_days??undefined;
   }
-  const blocks=prepareGuideSectionBudget(input.blocks,prior,allowStandaloneExpenses);
+  const blocks=preserveGuideStayCheckout(prepareGuideSectionBudget(input.blocks,prior,allowStandaloneExpenses),priorCheckout);
   const checked=guideSectionBlocksSchema.safeParse(dayTips===undefined?blocks:{...blocks,dayTips});
   if(!checked.success) throw new RecommendationFailure(422,checked.error.issues[0]?.message??'Invalid Guide section');
   // The collection_id in the predicate is what makes a section id from another guide a
@@ -273,6 +297,7 @@ export async function updateGuideSection(db:PoolClient,collectionId:string,accou
    [collectionId,accountId,sectionId,input.title,input.description,JSON.stringify(checked.data),GUIDE_SECTION_BLOCK_VERSION]);
   if(!result.rowCount)throw new RecommendationFailure(404,'Resource unavailable');
   await syncSectionPhotos(db,sectionId,accountId,checked.data);
+  if(checked.data.stay.checkoutDays?.length&&!input.deferCheckoutValidation)await assertGuideStayCheckout(db,collectionId,accountId);
  }catch(error){
   if(error instanceof RecommendationFailure)throw error;
   mapWriteFailure(error);
@@ -297,6 +322,7 @@ export async function reorderGuideSections(db:PoolClient,collectionId:string,acc
   await db.query(`UPDATE guide_sections s SET display_order=ordered.ordinal-1,updated_at=now()
     FROM unnest($3::uuid[]) WITH ORDINALITY AS ordered(id,ordinal)
     WHERE s.id=ordered.id AND s.collection_id=$1 AND s.account_id=$2`,[collectionId,accountId,sectionIds]);
+  await assertGuideStayCheckout(db,collectionId,accountId);
  }catch(error){mapWriteFailure(error);}
 }
 
@@ -353,19 +379,26 @@ export async function moveGuideDay(db:PoolClient,collectionId:string,accountId:s
  const days=await lockedDays(db,collectionId,accountId);
  dayOf(days,sectionId);
  const rest=days.map(d=>d.id).filter(id=>id!==sectionId);
- try{await renumber(db,collectionId,accountId,insertAt(rest,Math.min(toIndex,rest.length),sectionId));}catch(error){mapWriteFailure(error);}
+ try{
+  await renumber(db,collectionId,accountId,insertAt(rest,Math.min(toIndex,rest.length),sectionId));
+  await assertGuideStayCheckout(db,collectionId,accountId);
+ }catch(error){mapWriteFailure(error);}
 }
 /** A copy with new entry handles, so moving an item later never confuses the two days. */
 export async function duplicateGuideDay(db:PoolClient,collectionId:string,accountId:string,revision:number,sectionId:string):Promise<string>{
  await lockGuideAtRevision(db,collectionId,accountId,revision);
  const days=await lockedDays(db,collectionId,accountId);
  const source=dayOf(days,sectionId);
+ const duplicateId=freshId();
  const map=new Map<string,string>();
  const remap=(id:string)=>{if(!map.has(id))map.set(id,freshId());return map.get(id)!;};
  const b=source.blocks;
  const blocks:GuideSectionBlocks={...b,
   items:b.items.map(i=>i.kind==='place'?{...i,localId:remap(i.localId),place:{...i.place,localId:remap(i.localId)}}:{...i,localId:remap(i.localId)}),
-  stay:{accommodations:b.stay.accommodations.map(p=>({...p,localId:remap(p.localId)}))},
+  stay:{accommodations:b.stay.accommodations.map(p=>({...p,localId:remap(p.localId)})),
+   ...(b.stay.checkoutDays&&{checkoutDays:b.stay.checkoutDays.map(checkout=>({
+    localId:remap(checkout.localId),sectionId:checkout.sectionId===sectionId?duplicateId:checkout.sectionId,
+   }))})},
   ...(b.dayTips&&{dayTips:b.dayTips.map(tip=>({...tip,localId:freshId()}))}),
   activities:{activities:b.activities.activities.map(p=>({...p,localId:remap(p.localId)}))},
   transport:{segments:b.transport.segments.map(s=>({...s,fromLocalId:remap(s.fromLocalId),toLocalId:remap(s.toLocalId)}))},
@@ -375,7 +408,8 @@ export async function duplicateGuideDay(db:PoolClient,collectionId:string,accoun
   preTasks:{items:b.preTasks.items.map(i=>({...i,localId:freshId()}))},
  };
  // createGuideSection re-locks at the same revision inside this transaction; the revision has not moved yet.
- const id=await createGuideSection(db,collectionId,accountId,revision,{title:source.title,description:source.description,blocks,position:source.displayOrder+1});
+ const id=await createGuideSection(db,collectionId,accountId,revision,{id:duplicateId,title:source.title,
+  description:source.description,blocks,position:source.displayOrder+1});
  await syncNumberOfDays(db,collectionId,accountId);
  return id;
 }
@@ -457,6 +491,7 @@ export async function deleteGuideSection(db:PoolClient,collectionId:string,accou
  await db.query('DELETE FROM guide_sections WHERE id=$1 AND collection_id=$2 AND account_id=$3',[sectionId,collectionId,accountId]);
  await db.query('UPDATE guide_sections SET display_order=display_order-1 WHERE collection_id=$1 AND account_id=$2 AND display_order>$3',
   [collectionId,accountId,row.display_order]);
+ await assertGuideStayCheckout(db,collectionId,accountId);
 }
 
 /** The guide's cover, which is an ordinary collection cover in the 'cover' slot. */

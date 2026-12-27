@@ -220,6 +220,43 @@ it("adds, edits and removes a day tip without linking it to a visit",async()=>{
  expect(saveDay.mock.calls[2][1].dayTips).toEqual([]);
 });
 
+it("edits a Stay checkout only on Save and retains its section identity when the day label changes",async()=>{
+ const user=userEvent.setup();
+ const lodge={...place("lodge","One booking"),name:"Lodge"};
+ const original={...day,id:"arrival",blocks:{...day.blocks,stay:{accommodations:[lodge]}}};
+ const departure="6becb526-1d36-4094-8634-1a464e881967";
+ const stayDays=[{id:"earlier",label:"Day 1"},{id:"arrival",label:"Day 2"},{id:departure,label:"Day 3"}];
+ const saveDay=vi.fn(async (_id:string,_blocks:GuideSectionDto["blocks"])=>true);
+ const renderDay=(value:GuideSectionDto,choices=stayDays)=><GuidePracticalDay section="stay" day={value} heading="Day 2" readOnly={false}
+  stayDays={choices} allowStandaloneExpenses saveDay={saveDay}/>;
+ const view=render(renderDay(original));
+ const edit=async()=>{
+  await user.click(screen.getByRole("button",{name:"Edit stays"}));
+  const dialog=within(screen.getByRole("dialog",{name:"Edit stays · Day 2"}));
+  const editForm=within(dialog.getByRole("button",{name:"Save stay"}).closest("form")!);
+  return {editForm,picker:editForm.getByRole("combobox",{name:"Checkout day (optional)"})};
+ };
+ let {picker}=await edit();
+ expect(within(picker).queryByRole("option",{name:"Day 1"})).not.toBeInTheDocument();
+ await user.selectOptions(picker,departure);
+ await user.keyboard("{Escape}");
+ expect(saveDay).not.toHaveBeenCalled();
+ let {editForm,picker:restored}=await edit();
+ expect(restored).toHaveValue("");
+ await user.selectOptions(restored,departure);
+ await user.click(editForm.getByRole("button",{name:"Save stay"}));
+ const saved=saveDay.mock.calls[0][1];
+ expect(saved.stay).toEqual({accommodations:[lodge],checkoutDays:[{localId:"lodge",sectionId:departure}]});
+ await user.keyboard("{Escape}");
+ view.rerender(renderDay({...original,blocks:saved},[...stayDays.slice(0,2),{id:"new-day",label:"Day 3"},{id:departure,label:"Day 4"}]));
+ expect(screen.getByText(/Check out Day 4/)).toBeVisible();
+ ({editForm,picker}=await edit());
+ expect(picker).toHaveValue(departure);
+ await user.selectOptions(picker,"");
+ await user.click(editForm.getByRole("button",{name:"Save stay"}));
+ expect(saveDay.mock.calls[1][1].stay.checkoutDays).toEqual([]);
+});
+
 it("edits an existing transport leg by visit IDs and rejects a nonconsecutive change",async()=>{
  const leg={fromLocalId:"one",toLocalId:"two",mode:"walk" as const,estimatedMinutes:12,distanceKm:0.4};
  const nextLeg={fromLocalId:"two",toLocalId:"three",mode:"drive" as const,estimatedMinutes:null,distanceKm:null};

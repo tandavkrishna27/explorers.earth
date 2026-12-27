@@ -137,6 +137,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const [mapVisited,setMapVisited]=useState(tab==='map');
  useEffect(() => {if (!g.sections.some((s) => s.id === selected)) setSelected(g.sections[0]?.id ?? '');}, [g.sections, selected]);
  const days = useMemo(() => g.sections.map((s) => ({id: s.id, title: s.title, items: s.blocks.items,
+  stayCheckouts:s.blocks.stay.checkoutDays?.map(checkout=>checkout.sectionId),
   ownerListItems:s.blocks.version==='guide-section-blocks/v3'})), [g.sections]);
  const themeItemLabel = t('dashboard.guides.addItem',{defaultValue:'Add item'});
  const themeItemsLabel = t('dashboard.guides.items',{defaultValue:'Items'});
@@ -506,6 +507,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         details={g.details} readOnly={readOnly} saveDay={plan.saveSectionBlocks} saveDetails={plan.saveDetails}/>
        {g.sections.map((day,index)=><GuidePracticalDay key={section+day.id} section={section} day={day}
         heading={dayName(index)} readOnly={readOnly} allowDayTips
+        stayDays={section==="stay"&&!themedPlan?days.map((candidate,i)=>({id:candidate.id,label:dayName(i)})):undefined}
         allowStandaloneExpenses={import.meta.env.VITE_PHASE1_GUIDE_STANDALONE_EXPENSES==='true'} saveDay={plan.saveSectionBlocks}/>)}
        </>
       )}

@@ -62,9 +62,13 @@ export function useGuidePlan(initial: GuideObservation) {
  const sections = () => current.current.aggregate.sections;
  const dayNumber = (sectionId: string) => sections().findIndex((s) => s.id === sectionId) + 1;
  const replace = useCallback((next: GuideObservation) => {current.current = next; setObservation(next); refreshRequired.current=Boolean(next.aggregate.nextCursor); setIncomplete(refreshRequired.current);}, []);
- const errorMessage=useCallback((failure:unknown)=>failure instanceof ExplorersApiError&&failure.code==='MAPPED_STOP_REQUIRED'
-  ?tr.current('dashboard.guides.keepMappedStop',{defaultValue:'Keep at least one mapped stop or make this Guide a draft before saving.'})
-  :tr.current('dashboard.wp9.saveFailed',{defaultValue:"Couldn't save that change"}),[]);
+ const errorMessage=useCallback((failure:unknown)=>{
+  if(failure instanceof ExplorersApiError){
+   if(failure.code==='MAPPED_STOP_REQUIRED')return tr.current('dashboard.guides.keepMappedStop',{defaultValue:'Keep at least one mapped stop or make this Guide a draft before saving.'});
+   if(failure.code==='STAY_CHECKOUT_CONFLICT')return tr.current('dashboard.guides.stayCheckoutConflict',{defaultValue:'Choose or clear the affected checkout in Stay before changing the Guide days.'});
+  }
+  return tr.current('dashboard.wp9.saveFailed',{defaultValue:"Couldn't save that change"});
+ },[]);
 
  const send = useCallback((call: Call, done?: {message: string; undo?: () => void}, offerRetry=true): Promise<boolean> => {
   const next = queue.current.then(async () => {

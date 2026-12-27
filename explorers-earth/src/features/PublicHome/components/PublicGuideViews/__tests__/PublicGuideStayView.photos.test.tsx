@@ -20,4 +20,14 @@ describe('PublicGuideStayView entry photos', () => {
     expect(screen.queryByRole('img', { name: 'stay-first' })).toBeNull();
     expect(screen.getByRole('img', { name: 'stay-second' })).toBe(retainedImage);
   });
+  it.each(['overview', 'day-1'])('shows the checkout beside only the projected stay in %s', selectedDay => {
+    const first=place('stay-first');
+    const second=place('stay-second');
+    const data={...section([first,second]),Stay_Checkouts:[{localId:second.id,sequence:3},{localId:first.id,sequence:0}]};
+    render(<PublicGuideStayView sections={[data]} guide={{}} selectedDay={selectedDay}/>);
+    const checkout=screen.getByText('Check out Day 3');
+    expect(checkout.parentElement).toHaveTextContent('stay-second');
+    expect(checkout.parentElement).not.toHaveTextContent('stay-first');
+    expect(screen.queryByText('Check out Day 0')).not.toBeInTheDocument();
+  });
 });

@@ -158,7 +158,8 @@ describe("PublicTrip place details",()=>{
 
   it("renders only the public Trip overview and expectation cards",async()=>{
     const overview={summary:"Meet at the coastal trailhead.",relatedPostUrl:"https://example.invalid/route",
-      included:["Local guide"],excluded:["International flights"],optional:["Surf lesson"]};
+      included:["Local guide"],excluded:["International flights"],optional:["Surf lesson"],
+      estimatedExtraCosts:"Allow 40 USD for meals."};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?{...trip,overview}:plan));
     render(tree());
     const introductory=await screen.findByRole("region",{name:"Overview"});
@@ -174,6 +175,8 @@ describe("PublicTrip place details",()=>{
     expect(within(expectations).getByText("Local guide")).toBeVisible();
     expect(within(expectations).getByText("International flights")).toBeVisible();
     expect(within(expectations).getByText("Surf lesson")).toBeVisible();
+    expect(within(expectations).getByRole("heading",{name:"Estimated extra costs"})).toBeVisible();
+    expect(within(expectations).getByText(overview.estimatedExtraCosts)).toBeVisible();
     fireEvent.click(screen.getByRole("button",{name:"Journey"}));
     expect(screen.getByRole("button",{name:"Day one"})).toHaveAttribute("aria-pressed","true");
   });
