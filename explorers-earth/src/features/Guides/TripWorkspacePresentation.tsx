@@ -31,7 +31,7 @@ export function WorkspaceEditorDialog({title,onClose,children,busy=false}:{
   title:string;onClose:()=>void;children:ReactNode;busy?:boolean;
 }){
   const close = () => { if (!busy) onClose(); };
-  return createPortal(<div className="fixed inset-0 z-[150] grid place-items-center p-3 sm:p-5">
+  return createPortal(<div className="dashboard-theme fixed inset-0 z-[150] grid place-items-center p-3 sm:p-5">
     <div aria-hidden="true" data-workspace-dialog-backdrop className="absolute inset-0 bg-black/65"
       onClick={close}/>
     <DialogPanel ariaLabel={title} onClose={close}
