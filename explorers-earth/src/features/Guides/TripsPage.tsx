@@ -1250,7 +1250,8 @@ function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,
         onChanged();
       }} onConflict={onChanged}/>}
     {tab==="manage"&&summary?.owner&&!closed&&<div className={"grid gap-3 border-t pt-4 "+workspaceLine}>
-      <button type="button" className={tripAction+" justify-self-start"} disabled={busy} onClick={()=>{
+      <button type="button" className={tripAction+" justify-self-start"} disabled={busy} onClick={event=>{
+        event.currentTarget.focus({preventScroll:true});
         setError(false);
         if(departed)setConfirmEndEarly(true);else setConfirmCancel(true);
       }}>{departed?"End Trip early":"Cancel trip"}</button>

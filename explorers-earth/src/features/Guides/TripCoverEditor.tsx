@@ -66,12 +66,12 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
           event.currentTarget.value="";
           if(file){setPreview(undefined);setRetry(undefined);setError("");setSelectedFile(file);setEditing(true);}
         }}/>
-      <button type="button" disabled={busy} className={tripCoverAction} aria-label={coverMediaId?"Change Trip cover":"Add Trip cover"} onClick={()=>setEditing(true)}>
+      <button type="button" disabled={busy} className={tripCoverAction} aria-label={coverMediaId?"Change Trip cover":"Add Trip cover"} onClick={event=>{event.currentTarget.focus({preventScroll:true});setEditing(true);}}>
         {busy?"Saving cover…":"Cover"}
       </button>
       {coverMediaId&&<button type="button" disabled={busy} className={tripCoverAction}
         aria-label="Remove Trip cover" title="Remove Trip cover"
-        onClick={()=>{setError("");setRemoveOpen(true);}}><Trash2 size={16} aria-hidden="true"/></button>}
+        onClick={event=>{event.currentTarget.focus({preventScroll:true});setError("");setRemoveOpen(true);}}><Trash2 size={16} aria-hidden="true"/></button>}
     </div>
     {editing&&<TripEditorDialog title="Edit Trip cover" busy={busy} onClose={closeEditor}>
       {preview?<img src={preview} alt="Selected Trip cover preview" className="aspect-[3/1] w-full rounded-xl object-cover"/>:<TripCoverImage mediaId={coverMediaId}/> }

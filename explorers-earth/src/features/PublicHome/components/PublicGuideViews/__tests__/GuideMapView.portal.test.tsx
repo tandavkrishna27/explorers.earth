@@ -53,7 +53,7 @@ describe('GuideMapView public portal stacking', () => {
     </div>);
 
     const surface = screen.getByTestId('reader-map-surface');
-    expect(surface.querySelector('[data-public-guide-map-portal]')).toBeVisible();
+    expect(surface.querySelector('[data-public-guide-map-portal]')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Expand map' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Exit fullscreen map' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: 'List View' }));

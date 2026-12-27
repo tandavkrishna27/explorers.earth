@@ -373,7 +373,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
      </>}
      actions={<>
     {!sample.isSample&&<>
-     <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>setCoverOpen(true)}
+     <button type="button" disabled={coverBusy||plan.incomplete} onClick={event=>{event.currentTarget.focus({preventScroll:true});setCoverOpen(true);}}
       className={coverAction} aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
       {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.cover",{defaultValue:"Cover"})}
      </button>
