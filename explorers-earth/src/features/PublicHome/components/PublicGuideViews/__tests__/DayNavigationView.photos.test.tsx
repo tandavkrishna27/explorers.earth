@@ -43,8 +43,9 @@ describe('DayNavigationView entry photos', () => {
     await user.tab();
     expect(second).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(await screen.findByRole('dialog',{name:'Harbor return'})).toBeVisible();
-    await user.keyboard('{Escape}');
+    const dialog=await screen.findByRole('dialog',{name:'Harbor return'});
+    expect(dialog.closest('[data-modal-portal]')?.parentElement).toBe(document.body);
+    await user.click(screen.getByRole('button',{name:'Close',exact:true}));
     await waitFor(()=>expect(second).toHaveFocus());
   });
   it('prefers direct timeline photos while preserving legacy activity fallback', () => {

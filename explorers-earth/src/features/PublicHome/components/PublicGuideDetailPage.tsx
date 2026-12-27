@@ -630,6 +630,7 @@ const PublicGuideDetailPage = memo(() => {
               {username&&guideSlug&&<GuideSaveAction id={guide.documentId} handle={username} slug={guideSlug}
                 day={selectedDay} section={activeTab} label={t("guides.saveGuide","Save Guide")}/>}
               {import.meta.env.VITE_PHASE1_TRIPS==="true"&&<Link className={readerCoverActionClass}
+                title={t("trips.createFromGuide","Create Trip from Guide")}
                 to={"/recommendations/guides/trips?source="+encodeURIComponent(guide.documentId)}>
                 <BriefcaseBusiness size={18} aria-hidden="true"/><span className="sr-only">{t("trips.createFromGuide","Create Trip from Guide")}</span>
               </Link>}

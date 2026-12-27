@@ -1,11 +1,13 @@
 import {useCallback, useEffect, useId, useRef, useState} from "react";
 import {Link, useLocation, useNavigate} from "react-router-dom";
+import {Heart} from "lucide-react";
 import useAuthStore from "../../store/store";
 import {readViewer} from "../../lib/authClient";
 import {useSessionBootstrap} from "../../lib/sessionBootstrap";
 import {guideSaveIntent, guideSaveResumeSchema, type GuideReaderSection} from "../Authentication/returnIntent";
 import {request} from "../Phase1/shareEntry";
 import {publicProfileGatewayClient} from "../PublicHome/api/publicProfileGatewayClient";
+import {readerCoverActionClass} from "../shared/PublicJourneyReader";
 import {control, useSlow} from "./SaveAction";
 
 type Props = {id:string; handle:string; slug:string; day:string; section:GuideReaderSection; label:string};
@@ -158,9 +160,11 @@ function Action({id,handle,slug,day,section,label,generation}:Props&{generation:
     {(phase==="retry"||phase==="sign-in-failed")&&<span role="alert">
       {phase==="retry"?"Couldn’t save this Guide.":"Couldn’t sign in. Try again."}
     </span>}
-    <button ref={trigger} className={control} type="button" disabled={busy||status==="loading"} onClick={()=>void save()}>
+    <button ref={trigger} className={phase==="ready"?readerCoverActionClass+" min-w-11":control}
+      aria-label={phase==="ready"?label:undefined} title={phase==="ready"?label:undefined}
+      type="button" disabled={busy||status==="loading"} onClick={()=>void save()}>
       {phase==="signing-in"?"Opening Google…":phase==="saving"?(slow?"Still saving…":"Saving…"):
-        (phase==="retry"||phase==="sign-in-failed")?"Retry":label}
+        (phase==="retry"||phase==="sign-in-failed")?"Retry":<Heart size={18} aria-hidden="true"/>}
     </button>
   </span>;
 }

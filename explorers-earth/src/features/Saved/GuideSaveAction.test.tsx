@@ -44,7 +44,10 @@ afterEach(()=>{cleanup();vi.unstubAllEnvs();vi.resetAllMocks();});
 it("starts sign-in with only the exact Guide and its safe selection",async()=>{
   useAuthStore.setState({status:"signed-out",isAuthenticated:false});
   mount(path+selection+"&entry=visit-id&view=map&proof=private#secret");
-  await userEvent.click(screen.getByRole("button",{name:"Save Guide"}));
+  const save=screen.getByRole("button",{name:"Save Guide"});
+  expect(save.textContent).toBe("");
+  expect(save.querySelector("svg")).toHaveAttribute("aria-hidden","true");
+  await userEvent.click(save);
   await waitFor(()=>expect(startGoogleSignIn).toHaveBeenCalledExactlyOnceWith(false,{
     route:path+selection,action:"save-guide",target:id,
   }));

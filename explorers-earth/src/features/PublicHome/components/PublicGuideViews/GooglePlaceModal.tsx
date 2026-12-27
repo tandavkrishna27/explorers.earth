@@ -1,5 +1,6 @@
 import { selectGuidePlaceGallery } from "../../utils/publicGuidePhotoViewModel";
 import { FC, memo, useState, useEffect, useRef, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
 import { usePublicCategoryThemeStyles } from "../PublicCategoryThemeContext";
 import CrossIcon from "../../../../assets/icons/CrossIcon";
 import Button from "../../../../components/ui/Button";
@@ -20,6 +21,7 @@ interface GooglePlaceModalProps {
 
 const GooglePlaceModal: FC<GooglePlaceModalProps> = memo(
   ({ place, isOpen, onClose, sections = [] }) => {
+    const { t } = useTranslation();
     const categoryStyles = usePublicCategoryThemeStyles();
     const [activeTab, setActiveTab] = useState("Overview");
     const [fetchedPlace, setFetchedPlace] = useState<any>(null);
@@ -232,6 +234,7 @@ const GooglePlaceModal: FC<GooglePlaceModalProps> = memo(
                 <Button
                   variant="ghost"
                   size="xsmall"
+                  aria-label={t("modal.close", "Close")}
                   onClickHandler={onClose}
                   startIcon={<CrossIcon stroke="var(--dash-text)" />}
                 />

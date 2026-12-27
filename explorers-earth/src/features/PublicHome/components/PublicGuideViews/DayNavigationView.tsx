@@ -7,6 +7,7 @@ import { formatTravelTime, getTravelModeConfig } from "../../../Guides/utils/tra
 import { travelLegBetween } from "../../../Guides/utils/travelLegs";
 import type { DayPlace, TravelMode } from "../../../Guides/types/guideSectionTypes";
 import GooglePlaceModal from "./GooglePlaceModal";
+import ModalPortal from "../../../../components/ui/ModalPortal";
 import { guideDescriptionText } from "../../../../utils/guideDescriptionText";
 import { PublicJourneyOverview, readerStopActionClass, readerStopCardClass } from "../../../shared/PublicJourneyReader";
 
@@ -240,12 +241,12 @@ const DayNavigationView = memo(({ sections, guide, selectedDay="overview", trans
       </section>;
     })}
     {!displayedDays.length&&!description&&<p className="text-sm text-[var(--category-muted,#9CA3AF)]">No journey information available yet.</p>}
-    {selectedPlace&&<>
+    {selectedPlace&&<ModalPortal>
       <div className="fixed inset-0 z-[150] bg-black md:bg-opacity-40 md:backdrop-blur-md"/>
       <div className="fixed inset-x-0 bottom-0 top-0 z-[150] overflow-x-hidden md:mx-auto md:max-w-4xl">
         <GooglePlaceModal place={selectedPlace} isOpen onClose={closePlace} sections={sections}/>
       </div>
-    </>}
+    </ModalPortal>}
   </div>;
 });
 
