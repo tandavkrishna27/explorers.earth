@@ -655,7 +655,11 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
     await page.getByRole("region",{name:"Day 1",exact:true}).getByRole("button",{name:"Edit expenses",exact:true}).click();
     return page.getByRole("dialog",{name:"Edit expenses · Day 1",exact:true});
   };
+  const initialBudget=await openBudget();
+  const estimateConsent=initialBudget.getByRole("checkbox",{name:"Show estimate on public page"});
+  await expect(estimateConsent).not.toBeChecked();
   const estimateEditor=await openEstimate();
+  await expect(estimateEditor.getByRole("checkbox")).toHaveCount(0);
   await estimateEditor.getByLabel("Guide estimate",{exact:true}).fill("800");
   await estimateEditor.getByLabel("Estimate currency",{exact:true}).fill("JPY");
   await estimateEditor.getByRole("combobox",{name:/Estimate basis/}).selectOption("per-person");
@@ -686,6 +690,16 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
   const restored=await openEstimate();
   await expect(restored.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
   await restored.getByRole("button",{name:"Close dialog",exact:true}).click();
+  const consentSaved=page.waitForResponse(planWrite);
+  await estimateConsent.click();
+  const savedConsent=await consentSaved;
+  expect(savedConsent.ok(),await savedConsent.text()).toBe(true);
+  expect(savedConsent.request().postDataJSON()).toMatchObject({
+    changes:[{type:"details",details:{budgetEstimatePublic:true}}],
+  });
+  await page.reload();
+  await openBudget();
+  await expect(estimateConsent).toBeChecked();
   const restoredBudget=await openExpenses();
   await expect(restoredBudget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
   await restoredBudget.getByRole("button",{name:"Remove expense Locker",exact:true}).click();

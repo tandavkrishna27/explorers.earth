@@ -299,7 +299,8 @@ it("keeps Guide estimate consent outside the modal and closes only after an acce
  const user=userEvent.setup();
  const saveDetails=vi.fn(async()=>true).mockResolvedValueOnce(false);
  render(<PlanDetails section="budget" presentation="overview" details={details} saveDetails={saveDetails} saveDay={vi.fn()}/>);
- const consent=screen.getByRole("checkbox",{name:"Show estimate on public page"});
+ const header=screen.getByRole("heading",{name:"Budget"}).parentElement!;
+ const consent=within(header).getByRole("checkbox",{name:"Show estimate on public page"});
  const opener=screen.getByRole("button",{name:"Edit estimate"});
  expect(consent).not.toBeChecked();
  await user.click(opener);

@@ -6,7 +6,7 @@ import {attendanceSuite} from "./attendanceFixture";
 
 const fixture=attendanceSuite();
 
-it("persists an optional public HTTPS post and projects day tips only when disclosed",async()=>{
+it("keeps owner related posts private and projects day tips only when disclosed",async()=>{
   const {host,a,post,patch,get,sql,db,targetId}=await fixture();
   const activity={localId:"walk",placeId:"activity-walk",name:"Creek walk",formattedAddress:null,geometry:null,types:[],
     tips:"Ask about high water",photos:[],priceLevel:null,priceRange:null,customBudget:"Private activity charge",
@@ -41,7 +41,8 @@ it("persists an optional public HTTPS post and projects day tips only when discl
   const {rows:[currentAccess]}=await sql.query("SELECT revision::int FROM resource_access WHERE target_id=$1",[target.target_id]);
   await patch("targets/"+target.target_id+"/access",host).send({expectedRevision:currentAccess.revision,audience:"public"}).expect(200);
   const visible=await publicView();
-  expect(visible.Related_Post_Url).toBe(relatedPostUrl);
+  expect(visible).not.toHaveProperty("Related_Post_Url");
+  expect(JSON.stringify(visible)).not.toContain(relatedPostUrl);
   expect(visible.guide_sections[0].Day_Tips).toEqual([dayTip]);
   expect(visible.guide_sections[0].Plan_Items[0]).toMatchObject({tip:hosted.tip});
   expect(visible.guide_sections[0].Recommendation_Activity.activities[0]).toMatchObject({tips:activity.tips});
@@ -51,7 +52,7 @@ it("persists an optional public HTTPS post and projects day tips only when discl
   expect(omitted).toBe(relatedPostUrl);
   await update(owner,[detailChange({...olderDetails,publicSections:{transport:true,stay:true,tips:false}}),dayChange(undefined)]).expect(200);
   const hidden=await publicView();
-  expect(hidden.Related_Post_Url).toBe(relatedPostUrl);
+  expect(hidden).not.toHaveProperty("Related_Post_Url");
   expect(hidden.guide_sections[0]).not.toHaveProperty("Day_Tips");
   expect(hidden.guide_sections[0].Plan_Items[0]).not.toHaveProperty("tip");
   expect(hidden.guide_sections[0].Recommendation_Activity.activities[0].tips).toBeNull();
@@ -63,8 +64,9 @@ it("persists an optional public HTTPS post and projects day tips only when discl
   expect(owner.sections[0].blocks.items[0]).toMatchObject(hosted);
   expect(owner.sections[0].blocks.activities.activities[0]).toEqual(activity);
   await update(owner,[detailChange({...owner.details,relatedPostUrl:null}),dayChange([])]).expect(200);
-  expect((await publicView()).Related_Post_Url).toBeNull();
-  expect((await read()).sections[0].blocks.dayTips).toEqual([]);
+  const cleared=await read();
+  expect(cleared.details).not.toHaveProperty("relatedPostUrl");
+  expect(cleared.sections[0].blocks.dayTips).toEqual([]);
 });
 
 it("keeps Guide checkout identities stable across reorder, duplicate, and copy",async()=>{

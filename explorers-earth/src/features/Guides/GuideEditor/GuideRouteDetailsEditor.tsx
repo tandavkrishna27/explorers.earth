@@ -112,6 +112,7 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
  const [tags,setTags]=useState(()=>[...new Set(details.tags)]);
  const [months,setMonths]=useState(()=>[...new Set(details.bestTimeToVisit)]);
  const [relatedPostUrl,setRelatedPostUrl]=useState(details.relatedPostUrl??"");
+ const relatedPostHelp=useId();
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const valid=title.trim().length>0&&(!routeMode||(stops.length>=2&&stops.every(stop=>stop.name.trim())));
  const close=()=>{if(!busy)setOpen(false);};
@@ -162,8 +163,10 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
      ])}/>
      <GuideMetadataPicker label="Tags" choices={suggestedTags} selected={tags} onChange={setTags} customTag/>
      <label className="grid gap-1 text-sm">Related reel or post (optional)
-      <input type="url" value={relatedPostUrl} maxLength={2048} onChange={e=>setRelatedPostUrl(e.currentTarget.value)}
+      <input type="url" value={relatedPostUrl} maxLength={2048} aria-describedby={relatedPostHelp}
+       onChange={e=>setRelatedPostUrl(e.currentTarget.value)}
        placeholder="https://www.instagram.com/reel/…" className={tripField}/></label>
+     <p id={relatedPostHelp} className="text-xs text-dashboard-muted">This link stays in the Guide editor.</p>
     </fieldset>
     {(outdated||message)&&<p role="alert" className="mt-3 text-sm">{outdated
       ?"The Guide changed. Close and reopen Guide details to review the latest version."

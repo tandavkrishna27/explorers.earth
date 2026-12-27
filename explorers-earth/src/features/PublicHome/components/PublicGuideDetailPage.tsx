@@ -3,8 +3,8 @@ import { isGuideReaderSection, type GuideReaderSection } from "../../Authenticat
 import { convertPublicGuideSection } from "../utils/publicGuidePhotoViewModel";
 import { memo, useState, useMemo, useEffect, useRef, useCallback, type CSSProperties } from "react";
 import { Link, useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
-import { ExternalLink, Info, BriefcaseBusiness, X } from "lucide-react";
-import { guideDayTipsSchema, guideRelatedPostUrlSchema } from "../../../../../tunes/shared/explorersGuideContract";
+import { Info, BriefcaseBusiness, X } from "lucide-react";
+import { guideDayTipsSchema } from "../../../../../tunes/shared/explorersGuideContract";
 import { useTranslation } from "react-i18next";
 import JourneyIcon from "../../../assets/icons/JourneyIcon";
 import TransportationIcon from "../../../assets/icons/TransportationIcon";
@@ -81,10 +81,8 @@ const normalizeRenderableGuide = (value: unknown) => {
       return sequence(a) - sequence(b);
     });
 
-  const relatedPost=guideRelatedPostUrlSchema.safeParse(value.Related_Post_Url);
   return {
     ...value,
-    Related_Post_Url:relatedPost.success?relatedPost.data:undefined,
     Source_Credit: isNonNullObject(value.Source_Credit)&&hasNonEmptyString(value.Source_Credit.title)&&
       hasNonEmptyString(value.Source_Credit.author)&&hasNonEmptyString(value.Source_Credit.handle)&&
       hasNonEmptyString(value.Source_Credit.slug)?value.Source_Credit:undefined,
@@ -645,10 +643,6 @@ const PublicGuideDetailPage = memo(() => {
               </button>
             </>}
           />
-          {guide.Related_Post_Url&&<a className="inline-flex min-h-11 w-fit items-center gap-2 underline focus-visible:outline-2 focus-visible:outline-offset-2"
-            href={guide.Related_Post_Url} target="_blank" rel="noopener noreferrer">
-            {t("guides.relatedPost","View related post")} <ExternalLink size={16} aria-hidden="true"/>
-          </a>}
           {hasPlacesForMap&&<ReaderMapPreview hidden={isMapView} triggerRef={mapTrigger} points={previewPoints}
             label="Map View" onOpen={()=>updateSelection(mapDay,highlightedPlaceId,true)}/>}
 

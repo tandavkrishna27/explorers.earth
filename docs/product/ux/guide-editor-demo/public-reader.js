@@ -145,7 +145,7 @@ function renderPublicReader(record,options){
     [['all','Overview'],...allDays.map(({index})=>[String(index),shortDay(index)])].map(([value,label])=>
       '<button type="button" aria-pressed="'+(value===readerDay)+'" data-action="reader-day/'+value+'">'+escapeText(label)+'</button>').join('')+'</div>':'';
   const journey='<section data-reader-day="all" class="reader-overview"><h2>Overview</h2>'+
-    (record.description?'<p class="plain">'+escapeText(record.description)+'</p>':'')+relatedPost(record.sourceUrl)+'</section>'+
+    (record.description?'<p class="plain">'+escapeText(record.description)+'</p>':'')+(isTrip?relatedPost(record.sourceUrl):'')+'</section>'+
     allDays.map(({day,index})=>readerDayDetails(day,index,dayTitle(index),safeEntries,isTrip,undated)).join('');
   const views=tabs.map(panel=>{
     if(panel==='details')return '<div class="reader-content" data-reader-panel="details">'+details+'</div>';
