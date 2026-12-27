@@ -25,9 +25,9 @@ export type GuideObservation = Readonly<{
  aggregate: ReadableGuideAggregate;
 }>;
 export type GuidePlanIntent=Readonly<{collectionId:string;collectionRevision:number;legacyRevision:number;commandKey:string}>;
-export type GuidePlanCoverAttempt=Readonly<{intent:GuidePlanIntent;mediaId:string}>;
+export type GuidePlanCoverAttempt=Readonly<{intent:GuidePlanIntent;mediaId:string|null}>;
 type GuidePlanChange={type:"details";details:GuideCollectionDetails}|{type:"section";sectionId:string;section:Pick<GuidePlanSection,"title"|"description"|"blocks">}|{type:"title";title:string;description:string|null}|
- {type:"setCover";mediaId:string}|
+ {type:"setCover";mediaId:string|null}|
  {type:"addOwnedListItem";sectionId:string;recommendationId:string;collectionId:string|null;timeLabel:GuidePlanSection["blocks"]["items"][number]["timeLabel"];at?:number}|
  {type:"firstThemeItem";item:GuideFirstThemeItemInput}|
  {type:"sections";sections:{id?:string;copyFromId?:string;title:string;description:string|null;blocks:GuidePlanSection["blocks"]}[]};
@@ -309,13 +309,13 @@ export const GuidesClient = {
   * the Strapi path, where the old upload was deleted before the new one was posted, so a
   * failed upload left the guide with no image at all.
   */
- async attachCover(intent: {collectionId: string; revision: number; commandKey: string}, file: File, signal?: AbortSignal) {
+ async attachCover(intent: {collectionId: string; revision: number; commandKey: string}, file: File | null, signal?: AbortSignal) {
   const scope = intents.get(intent);
   if (!scope) fail();
   currentIntent(scope, signal);
-  const media = await explorersApiClient.createMedia(file, 'collection', signal);
+  const mediaId = file ? (await explorersApiClient.createMedia(file, 'collection', signal)).id : null;
   currentIntent(scope, signal);
-  const result = await explorersApiClient.attachMyGuideCover(intent.collectionId, {revision: intent.revision, mediaId: media.id}, intent.commandKey, signal);
+  const result = await explorersApiClient.attachMyGuideCover(intent.collectionId, {revision: intent.revision, mediaId}, intent.commandKey, signal);
   currentIntent(scope, signal);
   return observeMutationResult(intent.collectionId,result,scope,signal);
  },

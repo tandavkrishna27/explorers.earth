@@ -48,7 +48,7 @@ export const updatePlan=z.strictObject({
       timeLabel,at:z.int().nonnegative().max(GUIDE_DAY_ITEM_LIMIT).optional()}),
     z.strictObject({type:z.literal("firstThemeItem"),item:firstThemeItem}),
     z.strictObject({type:z.literal("title"),title,description}),
-    z.strictObject({type:z.literal("setCover"),mediaId:id}),
+    z.strictObject({type:z.literal("setCover"),mediaId:id.nullable()}),
     z.strictObject({type:z.literal("sections"),sections:z.array(z.strictObject({
       id:id.optional(),copyFromId:id.optional(),title:z.string().trim().max(200),description,blocks,
     }).refine(section=>!(section.id&&section.copyFromId),{message:"A section cannot update and copy at once"})).max(GUIDE_SECTION_LIMIT)}),

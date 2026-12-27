@@ -26,7 +26,7 @@ it("attaches and replaces a v3 Guide cover through the owner plan writer under b
   const path="collections/"+created.collectionId+"/guide/plan";
   const {body:{plan:initial}}=await get(path,host).expect(200);
   expect(initial.coverMediaId).toBeNull();
-  const request=(mediaId:string,plan=initial,key=randomUUID(),actor=host)=>patch(path,actor).set("Idempotency-Key",key)
+  const request=(mediaId:string|null,plan=initial,key=randomUUID(),actor=host)=>patch(path,actor).set("Idempotency-Key",key)
     .send({expectedRevision:plan.collectionRevision,expectedLegacyRevision:plan.legacyRevision,changes:[{type:"setCover",mediaId}]});
 
   await request(first,initial,randomUUID(),a).expect(404);
@@ -53,4 +53,11 @@ it("attaches and replaces a v3 Guide cover through the owner plan writer under b
   expect(replacement.collectionRevision).toBe(attached.collectionRevision+1);
   expect(reloaded).toMatchObject({coverMediaId:next,collectionRevision:replacement.collectionRevision,sections:initial.sections});
   expect((await sql.query("SELECT status FROM media_assets WHERE id=$1",[first])).rows[0].status).toBe("ready");
+  await request(null,reloaded,randomUUID(),a).expect(404);
+  await request(null,attached).expect(409);
+  const removeKey=randomUUID();
+  const {body:removed}=await request(null,reloaded,removeKey).expect(200);
+  expect((await request(null,reloaded,removeKey).expect(200)).body).toEqual(removed);
+  expect((await get(path,host).expect(200)).body.plan).toMatchObject({coverMediaId:null,sections:initial.sections});
+  expect((await sql.query("SELECT status FROM media_assets WHERE id=$1",[next])).rows[0].status).toBe("ready");
 });

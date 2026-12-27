@@ -121,9 +121,10 @@ describe('GuideEditorPage', () => {
   const dayTwo=within(screen.getByRole('region',{name:'Day 2'}));
   expect(dayTwo.getByText('Bring water')).toBeVisible();
   await user.click(dayTwo.getByRole('button',{name:'Edit visit tips'}));
+  const editor=within(screen.getByRole('dialog',{name:'Edit visit tips · Day 2'}));
   expect(screen.getAllByRole('button',{name:'Save visit tip'})).toHaveLength(1);
-  fireEvent.change(dayTwo.getByLabelText('Forest trail visit tip'),{target:{value:'Bring two water bottles'}});
-  await user.click(dayTwo.getByRole('button',{name:'Save visit tip'}));
+  fireEvent.change(editor.getByLabelText('Forest trail visit tip'),{target:{value:'Bring two water bottles'}});
+  await user.click(editor.getByRole('button',{name:'Save visit tip'}));
   expect(await dayTwo.findByText('Bring two water bottles',{selector:'p'})).toBeVisible();
   expect(plan.write).toHaveBeenCalledWith(expect.anything(),[expect.objectContaining({type:'section',sectionId:'d2'})]);
   expect(plan.sections()[0].blocks.items).toEqual(first.blocks.items);
@@ -265,10 +266,20 @@ describe('GuideEditorPage', () => {
   const attach=vi.spyOn(GuidesClient,'attachCover').mockRejectedValue(new Error('cover upload failed'));
   at('/recommendations/guides/g1');
   const file=new File(['image bytes'],'cover.png',{type:'image/png'});
-  await userEvent.upload(screen.getByLabelText('Choose Guide cover image'),file);
+  await userEvent.click(screen.getByRole('button',{name:'Change cover image'}));
+  const picker=screen.getByRole('dialog',{name:'Guide cover'});
+  await userEvent.upload(within(picker).getByLabelText('Choose Guide cover image'),file);
+  expect(attach).not.toHaveBeenCalled();
+  await userEvent.click(within(picker).getByRole('button',{name:'Cancel'}));
+  expect(attach).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole('button',{name:'Change cover image'}));
+  const reopened=screen.getByRole('dialog',{name:'Guide cover'});
+  expect(within(reopened).getByRole('button',{name:'Save cover'})).toBeDisabled();
+  await userEvent.upload(within(reopened).getByLabelText('Choose Guide cover image'),file);
+  await userEvent.click(within(reopened).getByRole('button',{name:'Save cover'}));
   expect(observe).toHaveBeenCalledWith('g1');
   expect(attach).toHaveBeenCalledWith({},file);
-  expect(screen.getByRole('button',{name:'Change cover image'})).toBeEnabled();
+  expect(await within(reopened).findByRole('alert')).toHaveTextContent('cover upload failed');
  });
  it('returns focus to the day card after dismissing its add picker with Escape', async () => {
   at('/recommendations/guides/g1');

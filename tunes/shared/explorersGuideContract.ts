@@ -530,7 +530,7 @@ export const createGuideSectionSchema=writeGuideSectionBase.extend({
 export const reorderGuideSectionsSchema=at.extend({sectionIds:z.array(z.string().uuid()).min(1).max(GUIDE_SECTION_LIMIT)}).strict()
  .refine(v=>new Set(v.sectionIds).size===v.sectionIds.length,{message:'Duplicate section',path:['sectionIds']});
 
-export const attachGuideCoverSchema=at.extend({mediaId:z.string().uuid()}).strict();
+export const attachGuideCoverSchema=at.extend({mediaId:z.string().uuid().nullable()}).strict();
 
 // GD-24..30. One command per user action, each one API call the plugin can reuse (DIR-07).
 const dayIndex=z.number().int().nonnegative().max(GUIDE_SECTION_LIMIT-1);

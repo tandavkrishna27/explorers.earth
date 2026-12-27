@@ -1,11 +1,9 @@
 import {useRef,useState} from 'react';
-import {createPortal} from 'react-dom';
 import {useNavigate, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
-import DialogPanel from '../../../components/ui/DialogPanel';
 import {createTripGuide} from '../api/guideCreation';
 import GuideRouteStops,{emptyGuideRouteStop,GuideDestinationMode,type GuideRouteStop} from './GuideRouteStops';
-import {tripAction,tripField,workspaceLine} from '../TripWorkspacePresentation';
+import {WorkspaceEditorDialog,tripAction,tripField,workspaceLine} from '../TripWorkspacePresentation';
 
 type Props = {open: boolean; onOpenChange: (open: boolean) => void; defaultTitle?: string};
 /** The form unmounts while closed, so every open starts from empty fields and the current defaultTitle. */
@@ -47,14 +45,10 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
    setError(t('dashboard.wp9.createFailed', {defaultValue: "Couldn't create the guide. Try again."}));
   } finally {setSaving(false);}
  };
- // Portalled to <body>: a transformed page ancestor would otherwise pin this "fixed" overlay off-centre.
- return createPortal(
-  <div className="dashboard-theme fixed inset-0 z-[60] flex items-end justify-center bg-dashboard-overlay md:items-center">
-   <DialogPanel onClose={()=>{if(!saving)onOpenChange(false);}}
-    className="max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-dashboard bg-dashboard-modal p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-dashboard md:rounded-2xl">
+ return <WorkspaceEditorDialog title={t('dashboard.wp9.newGuide', {defaultValue: 'New guide'})}
+   busy={saving} onClose={()=>onOpenChange(false)}>
    <form className="grid min-w-0 gap-3"
     onSubmit={(e) => {e.preventDefault(); if (valid && !saving) void submit();}}>
-    <h2 id="new-guide-title" className="text-xl font-semibold">{t('dashboard.wp9.newGuide', {defaultValue: 'New guide'})}</h2>
     <label className="grid gap-1 text-sm">{t('guides.guideName', {defaultValue: 'Guide name'})}
      <input data-autofocus required value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200}
       placeholder="e.g. Three days in Ubud" className={tripField} /></label>
@@ -86,8 +80,5 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
       {saving ? '…' : t('dashboard.wp9.createGuide', {defaultValue: 'Create guide'})}</button>
     </div>
    </form>
-   </DialogPanel>
-  </div>,
-  document.body,
- );
+ </WorkspaceEditorDialog>;
 }

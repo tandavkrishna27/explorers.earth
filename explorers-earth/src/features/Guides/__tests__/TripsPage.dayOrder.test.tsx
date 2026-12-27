@@ -295,7 +295,12 @@ it("shows repairable day rows, preserves exact IDs, and only writes through the 
   await user.click(within(screen.getByRole("group",{name:"Plan sections"})).getByRole("button",{name:"Budget"}));
   expect(screen.queryByRole("button",{name:"Add to Day 2"})).not.toBeInTheDocument();
   expect(screen.queryByText("Bring water")).not.toBeInTheDocument();
-  expect(within(secondDay).getByRole("region",{name:"Budget"})).toBeVisible();
+  const expenses = within(secondDay).getByRole("button",{name:"Edit expenses"});
+  await user.click(expenses);
+  expect(screen.getByRole("dialog",{name:"Edit expenses · Day 2"})).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(expenses).toHaveFocus();
+  expect(request.mock.calls.filter(([,body])=>body!==undefined)).toHaveLength(1);
 });
 
 it.each([

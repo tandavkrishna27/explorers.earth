@@ -1,5 +1,5 @@
 import { resetSessionBootstrapForTests } from "../../../lib/sessionBootstrap";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "../../../i18n";
@@ -93,11 +93,40 @@ it("shares the exact authorized link URL in Copy and QR for a Trip",async()=>{
   api.mockResolvedValueOnce(Response.json({url}));
   render(<SharePanel data={{targetId:id,revision:3,published:true,audience:"link"}} reload={vi.fn()} subject="trip"/>);
   fireEvent.click(screen.getByRole("button",{name:"Get link"}));
+  expect(api).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole("dialog",{name:"Create Trip viewer link?"})).getByRole("button",{name:"Create link"}));
   expect(await screen.findByDisplayValue(url)).toBeVisible();
   expect(screen.getByTestId("restricted-qr")).toHaveAttribute("data-value",url);
   fireEvent.click(screen.getByRole("button",{name:"Copy link"}));
   await waitFor(()=>expect(writeText).toHaveBeenCalledWith(url));
   expect(screen.queryByLabelText("List link")).toBeNull();
+});
+
+it("keeps the active Guide link on cancel and revokes it only after confirmation",async()=>{
+  const url=location.origin+path+"#"+token;
+  api.mockResolvedValueOnce(Response.json({url})).mockResolvedValueOnce(new Response(null,{status:204}));
+  render(<SharePanel data={{targetId:id,revision:3,published:true,audience:"link"}} reload={vi.fn()} subject="guide"/>);
+  fireEvent.click(screen.getByRole("button",{name:"Get link"}));
+  fireEvent.click(within(screen.getByRole("dialog",{name:"Create Guide viewer link?"})).getByRole("button",{name:"Create link"}));
+  expect(await screen.findByDisplayValue(url)).toBeVisible();
+
+  const rotate=screen.getByRole("button",{name:"Rotate link"});
+  fireEvent.click(rotate);
+  const rotation=within(screen.getByRole("dialog",{name:"Rotate Guide viewer link?"}));
+  expect(rotation.getByText("Earlier viewer links and QR codes will stop working.")).toBeVisible();
+  fireEvent.click(rotation.getByRole("button",{name:"Cancel"}));
+  expect(rotate).toHaveFocus();
+  expect(screen.getByDisplayValue(url)).toBeVisible();
+  expect(screen.getByTestId("restricted-qr")).toHaveAttribute("data-value",url);
+  expect(api).toHaveBeenCalledOnce();
+
+  fireEvent.click(screen.getByRole("button",{name:"Revoke link"}));
+  expect(api).toHaveBeenCalledOnce();
+  fireEvent.click(within(screen.getByRole("dialog",{name:"Revoke Guide viewer link?"})).getByRole("button",{name:"Revoke link"}));
+  expect(screen.queryByDisplayValue(url)).toBeNull();
+  expect(screen.queryByTestId("restricted-qr")).toBeNull();
+  expect(await screen.findByRole("status")).toHaveTextContent("Previous links and QR codes are disabled.");
+  expect(JSON.parse(api.mock.calls[1][1].body)).toEqual({action:"revoke",expectedRevision:3});
 });
 
 it("boots a signed-out recipient without reading the invitation", async () => {

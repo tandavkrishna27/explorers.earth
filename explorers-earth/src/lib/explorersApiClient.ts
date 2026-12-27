@@ -42,7 +42,7 @@ const guidePlanWriteInputSchema=z.strictObject({expectedRevision:z.number().int(
    timeLabel:guideTimeLabelSchema.nullable().default(null),at:z.number().int().nonnegative().max(GUIDE_DAY_ITEM_LIMIT).optional()}),
   z.strictObject({type:z.literal('firstThemeItem'),item:firstThemeItemInputSchema}),
   z.strictObject({type:z.literal('title'),title:z.string().trim().min(1).max(200),description:z.string().trim().max(5000).nullable()}),
-  z.strictObject({type:z.literal('setCover'),mediaId:contentIdSchema}),
+  z.strictObject({type:z.literal('setCover'),mediaId:contentIdSchema.nullable()}),
   z.strictObject({type:z.literal('sections'),sections:z.array(z.strictObject({id:contentIdSchema.optional(),copyFromId:contentIdSchema.optional(),
    title:z.string().trim().max(200),description:z.string().trim().max(5000).nullable(),blocks:guideReadableBlocksSchema})
    .refine(section=>!(section.id&&section.copyFromId),{message:'A section cannot update and copy at once'})).max(60)}),

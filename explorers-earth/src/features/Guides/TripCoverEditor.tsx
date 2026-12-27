@@ -1,12 +1,10 @@
 import {useEffect,useRef,useState} from "react";
-import {createPortal} from "react-dom";
 import {Trash2} from "lucide-react";
 import {explorersApiClient} from "../../lib/explorersApiClient";
 import {request} from "../Phase1/shareEntry";
-import DialogPanel from "../../components/ui/DialogPanel";
 import type {TripSummary} from "./PublicTrip";
 import TripCoverImage from "./TripCoverImage";
-import {TripEditorDialog,tripAction,tripCoverAction,tripPanel} from "./TripWorkspacePresentation";
+import {TripEditorDialog,tripAction,tripCoverAction} from "./TripWorkspacePresentation";
 
 type Props={
   tripId:string;tripRevision:number;collectionRevision:number;coverMediaId?:string|null;
@@ -75,7 +73,7 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
         aria-label="Remove Trip cover" title="Remove Trip cover"
         onClick={()=>{setError("");setRemoveOpen(true);}}><Trash2 size={16} aria-hidden="true"/></button>}
     </div>
-    {editing&&<TripEditorDialog title="Edit Trip cover" onClose={()=>{if(!busy)closeEditor();}}>
+    {editing&&<TripEditorDialog title="Edit Trip cover" busy={busy} onClose={closeEditor}>
       {preview?<img src={preview} alt="Selected Trip cover preview" className="aspect-[3/1] w-full rounded-xl object-cover"/>:<TripCoverImage mediaId={coverMediaId}/> }
       {selectedFile&&<p className="break-all text-sm">{selectedFile.name}</p>}
       {error&&<p role="alert">{error}</p>}
@@ -89,11 +87,8 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
       </div>
     </TripEditorDialog>}
     {!editing&&!removeOpen&&error&&<p role="alert">{error} {retry&&<button type="button" className="underline" onClick={()=>void save(retry)}>Retry</button>}</p>}
-    {removeOpen&&createPortal(<>
-      <div className="fixed inset-0 z-[150] bg-black/50"/>
-      <DialogPanel ariaLabel="Remove Trip cover" onClose={()=>{if(!busy)setRemoveOpen(false);}}
-        className={"fixed inset-x-0 bottom-0 z-[151] mx-auto max-w-md space-y-3 p-5 text-[color:var(--dash-text,#F9FAFB)] md:bottom-auto md:top-32 "+tripPanel}>
-        <h2 className="text-lg font-semibold">Remove Trip cover?</h2>
+    {removeOpen&&<TripEditorDialog title="Remove Trip cover" busy={busy}
+      onClose={()=>{setRemoveOpen(false);setRetry(undefined);setError("");}}>
         <p>{restoresSourceCoverOnRemove?"The Trip will use the original Guide cover while it’s available.":"The Trip will display its default cover."}</p>
         {error&&<p role="alert">{error}</p>}
         <div className="flex gap-4">
@@ -102,7 +97,6 @@ export default function TripCoverEditor({tripId,tripRevision,collectionRevision,
           <button type="button" disabled={busy} className="min-h-11 underline"
             onClick={()=>{setRemoveOpen(false);setRetry(undefined);setError("");}}>Cancel</button>
         </div>
-      </DialogPanel>
-    </>,document.body)}
+    </TripEditorDialog>}
   </>;
 }

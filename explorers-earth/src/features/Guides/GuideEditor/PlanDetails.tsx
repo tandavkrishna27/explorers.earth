@@ -1,9 +1,9 @@
 import {isKnownCurrency} from "../../../../../tunes/shared/currency";
 import {sumCosts} from "../../../../../tunes/shared/phase1/planBudget";
-import {useRef,useState,type FormEvent} from "react";
+import {useEffect,useRef,useState,type FormEvent,type ReactNode} from "react";
 import {guideBudgetTierSchema,guideCollectionDetailsSchema,guideReadableBlocksSchema,guideStandaloneExpenseSchema,travelModeSchema,type GuideStandaloneExpense,type GuideCollectionDetails,type GuideDayPlace,type GuidePlanSection} from "../../../../../tunes/shared/explorersGuideContract";
 import type {PlanSection} from "./PlanChips";
-import {tripAction,tripPanel} from "../TripWorkspacePresentation";
+import {tripAction,tripField,tripPanel,WorkspaceEditorDialog} from "../TripWorkspacePresentation";
 
 type Props={
  section:Exclude<PlanSection,"itinerary">;
@@ -16,16 +16,37 @@ type Props={
  publicVisible?:boolean;
  publicVisibilityBusy?:boolean;
  onPublicVisibilityChange?:(visible:boolean)=>void;
+ dialog?:{title:string;onClose:()=>void};
  saveDay:(id:string,blocks:GuidePlanSection["blocks"])=>Promise<boolean>;
  saveDetails?:(details:GuideCollectionDetails)=>Promise<boolean>;
 };
-const control="min-h-[40px] rounded-md border border-dashboard bg-transparent px-2 py-1";
-const button="min-h-[40px] rounded-md border border-dashboard px-3 text-sm";
+type GuideTransportLeg=GuidePlanSection["blocks"]["transport"]["segments"][number];
+const control=tripField;
+const button=tripAction;
+const formStack="grid gap-2";
+const formGroup="grid gap-3 rounded-xl border border-dashboard-border p-3";
 const budgetTierNames={backpacker:"Backpacker",budget:"Budget","mid-range":"Mid-range",luxury:"Luxury","ultra-luxury":"Ultra-luxury"};
 const emptyBudget={priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null};
 
 function nameOf(item:GuidePlanSection["blocks"]["items"][number]){
  return item.kind==="place"?item.place.name:item.kind==="note"?item.text:item.snapshot.title;
+}
+
+function travelStopNames(items:GuidePlanSection["blocks"]["items"]){
+ const visits=items.filter(item=>item.kind!=="note");
+ const counts=new Map<string,number>();
+ for(const visit of visits){
+  const name=nameOf(visit);
+  counts.set(name,(counts.get(name)??0)+1);
+ }
+ return new Map(visits.map((visit,index)=>{
+  const name=nameOf(visit);
+  return [visit.localId,(counts.get(name)??0)>1?name+" · Stop "+(index+1):name];
+ }));
+}
+
+function sameLeg(first:Pick<GuideTransportLeg,"fromLocalId"|"toLocalId">,second:Pick<GuideTransportLeg,"fromLocalId"|"toLocalId">){
+ return first.fromLocalId===second.fromLocalId&&first.toLocalId===second.toLocalId;
 }
 
 function plainAdvice(value:unknown):string {
@@ -38,10 +59,14 @@ function plainAdvice(value:unknown):string {
 }
 
 export default function PlanDetails({section,day,details,presentation,readOnly,themed=false,allowStandaloneExpenses=true,publicVisible,publicVisibilityBusy=false,
- onPublicVisibilityChange,saveDay,saveDetails}:Props){
+ onPublicVisibilityChange,dialog,saveDay,saveDetails}:Props){
  const [busy,setBusy]=useState(false);
  const [message,setMessage]=useState("");
+ const [overviewEdit,setOverviewEdit]=useState(false);
+ const [editLeg,setEditLeg]=useState<Pick<GuideTransportLeg,"fromLocalId"|"toLocalId">|null>(null);
  const pendingExpenseId=useRef<string|null>(null);
+ const fromInput=useRef<HTMLSelectElement>(null);
+ useEffect(()=>{if(editLeg)fromInput.current?.focus({preventScroll:true});},[editLeg]);
  const blocks=day?.blocks;
  const chooseSection=themed?"Add an item to continue.":"Choose a day to continue.";
  const items=blocks?.items.filter(item=>item.kind!=="note")??[];
@@ -56,8 +81,13 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
   try {sumCosts([entry]);return true;} catch {return false;}
  });
  const totals=sumCosts(supported);
- const stopIds=items.map(item=>item.localId);
- const lookup=new Map([...items.map(item=>[item.localId,nameOf(item)] as const),...stays.map(place=>[place.localId,place.name] as const)]);
+ const lookup=section==="transport"?travelStopNames(blocks?.items??[]):new Map<string,string>();
+ const stopIds=Array.from(lookup.keys());
+ const transportName=(id:string)=>lookup.get(id)??stays.find(stay=>stay.localId===id)?.name??
+  blocks?.activities.activities.find(activity=>activity.localId===id)?.name??"Itinerary entry";
+ const legs=blocks?.transport.segments??[];
+ const editingLeg=editLeg&&legs.find(leg=>sameLeg(leg,editLeg));
+ const legOptions=(originalId?:string)=>originalId&&!lookup.has(originalId)?[originalId,...stopIds]:stopIds;
  const run=async(work:()=>Promise<boolean>)=>{
   if(readOnly||busy) return false;
   setBusy(true);
@@ -108,8 +138,8 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
   }
  };
  const expenseForm=(expense?:GuideStandaloneExpense)=><form key={expense?"expense-"+expense.localId:"new-expense"}
-  className="flex flex-wrap items-end gap-2" onSubmit={event=>void saveExpense(event,expense)}>
-  <label className="grid">{expense?expense.name+" name":"Expense name"} <input required name="name" maxLength={500} defaultValue={expense?.name??""} className={control}/></label>
+  className={formGroup} onSubmit={event=>void saveExpense(event,expense)}>
+  <label className="grid">{expense?expense.name+" name":"Expense name"} <input data-autofocus required name="name" maxLength={500} defaultValue={expense?.name??""} className={control}/></label>
   <label className="grid">{expense?expense.name+" amount":"Expense amount"} <input name="amount" inputMode="decimal" defaultValue={expense?.budgetAmount??""} className={control}/></label>
   <label className="grid">{expense?expense.name+" currency":"Expense currency"} <input name="currency" maxLength={3} defaultValue={expense?.budgetCurrency??""} className={control}/></label>
   <button className={button}>{expense?"Save expense":"Add expense"}</button>
@@ -124,8 +154,24 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
   if(!next.success){setMessage("Unable to save visibility.");return;}
   void run(()=>saveDetails(next.data));
  };
+ const closeOverview=()=>{if(!busy){setOverviewEdit(false);setMessage("");}};
+ const saveOverview=async(work:()=>Promise<boolean>)=>{
+  if(await run(work))setOverviewEdit(false);
+ };
+ const overviewForm=(heading:string,action:string,summary:string,form:ReactNode)=>presentation!=="overview"?form:
+  <div className="space-y-3">
+   <div className="flex flex-wrap items-start justify-between gap-2">
+    <div><h3 className="font-medium">{heading}</h3><p className="whitespace-pre-wrap break-words text-sm text-dashboard-muted">{summary}</p></div>
+    {!readOnly&&<button type="button" aria-haspopup="dialog" className={button}
+     onClick={()=>{setMessage("");setOverviewEdit(true);}}>{action}</button>}
+   </div>
+   {!readOnly&&overviewEdit&&<WorkspaceEditorDialog title={action} onClose={closeOverview} busy={busy}>
+    <fieldset disabled={busy}>{form}</fieldset>
+    {message&&<p role="alert">{message}</p>}
+   </WorkspaceEditorDialog>}
+  </div>;
 
- return <section aria-label={presentation==="day"?undefined:title} className={presentation==="day"?"mt-3 border-t border-dashboard-border pt-3":"space-y-4 p-4 sm:p-5 "+tripPanel}>
+ const content=<section aria-label={presentation==="day"?undefined:title} className={presentation==="day"?"min-w-0":"space-y-4 p-4 sm:p-5 "+tripPanel}>
   {presentation!=="day"&&<div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{title}</h2>
    {visibilityKey&&(onPublicVisibilityChange||(details&&saveDetails))&&<label className="flex min-h-[40px] items-center gap-2 text-sm">
     <input type="checkbox" checked={publicVisible??details?.publicSections[visibilityKey]??true} disabled={busy||readOnly||publicVisibilityBusy}
@@ -134,12 +180,12 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
   {!presentation&&section!=="tips"&&!day&&<p>{chooseSection}</p>}
   <fieldset disabled={busy||readOnly} className="min-w-0 space-y-4">
    {section==="stay"&&blocks&&<>
-    {stays.map(stay=><form className="space-y-2" key={stay.localId} onSubmit={e=>submit(e,data=>{
+    {stays.map(stay=><form className={formGroup} key={stay.localId} onSubmit={e=>submit(e,data=>{
      const stayNext={...stay,tips:read(data,"tips")||null};
      update({...blocks,stay:{accommodations:stays.map(s=>s.localId===stay.localId?stayNext:s)}});
     })}>
      <h3 className="font-medium">{stay.name}</h3>
-     <label className="block">Stay notes<textarea name="tips" defaultValue={stay.tips??""} className={control}/></label>
+     <label className="block">Stay notes<textarea data-autofocus name="tips" defaultValue={stay.tips??""} className={control}/></label>
      <button className={button}>Save stay</button>
     </form>)}
     {items.some(item=>item.kind==="place")?<form onSubmit={e=>submit(e,data=>{
@@ -147,8 +193,8 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
      if(item?.kind!=="place")return;
      const stay:GuideDayPlace={...item.place,localId:crypto.randomUUID(),tips:read(data,"tips")||null};
      update({...blocks,stay:{accommodations:[...stays,stay]}});
-    })} className="grid gap-2">
-     <label>Place for this stay <select required name="place" className={control}>
+    })} className={formGroup}>
+     <label>Place for this stay <select data-autofocus required name="place" className={control}>
       {items.map(item=>item.kind==="place"&&<option key={item.localId} value={item.localId}>{item.place.name}</option>)}
      </select></label>
      <label>Notes <textarea name="tips" className={control}/></label>
@@ -156,37 +202,60 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
     </form>:<p>Add the stay location to the itinerary first.</p>}
    </>}
    {section==="transport"&&blocks&&<>
-    <ul>{blocks.transport.segments.map(leg=><li key={leg.fromLocalId+"-"+leg.toLocalId}>
-     {lookup.get(leg.fromLocalId)} → {lookup.get(leg.toLocalId)} · {leg.mode.replace(/_/g," ")}
-     {leg.estimatedMinutes!==null&&" · "+leg.estimatedMinutes+" min"}
-     <button type="button" className={button} onClick={()=>update({...blocks,transport:{
-      segments:blocks.transport.segments.filter(candidate=>candidate!==leg)}})}>Remove leg</button>
+    <ul className="divide-y divide-dashboard-border">{legs.map(leg=><li key={JSON.stringify([leg.fromLocalId,leg.toLocalId])}
+     className="flex flex-wrap items-center justify-between gap-2 py-2">
+     <div><p>{transportName(leg.fromLocalId)} → {transportName(leg.toLocalId)}</p>
+      <p className="text-sm text-dashboard-muted">{[leg.mode.replace(/_/g," "),leg.estimatedMinutes===null?null:leg.estimatedMinutes+" min",
+       leg.distanceKm===null?null:leg.distanceKm+" km"].filter(Boolean).join(" · ")}</p></div>
+     <div className="flex flex-wrap gap-2">
+      <button type="button" className={button} onClick={()=>{
+       setMessage("");setEditLeg(leg);
+      }}>Edit leg</button>
+      <button type="button" className={button} onClick={()=>void update({...blocks,transport:{
+       segments:legs.filter(candidate=>!sameLeg(candidate,leg))}}).then(saved=>{
+        if(saved&&editLeg&&sameLeg(editLeg,leg))setEditLeg(null);
+       })}>Remove leg</button>
+     </div>
     </li>)}</ul>
-    {stopIds.length>1?<form className="grid gap-2" onSubmit={e=>submit(e,data=>{
-     const fromLocalId=read(data,"from"),toLocalId=read(data,"to");
-     if(stopIds.indexOf(fromLocalId)+1!==stopIds.indexOf(toLocalId)){
+    {(stopIds.length>1||editingLeg)?<form className={formGroup} key={editingLeg?JSON.stringify([editingLeg.fromLocalId,editingLeg.toLocalId]):"add-leg"}
+     onSubmit={e=>submit(e,data=>{
+     const endpoints={fromLocalId:read(data,"from"),toLocalId:read(data,"to")};
+     const fromIndex=stopIds.indexOf(endpoints.fromLocalId);
+     const keepingEndpoints=editingLeg&&sameLeg(editingLeg,endpoints);
+     if(!keepingEndpoints&&(fromIndex<0||stopIds.indexOf(endpoints.toLocalId)!==fromIndex+1)){
       setMessage("Choose consecutive itinerary stops in travel order.");
       return;
      }
-     const leg={fromLocalId,toLocalId,mode:travelModeSchema.parse(read(data,"mode")),
+     const mode=travelModeSchema.safeParse(read(data,"mode"));
+     if(!mode.success){setMessage("Choose a travel mode.");return;}
+     const leg={...endpoints,mode:mode.data,
       distanceKm:number(data,"distance"),estimatedMinutes:number(data,"minutes")};
-     update({...blocks,transport:{segments:[...blocks.transport.segments.filter(prior=>
-      prior.fromLocalId!==fromLocalId||prior.toLocalId!==toLocalId),leg]}});
+     if(editingLeg&&!sameLeg(editingLeg,leg)&&legs.some(prior=>sameLeg(prior,leg))){
+      setMessage("A leg already connects these stops. Edit that leg instead.");
+      return;
+     }
+     const segments=editingLeg?legs.map(prior=>sameLeg(prior,editingLeg)?leg:prior):[...legs.filter(prior=>!sameLeg(prior,leg)),leg];
+     void update({...blocks,transport:{segments}}).then(saved=>{if(saved&&editingLeg)setEditLeg(null);});
     })}>
-     <label>From <select name="from" className={control}>{stopIds.map(id=><option key={id} value={id}>{lookup.get(id)}</option>)}</select></label>
-     <label>To <select required name="to" defaultValue="" className={control}><option value="" disabled>Choose stop</option>
-      {stopIds.map(id=><option key={id} value={id}>{lookup.get(id)}</option>)}</select></label>
-     <label>Mode <select name="mode" className={control}>{travelModeSchema.options.map(mode=>
+     <label>From <select ref={fromInput} data-autofocus name="from" defaultValue={editingLeg?.fromLocalId} className={control}>
+      {legOptions(editingLeg?.fromLocalId).map(id=><option key={id} value={id}>{transportName(id)}</option>)}</select></label>
+     <label>To <select required name="to" defaultValue={editingLeg?.toLocalId??""} className={control}><option value="" disabled>Choose stop</option>
+      {legOptions(editingLeg?.toLocalId).map(id=><option key={id} value={id}>{transportName(id)}</option>)}</select></label>
+     <label>Mode <select name="mode" defaultValue={editingLeg?.mode} className={control}>{travelModeSchema.options.map(mode=>
       <option key={mode} value={mode}>{mode.replace(/_/g," ")}</option>)}</select></label>
-     <label>Minutes <input name="minutes" type="number" min="0" className={control}/></label>
-     <label>Distance (km) <input name="distance" type="number" min="0" step="any" className={control}/></label>
-     <button className={button}>Save leg</button>
+     <label>Minutes <input name="minutes" type="number" min="0" defaultValue={editingLeg?.estimatedMinutes??""} className={control}/></label>
+     <label>Distance (km) <input name="distance" type="number" min="0" step="any" defaultValue={editingLeg?.distanceKm??""} className={control}/></label>
+     <div className="flex flex-wrap gap-2"><button className={button}>Save leg</button>
+      {editingLeg&&<button type="button" className={button} onClick={()=>{setMessage("");setEditLeg(null);}}>Cancel edit</button>}
+     </div>
     </form>:<p>Add two itinerary stops to plan a leg.</p>}
    </>}
    {section==="budget"&&<>
     {supported.length<entries.length&&<p role="status">Check legacy currency amounts before including them in a subtotal.</p>}
     {Object.keys(totals).length>0&&<p>{themed?"Subtotal":"Day subtotal"} · {Object.entries(totals).map(([code,amount])=>code+" "+amount).join(" · ")}</p>}
-    {details&&saveDetails&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>{
+    {details&&saveDetails&&overviewForm("Guide estimate","Edit estimate",details.estimatedBudget===null?"No estimate yet":
+     [details.budgetCurrency,details.estimatedBudget,details.budgetType==="per-person"?"per person":details.budgetType==="total"?"whole plan":null].filter(Boolean).join(" "),
+     <form className={formStack} onSubmit={e=>submit(e,data=>{
      const estimatedBudget=read(data,"estimate")||null;
      const budgetCurrency=estimatedBudget?read(data,"currency").toUpperCase()||null:null;
      const next=guideCollectionDetailsSchema.safeParse({...details,estimatedBudget,budgetCurrency,
@@ -199,9 +268,9 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
       setMessage("Enter a supported currency.");
       return;
      }
-     void run(()=>saveDetails(next.data));
+     void saveOverview(()=>saveDetails(next.data));
     })}>
-     <label className="grid">Guide estimate <input name="estimate" inputMode="decimal" defaultValue={details.estimatedBudget??""} className={control}/></label>
+     <label className="grid">Guide estimate <input data-autofocus name="estimate" inputMode="decimal" defaultValue={details.estimatedBudget??""} className={control}/></label>
      <label className="grid">Estimate currency <input name="currency" maxLength={3} defaultValue={details.budgetCurrency??""} className={control}/></label>
      <label className="grid">Estimate basis <select name="basis" defaultValue={details.budgetType??""} className={control}>
       <option value="">Unspecified</option><option value="total">Whole plan</option><option value="per-person">Per person</option>
@@ -211,7 +280,7 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
        <option key={tier} value={tier}>{budgetTierNames[tier]}</option>)}
      </select></label>
      <button className={button}>Save estimate</button>
-    </form>}
+    </form>)}
     {details&&saveDetails&&<label className="flex min-h-[40px] items-center gap-2 text-sm">
      <input type="checkbox" checked={details.budgetEstimatePublic} disabled={busy||readOnly}
       onChange={event=>{
@@ -224,7 +293,7 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
      const label=charges.some(other=>other.name===charge.name&&other.kind!==charge.kind)
       ? charge.name+" "+charge.kind
       : charge.name;
-     return <form key={charge.localId} className="flex flex-wrap items-end gap-2" onSubmit={e=>submit(e,data=>{
+     return <form key={charge.localId} className={formGroup} onSubmit={e=>submit(e,data=>{
       const amount=read(data,"amount");
       const cost={...emptyBudget,...existing,localId:charge.localId,placeId:charge.placeId,name:charge.name,
        budgetAmount:amount||null,budgetCurrency:amount?read(data,"currency").toUpperCase()||null:null};
@@ -234,7 +303,7 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
       }
       void update({...blocks,budget:{...blocks.budget,entries:[...blocks.budget.entries.filter(entry=>entry.localId!==cost.localId),cost]}});
      })}>
-      <label className="grid">{label} amount <input name="amount" inputMode="decimal" defaultValue={existing?.budgetAmount??""} className={control}/></label>
+      <label className="grid">{label} amount <input data-autofocus name="amount" inputMode="decimal" defaultValue={existing?.budgetAmount??""} className={control}/></label>
       <label className="grid">{label} currency <input name="currency" maxLength={3} defaultValue={existing?.budgetCurrency??""} className={control}/></label>
       <button className={button}>Save cost</button>
      </form>;
@@ -243,25 +312,27 @@ export default function PlanDetails({section,day,details,presentation,readOnly,t
    {section==="budget"&&blocks&&<>{allowStandaloneExpenses? <>{standalone.map(expenseForm)}{expenseForm()}</> :
       standalone.map(expense=><p key={expense.localId}>{expense.name} · {expense.budgetAmount===null?"Amount unknown":expense.budgetCurrency+" "+expense.budgetAmount}</p>)}</>}
    {section==="tips"&&<>
-    {details&&saveDetails&&<form onSubmit={e=>submit(e,data=>{
+    {details&&saveDetails&&overviewForm("Guide advice","Edit Guide advice",plainAdvice(details.tipsNotes)||"No Guide advice yet",
+     <form className={formStack} onSubmit={e=>submit(e,data=>{
      const advice=read(data,"advice");
-     if(advice===plainAdvice(details.tipsNotes).trim())return;
-     void run(()=>saveDetails({...details,tipsNotes:advice?[{type:"paragraph",children:[{type:"text",text:advice}]}]:null}));
+     if(advice===plainAdvice(details.tipsNotes).trim()){closeOverview();return;}
+     void saveOverview(()=>saveDetails({...details,tipsNotes:advice?[{type:"paragraph",children:[{type:"text",text:advice}]}]:null}));
     })}>
-     <label className="grid">Guide advice<textarea name="advice" defaultValue={plainAdvice(details.tipsNotes)} className={control}/></label>
+     <label className="grid">Guide advice<textarea data-autofocus name="advice" defaultValue={plainAdvice(details.tipsNotes)} className={control}/></label>
      <button className={button}>Save advice</button>
-    </form>}
-    {blocks?.items.map(item=>item.kind==="place"&&<form key={item.localId} onSubmit={e=>submit(e,data=>{
+    </form>)}
+    {blocks?.items.map(item=>item.kind==="place"&&<form key={item.localId} className={formGroup} onSubmit={e=>submit(e,data=>{
      update({...blocks,items:blocks.items.map(entry=>entry.kind==="place"&&entry.localId===item.localId?
       {...entry,place:{...entry.place,tips:read(data,"tip")||null}}:entry)});
     })}>
-     <label className="grid">{item.place.name} visit tip<textarea name="tip" defaultValue={item.place.tips??""} className={control}/></label>
+     <label className="grid">{item.place.name} visit tip<textarea data-autofocus name="tip" defaultValue={item.place.tips??""} className={control}/></label>
      <button className={button}>Save visit tip</button>
     </form>)}
    </>}
   </fieldset>
-  {message&&<p role="alert">{message}</p>}
+  {message&&!overviewEdit&&<p role="alert">{message}</p>}
  </section>;
+ return dialog?<WorkspaceEditorDialog title={dialog.title} onClose={dialog.onClose} busy={busy}>{content}</WorkspaceEditorDialog>:content;
 }
 
 function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"]){
@@ -269,9 +340,12 @@ function practicalRows(section:Props["section"],blocks:GuidePlanSection["blocks"
   id:stay.localId,name:stay.name,detail:[stay.formattedAddress,stay.tips].filter(Boolean).join(" · "),
  }));
  if(section==="transport"){
-  const names=new Map(blocks.items.map(item=>[item.localId,nameOf(item)]));
+  const names=travelStopNames(blocks.items);
+  for(const place of [...blocks.stay.accommodations,...blocks.activities.activities]){
+   if(!names.has(place.localId))names.set(place.localId,place.name);
+  }
   return blocks.transport.segments.map(leg=>({
-   id:leg.fromLocalId+"-"+leg.toLocalId,
+   id:JSON.stringify([leg.fromLocalId,leg.toLocalId]),
    name:[names.get(leg.fromLocalId),names.get(leg.toLocalId)].filter(Boolean).join(" → ")||"Itinerary transfer",
    detail:[leg.mode.replace(/_/g," "),leg.estimatedMinutes===null?null:leg.estimatedMinutes+" min",
     leg.distanceKm===null?null:leg.distanceKm+" km"].filter(Boolean).join(" · "),
@@ -298,8 +372,8 @@ export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneE
  return <section aria-label={heading} className={tripPanel+" min-w-0 p-4 sm:p-5"}>
   <div className="flex flex-wrap items-center justify-between gap-2">
    <h3 className="font-semibold">{heading}{day.title?" · "+day.title:""}</h3>
-   {!readOnly&&<button type="button" aria-expanded={editing} onClick={()=>setEditing(value=>!value)}
-    className={tripAction}>{editing?"Close editor":dayEditor[section]}</button>}
+   {!readOnly&&<button type="button" aria-haspopup="dialog" onClick={()=>setEditing(true)}
+    className={tripAction}>{dayEditor[section]}</button>}
   </div>
   {rows.length?<ul className="mt-2 divide-y divide-dashboard-border">
    {rows.map(row=><li key={row.id} className="py-2 text-sm">
@@ -308,6 +382,7 @@ export function GuidePracticalDay({section,day,heading,readOnly,allowStandaloneE
    </li>)}
   </ul>:<p className="mt-2 text-sm text-dashboard-muted">{dayEmpty[section]}</p>}
   {!readOnly&&editing&&<PlanDetails section={section} presentation="day" day={day}
+   dialog={{title:dayEditor[section]+" · "+heading,onClose:()=>setEditing(false)}}
    allowStandaloneExpenses={allowStandaloneExpenses} saveDay={saveDay}/>}
  </section>;
 }

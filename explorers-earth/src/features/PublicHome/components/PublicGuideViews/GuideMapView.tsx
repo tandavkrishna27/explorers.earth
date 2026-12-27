@@ -25,6 +25,7 @@ interface PlaceWithCoords {
 }
 
 interface GuideMapViewProps {
+  initiallyFullscreen?: boolean;
   sections: any[];
   guide: any;
   isMapView: boolean;
@@ -164,13 +165,16 @@ const GuideMapView = memo(({
   isMapView,
   onCloseMap,
   onPlaceClick,
-  highlightedPlaceId, initialDay, onSelection
+  highlightedPlaceId, initialDay, onSelection, initiallyFullscreen = false
 }: GuideMapViewProps) => {
   const categoryStyles = usePublicCategoryThemeStyles();
   const mapsUsable = useMapsUsable();
   const [selectedDay, setDay] = useState(initialDay ?? "all");
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(initiallyFullscreen);
   const fullscreenToggleRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (initiallyFullscreen) fullscreenToggleRef.current?.focus({ preventScroll: true });
+  }, [initiallyFullscreen]);
   const [activeMarker, setMarker] = useState<string | null>(highlightedPlaceId ?? null);
   const setActiveMarker = useCallback((id: string | null) => {
     setMarker(id);

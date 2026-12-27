@@ -478,13 +478,17 @@ export async function readGuideCoverMediaId(db:Pick<Pool,'query'>,collectionId:s
  * Strapi path, where deletion was a separate HTTP call issued BEFORE the upload and
  * committed independently of it - so a failed upload left the guide with no image at all.
  */
-export async function attachGuideCover(db:PoolClient,collectionId:string,accountId:string,revision:number,mediaId:string,allowVersioned=false):Promise<string|null>{
+export async function attachGuideCover(db:PoolClient,collectionId:string,accountId:string,revision:number,mediaId:string|null,allowVersioned=false):Promise<string|null>{
  await lockGuideAtRevision(db,collectionId,accountId,revision,allowVersioned);
  const previous=await readGuideCoverMediaId(db,collectionId,accountId);
  if(previous===mediaId)return null;
  try{
-  await db.query(`INSERT INTO collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)
+  if(mediaId===null){
+   await db.query("DELETE FROM collection_media WHERE collection_id=$1 AND account_id=$2 AND slot='cover'",[collectionId,accountId]);
+  }else{
+   await db.query(`INSERT INTO collection_media(collection_id,account_id,slot,media_id) VALUES($1,$2,'cover',$3)
    ON CONFLICT(collection_id,slot) DO UPDATE SET media_id=excluded.media_id`,[collectionId,accountId,mediaId]);
+  }
  }catch(error){mapWriteFailure(error);}
  return previous;
 }

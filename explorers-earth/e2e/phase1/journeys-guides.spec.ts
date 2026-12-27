@@ -225,7 +225,7 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   await page.setViewportSize({width:320,height:740});
   await narrowDay.getByRole("button",{name:"Day 1 options",exact:true}).click();
   await page.getByRole("menuitem",{name:"Rename day",exact:true}).click();
-  const rename=narrowDay.getByRole("form",{name:"Rename day"});
+  const rename=page.getByRole("dialog",{name:"Rename Day 1",exact:true});
   await rename.getByLabel("Day title",{exact:true}).fill("Ubud ridge walk and market");
   await rename.getByRole("button",{name:"Save title",exact:true}).click();
   const longHeading=narrowDay.getByRole("heading",{name:"Day 1, Ubud ridge walk and market",exact:true});
@@ -235,6 +235,14 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect(position?.height).toBeLessThan(95);
   expect(addPosition?.y).toBeGreaterThanOrEqual((position?.y??0)+(position?.height??0));
   const initialPlan=await readPlan();
+  const dayOptions=narrowDay.getByRole("button",{name:"Day 1 options",exact:true});
+  await dayOptions.click();
+  await page.getByRole("menuitem",{name:"Delete day",exact:true}).click();
+  const removeDay=page.getByRole("dialog",{name:"Remove Day 1?",exact:true});
+  await expect(removeDay).toBeVisible();
+  await removeDay.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(dayOptions).toBeFocused();
+  expect(await readPlan()).toEqual(initialPlan);
   expect(initialPlan.sections.map((day:{blocks:{version:string}})=>day.blocks.version)).toEqual([GUIDE_SECTION_BLOCK_V3,GUIDE_SECTION_BLOCK_V3]);
   await narrowAdd.click();
   const addDialog=page.getByRole("dialog",{name:"Add to Day 1",exact:true});
@@ -305,8 +313,18 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   expect((await readPlan()).sections).toEqual(saved.sections);
 
   const coverPng=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==","base64");
+  const guideCoverTrigger=page.getByRole("button",{name:"Change cover image",exact:true});
+  const guideCover=page.getByRole("dialog",{name:"Guide cover",exact:true});
+  await guideCoverTrigger.click();
+  await guideCover.getByLabel("Choose Guide cover image").setInputFiles({name:"cancelled-cover.png",mimeType:"image/png",buffer:coverPng});
+  await expect(guideCover.getByRole("img",{name:"Selected Guide cover preview"})).toBeVisible();
+  await guideCover.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(guideCoverTrigger).toBeFocused();
+  expect((await readPlan()).coverMediaId).toBeNull();
+  await guideCoverTrigger.click();
+  await guideCover.getByLabel("Choose Guide cover image").setInputFiles({name:"guide-cover.png",mimeType:"image/png",buffer:coverPng});
   const coverSaved=page.waitForResponse(response=>isPlanWrite(response.request()));
-  await page.getByLabel("Choose Guide cover image").setInputFiles({name:"guide-cover.png",mimeType:"image/png",buffer:coverPng});
+  await guideCover.getByRole("button",{name:"Save cover",exact:true}).click();
   const coverResponse=await coverSaved;
   expect(coverResponse.ok(),await coverResponse.text()).toBeTruthy();
   const attached=await readPlan();
@@ -341,9 +359,12 @@ test("[T02] copy a Guide and revoke its scanned restricted link",async({session}
   await expect(page).toHaveURL(new RegExp("/recommendations/guides/"+draftId+"$"));
   expect(page.url()).not.toBe(original);
   await page.getByRole("tab",{name:"Share",exact:true}).click();
-  await page.getByLabel("Audience",{exact:true}).selectOption("link");
-  await page.getByRole("button",{name:"Save audience",exact:true}).click();
+  const visibility=page.getByRole("dialog",{name:"Guide visibility"});
+  await page.getByRole("button",{name:"Publish Guide",exact:true}).click();
+  await visibility.getByLabel("Audience",{exact:true}).selectOption("link");
+  await visibility.getByRole("button",{name:"Save visibility",exact:true}).click();
   await page.getByRole("button",{name:"Get link",exact:true}).click();
+  await page.getByRole("dialog",{name:"Create Guide viewer link?"}).getByRole("button",{name:"Create link",exact:true}).click();
   const url=await page.getByLabel("Restricted link").inputValue();
   const pending=page.waitForEvent("download");
   await page.getByRole("button",{name:"Download QR",exact:true}).click();
@@ -362,9 +383,11 @@ test("[T02] copy a Guide and revoke its scanned restricted link",async({session}
   const visitor=await guest.newPage();
   await visitor.goto(url);
   await expect(visitor.getByRole("heading",{name:"Bali ideas",exact:true})).toBeVisible();
-  await page.getByLabel("Audience",{exact:true}).selectOption("private");
-  await page.getByRole("button",{name:"Save audience",exact:true}).click();
-  await expect(page.getByRole("button",{name:"Save audience",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"Change visibility",exact:true}).click();
+  await visibility.getByLabel("Audience",{exact:true}).selectOption("private");
+  await visibility.getByRole("button",{name:"Save visibility",exact:true}).click();
+  await expect(visibility).toHaveCount(0);
+  await expect(page.getByRole("button",{name:"Publish Guide",exact:true})).toBeVisible();
   const parsed=new URL(url);
   const targetId=parsed.pathname.split("/").pop();
   const revoked=await command(guest.request,"post","/links/exchange",{targetId,token:parsed.hash.slice(1)});
@@ -397,7 +420,14 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
     const day=page.getByRole("region",{name:"Day "+dayNumber,exact:true});
     await expect(day).toBeVisible();
     await day.getByRole("button",{name:action,exact:true}).click();
-    return day;
+    const editor=page.getByRole("dialog",{name:action+" · Day "+dayNumber,exact:true});
+    await expect(editor).toBeVisible();
+    return editor;
+  }
+
+  async function closeEditor(dialog:ReturnType<typeof page.getByRole>){
+    await dialog.getByRole("button",{name:"Close dialog",exact:true}).click();
+    await expect(dialog).toHaveCount(0);
   }
 
   async function save(button: ReturnType<typeof page.getByRole>, method: string, path: RegExp) {
@@ -443,10 +473,13 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   // The visit tip and the Guide-wide advice use separate writes.
   await save(firstDayTips.locator("form").filter({has: page.getByLabel("Corner Café visit tip")})
     .getByRole("button", {name: "Save visit tip"}), "PATCH", sectionWrite);
-  await expect(page.getByRole("tab", {name: "Tips", exact: true})).toBeVisible();
-  await tips.getByLabel("Guide advice").fill("Pack a rain jacket.");
-  await save(tips.getByRole("button", {name: "Save advice"}), "PUT", /\/guide$/);
   await expect(firstDayTips).not.toContainText("Meet the group at 08:00");
+  await closeEditor(firstDayTips);
+  await tips.getByRole("button",{name:"Edit Guide advice",exact:true}).click();
+  const advice=page.getByRole("dialog",{name:"Edit Guide advice",exact:true});
+  await advice.getByLabel("Guide advice").fill("Pack a rain jacket.");
+  await save(advice.getByRole("button",{name:"Save advice"}),"PUT",/\/guide$/);
+  await expect(advice).toHaveCount(0);
 
   await openSection("Stay");
   const stay=await editPracticalDay(1,"Edit stays");
@@ -454,6 +487,7 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await stay.getByLabel("Notes", {exact: true}).fill("One overnight booking");
   await save(stay.getByRole("button", {name: "Add stay"}), "PATCH", sectionWrite);
   await expect(stay.getByLabel("Stay notes")).toHaveValue("One overnight booking");
+  await closeEditor(stay);
 
   await openSection("Budget");
   const budget=await editPracticalDay(1,"Edit expenses");
@@ -463,6 +497,7 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   await save(lodgeStay.getByRole("button", {name: "Save cost"}), "PATCH", sectionWrite);
   await expect(budget.getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
   await expect(budget.getByLabel("Lodge visit amount", {exact: true})).toHaveValue("");
+  await closeEditor(budget);
 
   await openSection("Transport");
   async function saveLeg(transport:ReturnType<typeof page.getByRole>,from: string, to: string, minutes: string) {
@@ -475,11 +510,19 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   const transport=await editPracticalDay(1,"Edit legs");
   await saveLeg(transport,"Lodge", "Corner Café", "12");
   await saveLeg(transport,"Corner Café", "Park", "8");
+  const firstLeg=transport.getByRole("listitem").filter({hasText:"Lodge → Corner Café"});
+  await firstLeg.getByRole("button",{name:"Edit leg",exact:true}).click();
+  await expect(transport.getByLabel("Minutes",{exact:true})).toHaveValue("12");
+  await transport.getByLabel("Minutes",{exact:true}).fill("15");
+  await save(transport.getByRole("button",{name:"Save leg",exact:true}),"PATCH",sectionWrite);
+  await expect(firstLeg).toContainText("15 min");
 
   await page.reload();
   await openSection("Tips");
-  await expect(tips.getByLabel("Guide advice")).toHaveValue("Pack a rain jacket.");
-  await expect((await editPracticalDay(1,"Edit visit tips")).getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await expect(tips.getByText("Pack a rain jacket.",{exact:true})).toBeVisible();
+  const restoredTips=await editPracticalDay(1,"Edit visit tips");
+  await expect(restoredTips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await closeEditor(restoredTips);
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
   const dayOne = page.getByRole("region", {name: "Day 1", exact: true});
   await dayOne.getByRole("button", {name: "Actions for Corner Café"}).click();
@@ -492,11 +535,16 @@ test("[T03] save separate Guide advice and update travel after moving a visit", 
   const movedTransport=await editPracticalDay(1,"Edit legs");
   await expect(movedTransport.getByRole("button", {name: "Remove leg"})).toHaveCount(0);
   await saveLeg(movedTransport,"Lodge", "Park", "16");
+  await closeEditor(movedTransport);
   await openSection("Budget");
-  await expect((await editPracticalDay(1,"Edit expenses")).getByText("Day subtotal · USD 90.00", {exact: true})).toBeVisible();
+  const restoredBudget=await editPracticalDay(1,"Edit expenses");
+  await expect(restoredBudget.getByText("Day subtotal · USD 90.00",{exact:true})).toBeVisible();
+  await closeEditor(restoredBudget);
   await expect(page.getByRole("region",{name:"Day 2",exact:true}).getByText("No expenses recorded")).toBeVisible();
   await openSection("Tips");
-  await expect((await editPracticalDay(2,"Edit visit tips")).getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  const movedTips=await editPracticalDay(2,"Edit visit tips");
+  await expect(movedTips.getByLabel("Corner Café visit tip")).toHaveValue("Ask for the house-roasted coffee.");
+  await closeEditor(movedTips);
   await page.getByRole("tab", {name: "Itinerary", exact: true}).click();
   const dayTwo = page.getByRole("region", {name: "Day 2", exact: true});
   const workspace=page.getByRole("tablist",{name:"Guide workspace"});
@@ -568,20 +616,30 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
     await expect(budget).toBeVisible();
     return budget;
   }
-  const budget=await openBudget();
-  await budget.getByLabel("Guide estimate", {exact:true}).fill("800");
-  await budget.getByLabel("Estimate currency",{exact:true}).fill("JPY");
-  await budget.getByRole("combobox",{name:/Estimate basis/}).selectOption("per-person");
+  const openEstimate=async()=>{
+    const budget=await openBudget();
+    await budget.getByRole("button",{name:"Edit estimate",exact:true}).click();
+    return page.getByRole("dialog",{name:"Edit estimate",exact:true});
+  };
+  const openExpenses=async()=>{
+    await page.getByRole("region",{name:"Day 1",exact:true}).getByRole("button",{name:"Edit expenses",exact:true}).click();
+    return page.getByRole("dialog",{name:"Edit expenses · Day 1",exact:true});
+  };
+  const estimateEditor=await openEstimate();
+  await estimateEditor.getByLabel("Guide estimate",{exact:true}).fill("800");
+  await estimateEditor.getByLabel("Estimate currency",{exact:true}).fill("JPY");
+  await estimateEditor.getByRole("combobox",{name:/Estimate basis/}).selectOption("per-person");
   const estimate=page.waitForResponse(planWrite);
-  await budget.getByRole("button",{name:"Save estimate",exact:true}).click();
+  await estimateEditor.getByRole("button",{name:"Save estimate",exact:true}).click();
   const savedEstimate=await estimate;
   expect(savedEstimate.ok(),await savedEstimate.text()).toBe(true);
   expect(savedEstimate.request().postDataJSON()).toMatchObject({changes:[{type:"details"}]});
+  await expect(estimateEditor).toHaveCount(0);
   await page.reload();
-  await openBudget();
-  await expect(budget.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
-  const dayBudget=page.getByRole("region",{name:"Day 1",exact:true});
-  await dayBudget.getByRole("button",{name:"Edit expenses",exact:true}).click();
+  const reloadedEstimate=await openEstimate();
+  await expect(reloadedEstimate.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
+  await reloadedEstimate.getByRole("button",{name:"Close dialog",exact:true}).click();
+  const dayBudget=await openExpenses();
   for(const [name,amount,currency] of [["Locker","0.005","KWD"],["Towel","0.006","KWD"],["Rail pass","800","JPY"]]){
     await dayBudget.getByLabel("Expense name",{exact:true}).fill(name);
     await dayBudget.getByLabel("Expense amount",{exact:true}).fill(amount);
@@ -595,10 +653,11 @@ test("[T04] save a Guide estimate and standalone charges by currency",async({ses
   }
   await expect(dayBudget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
   await page.reload();
-  const restored=await openBudget();
+  const restored=await openEstimate();
   await expect(restored.getByRole("combobox",{name:/Estimate basis/})).toHaveValue("per-person");
-  await dayBudget.getByRole("button",{name:"Edit expenses",exact:true}).click();
-  await expect(dayBudget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
-  await dayBudget.getByRole("button",{name:"Remove expense Locker",exact:true}).click();
-  await expect(dayBudget.getByText(/Day subtotal.*KWD 0\.006.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.006/)).toBeVisible();
+  await restored.getByRole("button",{name:"Close dialog",exact:true}).click();
+  const restoredBudget=await openExpenses();
+  await expect(restoredBudget.getByText(/Day subtotal.*KWD 0\.011.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.011/)).toBeVisible();
+  await restoredBudget.getByRole("button",{name:"Remove expense Locker",exact:true}).click();
+  await expect(restoredBudget.getByText(/Day subtotal.*KWD 0\.006.*JPY 800|Day subtotal.*JPY 800.*KWD 0\.006/)).toBeVisible();
 });

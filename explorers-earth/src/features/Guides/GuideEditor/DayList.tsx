@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState,type RefObject} from 'react';
 import {CalendarDays,Ellipsis,GripVertical,List,MapPin,NotebookPen,PencilLine} from 'lucide-react';
-import {WorkspaceEditorDialog,dayHeader,tripField,tripPanel,workspaceLine} from '../TripWorkspacePresentation';
+import {WorkspaceEditorDialog,dayHeader,tripAction,tripField,tripPanel,workspaceLine} from '../TripWorkspacePresentation';
 import {previewTripDayOrder} from '../tripDayOrder';
 import {useTranslation} from 'react-i18next';
 import {useLocation, useNavigate} from 'react-router-dom';
@@ -27,8 +27,8 @@ export type DayListActions = {
  onEditExperience?: (sectionId:string,localId:string,trigger:HTMLButtonElement|null)=>void;
  onOpenAdd: (sectionId: string) => void;
  onRenameDay?: (id:string,title:string)=>Promise<boolean>;
- onInsertDay: (at: number) => void; onDuplicateDay: (sectionId: string) => void; onClearDay: (sectionId: string) => void;
- onDeleteDay: (sectionId: string) => void; onReorderDay: (sourceId: string, targetId: string, kind: OrderChange, order: readonly string[]) => Promise<boolean>;
+ onInsertDay: (at: number) => void; onDuplicateDay: (sectionId: string) => void; onClearDay: (sectionId: string) => Promise<boolean> | void;
+ onDeleteDay: (sectionId: string) => Promise<boolean> | void; onReorderDay: (sourceId: string, targetId: string, kind: OrderChange, order: readonly string[]) => Promise<boolean>;
 };
 export type NewItemRef = {recommendationId: string; collectionId: string | null};
 type Props = DayListActions & {days: PlanDay[]; startDate: string | null; addBox?: (sectionId: string) => React.ReactNode;
@@ -153,6 +153,9 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
  };
  const [rename,setRename]=useState(false);
  const [savingName,setSavingName]=useState(false);
+ const [dayRemoval,setDayRemoval]=useState<'clear'|'delete'>();
+ const [removingDay,setRemovingDay]=useState(false);
+ const [removalFailed,setRemovalFailed]=useState(false);
  const addEditor=readOnly?null:addBox?.(day.id);
  const item = (it: ReadableGuideItem) => {
   position += 1;
@@ -183,7 +186,7 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
       onClick={event => {event.currentTarget.focus(); setMenu(v => !v);}} className={dayControl}><PencilLine size={17} aria-hidden="true"/></button>
      {menu && (
       <div role="menu" className={`${menuPanel} left-0 w-52 max-w-full sm:left-auto sm:right-0 sm:max-w-none`} onClick={() => setMenu(false)}>
-       {a.onRenameDay&&<MenuItem onClick={()=>setRename(true)}>Rename day</MenuItem>}
+       {a.onRenameDay&&<MenuItem onClick={()=>{trigger.current?.focus();setRename(true);}}>Rename day</MenuItem>}
        <MenuItem onClick={() => a.onInsertDay(index)}>{t('dashboard.wp9.insertBefore', {defaultValue: 'Insert day before'})}</MenuItem>
        <MenuItem onClick={() => a.onInsertDay(index + 1)}>{t('dashboard.wp9.insertAfter', {defaultValue: 'Insert day after'})}</MenuItem>
        {onOrder&&<>
@@ -193,8 +196,8 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
         <MenuItem onClick={()=>onOrder({dayId:day.id,change:'swap',opener:trigger.current})}>Swap with another day</MenuItem>
        </>}
        <MenuItem onClick={() => a.onDuplicateDay(day.id)}>{t('dashboard.wp9.duplicateDay', {defaultValue: 'Duplicate day'})}</MenuItem>
-       <MenuItem disabled={day.items.length === 0} onClick={() => a.onClearDay(day.id)}>{t('dashboard.wp9.clearDay', {defaultValue: 'Clear day'})}</MenuItem>
-       <MenuItem disabled={days.length <= 1} onClick={() => a.onDeleteDay(day.id)}>{t('dashboard.wp9.deleteDay', {defaultValue: 'Delete day'})}</MenuItem>
+       <MenuItem disabled={day.items.length === 0} onClick={() => {trigger.current?.focus();setRemovalFailed(false);setDayRemoval('clear');}}>{t('dashboard.wp9.clearDay', {defaultValue: 'Clear day'})}</MenuItem>
+       <MenuItem disabled={days.length <= 1} onClick={() => {trigger.current?.focus();setRemovalFailed(false);setDayRemoval('delete');}}>{t('dashboard.wp9.deleteDay', {defaultValue: 'Delete day'})}</MenuItem>
       </div>
      )}
     </span>}
@@ -204,15 +207,38 @@ function DayCard({day, index, days, startDate, addBox, onDropNew, readOnly, allo
     {!readOnly&&<button id={"guide-add-"+day.id} type="button" onClick={()=>a.onOpenAdd(day.id)} className="min-h-11 max-w-full justify-self-end rounded-lg bg-blue-700 px-3 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2">
      {themed?t('dashboard.guides.addItem',{defaultValue:'Add item'}):t('dashboard.wp9.addToDay',{defaultValue:'+ Add to {{day}}',day:name})}</button>}
    </header>
-   {rename&&a.onRenameDay&&<form className="mb-3 flex flex-wrap items-end gap-2" aria-label="Rename day" onSubmit={async event=>{
+   {rename&&a.onRenameDay&&<WorkspaceEditorDialog title={'Rename '+name} busy={savingName} onClose={()=>setRename(false)}>
+    <form className="grid gap-4" aria-label="Rename day" onSubmit={async event=>{
     event.preventDefault();const title=String(new FormData(event.currentTarget).get("title")??"").trim();
-    if(!title||!a.onRenameDay)return;setSavingName(true);
+    if(savingName||!title||!a.onRenameDay)return;setSavingName(true);
     try{if(await a.onRenameDay(day.id,title)){setRename(false);requestAnimationFrame(()=>trigger.current?.focus());}}finally{setSavingName(false);}
    }}>
-    <label className="grid gap-1">Day title<input name="title" autoFocus required maxLength={200} defaultValue={day.title??""} className="min-h-11 rounded border border-dashboard bg-dashboard-input px-2 text-dashboard"/></label>
-    <button disabled={savingName} className="min-h-11 underline">Save title</button>
-    <button type="button" disabled={savingName} className="min-h-11 underline" onClick={()=>{setRename(false);requestAnimationFrame(()=>trigger.current?.focus());}}>Cancel</button>
-   </form>}
+    <label className="grid gap-1">Day title<input name="title" data-autofocus required maxLength={200} defaultValue={day.title??""} className={tripField}/></label>
+    <div className="flex justify-end gap-2">
+     <button type="button" disabled={savingName} className={tripAction} onClick={()=>setRename(false)}>Cancel</button>
+     <button disabled={savingName} className={tripAction+" bg-blue-800"}>Save title</button>
+    </div>
+   </form></WorkspaceEditorDialog>}
+   {dayRemoval&&<WorkspaceEditorDialog title={dayRemoval==='delete'?'Remove '+name+'?':'Clear '+name+'?'} busy={removingDay} onClose={()=>setDayRemoval(undefined)}>
+    <p>{dayRemoval==='delete'?'This removes the day and its entries from this Guide.':'This removes the entries from this day and keeps the day in your Guide.'}</p>
+    {removalFailed&&<p role="alert">The itinerary was not changed. Review any save message before trying again.</p>}
+    <div className="flex justify-end gap-2">
+     <button type="button" disabled={removingDay} className={tripAction} onClick={()=>setDayRemoval(undefined)}>Cancel</button>
+     <button type="button" disabled={removingDay} className={tripAction+" bg-red-800"} onClick={async()=>{
+      if(removingDay)return;
+      setRemovingDay(true);setRemovalFailed(false);
+      try {
+       const result=await (dayRemoval==='delete'?a.onDeleteDay(day.id):a.onClearDay(day.id));
+       if(result===false){setRemovalFailed(true);return;}
+       setDayRemoval(undefined);
+       if(dayRemoval==='delete')requestAnimationFrame(()=>{
+        document.getElementById('guide-day-'+(days[index+1]?.id??days[index-1]?.id))?.focus({preventScroll:true});
+       });
+      } catch {setRemovalFailed(true);}
+      finally {setRemovingDay(false);}
+     }}>{dayRemoval==='delete'?'Remove day':'Clear day'}</button>
+    </div>
+   </WorkspaceEditorDialog>}
    {!day.items.length&&!addEditor&&<p className="rounded-xl border border-dashed border-dashboard-border px-3 py-4 text-sm text-dashboard-muted">Add a place, an experience, a recommendation, or a note.</p>}
    {groups.map((group, g) => (
     <div key={g}>

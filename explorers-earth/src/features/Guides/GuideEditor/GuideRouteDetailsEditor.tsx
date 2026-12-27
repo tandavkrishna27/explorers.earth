@@ -1,10 +1,77 @@
-import {useState} from "react";
+import {useId,useRef,useState} from "react";
 import {guideCollectionDetailsSchema,guideJourneySnapshotSchema,type GuideCollectionDetails} from "../../../../../tunes/shared/explorersGuideContract";
 import GuideRouteStops,{GuideDestinationMode,type GuideRouteStop} from "../components/GuideRouteStops";
-import {WorkspaceEditorDialog,tripAction,tripField} from "../TripWorkspacePresentation";
+import {WorkspaceEditorDialog,tripAction,tripField,workspaceLine} from "../TripWorkspacePresentation";
 
 export type GuideIdentity = {title: string; description: string | null};
 type DraftStop = GuideRouteStop & {timing?: {id: string; hasDate: boolean; date?: string}};
+
+const guideCategories = ["Nature", "Culture", "Food & drink", "Adventure", "Wellness", "Family", "History", "Arts & crafts", "Shopping", "Nightlife"];
+const calendarMonths = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const suggestedTags = ["Slow travel", "Food", "Nature", "Family", "Weekend"];
+
+function GuideMetadataPicker({label,choices,selected,onChange,customTag=false}:{
+ label:string;choices:string[];selected:string[];onChange:(next:string[])=>void;customTag?:boolean;
+}){
+ const inputId=useId();
+ const inputRef=useRef<HTMLInputElement>(null);
+ const firstChoiceRef=useRef<HTMLButtonElement>(null);
+ const [query,setQuery]=useState("");
+ const [showChoices,setShowChoices]=useState(false);
+ const term=query.trim();
+ const normalized=term.toLowerCase();
+ const selectedNames=new Set(selected.map(value=>value.toLowerCase()));
+ const matches=choices.filter(value=>!selectedNames.has(value.toLowerCase())&&value.toLowerCase().includes(normalized));
+ const canAdd=customTag&&term&&!selectedNames.has(normalized)&&!matches.some(value=>value.toLowerCase()===normalized);
+ const options=canAdd?[...matches,term]:matches;
+
+ function choose(value:string){
+  onChange([...selected,value]);
+  setQuery("");
+  inputRef.current?.focus();
+  setShowChoices(false);
+ }
+
+ return <div role="group" aria-labelledby={`${inputId}-label`} className="grid gap-1.5 text-sm"
+  onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))setShowChoices(false);}}
+  onKeyDown={event=>{
+   if(event.key==="Escape"&&showChoices){
+    event.preventDefault();
+    inputRef.current?.focus();
+    setShowChoices(false);
+   }
+  }}>
+  <label id={`${inputId}-label`} htmlFor={inputId}>{label}</label>
+  <input id={inputId} ref={inputRef} type="search" autoComplete="off" maxLength={100}
+   placeholder={customTag?"Search or add tags":`Search ${label.toLowerCase()}`} className={tripField}
+   value={query} onFocus={()=>setShowChoices(true)} onClick={()=>setShowChoices(true)}
+   onChange={event=>{setQuery(event.currentTarget.value);setShowChoices(true);}}
+   onKeyDown={event=>{
+    if(event.key==="ArrowDown"&&showChoices&&options.length){
+     event.preventDefault();
+     firstChoiceRef.current?.focus();
+    }
+    if(event.key==="Enter"&&!event.nativeEvent.isComposing){
+     event.preventDefault();
+     if(showChoices&&options.length)choose(options[0]);
+    }
+   }}/>
+  {selected.length>0&&<ul aria-label={`Selected ${label.toLowerCase()}`} className="flex flex-wrap gap-1.5">
+   {selected.map(value=><li key={value}><button type="button" aria-label={`Remove ${value}`}
+    className={"min-h-8 break-all rounded-full border px-2.5 py-1 text-xs hover:bg-[var(--dash-search-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 "+workspaceLine}
+    onClick={()=>{onChange(selected.filter(item=>item!==value));inputRef.current?.focus();setShowChoices(false);}}>
+    {value} <span aria-hidden="true">×</span>
+   </button></li>)}
+  </ul>}
+  {showChoices&&options.length>0&&<ul aria-label={`${label} options`}
+   className={"max-h-36 overflow-y-auto rounded-lg border bg-[var(--dash-search-bg)] "+workspaceLine}>
+   {options.map((value,index)=><li key={value}><button type="button" ref={index===0?firstChoiceRef:undefined}
+    onClick={()=>choose(value)} className="block min-h-10 w-full break-all px-3 py-2 text-left hover:bg-white/10 focus-visible:outline-2 focus-visible:-outline-offset-2">
+    {canAdd&&value===term?`Add “${value}”`:value}
+   </button></li>)}
+  </ul>}
+ </div>;
+}
 
 function stopsFrom(details:GuideCollectionDetails):DraftStop[]{
  const place=details.place;
@@ -41,7 +108,9 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
   (openedIdentity.description??"")!==(identity.description??""));
  const [title,setTitle]=useState(identity.title),[description,setDescription]=useState(identity.description??"");
  const [routeMode,setRouteMode]=useState(details.multiCity),[stops,setStops]=useState<DraftStop[]>(()=>stopsFrom(details));
- const [categories,setCategories]=useState(details.categories.join(", ")),[tags,setTags]=useState(details.tags.join(", ")),[months,setMonths]=useState(details.bestTimeToVisit.join(", "));
+ const [categories,setCategories]=useState(()=>[...new Set(details.categories)]);
+ const [tags,setTags]=useState(()=>[...new Set(details.tags)]);
+ const [months,setMonths]=useState(()=>[...new Set(details.bestTimeToVisit)]);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState("");
  const valid=title.trim().length>0&&(!routeMode||(stops.length>=2&&stops.every(stop=>stop.name.trim())));
  const close=()=>{if(!busy)setOpen(false);};
@@ -55,8 +124,7 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
    const place=samePlace?details.place:routeMode?routeSnapshot(stops):stops[0]?.name.trim()?{
     name:stops[0].name.trim(),address:stops[0].address,placeId:stops[0].placeId,rating:null,ratingsCount:null,lat:stops[0].lat,lng:stops[0].lng,
    }:{};
-   const list=(value:string)=>[...new Set(value.split(",").map(item=>item.trim()).filter(Boolean))];
-   const checked=guideCollectionDetailsSchema.safeParse({...details,multiCity:routeMode,place,categories:list(categories),tags:list(tags),bestTimeToVisit:list(months)});
+   const checked=guideCollectionDetailsSchema.safeParse({...details,multiCity:routeMode,place,categories,tags,bestTimeToVisit:months});
    if(!checked.success)throw new Error(checked.error.issues[0]?.message??"Check the Guide details.");
    if(!await saveDetails(checked.data,{title:title.trim(),description:description.trim()||null}))
     throw new Error("Unable to save Guide details. Your edits are still here.");
@@ -68,7 +136,7 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
   <button type="button" className={buttonClass} onClick={()=>{
    setOpenedVersion(version);setOpenedIdentity(identity);
    setTitle(identity.title);setDescription(identity.description??"");setRouteMode(details.multiCity);setStops(stopsFrom(details));
-   setCategories(details.categories.join(", "));setTags(details.tags.join(", "));setMonths(details.bestTimeToVisit.join(", "));setMessage("");setOpen(true);
+   setCategories([...new Set(details.categories)]);setTags([...new Set(details.tags)]);setMonths([...new Set(details.bestTimeToVisit)]);setMessage("");setOpen(true);
   }}>Edit Guide details</button>
   {open&&<WorkspaceEditorDialog title="Edit Guide details" onClose={close}>
    <form onSubmit={event=>{event.preventDefault();if(valid&&!busy&&!outdated)void save();}}>
@@ -81,10 +149,11 @@ export default function GuideRouteDetailsEditor({details,identity,saveDetails,ve
        placeholder="What does this Guide help people explore?" className={tripField}/></label>
      <GuideDestinationMode ordered={routeMode} onChange={setRouteMode}/>
      <GuideRouteStops stops={stops} onChange={setStops} single={!routeMode}/>
-     <label className="grid gap-1 text-sm">Categories <input value={categories} onChange={event=>setCategories(event.currentTarget.value)} placeholder="Hiking, Food" className={tripField}/></label>
-     <label className="grid gap-1 text-sm">Best time to visit <input value={months} onChange={event=>setMonths(event.currentTarget.value)} placeholder="October, November" className={tripField}/></label>
-     <label className="grid gap-1 text-sm">Tags <input value={tags} onChange={event=>setTags(event.currentTarget.value)} placeholder="Coast, Family" className={tripField}/></label>
-     <p className="text-xs text-dashboard-muted">Separate categories, months and tags with commas.</p>
+     <GuideMetadataPicker label="Categories" choices={guideCategories} selected={categories} onChange={setCategories}/>
+     <GuideMetadataPicker label="Best months to visit" choices={calendarMonths} selected={months} onChange={next=>setMonths([
+      ...calendarMonths.filter(month=>next.includes(month)),...next.filter(month=>!calendarMonths.includes(month)),
+     ])}/>
+     <GuideMetadataPicker label="Tags" choices={suggestedTags} selected={tags} onChange={setTags} customTag/>
     </fieldset>
     {(outdated||message)&&<p role="alert" className="mt-3 text-sm">{outdated
       ?"The Guide changed. Close and reopen Guide details to review the latest version."

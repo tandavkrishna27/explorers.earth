@@ -1,4 +1,4 @@
-import {fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {expect,it,vi} from "vitest";
 vi.mock("./GooglePlaceResults",()=>({useGooglePlaceResults:()=>[]}));
@@ -26,25 +26,60 @@ it("saves and reloads ordered Guide destinations through complete details",async
  expect(screen.getAllByLabelText("Destination").map(input=>(input as HTMLInputElement).value)).toEqual(["Goa","Kochi"]);
 });
 
-it("edits single destination and searchable metadata, while cancel performs no write",async()=>{
+it("searches Guide metadata into removable chips and saves only explicit selections",async()=>{
+ const user=userEvent.setup();
  const saveDetails=vi.fn<(details:GuideCollectionDetails,identity:{title:string;description:string|null})=>Promise<boolean>>().mockResolvedValue(true);
- render(<GuideRouteDetailsEditor details={details} identity={identity} saveDetails={saveDetails}/>);
- fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
- fireEvent.change(screen.getByLabelText("Destination"),{target:{value:"15.3, 74.1"}});
- fireEvent.change(screen.getByLabelText("Categories"),{target:{value:"Hiking, Food"}});
- fireEvent.change(screen.getByLabelText("Tags"),{target:{value:"Coast, Family"}});
- fireEvent.change(screen.getByLabelText("Best time to visit"),{target:{value:"October, November"}});
- fireEvent.click(screen.getByRole("button",{name:"Cancel"}));
+ const savedDetails={...details,categories:["Hiking"],tags:["Family"],bestTimeToVisit:["अक्टूबर"]};
+ const view=render(<GuideRouteDetailsEditor details={savedDetails} identity={identity} saveDetails={saveDetails}/>);
+ await user.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ const categories=screen.getByRole("searchbox",{name:"Categories"});
+ await user.type(categories,"food");
+ expect(screen.queryByRole("button",{name:"Nature",exact:true})).not.toBeInTheDocument();
+ await user.keyboard("{ArrowDown}");
+ expect(screen.getByRole("button",{name:"Food & drink"})).toHaveFocus();
+ await user.keyboard("{Enter}");
+ expect(categories).toHaveFocus();
+ expect(screen.getByRole("button",{name:"Remove Food & drink"})).toBeVisible();
+ expect(screen.getByRole("button",{name:"Remove Hiking"})).toBeVisible();
+ const months=screen.getByRole("searchbox",{name:"Best months to visit"});
+ await user.type(months,"nov{Enter}");
+ await user.type(months,"oct{Enter}");
+ const tags=screen.getByRole("searchbox",{name:"Tags"});
+ await user.type(tags,"Coast{Enter}");
+ await user.type(tags,"family");
+ expect(screen.queryByRole("button",{name:/Add.*family/i})).not.toBeInTheDocument();
+ await user.keyboard("{Escape}");
+ expect(screen.getByRole("dialog",{name:"Edit Guide details"})).toBeVisible();
+ await user.click(screen.getByRole("button",{name:"Remove Family"}));
+ expect(tags).toHaveFocus();
+ await user.type(tags,"Unsaved search");
  expect(saveDetails).not.toHaveBeenCalled();
- fireEvent.click(screen.getByRole("button",{name:"Edit Guide details"}));
- expect((screen.getByLabelText("Destination") as HTMLInputElement).value).toBe("Goa");
- fireEvent.change(screen.getByLabelText("Categories"),{target:{value:"Hiking, Food"}});
- fireEvent.change(screen.getByLabelText("Tags"),{target:{value:"Coast, Family"}});
- fireEvent.change(screen.getByLabelText("Best time to visit"),{target:{value:"October, November"}});
- fireEvent.click(screen.getByRole("button",{name:"Save Guide details"}));
+ await user.click(screen.getByRole("button",{name:"Save Guide details"}));
  await waitFor(()=>expect(saveDetails).toHaveBeenCalledWith(expect.objectContaining({
-  place:expect.objectContaining({name:"Goa"}),categories:["Hiking","Food"],tags:["Coast","Family"],bestTimeToVisit:["October","November"],startDate:details.startDate,
+  place:savedDetails.place,categories:["Hiking","Food & drink"],tags:["Coast"],bestTimeToVisit:["October","November","अक्टूबर"],
+  startDate:details.startDate,publicSections:details.publicSections,budgetEstimatePublic:false,
  }),identity));
+ await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+ view.rerender(<GuideRouteDetailsEditor details={saveDetails.mock.calls[0][0]} identity={identity} saveDetails={saveDetails}/>);
+ await user.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ expect(within(screen.getByRole("group",{name:"Tags"})).getByRole("button",{name:"Remove Coast"})).toBeVisible();
+ expect(screen.getByRole("button",{name:"Remove November"})).toBeVisible();
+});
+
+it("discards destination and metadata drafts on cancel without writing",async()=>{
+ const user=userEvent.setup();
+ const saveDetails=vi.fn().mockResolvedValue(true);
+ render(<GuideRouteDetailsEditor details={{...details,tags:["Family"]}} identity={identity} saveDetails={saveDetails}/>);
+ await user.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ fireEvent.change(screen.getByLabelText("Destination"),{target:{value:"15.3, 74.1"}});
+ await user.click(screen.getByRole("button",{name:"Remove Family"}));
+ await user.type(screen.getByRole("searchbox",{name:"Tags"}),"Coast{Enter}");
+ await user.click(screen.getByRole("button",{name:"Cancel"}));
+ expect(saveDetails).not.toHaveBeenCalled();
+ await user.click(screen.getByRole("button",{name:"Edit Guide details"}));
+ expect(screen.getByLabelText("Destination")).toHaveValue("Goa");
+ expect(screen.getByRole("button",{name:"Remove Family"})).toBeVisible();
+ expect(screen.queryByRole("button",{name:"Remove Coast"})).not.toBeInTheDocument();
 });
 
 it("uses current location in Edit Guide details but writes only on explicit Save",async()=>{
@@ -71,14 +106,14 @@ it("keeps the title, description and metadata input after a split failure and re
  expect(title).toHaveFocus();
  fireEvent.change(title,{target:{value:"  Three coastal days  "}});
  fireEvent.change(screen.getByLabelText("Description"),{target:{value:"New description"}});
- fireEvent.change(screen.getByLabelText("Categories"),{target:{value:"Hiking"}});
+ await userEvent.type(screen.getByRole("searchbox",{name:"Categories"}),"nature{Enter}");
  await userEvent.click(screen.getByRole("button",{name:"Save Guide details"}));
  expect(await screen.findByRole("alert")).toHaveTextContent("The route was saved");
  expect(title).toHaveValue("  Three coastal days  ");
  expect(screen.getByLabelText("Description")).toHaveValue("New description");
  await userEvent.click(screen.getByRole("button",{name:"Save Guide details"}));
  await waitFor(()=>expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
- expect(saveDetails).toHaveBeenNthCalledWith(2,expect.objectContaining({categories:["Hiking"],startDate:details.startDate}),
+ expect(saveDetails).toHaveBeenNthCalledWith(2,expect.objectContaining({categories:["Nature"],startDate:details.startDate}),
   {title:"Three coastal days",description:"New description"});
  expect(screen.getByRole("button",{name:"Edit Guide details"})).toHaveFocus();
 });

@@ -1,12 +1,12 @@
 import { ListConnections } from "./ConnectedRecommendations";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { slugProblem } from "./slugRules";
 import type { ListPageAdapter } from "./listPageAdapter";
 import { ManageLinkedLists } from "./OwnerListLinks";
-import {tripPanel,workspaceLine} from "../../Guides/TripWorkspacePresentation";
+import {tripAction,tripField,tripPanel,workspaceLine,WorkspaceEditorDialog} from "../../Guides/TripWorkspacePresentation";
 
 type ManagedList = NonNullable<ListPageAdapter["list"]>;
 
@@ -38,20 +38,69 @@ function ManageForm({ adapter, list, showLinkedLists, guideLifecycle }: { adapte
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const working = useRef(false);
   const slugError = slug === list.slug ? null : slugProblem(slug);
   const run = async (work: () => Promise<void>, done: string, after?: () => void) => {
+    if (working.current) return;
+    working.current = true;
     setProblem(null);
     setBusy(true);
     try { await work(); toast.success(done); after?.(); }
     catch (error) { setProblem(error instanceof Error ? error.message : String(error)); }
-    finally { setBusy(false); }
+    finally { working.current = false; setBusy(false); }
   };
   const field = "w-full rounded-lg border border-dashboard-border bg-dashboard-muted px-3 py-2 text-sm";
-  const backToCategory = () => navigate(`/recommendations/${adapter.category}`);
+  const backToCategory = () => {
+    setConfirming(null);
+    navigate(`/recommendations/${adapter.category}`);
+  };
+  const openConfirmation = (action: "archive" | "delete", opener: HTMLButtonElement) => {
+    if (working.current) return;
+    setConfirming(action);
+    if (action === "delete") setTyped("");
+    if (guideLifecycle) {
+      opener.focus({ preventScroll: true });
+      setProblem(null);
+    }
+  };
+  const closeConfirmation = () => {
+    if (working.current) return;
+    setConfirming(null);
+    if (guideLifecycle) setProblem(null);
+  };
+  const alert = problem && <p role="alert" className="rounded-lg border border-red-400/40 p-3 text-sm text-red-300">{problem}</p>;
+  const deleteGuide = confirming === "delete";
+  const confirmation = confirming && (
+    <div className="grid gap-3 text-sm">
+      {deleteGuide ? <>
+        <p>{guideLifecycle ? "This permanently deletes the Guide and its share links. Trips copied from this Guide keep their own itinerary."
+          : t("dashboard.wp3b.deleteExplain", "This deletes the list and its link for good. It can't be undone.")}</p>
+        <label className="grid gap-1 text-xs">{t("dashboard.wp3b.typeToConfirm", 'Type "{{name}}" to confirm', { name: list.title })}
+          <input className={guideLifecycle ? tripField : field} value={typed}
+            disabled={guideLifecycle&&busy} data-autofocus={guideLifecycle||undefined}
+            autoComplete={guideLifecycle?"off":undefined} onChange={(e) => setTyped(e.target.value)} />
+        </label>
+      </> : <p>{guideLifecycle ? "Sharing will pause until you restore this Guide from Archived. Trips copied from this Guide keep their own itinerary."
+        : t("dashboard.wp3b.archiveExplain", "Archived lists are hidden and free their URL. Restore them from Archived on the category page.")}</p>}
+      {guideLifecycle&&alert}
+      <div className={guideLifecycle?"flex flex-wrap justify-end gap-2":"flex gap-2"}>
+        <button type="button" disabled={guideLifecycle&&busy} data-autofocus={guideLifecycle&&!deleteGuide||undefined}
+          onClick={closeConfirmation} className={guideLifecycle?tripAction:"min-h-11 rounded-xl border border-dashboard-border px-4"}>
+          {t("dashboard.wp3b.cancel", "Cancel")}
+        </button>
+        {deleteGuide ? <button type="button" disabled={busy || typed !== list.title}
+          onClick={() => run(adapter.purge, guideLifecycle?"Guide deleted":t("dashboard.wp3b.deleted", "List deleted"), backToCategory)}
+          className="min-h-11 rounded-xl bg-red-500 px-4 text-white disabled:opacity-50">{t("dashboard.wp3b.deleteForever", "Delete forever")}</button>
+          : <button type="button" disabled={busy}
+            onClick={() => run(adapter.archive, guideLifecycle?"Guide archived":t("dashboard.wp3b.archived", "List archived"), backToCategory)}
+            className="min-h-11 rounded-xl bg-blue-400 px-4 text-white disabled:opacity-50">{t("dashboard.wp3b.archive", "Archive")}</button>}
+      </div>
+    </div>
+  );
   return (
     <div className={guideLifecycle?tripPanel+" grid gap-4 p-4 text-dashboard sm:p-5":"grid gap-4 pt-3 text-dashboard"}>
       {guideLifecycle&&<h2 className="text-xl font-semibold">Manage Guide</h2>}
-      {problem && <p role="alert" className="rounded-lg border border-red-400/40 p-3 text-sm text-red-300">{problem}</p>}
+      {(!guideLifecycle||!confirming)&&alert}
       {!guideLifecycle&&<section className="grid gap-3 rounded-2xl border border-dashboard-border bg-dashboard-sidebar p-4">
         <label className="grid gap-1 text-xs">{guide ? t("dashboard.wp3b.guideName", "Guide name") : t("dashboard.wp3b.listName", "List name")}
           <input className={field} maxLength={500} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
@@ -75,30 +124,11 @@ function ManageForm({ adapter, list, showLinkedLists, guideLifecycle }: { adapte
       <section className={guideLifecycle?"grid gap-3 border-t pt-4 "+workspaceLine:"grid gap-3 rounded-2xl border border-red-400/30 p-4"}>
         {guideLifecycle&&<><h2 className="font-semibold">Guide lifecycle</h2><p className="text-sm">Archiving pauses sharing. Trips already copied from this Guide keep their own itinerary.</p></>}
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => setConfirming("archive")} className="min-h-11 rounded-xl border border-dashboard-border px-4">{guideLifecycle?"Archive Guide":t("dashboard.wp3b.archiveList", "Archive list")}</button>
-          <button type="button" onClick={() => { setConfirming("delete"); setTyped(""); }} className="min-h-11 rounded-xl border border-red-400/40 px-4 text-red-300">{t("dashboard.wp3b.deleteList", "Delete permanently")}</button>
+          <button type="button" onClick={event => openConfirmation("archive",event.currentTarget)} className="min-h-11 rounded-xl border border-dashboard-border px-4">{guideLifecycle?"Archive Guide":t("dashboard.wp3b.archiveList", "Archive list")}</button>
+          <button type="button" onClick={event => openConfirmation("delete",event.currentTarget)} className="min-h-11 rounded-xl border border-red-400/40 px-4 text-red-300">{t("dashboard.wp3b.deleteList", "Delete permanently")}</button>
         </div>
-        {confirming === "archive" && (
-          <div className="grid gap-2 text-sm">
-            <p>{t("dashboard.wp3b.archiveExplain", "Archived lists are hidden and free their URL. Restore them from Archived on the category page.")}</p>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setConfirming(null)} className="min-h-11 rounded-xl border border-dashboard-border px-4">{t("dashboard.wp3b.cancel", "Cancel")}</button>
-              <button type="button" disabled={busy} onClick={() => run(adapter.archive, t("dashboard.wp3b.archived", "List archived"), backToCategory)} className="min-h-11 rounded-xl bg-blue-400 px-4 text-white disabled:opacity-50">{t("dashboard.wp3b.archive", "Archive")}</button>
-            </div>
-          </div>
-        )}
-        {confirming === "delete" && (
-          <div className="grid gap-2 text-sm">
-            <p>{t("dashboard.wp3b.deleteExplain", "This deletes the list and its link for good. It can't be undone.")}</p>
-            <label className="grid gap-1 text-xs">{t("dashboard.wp3b.typeToConfirm", 'Type "{{name}}" to confirm', { name: list.title })}
-              <input className={field} value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
-            <div className="flex gap-2">
-              <button type="button" onClick={() => setConfirming(null)} className="min-h-11 rounded-xl border border-dashboard-border px-4">{t("dashboard.wp3b.cancel", "Cancel")}</button>
-              <button type="button" disabled={busy || typed !== list.title} onClick={() => run(adapter.purge, t("dashboard.wp3b.deleted", "List deleted"), backToCategory)}
-                className="min-h-11 rounded-xl bg-red-500 px-4 text-white disabled:opacity-50">{t("dashboard.wp3b.deleteForever", "Delete forever")}</button>
-            </div>
-          </div>
-        )}
+        {confirming&&(guideLifecycle?<WorkspaceEditorDialog title={deleteGuide?"Delete Guide permanently?":"Archive Guide?"}
+          onClose={closeConfirmation} busy={busy}>{confirmation}</WorkspaceEditorDialog>:confirmation)}
       </section>
     </div>
   );

@@ -687,6 +687,7 @@ const PublicGuideDetailPage = memo(() => {
             sections={sections}
             guide={guide}
             isMapView={isMapView}
+            initiallyFullscreen
             initialDay={mapDay}
             onSelection={(day, id) => updateSelection(day, id, true)}
             onCloseMap={() => {restoreMapFocus.current=true;updateSelection(selectedDay,highlightedPlaceId,false);}}

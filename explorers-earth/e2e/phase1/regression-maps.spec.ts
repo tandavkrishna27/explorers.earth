@@ -19,6 +19,8 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  await page.goto('/' + owner.handle + '/guides/two-days');
  const launch = page.getByRole('button', {name: 'Map View', exact: true});
  await launch.click();
+ const fullscreen = page.locator('[data-public-guide-map-portal]');
+ await expect(fullscreen).toBeVisible();
  const map = page.locator('[data-public-guide-map-surface]');
  const pins = map.locator('[data-guide-pin]');
  await expect(pins).toHaveCount(2);
@@ -33,8 +35,6 @@ test('[UAT-001] ordered pins and retry', async ({session, snapshot, owner}) => {
  await page.keyboard.press('Escape');
  await expect(page.getByRole('dialog', {name: 'East'})).toHaveCount(0);
  await expect(pins).toHaveAttribute('data-selected', 'true');
- await map.getByRole('button', {name: 'Expand map'}).click();
- const fullscreen = page.locator('[data-public-guide-map-portal]');
  const fullscreenPins = fullscreen.locator('[data-guide-pin]');
  await expect(fullscreenPins).toHaveCount(1);
  await expect(fullscreenPins).toHaveAttribute('data-guide-pin', ids[1]);

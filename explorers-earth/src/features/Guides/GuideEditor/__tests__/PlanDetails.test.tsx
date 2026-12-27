@@ -1,7 +1,10 @@
-import {fireEvent,render,screen,waitFor} from "@testing-library/react";
+import {fireEvent,render,screen,waitFor,within} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {expect,it,vi} from "vitest";
 import {guideEmptySectionBlocks,type GuideSectionDto,type GuideDayPlace,type GuideCollectionDetails} from "../../../../../../tunes/shared/explorersGuideContract";
-import PlanDetails from "../PlanDetails";
+import PlanDetails,{GuidePracticalDay} from "../PlanDetails";
+
+vi.mock("react-i18next",()=>({useTranslation:()=>({t:(_key:string,fallback:string)=>fallback})}));
 
 const details:GuideCollectionDetails={guideType:null,multiCity:false,numberOfDays:null,estimatedBudget:"35.00",
  budgetCurrency:"EUR",budgetEstimatePublic:false,publicSections:{transport:true,stay:true,tips:true},budgetType:"per-person",budgetTier:"budget",startDate:null,bestTimeToVisit:[],categories:[],
@@ -138,4 +141,110 @@ it("keeps the estimate basis and tier independent from a retried zero base charg
  fireEvent.click(save);
  await waitFor(()=>expect(saveDay).toHaveBeenCalledTimes(3));
  expect(saveDay.mock.calls[2][1].budget.entries).toEqual(saved.budget.entries);
+});
+
+it("opens per-day practical editing in a dialog and restores focus without saving on Escape",async()=>{
+ const user=userEvent.setup();
+ const saveDay=vi.fn();
+ const {rerender}=render(<GuidePracticalDay section="tips" day={day} heading="Day 1" readOnly={false}
+  allowStandaloneExpenses saveDay={saveDay}/>);
+ const opener=screen.getByRole("button",{name:"Edit visit tips"});
+ expect(screen.queryByRole("textbox")).toBeNull();
+ await user.click(opener);
+ const dialog=screen.getByRole("dialog",{name:"Edit visit tips · Day 1"});
+ const tip=within(dialog).getAllByRole("textbox",{name:"Bali Beach visit tip"})[0];
+ expect(tip).toHaveFocus();
+ expect(tip).toHaveValue("Park early");
+ await user.type(tip,". Unsaved");
+ await user.keyboard("{Escape}");
+ expect(screen.queryByRole("dialog")).toBeNull();
+ expect(opener).toHaveFocus();
+ expect(saveDay).not.toHaveBeenCalled();
+ await user.click(opener);
+ expect(screen.getAllByRole("textbox",{name:"Bali Beach visit tip"})[0]).toHaveValue("Park early");
+ rerender(<GuidePracticalDay section="tips" day={day} heading="Day 1" readOnly
+  allowStandaloneExpenses saveDay={saveDay}/>);
+ expect(opener).not.toBeInTheDocument();
+ expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("preserves existing stay endpoints when editing older transport legs",async()=>{
+ const stay={...place("lodge",""),name:"Old lodge"};
+ const leg={fromLocalId:"one",toLocalId:"lodge",mode:"drive" as const,estimatedMinutes:18,distanceKm:null};
+ const saved={...day,blocks:{...day.blocks,items:day.blocks.items.slice(0,1),stay:{accommodations:[stay]},transport:{segments:[leg]}}};
+ const saveDay=vi.fn(async()=>true);
+ const user=userEvent.setup();
+ render(<GuidePracticalDay section="transport" day={saved} heading="Day 1" readOnly={false}
+  allowStandaloneExpenses saveDay={saveDay}/>);
+ await user.click(screen.getByRole("button",{name:"Edit legs"}));
+ const form=within(screen.getByRole("dialog",{name:"Edit legs · Day 1"}));
+ await user.click(form.getByRole("button",{name:"Edit leg",exact:true}));
+ expect(form.getByRole("combobox",{name:"To"})).toHaveDisplayValue("Old lodge");
+ fireEvent.change(form.getByRole("spinbutton",{name:"Minutes"}),{target:{value:"21"}});
+ await user.click(form.getByRole("button",{name:"Save leg"}));
+ expect(saveDay).toHaveBeenCalledExactlyOnceWith("day-1",{
+  ...saved.blocks,transport:{segments:[{...leg,estimatedMinutes:21}]},
+ });
+});
+
+it("edits an existing transport leg by visit IDs and rejects a nonconsecutive change",async()=>{
+ const leg={fromLocalId:"one",toLocalId:"two",mode:"walk" as const,estimatedMinutes:12,distanceKm:0.4};
+ const nextLeg={fromLocalId:"two",toLocalId:"three",mode:"drive" as const,estimatedMinutes:null,distanceKm:null};
+ const linkedDay={...day,blocks:{...day.blocks,transport:{segments:[leg,nextLeg]},items:[...day.blocks.items,
+  {kind:"place" as const,timeLabel:null,localId:"three",place:{...place("three",""),name:"Morning market"}},
+ ]}};
+ const saveDay=vi.fn(async()=>true);
+ const user=userEvent.setup();
+ render(<GuidePracticalDay section="transport" day={linkedDay} heading="Day 1" readOnly={false}
+  allowStandaloneExpenses saveDay={saveDay}/>);
+ await user.click(screen.getByRole("button",{name:"Edit legs"}));
+ const form=within(screen.getByRole("dialog",{name:"Edit legs · Day 1"}));
+ await user.click(form.getAllByRole("button",{name:"Edit leg",exact:true})[0]);
+ const from=form.getByRole("combobox",{name:"From"});
+ expect(within(from).getByRole("option",{name:"Bali Beach · Stop 1"})).toHaveValue("one");
+ expect(within(from).getByRole("option",{name:"Bali Beach · Stop 2"})).toHaveValue("two");
+ expect(from).toHaveValue("one");
+ expect(form.getByRole("combobox",{name:"To"})).toHaveValue("two");
+ expect(form.getByRole("combobox",{name:"Mode"})).toHaveValue("walk");
+ expect(form.getByRole("spinbutton",{name:"Minutes"})).toHaveValue(12);
+ expect(form.getByRole("spinbutton",{name:"Distance (km)"})).toHaveValue(0.4);
+ fireEvent.change(form.getByRole("combobox",{name:"To"}),{target:{value:"three"}});
+ await user.click(form.getByRole("button",{name:"Save leg"}));
+ expect(form.getByRole("alert")).toHaveTextContent("Choose consecutive itinerary stops in travel order.");
+ expect(saveDay).not.toHaveBeenCalled();
+ fireEvent.change(form.getByRole("combobox",{name:"From"}),{target:{value:"two"}});
+ await user.click(form.getByRole("button",{name:"Save leg"}));
+ expect(form.getByRole("alert")).toHaveTextContent("A leg already connects these stops.");
+ expect(saveDay).not.toHaveBeenCalled();
+ fireEvent.change(form.getByRole("combobox",{name:"From"}),{target:{value:"one"}});
+ fireEvent.change(form.getByRole("combobox",{name:"To"}),{target:{value:"two"}});
+ fireEvent.change(form.getByRole("spinbutton",{name:"Minutes"}),{target:{value:"18"}});
+ await user.click(form.getByRole("button",{name:"Save leg"}));
+ expect(saveDay).toHaveBeenCalledExactlyOnceWith("day-1",{
+  ...linkedDay.blocks,transport:{segments:[{...leg,estimatedMinutes:18},nextLeg]},
+ });
+});
+
+it("keeps Guide estimate consent outside the modal and closes only after an accepted edit",async()=>{
+ const user=userEvent.setup();
+ const saveDetails=vi.fn(async()=>true).mockResolvedValueOnce(false);
+ render(<PlanDetails section="budget" presentation="overview" details={details} saveDetails={saveDetails} saveDay={vi.fn()}/>);
+ const consent=screen.getByRole("checkbox",{name:"Show estimate on public page"});
+ const opener=screen.getByRole("button",{name:"Edit estimate"});
+ expect(consent).not.toBeChecked();
+ await user.click(opener);
+ const form=within(screen.getByRole("dialog",{name:"Edit estimate"}));
+ const amount=form.getByRole("textbox",{name:"Guide estimate"});
+ expect(amount).toHaveFocus();
+ expect(form.queryByRole("checkbox")).toBeNull();
+ fireEvent.change(amount,{target:{value:"40.00"}});
+ await user.click(form.getByRole("button",{name:"Save estimate"}));
+ expect(await form.findByRole("alert")).toHaveTextContent("Your edits are still here.");
+ expect(amount).toHaveValue("40.00");
+ await user.click(form.getByRole("button",{name:"Save estimate"}));
+ await waitFor(()=>expect(screen.queryByRole("dialog")).toBeNull());
+ expect(opener).toHaveFocus();
+ expect(saveDetails).toHaveBeenCalledTimes(2);
+ expect(saveDetails).toHaveBeenLastCalledWith({...details,estimatedBudget:"40.00"});
+ expect(consent).not.toBeChecked();
 });

@@ -382,7 +382,7 @@ test('[G04] remove disposable Guide item, link, day and collection with recovery
   await manage().click();
   await panel.getByRole('button',{name:'Archive Guide'}).click();
   const archived=page.waitForResponse(response=>response.request().method()==='DELETE'&&new URL(response.url()).pathname===`${base}/collections/${guide.id}`);
-  await panel.getByRole('button',{name:'Archive',exact:true}).click();
+  await page.getByRole('dialog',{name:'Archive Guide?'}).getByRole('button',{name:'Archive',exact:true}).click();
   expect((await archived).status()).toBe(200);
   expect((await ctx.request.get(`${base}/collections/${guide.id}/editable?status=active`)).status()).toBe(404);
   await page.goto('/recommendations/guides');

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (_k: string, d: string, o?: Record<string, string>) => d.replace(/{{(\w+)}}/g, (_m, k) => o?.[k] ?? "") }) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -9,6 +9,11 @@ import ManageTab from "../ManageTab";
 import { adapterFixture } from "./adapterFixture";
 
 const renderTab = (over = {}) => { const adapter = adapterFixture(over); render(<MemoryRouter><ManageTab adapter={adapter} /></MemoryRouter>); return adapter; };
+const renderGuide = () => {
+  const adapter = adapterFixture({ category: "guides" });
+  render(<MemoryRouter><ManageTab adapter={adapter} guideLifecycle /></MemoryRouter>);
+  return adapter;
+};
 
 describe("ManageTab", () => {
   it("prefills name and URL once the list arrives after first render, with no URL error until edited (UAT C)", () => {
@@ -67,26 +72,55 @@ describe("ManageTab", () => {
   });
 
   it("Guide Manage archive requires confirmation and Cancel performs no lifecycle write", async () => {
-    const a = renderTab({ category: "guides" });
-    fireEvent.click(screen.getByRole("button", { name: "Archive list" }));
+    const a = renderGuide();
+    const trigger = screen.getByRole("button", { name: "Archive Guide" });
+    fireEvent.click(trigger);
+    const dialog = () => within(screen.getByRole("dialog", { name: "Archive Guide?" }));
+    const cancel = dialog().getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
     expect(a.archive).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(cancel);
     expect(a.archive).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Archive list" }));
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(trigger);
+    fireEvent.click(dialog().getByRole("button", { name: "Archive" }));
     await waitFor(() => expect(a.archive).toHaveBeenCalledTimes(1));
   });
 
   it("Guide Manage delete stays disabled until the exact title is confirmed and Cancel writes nothing", async () => {
-    const a = renderTab({ category: "guides" });
-    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
-    expect(screen.getByRole("button", { name: "Delete forever" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const a = renderGuide();
+    const trigger = screen.getByRole("button", { name: "Delete permanently" });
+    fireEvent.click(trigger);
+    const dialog = () => within(screen.getByRole("dialog", { name: "Delete Guide permanently?" }));
+    const confirmation = () => dialog().getByLabelText('Type "Comfort movies" to confirm');
+    expect(confirmation()).toHaveFocus();
+    fireEvent.change(confirmation(), { target: { value: "comfort movies" } });
+    expect(dialog().getByRole("button", { name: "Delete forever" })).toBeDisabled();
+    fireEvent.keyDown(confirmation(), { key: "Escape" });
+    expect(trigger).toHaveFocus();
     expect(a.purge).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
-    fireEvent.change(screen.getByLabelText('Type "Comfort movies" to confirm'), { target: { value: "Comfort movies" } });
-    fireEvent.click(screen.getByRole("button", { name: "Delete forever" }));
+    fireEvent.click(trigger);
+    expect(confirmation()).toHaveValue("");
+    fireEvent.change(confirmation(), { target: { value: "Comfort movies" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Delete forever" }));
     await waitFor(() => expect(a.purge).toHaveBeenCalledTimes(1));
+  });
+
+  it("Guide Manage keeps a failed deletion in its dialog and leaves the Guide visible on cancel", async () => {
+    const a = renderGuide();
+    a.purge.mockRejectedValueOnce(new Error("Stale Guide revision"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete permanently" }));
+    const dialog = within(screen.getByRole("dialog", { name: "Delete Guide permanently?" }));
+    fireEvent.change(dialog.getByLabelText('Type "Comfort movies" to confirm'), { target: { value: "Comfort movies" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Delete forever" }));
+    expect(await dialog.findByRole("alert")).toHaveTextContent("Stale Guide revision");
+    expect(dialog.getByRole("button", { name: "Delete forever" })).toBeEnabled();
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Manage Guide" })).toBeVisible();
+    expect(a.purge).toHaveBeenCalledOnce();
   });
 
   it("Delete needs an in-page confirm by typing the list name", async () => {

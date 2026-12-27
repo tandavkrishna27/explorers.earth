@@ -4,7 +4,6 @@ import {Link, useNavigate, useParams, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {toast} from 'sonner';
 import PublishPill from '../../../components/controls/PublishPill';
-import ConfirmationModal from '../../../components/ui/ConfirmationModal';
 import ShareTab from '../../shared/list/ShareTab';
 import ManageTab from '../../shared/list/ManageTab';
 import useAuthStore from '../../../store/store';
@@ -111,6 +110,12 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const firstThemeTrigger=useRef<HTMLButtonElement>(null);
  const themeItems=useRef<HTMLDivElement>(null);
  const [editingEntry,setEditingEntry]=useState<{sectionId:string;localId:string;trigger?:HTMLButtonElement|null}|null>(null);
+ const [savingEntry,setSavingEntry]=useState(false);
+ const saveEntry=async(action:()=>Promise<boolean>)=>{
+  setSavingEntry(true);
+  try{return await action();}
+  finally{setSavingEntry(false);}
+ };
  const [mapDay,setMapDay]=useState('');
  const mapTab=useRef<HTMLButtonElement>(null);
  const [pendingRemoval,setPendingRemoval]=useState<Parameters<DayListActions['onRemoveItem']>|null>(null);
@@ -243,34 +248,54 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  const [visibilityEpoch,setVisibilityEpoch]=useState(0);
  const reloadAudience=()=>setVisibilityEpoch(value=>value+1);
  const [copyingGuide,setCopyingGuide]=useState(false);
+ const [coverOpen,setCoverOpen]=useState(false);
+ const [coverChoice,setCoverChoice]=useState<File|'default'>();
+ const [coverPreview,setCoverPreview]=useState<string>();
+ const [coverError,setCoverError]=useState('');
  const [coverBusy,setCoverBusy]=useState(false);
  const [coverRetry,setCoverRetry]=useState<GuidePlanCoverAttempt>();
  const [failedCoverId,setFailedCoverId]=useState<string>();
  const coverId=g.coverMediaId;
  const coverInput=useRef<HTMLInputElement>(null);
- const saveCover=async(file?:File)=>{
-  if(coverBusy||plan.incomplete)return;
-  let prepared=file?undefined:coverRetry;
+ useEffect(()=>{
+  setCoverPreview(undefined);
+  if(!coverChoice||coverChoice==='default'||typeof URL.createObjectURL!=='function')return;
+  const url=URL.createObjectURL(coverChoice);
+  setCoverPreview(url);
+  return ()=>URL.revokeObjectURL(url);
+ },[coverChoice]);
+ const dismissCover=()=>{
+  if(coverBusy)return;
+  if(coverRetry)void reread();
+  setCoverOpen(false);setCoverChoice(undefined);setCoverError('');setCoverRetry(undefined);
+ };
+ const saveCover=async()=>{
+  if(coverBusy||plan.incomplete||(!coverChoice&&!coverRetry))return;
+  let prepared=coverRetry;
   setCoverBusy(true);
+  setCoverError('');
   setCoverRetry(undefined);
   try{
-   if(file){
+   if(!prepared&&coverChoice){
     const latest=await GuidesClient.observeWholeGuide(collectionId);
     if(latest.collectionRevision===undefined){
-     replace(await GuidesClient.attachCover(GuidesClient.prepareIntent(latest),file));
+     replace(await GuidesClient.attachCover(GuidesClient.prepareIntent(latest),coverChoice==='default'?null:coverChoice));
      refresh();
+     setCoverOpen(false);setCoverChoice(undefined);
      return;
     }
-    prepared=await GuidesClient.preparePlanCover(GuidesClient.preparePlanIntent(latest),file);
+    const intent=GuidesClient.preparePlanIntent(latest);
+    prepared=coverChoice==='default'?{intent,mediaId:null}:await GuidesClient.preparePlanCover(intent,coverChoice);
    }
    if(!prepared)return;
    replace(await GuidesClient.attachPlanCover(prepared));
    refresh();
+   setCoverOpen(false);setCoverChoice(undefined);
   }catch(failure){
    const status=(failure as {status?:number}|null)?.status;
    if(failure instanceof GuideRefreshRequired)void reread();
    else if(prepared&&(status===undefined||status>=500))setCoverRetry(prepared);
-   toast.error(failure instanceof Error?failure.message:t("guides.coverFailed",{defaultValue:"Couldn’t update the Guide cover. Try again."}));
+   setCoverError(failure instanceof Error?failure.message:t("guides.coverFailed",{defaultValue:"Couldn’t update the Guide cover. Try again."}));
   }finally{
    setCoverBusy(false);
   }
@@ -300,12 +325,16 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
  return (
   <div className="mx-auto max-w-6xl px-4 pb-28 text-dashboard">
    {access.dialog}
-   <ConfirmationModal isOpen={pendingRemoval!==null} isLoading={removing} isDanger
-    title={t('dashboard.wp9.removeLinkedItem',{defaultValue:'Remove {{title}}?',title:pendingRemoval?itemTitle(pendingRemoval[2].item):''})}
-    message={t('dashboard.wp9.removeLinkedItemDetails',{defaultValue:'Removing this item also removes its linked costs and transport legs.'})}
-    confirmText={t('dashboard.wp9.removeItem',{defaultValue:'Remove from guide'})}
-    cancelText={t('dashboard.wp9.cancel',{defaultValue:'Cancel'})}
-    onConfirm={()=>void confirmRemoval()} onClose={()=>setPendingRemoval(null)} />
+   {pendingRemoval&&<WorkspaceEditorDialog busy={removing} onClose={()=>setPendingRemoval(null)}
+    title={t('dashboard.wp9.removeLinkedItem',{defaultValue:'Remove {{title}}?',title:itemTitle(pendingRemoval[2].item)})}>
+    <p>{t('dashboard.wp9.removeLinkedItemDetails',{defaultValue:'Removing this item also removes its linked costs and transport legs.'})}</p>
+    <div className="flex justify-end gap-2">
+     <button type="button" className={tripAction} disabled={removing} onClick={()=>setPendingRemoval(null)}>Cancel</button>
+     <button type="button" className={tripAction+" bg-red-800"} disabled={removing} onClick={()=>void confirmRemoval()}>
+      {t('dashboard.wp9.removeItem',{defaultValue:'Remove from guide'})}
+     </button>
+    </div>
+   </WorkspaceEditorDialog>}
    {plan.incomplete && <p role="status">{t("dashboard.guides.incomplete", {defaultValue:"The Guide changed while loading. Reload to continue editing."})}</p>}
    <BackToOrigin />
    {sample.isSample && <div className="mt-2"><SampleListBanner part="badge" collection={guide} listId={collectionId} /></div>}
@@ -344,20 +373,34 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
      </>}
      actions={<>
     {!sample.isSample&&<>
-     <input ref={coverInput} type="file" accept="image/*" className="sr-only" aria-label={t("guides.coverFile",{defaultValue:"Choose Guide cover image"})}
-      onChange={event=>{
-       const file=event.currentTarget.files?.[0];
-       event.currentTarget.value="";
-       if(file)void saveCover(file);
-      }}/>
-     <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>coverInput.current?.click()}
+     <button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>setCoverOpen(true)}
       className={coverAction} aria-label={t("guides.changeCover",{defaultValue:"Change cover image"})}>
       {coverBusy?t("guides.coverSaving",{defaultValue:"Saving cover…"}):t("guides.cover",{defaultValue:"Cover"})}
      </button>
-     {coverRetry&&<button type="button" disabled={coverBusy||plan.incomplete} onClick={()=>void saveCover()}
-      className={coverAction}>
-      {t("guides.retryCover",{defaultValue:"Retry cover"})}
-     </button>}
+     {coverOpen&&<WorkspaceEditorDialog title="Guide cover" busy={coverBusy} onClose={dismissCover}>
+      <input ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" tabIndex={-1}
+       aria-label={t("guides.coverFile",{defaultValue:"Choose Guide cover image"})} disabled={coverBusy}
+       onChange={event=>{
+        const file=event.currentTarget.files?.[0];
+        event.currentTarget.value="";
+        if(file){setCoverChoice(file);setCoverRetry(undefined);setCoverError('');}
+       }}/>
+      {coverChoice!=='default'&&(coverPreview||(coverId&&coverId!==failedCoverId))
+       ?<img alt={coverChoice?"Selected Guide cover preview":"Current Guide cover"} className="aspect-[3/1] w-full rounded-xl object-cover"
+          src={coverPreview??mediaContentUrl(coverId!)}/>
+       :<div className="grid aspect-[3/1] place-items-center rounded-xl bg-dashboard-card">Default Guide cover</div>}
+      {coverChoice&&coverChoice!=='default'&&<p className="break-all text-sm">{coverChoice.name}</p>}
+      {coverError&&<p role="alert">{coverError}</p>}
+      <div className="flex flex-wrap justify-end gap-2">
+       <button type="button" className={tripAction} disabled={coverBusy} onClick={()=>coverInput.current?.click()}>Choose image</button>
+       {coverId&&<button type="button" className={tripAction} disabled={coverBusy||coverChoice==='default'} onClick={()=>{
+        setCoverChoice('default');setCoverRetry(undefined);setCoverError('');
+       }}>Use default cover</button>}
+       <button type="button" className={tripAction} disabled={coverBusy} onClick={dismissCover}>Cancel</button>
+       <button type="button" className={tripAction+" bg-blue-800"} disabled={coverBusy||(!coverChoice&&!coverRetry)}
+        onClick={()=>void saveCover()}>{coverRetry?"Retry":"Save cover"}</button>
+      </div>
+     </WorkspaceEditorDialog>}
     </>}
     {!readOnly&&<GuideRouteDetailsEditor details={g.details} identity={identity} saveDetails={saveGuideDetails} buttonClass={coverAction}
       version={isVersionedPlan?guideDetailsRevision(plan.observation):undefined}/>}
@@ -401,16 +444,22 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
          const day=g.sections.find(row=>row.id===id);
          const editing=editingEntry?.sectionId===id?day?.blocks.items.find(item=>item.localId===editingEntry.localId):undefined;
          const name=dayName(days.findIndex(day=>day.id===id));
-         if(editing?.kind==='note')return <GuideNoteEditor key={editing.localId} note={editing.text}
-          onSave={text=>plan.setNoteText(id,editing.localId,text)} onClose={closeEntry} />;
-         if(editing?.kind==='place')return <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} initialPlace={editing.place}
-          onUpdatePlace={place=>plan.setPlace(id,editing.localId,place)} onClose={closeEntry} />;
-         if(editing?.kind==='experience')return <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} onClose={closeEntry}
-          experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>plan.replaceExperience(id,editing.localId,choice)}} />;
+         if(editing?.kind==='note')return <WorkspaceEditorDialog title="Edit note" onClose={closeEntry} busy={savingEntry}>
+          <GuideNoteEditor key={editing.localId} note={editing.text}
+           onSave={text=>saveEntry(()=>plan.setNoteText(id,editing.localId,text))} onClose={closeEntry}/>
+         </WorkspaceEditorDialog>;
+         if(editing?.kind==='place')return <WorkspaceEditorDialog title="Edit place" onClose={closeEntry} busy={savingEntry}>
+          <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} initialPlace={editing.place}
+           onUpdatePlace={place=>saveEntry(()=>plan.setPlace(id,editing.localId,place))} onClose={closeEntry}/>
+         </WorkspaceEditorDialog>;
+         if(editing?.kind==='experience')return <WorkspaceEditorDialog title="Edit Experience" onClose={closeEntry} busy={savingEntry}>
+          <SmartAddBox key={editing.localId} dayName={name} themed={themedPlan} onAdd={add(id)} onClose={closeEntry}
+           experienceEdit={{current:{targetId:editing.targetId,title:editing.snapshot.title},hasLinks:touchesItemData(day,editing.localId),save:choice=>saveEntry(()=>plan.replaceExperience(id,editing.localId,choice))}}/>
+         </WorkspaceEditorDialog>;
          const versioned=day?.blocks.version==='guide-section-blocks/v3';
          if(adding!==id||tab!=='plan')return null;
          const close=()=>{if(!savingAdd)closeAdd(id);};
-         return <WorkspaceEditorDialog title={themedPlan?'Add item':'Add to '+name} onClose={close}>
+         return <WorkspaceEditorDialog title={themedPlan?'Add item':'Add to '+name} onClose={close} busy={savingAdd}>
           <SmartAddBox dayName={name} themed={themedPlan} onSaveItem={item=>saveNewEntry(id,item)}
            chooseSource allowTypedExperiences={versioned} ownerListItems={versioned} onClose={close} />
          </WorkspaceEditorDialog>;
@@ -420,8 +469,8 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
         onEditPlace={(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}}
         onEditExperience={isVersionedPlan?(sectionId,localId,trigger)=>{setAdding(null);setEditingEntry({sectionId,localId,trigger});}:undefined}
         onDropNew={(sectionId, toIndex, ref) => void plan.addItem(sectionId, {kind: 'listItem', timeLabel: null, ref}, toIndex)}
-        onRenameDay={plan.renameDay} onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={(id) => void plan.clearDay(id)}
-        onDeleteDay={(id) => void plan.deleteDay(id)} onReorderDay={plan.reorderDays} />
+        onRenameDay={plan.renameDay} onInsertDay={(at) => void plan.addDay(at)} onDuplicateDay={(id) => void plan.duplicateDay(id)} onClearDay={plan.clearDay}
+        onDeleteDay={plan.deleteDay} onReorderDay={plan.reorderDays} />
        </div>
       ) : (
        <>

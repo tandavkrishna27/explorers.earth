@@ -558,11 +558,13 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await planSections.getByRole("button", { name: "Checklists", exact: true }).click();
   await expect(surfDay.getByLabel("Pack wetsuit")).not.toBeChecked();
   await planSections.getByRole("button", { name: "Budget", exact: true }).click();
-  const budget = surfDay.getByRole("region", { name: "Budget", exact: true });
+  await january.getByRole("region",{name:"Day 1",exact:true}).getByRole("button",{name:"Edit expenses",exact:true}).click();
+  const budget = january.getByRole("dialog", { name: "Edit expenses · Day 1", exact: true });
   await expect(budget.getByLabel(expense + " amount")).toHaveValue(/^(25|25\.00)$/);
   await budget.getByLabel(expense + " amount").fill("0");
   await budget.getByRole("button", { name: "Save expense" }).click();
   await expect(budget.getByText(/^Day subtotal · USD 0(?:\.00)?$/)).toBeVisible();
+  await budget.getByRole("button",{name:"Close dialog",exact:true}).click();
 
   const sourcePlanPath = "/collections/" + collectionId + "/guide/plan";
   const readSource = await owner.request.get(base + sourcePlanPath);
@@ -587,7 +589,10 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await january.getByRole("tab", { name: "Guests" }).click();
   await expect(january.getByRole("region", { name: "Participant roster" }).getByText("No participants yet.")).toBeVisible();
   await january.getByRole("tab", { name: "Share" }).click();
-  await expect(january.getByLabel("Audience", { exact: true })).toHaveValue("private");
+  await january.getByRole("button",{name:"Publish Trip",exact:true}).click();
+  const januaryVisibility=january.getByRole("dialog",{name:"Trip visibility"});
+  await expect(januaryVisibility.getByLabel("Audience", { exact: true })).toHaveValue("private");
+  await januaryVisibility.getByRole("button",{name:"Cancel",exact:true}).click();
 
   await february.reload();
   await expect(february.getByRole("tab", { name: "Trip" })).toHaveAttribute("aria-selected", "true");
@@ -973,8 +978,9 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
   const firstDay = editor.getByRole("listitem").filter({ has: editor.getByRole("heading", { name: days[0].title, exact: true }) });
   await firstDay.getByRole("button",{name:"Day options",exact:true}).click();
   await firstDay.getByRole("button", { name: "Edit day", exact: true }).click();
-  await firstDay.getByLabel("Day title").fill("Bali stage 1 revised");
-  await firstDay.getByRole("button", { name: "Save day", exact: true }).click();
+  const editFirstDay=editor.getByRole("dialog",{name:"Edit day",exact:true});
+  await editFirstDay.getByLabel("Day title").fill("Bali stage 1 revised");
+  await editFirstDay.getByRole("button", { name: "Save day", exact: true }).click();
   await expect(editor.getByRole("heading", { name: "Bali stage 1 revised" })).toBeVisible();
 
   const [conflict]=await Promise.all([
@@ -1040,15 +1046,19 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   const getLink=page.getByRole("button",{name:"Get link",exact:true});
   const restrictedLink=page.getByRole("textbox",{name:"Restricted link"});
   const publicLink=page.getByRole("link",{name:"Open public Trip"});
+  const visibility=page.getByRole("dialog",{name:"Trip visibility"});
   let namedInvitationPosts=0;
+  let audienceWrites=0;
   page.on("request",request=>{
     if(request.method()==="POST"&&new URL(request.url()).pathname.endsWith("/invitations"))namedInvitationPosts++;
+    if(request.method()==="PATCH"&&new URL(request.url()).pathname.endsWith("/"+receipt.targetId+"/access"))audienceWrites++;
   });
   await owner.grantPermissions(["clipboard-read","clipboard-write"],{origin});
   const changeAudience=async(audience:"public"|"link"|"invited")=>{
-    await page.getByLabel("Audience",{exact:true}).selectOption(audience);
-    await page.getByRole("button",{name:"Save audience",exact:true}).click();
-    await expect(page.getByRole("button",{name:"Save audience",exact:true})).toHaveCount(0);
+    await page.getByRole("button",{name:/^(Publish Trip|Change visibility)$/}).click();
+    await visibility.getByLabel("Audience",{exact:true}).selectOption(audience);
+    await visibility.getByRole("button",{name:"Save visibility",exact:true}).click();
+    await expect(visibility).toHaveCount(0);
   };
   const decodeQr=async(png:Buffer,label:string)=>{
     const image=await page.evaluate(async bytes=>{
@@ -1074,6 +1084,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   };
   const restrictedQr=async()=>{
     await getLink.click();
+    await page.getByRole("dialog",{name:"Create Trip viewer link?"}).getByRole("button",{name:"Create link",exact:true}).click();
     await expect(restrictedLink).toBeVisible();
     const url=await restrictedLink.inputValue();
     const parsed=new URL(url);
@@ -1089,6 +1100,12 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   };
   const guest=await session("guest");
   const guestPage=await guest.newPage();
+  const publish=page.getByRole("button",{name:"Publish Trip",exact:true});
+  await publish.click();
+  await visibility.getByLabel("Audience",{exact:true}).selectOption("public");
+  await visibility.getByRole("button",{name:"Cancel",exact:true}).click();
+  await expect(publish).toBeFocused();
+  expect(audienceWrites).toBe(0);
   await changeAudience("public");
   const publicUrl=origin+"/"+accounts.owner.handle+"/guides/trips/"+receipt.targetId;
   await expect(publicLink).toHaveAttribute("href",publicUrl);
@@ -1118,6 +1135,7 @@ test("[T08] create and time a private Trip departure",async({accounts,session})=
   await guestPage.goto(url);
   await expect(guestPage.getByRole("heading",{name:title,exact:true})).toBeVisible();
   await page.getByRole("button",{name:"Revoke link"}).click();
+  await page.getByRole("dialog",{name:"Revoke Trip viewer link?"}).getByRole("button",{name:"Revoke link",exact:true}).click();
   await expect(page.getByText("Previous links and QR codes are disabled.")).toBeVisible();
   const checked=await command(guest.request,"post","/links/exchange",{targetId:receipt.targetId,token:new URL(url).hash.slice(1)});
   expect(checked.status()).toBe(404);
@@ -1387,8 +1405,10 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await expect(ownerPage.locator("time").first()).toHaveAttribute("datetime", /^2035-01-11T22:00:00/);
 
   await ownerPage.getByRole("tab", { name: "Share" }).click();
-  await ownerPage.getByLabel("Audience", { exact: true }).selectOption("invited");
-  await ownerPage.getByRole("button", { name: "Save audience" }).click();
+  await ownerPage.getByRole("button",{name:"Publish Trip",exact:true}).click();
+  const tripVisibility=ownerPage.getByRole("dialog",{name:"Trip visibility"});
+  await tripVisibility.getByLabel("Audience", { exact: true }).selectOption("invited");
+  await tripVisibility.getByRole("button", { name: "Save visibility" }).click();
   await expect(ownerPage.getByRole("button", { name: "Manage invitations" })).toBeVisible();
   await ownerPage.getByLabel("Email address").fill(accounts.other.userId + "@example.invalid");
   await ownerPage.getByLabel("Invitation role").selectOption("editor");
@@ -1410,9 +1430,10 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   const day = friendPage.getByRole("listitem").filter({ has: friendPage.getByRole("heading", { name: "Day 1", exact: true }) });
   await day.getByRole("button",{name:"Day options",exact:true}).click();
   await day.getByRole("button", { name: "Edit day", exact: true }).click();
-  await day.getByLabel("Day title").fill("January reef walk");
-  await day.getByLabel("Day notes").fill("Meet at the jetty");
-  await day.getByRole("button", { name: "Save day", exact: true }).click();
+  const editInvitedDay=friendPage.getByRole("dialog",{name:"Edit day",exact:true});
+  await editInvitedDay.getByLabel("Day title").fill("January reef walk");
+  await editInvitedDay.getByLabel("Day notes").fill("Meet at the jetty");
+  await editInvitedDay.getByRole("button", { name: "Save day", exact: true }).click();
   await expect(friendPage).toHaveURL(january);
   await expect(friendPage.getByRole("heading", { name: "January reef walk" })).toBeVisible();
 
@@ -1473,8 +1494,9 @@ test("[T09] scope invited Trip editing and preserve separate lesson attendance",
   await expect(ownerPage.getByText("Public reef lookout", { exact: true })).toBeVisible();
 
   await ownerPage.getByRole("tab", { name: "Share" }).click();
-  await ownerPage.getByLabel("Audience", { exact: true }).selectOption("public");
-  await ownerPage.getByRole("button", { name: "Save audience" }).click();
+  await ownerPage.getByRole("button",{name:"Change visibility",exact:true}).click();
+  await tripVisibility.getByLabel("Audience", { exact: true }).selectOption("public");
+  await tripVisibility.getByRole("button", { name: "Save visibility" }).click();
   const tripLink = ownerPage.getByRole("link", { name: "Open public Trip" });
   await expect(tripLink).toBeVisible();
   const publicTripPath = await tripLink.getAttribute("href");
@@ -1690,12 +1712,15 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   await expect(manage.getByText("This trip was cancelled.",{exact:true})).toBeVisible();
 
   await page.getByRole("tab",{name:"Share",exact:true}).click();
-  await page.getByLabel("Audience",{exact:true}).selectOption("link");
+  await page.getByRole("button",{name:/^(Publish Trip|Change visibility)$/}).click();
+  const visibility=page.getByRole("dialog",{name:"Trip visibility"});
+  await visibility.getByLabel("Audience",{exact:true}).selectOption("link");
   const linkAudience=page.waitForResponse(response=>new URL(response.url()).pathname===base+accessPath
     &&response.request().method()==="PATCH");
-  await page.getByRole("button",{name:"Save audience",exact:true}).click();
+  await visibility.getByRole("button",{name:"Save visibility",exact:true}).click();
   expect((await linkAudience).status()).toBe(200);
   await page.getByRole("button",{name:"Get link",exact:true}).click();
+  await page.getByRole("dialog",{name:"Create Trip viewer link?"}).getByRole("button",{name:"Create link",exact:true}).click();
   const priorLink=await page.getByRole("textbox",{name:"Restricted link"}).inputValue();
   const url=new URL(priorLink);
   expect(url.origin+url.pathname).toBe(origin+"/recommendations/access/"+trip.targetId);
