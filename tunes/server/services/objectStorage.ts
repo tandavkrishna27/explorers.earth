@@ -201,7 +201,8 @@ export function resolveObjectStorage(env: NodeJS.ProcessEnv = process.env): Obje
     }
     return new S3ObjectStorage(selected, bucket, new S3Client({
       endpoint, region, credentials: { accessKeyId, secretAccessKey }, forcePathStyle: true,
-      followRegionRedirects: false,
+      followRegionRedirects: false, requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
     }), undefined, "unversioned");
   }
   if (env.EXPLORERS_STORAGE_PROVIDER && env.EXPLORERS_STORAGE_PROVIDER !== "aws") {

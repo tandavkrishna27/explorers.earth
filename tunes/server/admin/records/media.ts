@@ -59,6 +59,7 @@ function productionSender(config: ProductionMediaConfig): SendObject {
     forcePathStyle: true, followRegionRedirects: false, maxAttempts: 1,
     useArnRegion: false, useAccelerateEndpoint: false, useDualstackEndpoint: false,
     useFipsEndpoint: false, disableMultiregionAccessPoints: true, disableS3ExpressSessionAuth: true,
+    ...(config.provider === "r2" && { responseChecksumValidation: "WHEN_REQUIRED" }),
   });
   return (command, options) => client.send(command, options);
 }
