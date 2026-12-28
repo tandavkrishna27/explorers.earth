@@ -2,6 +2,7 @@
 # Host side of .github/workflows/explorers.yml (P2 Task 7). Runs as root via sudo.
 #
 #   explorers-deploy.sh backup   <staging-dir>
+#   explorers-deploy.sh backup-only <staging-dir>   # live database to staged R2
 #   explorers-deploy.sh prepare-admin <staging-dir>  # private config on stdin
 #   explorers-deploy.sh stage    <staging-dir>
 #   explorers-deploy.sh activate <staging-dir>
@@ -17,7 +18,9 @@
 # and renamed over production.env, the previous one kept as production.env.previous
 # (0600), the staged copy shredded. Whichever phase runs first installs it; the
 # other finds no staged copy and uses the installed file. Without a staged copy a
-# hand-made production.env is used as before.
+# hand-made production.env is used as before. For an R2 candidate on a live
+# host, backup reads staged storage settings without installing or consuming
+# production.env. Stage installs it after the recovery check.
 #
 # stage:    unpack the release beside the live one; place the compose file; refuse
 #           an image whose bundled migration chain is older than the database's;
@@ -43,7 +46,7 @@ readonly KEEP_RELEASES=5
 
 fail() { echo "::error::$*" >&2; exit 1; }
 
-[[ "$#" -eq 2 ]] || fail "usage: explorers-deploy.sh backup|prepare-admin|stage|activate <staging-dir>"
+[[ "$#" -eq 2 ]] || fail "usage: explorers-deploy.sh backup|backup-only|prepare-admin|stage|activate <staging-dir>"
 phase="$1"
 staging="$2"
 [[ "$(id -u)" -eq 0 ]] || fail "run as root (sudo)"
@@ -124,6 +127,24 @@ preflight() {
 
 migration_rank() { local id="$1"; printf '%d' "$((10#${id%%_*}))"; }
 
+staged_r2_config() {
+  local file="$staging/production.env"
+  [[ -f "$file" && ! -L "$file" ]] && grep -qx 'EXPLORERS_STORAGE_PROVIDER=r2' "$file"
+}
+
+backup_with_staged_r2() (
+  umask 077
+  local scratch
+  scratch="$(mktemp -d "$OPT/.staged-backup-XXXXXXXX")" || return 1
+  trap 'rm -f -- "$scratch/storage.env" "$scratch/admin-schema.mjs" "$scratch/platform-backup.mjs"; rmdir -- "$scratch"' EXIT
+  grep -E '^EXPLORERS_(STORAGE_(PROVIDER|ENDPOINT|REGION)|(MEDIA|BACKUP)_(BUCKET|ACCESS_KEY_ID|SECRET_ACCESS_KEY))=' \
+    "$staging/production.env" > "$scratch/storage.env" || return 1
+  install -m 0700 "$staging/admin-schema.mjs" "$staging/platform-backup.mjs" "$scratch/" || return 1
+  EXPLORERS_BACKUP_STORAGE_CONFIG_FILE="$scratch/storage.env" \
+    node "$scratch/platform-backup.mjs" --environment prod --reason pre-deploy \
+      --candidate-digest "$IMAGE_DIGEST" --candidate-commit "$COMMIT" --output-manifest "$staging/backup-manifest.json"
+)
+
 # backup: before anything migrates, take the pre-deploy backup bound to the
 # candidate's identity (docs/replatform/release-and-recovery.md). There is no
 # rollback below the migration floor, only restore-forward, so this backup is what
@@ -132,13 +153,24 @@ migration_rank() { local id="$1"; printf '%d' "$((10#${id%%_*}))"; }
 # host can decide that. A database volume that exists while postgres is down is
 # refused: it cannot be backed up.
 backup() {
-  install_staged_env
+  local use_staged_r2=false
+  if [[ "$phase" == backup-only ]]; then
+    [[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]] && staged_r2_config \
+      || fail "backup-only requires a live production config and staged R2 storage"
+  fi
+  if [[ -e "$ENV_FILE" ]] && staged_r2_config; then
+    use_staged_r2=true
+  else
+    install_staged_env
+  fi
   preflight
   [[ -f "$staging/admin-schema.mjs" ]] || fail "staging is missing admin-schema.mjs"
   [[ -f "$staging/platform-backup.mjs" ]] || fail "staging is missing platform-backup.mjs"
-  install -d -m 0700 "$OPT"
-  install -m 0700 "$staging/admin-schema.mjs" "$OPT/admin-schema.mjs"
-  install -m 0700 "$staging/platform-backup.mjs" "$OPT/platform-backup.mjs"
+  if [[ "$use_staged_r2" == false ]]; then
+    install -d -m 0700 "$OPT"
+    install -m 0700 "$staging/admin-schema.mjs" "$OPT/admin-schema.mjs"
+    install -m 0700 "$staging/platform-backup.mjs" "$OPT/platform-backup.mjs"
+  fi
   rm -f "$staging/backup-result" "$staging/backup-manifest.json"
   local running volume db_head=""
   running="$(docker ps -q --filter label=com.docker.compose.project=explorers-canonical --filter label=com.docker.compose.service=postgres)"
@@ -164,13 +196,18 @@ SQL
     db_head="$(printf '%s' "$db_head" | tr -d '[:space:]')"
   fi
   if [[ -z "$db_head" ]]; then
+    [[ "$phase" != backup-only ]] || fail "backup-only requires a running migrated database"
     echo "no migrated canonical database on this host yet; nothing to back up"
     printf 'fresh\n' > "$staging/backup-result"
   else
     command -v node >/dev/null || fail "node is not installed; the pre-deploy backup needs it"
-    node "$OPT/platform-backup.mjs" --environment prod --reason pre-deploy \
-      --candidate-digest "$IMAGE_DIGEST" --candidate-commit "$COMMIT" --output-manifest "$staging/backup-manifest.json" \
-      || fail "the pre-deploy backup failed; nothing was deployed"
+    if [[ "$use_staged_r2" == true ]]; then
+      backup_with_staged_r2 || fail "the staged R2 backup failed"
+    else
+      node "$OPT/platform-backup.mjs" --environment prod --reason pre-deploy \
+        --candidate-digest "$IMAGE_DIGEST" --candidate-commit "$COMMIT" --output-manifest "$staging/backup-manifest.json" \
+        || fail "the pre-deploy backup failed; nothing was deployed"
+    fi
     printf 'backed-up\n' > "$staging/backup-result"
   fi
   # The workflow fetches these back as the deploy user, which owns the staging directory.
@@ -179,8 +216,15 @@ SQL
 }
 
 stage() {
+  local use_staged_r2=false
+  if staged_r2_config; then
+    use_staged_r2=true
+  fi
   install_staged_env
   preflight
+  if [[ "$use_staged_r2" == true ]]; then
+    install -m 0700 "$staging/admin-schema.mjs" "$staging/platform-backup.mjs" "$OPT/"
+  fi
   [[ -f "$staging/release.tar.gz" && -f "$staging/production.compose.yml" ]] || fail "staging is missing the release or compose file"
 
   # 1. The release, beside the live one. A commit already live is left as it is.
@@ -388,7 +432,7 @@ activate() {
 }
 
 case "$phase" in
-  backup) backup ;;
+  backup|backup-only) backup ;;
   prepare-admin) admin_prepare_config ;;
   stage) stage ;;
   activate) activate ;;

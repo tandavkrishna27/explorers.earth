@@ -15,7 +15,7 @@ const raw = readFileSync(resolve(repositoryRoot, ".github/workflows/explorers.ym
 const workflow = parseYaml(raw);
 const hostScript = readFileSync(resolve(repositoryRoot, "deploy/host/explorers-deploy.sh"), "utf8");
 
-type Step = { name?: string; uses?: string; run?: string; env?: Record<string, string> };
+type Step = { name?: string; uses?: string; run?: string; if?: string; env?: Record<string, string> };
 const deploySteps: Step[] = workflow.jobs.deploy.steps;
 const stepIndex = (pattern: RegExp) => {
   const index = deploySteps.findIndex((step) => pattern.test(`${step.name ?? ""} ${step.run ?? ""} ${step.uses ?? ""}`));
@@ -176,7 +176,7 @@ describe("explorers deploy workflow", () => {
     // migration survivable (there is no rollback, only restore-forward), so the deploy
     // refuses to reach `stage` - which runs the migration gate - without it.
     const upload = stepIndex(/Upload the release/);
-    const backup = stepIndex(/explorers-deploy\.sh' backup/);
+    const backup = stepIndex(/Take a pre-deploy backup on the host/);
     const gate = stepIndex(/platform:recovery-gate/);
     const stage = stepIndex(/explorers-deploy\.sh' stage/);
     expect(upload).toBeLessThan(backup);
@@ -198,7 +198,22 @@ describe("explorers deploy workflow", () => {
     expect(backup).toContain("install -m 0700 \"$staging/platform-backup.mjs\" \"$OPT/platform-backup.mjs\"");
     expect(backup).toMatch(/postgres-data volume exists but postgres is not running/);
     expect(backup).toContain("printf 'fresh\\n' > \"$staging/backup-result\"");
-    expect(hostScript).toMatch(/backup\) backup ;;/);
+    expect(hostScript).toContain("backup|backup-only) backup ;;");
+  });
+
+  it("can qualify the first R2 backup without touching the live application", () => {
+    expect(workflow.on.workflow_dispatch.inputs.backup_only.default).toBe(false);
+    const backup = deploySteps[stepIndex(/Take a pre-deploy backup on the host/)];
+    expect(backup.run).toContain("phase=backup-only");
+    for (const step of [/platform:recovery-gate/, /Install the private Super Admin config/,
+      /Stage the API/, /API acceptance checks/, /Switch the SPA/]) {
+      expect(deploySteps[stepIndex(step)].if).toMatch(/^inputs\.backup_only == false(?:\s|$)/);
+    }
+    const hostBackup = hostScript.slice(hostScript.indexOf("backup_with_staged_r2()"), hostScript.indexOf("stage() {"));
+    expect(hostBackup).toContain('backup-only requires a live production config and staged R2 storage');
+    expect(hostBackup).toContain('backup-only requires a running migrated database');
+    expect(hostBackup).toContain('EXPLORERS_BACKUP_STORAGE_CONFIG_FILE="$scratch/storage.env"');
+    expect(hostBackup).toContain('if [[ "$use_staged_r2" == true ]]; then\n      backup_with_staged_r2');
   });
 
   it("backs up the nginx site, swaps the symlink atomically, tests, then reloads", () => {
