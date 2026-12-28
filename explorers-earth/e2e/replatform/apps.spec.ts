@@ -109,7 +109,7 @@ type AppsBootstrapIdentity={userId:string;accountId:string;handle:string}|null;
 type AppsBootstrapRecord={kind:'session'|'me';work:Promise<void>;finished:()=>void;failed:()=>void};
 const appsBootstraps=new WeakMap<Page,{expected:AppsBootstrapIdentity;records:Map<Request,AppsBootstrapRecord>;floor:number;failed:boolean}>();
 // Observe original browser transports. APIRequestContext sign-in probes cannot
-// settle AuthSyncManager's independent session -> account bootstrap.
+// settle the independent session -> account bootstrap on owner routes.
 function trackAppsBootstrap(page:Page,expected:AppsBootstrapIdentity){
  const identity=expected===null?null:Object.freeze({userId:expected.userId,accountId:expected.accountId,handle:expected.handle});
  const existing=appsBootstraps.get(page);
@@ -157,12 +157,21 @@ async function settleAppsBootstrap(page:Page,budget=15000){
    // only a boolean. Never create state, force refresh, or expose account data.
    const current=await page.evaluate(async expected=>{
     const path='/src/store/store.ts';const module=await import(/* @vite-ignore */ path);const state=module.default.getState();
-    return expected?state.status==='active-complete'&&state.isAuthenticated===true&&state.accountId===expected.accountId&&state.user?.id===expected.userId&&state.user?.documentId===expected.userId&&state.user?.username===expected.handle&&state.token===null:
-     state.status==='signed-out'&&state.isAuthenticated===false&&state.accountId===null&&state.user===null&&state.token===null;
+    if(expected)return state.status==='active-complete'&&state.isAuthenticated===true&&state.accountId===expected.accountId&&state.user?.id===expected.userId&&state.user?.documentId===expected.userId&&state.user?.username===expected.handle&&state.token===null;
+    if(state.isAuthenticated!==false||state.accountId!==null||state.user!==null||state.token!==null)return false;
+    if(state.status==='loading')return 'anonymous-uninitialized';
+    return state.status==='signed-out';
    },state.expected);
    if(state.failed)throw Error('Apps bootstrap settlement refused');
    const currentRecords=[...state.records.values()].slice(state.floor);
-   if(current&&records.length===state.records.size&&currentRecords.some(record=>record.kind==='session')&&(state.expected?currentRecords.some(record=>record.kind==='me'):currentRecords.every(record=>record.kind!=='me')))return;
+   if(records.length===state.records.size){
+    const location=new URL(page.url());
+    const publicAppsDocument=location.origin===origin&&/^\/(?!recommendations\/)[a-z0-9_-]+\/apps(?:\/[a-z0-9_-]+)?$/.test(location.pathname);
+    // Public Apps routes do not start auth bootstrap. If a request did start, its
+    // original transport and final signed-out state still have to settle.
+    if(!state.expected&&publicAppsDocument&&currentRecords.length===0&&current==='anonymous-uninitialized')return;
+    if(current===true&&currentRecords.some(record=>record.kind==='session')&&(state.expected?currentRecords.some(record=>record.kind==='me'):currentRecords.every(record=>record.kind!=='me')))return;
+   }
    await new Promise<void>(resolve=>setTimeout(resolve,10));
   }
  })();void work.catch(()=>undefined);
