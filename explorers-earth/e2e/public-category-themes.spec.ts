@@ -817,7 +817,10 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
 for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
   for (const family of Object.keys(stateContracts) as (keyof typeof stateContracts)[]) {
     for (const scenario of ['loading', 'empty', 'error', 'partial', 'retry', 'all-null'] as const) {
-      test(`${family} ${preset} ${scenario} state palette`, async ({ browser, baseURL }, info) => {
+      // Rich preview readers reject a malformed root collection before rendering any list.
+      const malformedRoot = scenario === 'partial' && family !== 'apps' && family !== 'products' && family !== 'guides';
+      const stateLabel = malformedRoot ? 'malformed collection' : scenario;
+      test(`${family} ${preset} ${stateLabel} state palette`, async ({ browser, baseURL }, info) => {
         const viewport = info.project.use.viewport!;
         const state = seedCategoryThemeState(preset);
         const target = categories.find(category => category.route === family)!;
@@ -868,13 +871,17 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
               await expect(heading).toBeVisible();
               await colorExpect(heading).toHaveCSS('color', media ? themes[preset].muted : themes[preset].text);
               await assertCompositedContrast(heading);
-            } else if (scenario === 'partial') {
+            } else if (scenario === 'partial' && !malformedRoot) {
               await expect(page.getByRole('status').filter({ hasText: `Some ${singular} data is unavailable.` })).toBeVisible();
               await assertCompositedContrast(page.getByRole('status').filter({ hasText: `Some ${singular} data is unavailable.` }));
               await expect(page.getByText(populatedText, { exact: true }).last()).toBeVisible();
             } else {
               const heading = page.getByRole('heading', { name: `${family[0].toUpperCase()}${family.slice(1)} unavailable`, exact: true });
               await expect(heading).toBeVisible();
+              if (malformedRoot) {
+                await expect(page.getByText(populatedText, { exact: true })).toHaveCount(0);
+                expect(state.reads.some(read => read.name === readKey)).toBe(true);
+              }
               await colorExpect(heading).toHaveCSS('color', themes[preset].text);
               await assertCompositedContrast(heading);
               const retry = page.getByRole('button', { name: 'Retry', exact: true });
