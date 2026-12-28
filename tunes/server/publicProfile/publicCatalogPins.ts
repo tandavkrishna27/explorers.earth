@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 
-/** Resolve each pin against its exact live membership before projecting public data. */
+/** Resolve each pin against its exact live membership. OFFSET 0 prevents flattening the lateral lookup. */
 export async function readPublicCatalogPins(
   db: PoolClient,
   accountId: string,
@@ -25,7 +25,6 @@ export async function readPublicCatalogPins(
         ON (o.recommendation_id, o.account_id) = (r.id, r.account_id)
       WHERE (ci.collection_id, ci.recommendation_id, ci.account_id, ci.category)
         = (pin.collection_id, pin.recommendation_id, pin.account_id, pin.category)
-      -- Prevent flattening this single-pin lookup into unbounded guest-view joins.
       OFFSET 0
     ) member ON true
     WHERE pin.account_id = $1 AND pin.category = $2
