@@ -1128,7 +1128,19 @@ for (const [preset, colors] of Object.entries(themes)) {
         const panel = page.locator('[data-category-detail-panel]');
         await colorExpect(panel).toHaveCSS('background-color', colors.panel);
         await assertCompositedContrast(modalTitle);
-        await colorExpect(page.getByText('A considered recommendation with useful details.', { exact: true }).filter({ visible: true }).last()).toHaveCSS('color', colors.muted);
+        const detailBlurb = 'A considered recommendation with useful details.';
+        if (family === 'games') {
+          // Manual Games carry an author note and genre but no provider summary.
+          const note = panel.getByText('Recommended for its thoughtful design.', { exact: true });
+          const genre = panel.getByText('Adventure', { exact: true });
+          await expect(note).toBeVisible();
+          await expect(genre).toBeVisible();
+          await colorExpect(note).toHaveCSS('color', colors.text);
+          await colorExpect(genre).toHaveCSS('color', colors.muted);
+          await expect(panel.getByText(detailBlurb, { exact: true })).toHaveCount(0);
+        } else {
+          await colorExpect(page.getByText(detailBlurb, { exact: true }).filter({ visible: true }).last()).toHaveCSS('color', colors.muted);
+        }
         if (viewport.width === 390 || ['minimal-light', 'cinematic-dark'].includes(preset)) {
           // Movies/Books/Games/Products use the existing unlabeled first header button for onClose.
           const close = ['apps', 'people'].includes(family) ? panel.getByRole('button', { name: /close/i }).first() : panel.getByRole('button').first();
