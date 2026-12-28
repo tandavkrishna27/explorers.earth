@@ -71,8 +71,71 @@ test('Games manual: complete owner pages preserve memberships reorder and pin po
  const second=await createList(page.request,'Secondary membership');const item=await editable(page.request,'recommendations',pins.items[0].recommendationId),parent=await editable(page.request,'collections',second.id);const body={expectedCollectionRevision:parent.revision,expectedRecommendationRevision:item.revision},key=randomUUID(),path=`/collections/${second.id}/memberships/${item.id}`;const attached=await command(page.request,'post',path,body,key);expect(attached.status()).toBe(200);expect(await (await command(page.request,'post',path,body,key)).json()).toEqual(await attached.json());const sibling=await manual(page.request,second,'Membership reorder sibling');const latestParent=await editable(page.request,'collections',second.id);expect((await command(page.request,'patch',`/collections/${second.id}/order`,{expectedRevision:latestParent.revision,orderedRecommendationIds:[sibling.id,item.id]})).status()).toBe(200);await page.reload();await page.goto(`/recommendations/games/${second.id}`);await expect(page.getByText('ownerB seed game 0-0',{exact:true})).toBeVisible();await publish(page.request,second,item);const publicSecond=await page.request.get(`${base}/profiles/${fixture.personas.ownerB.handle}/recommendations/games/${second.slug}`);expect(publicSecond.status()).toBe(200);expect((await publicSecond.json()).gameLists[0].recommendations.find((x:any)=>x.id===item.id).pinPosition).toBeNull();const detached=await command(page.request,'delete',path,{expectedCollectionRevision:(await editable(page.request,'collections',second.id)).revision,expectedRecommendationRevision:(await editable(page.request,'recommendations',item.id)).revision});expect(detached.status()).toBe(200);expect((await (await page.request.get(`${base}/categories/games/top-picks?limit=100`)).json()).items[0]).toMatchObject({recommendationId:item.id,collectionId:first.id,position:0});
 });
 
+async function setListVisibility(page:Page,current:'Draft'|'Public',next:'Draft'|'Public'){
+ const trigger=page.getByRole('button',{name:`Visibility: ${current}`,exact:true});
+ await trigger.press('Enter');
+ const menu=page.getByRole('menu',{name:`Visibility: ${current}`,exact:true});
+ const selected=menu.getByRole('menuitemradio',{name:new RegExp(`^${current}\\b`)});
+ await expect(selected).toHaveAttribute('aria-checked','true');
+ await expect(selected).toBeFocused();
+ await page.keyboard.press(next==='Public'?'ArrowDown':'ArrowUp');
+ await expect(menu.getByRole('menuitemradio',{name:new RegExp(`^${next}\\b`)})).toBeFocused();
+ await page.keyboard.press('Enter');
+}
+
 test('Games manual: Keep draft and Publish preserve keyboard decision and public state',async({page,browser})=>{
- await signIn(page);const list=await createList(page.request,'Explicit publication'),row=await manual(page.request,list,'Separate publication');const observed=await editable(page.request,'collections',list.id);expect((await command(page.request,'patch',`/collections/${list.id}`,{expectedRevision:observed.revision,visibility:'public',publicationState:'published'})).status()).toBe(200);const anonymous=await browser.newContext({baseURL:fixture.origin});try{const path=`${base}/profiles/${fixture.personas.ownerA.handle}/recommendations/games/${list.slug}`;expect(JSON.stringify(await (await anonymous.request.get(path)).json())).not.toContain('Separate publication');await page.goto(`/recommendations/games/${list.id}`);const button=page.getByRole('button',{name:'Publish Separate publication',exact:true});await button.focus();await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:'Keep Separate publication as draft',exact:true})).toBeVisible();expect((await editable(page.request,'recommendations',row.id)).publicationState).toBe('published');expect(JSON.stringify(await (await anonymous.request.get(path)).json())).toContain('Separate publication');await page.reload();await page.getByRole('button',{name:'Keep Separate publication as draft',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:'Publish Separate publication',exact:true})).toBeVisible();expect(JSON.stringify(await (await anonymous.request.get(path)).json())).not.toContain('Separate publication');let completed:(()=>void)|undefined;const acknowledged=new Promise<void>(done=>{completed=done;}),keys:string[]=[];let dropped=false;const target=`**/api/explorers/v1/recommendations/${row.id}`;await page.route(target,async route=>{if(route.request().method()!=='PATCH')return route.continue();keys.push(route.request().headers()['idempotency-key']);if(!dropped){dropped=true;const response=await route.fetch();expect(response.status()).toBe(200);completed?.();await route.abort('failed');}else await route.continue();});await page.getByRole('button',{name:'Publish Separate publication',exact:true}).click();await acknowledged;await expect(page.getByRole('button',{name:'Publish Separate publication',exact:true})).toBeEnabled();await page.getByRole('button',{name:'Publish Separate publication',exact:true}).click();await expect(page.getByRole('button',{name:'Keep Separate publication as draft',exact:true})).toBeVisible();expect(keys).toHaveLength(2);expect(keys[0]).toBeTruthy();expect(keys[1]).toBe(keys[0]);await page.unroute(target);}finally{await anonymous.close();}
+ await signIn(page);
+ const list=await createList(page.request,'Explicit publication');
+ const row=await manual(page.request,list,'Separate publication');
+ const draft=await manual(page.request,list,'Unpublished game');
+ await publish(page.request,list,row);
+ const anonymous=await browser.newContext({baseURL:fixture.origin});
+ const target=`${base}/collections/${list.id}`;
+ const publicPath=`${base}/profiles/${fixture.personas.ownerA.handle}/recommendations/games/${list.slug}`;
+ const publicList=async()=>{
+  const response=await anonymous.request.get(publicPath);
+  expect(response.status()).toBe(200);
+  const data=await response.json();
+  expect(data.gameLists[0].recommendations.map((item:{id:string})=>item.id)).toEqual([row.id]);
+ };
+ try{
+  await page.goto(`/recommendations/games/${list.id}`);
+  await publicList();
+  await setListVisibility(page,'Public','Draft');
+  const draftPill=page.getByRole('button',{name:'Visibility: Draft',exact:true});
+  await expect(draftPill).toBeFocused();
+  expect((await editable(page.request,'collections',list.id)).publicationState).toBe('draft');
+  expect((await anonymous.request.get(publicPath)).status()).toBe(404);
+  await page.reload();
+  await expect(draftPill).toBeVisible();
+
+  const keys:string[]=[];
+  let dropped=false;
+  await page.route(`**${target}`,async route=>{
+   if(route.request().method()!=='PATCH')return route.continue();
+   keys.push(route.request().headers()['idempotency-key']);
+   if(dropped)return route.continue();
+   dropped=true;
+   const response=await route.fetch();
+   expect(response.status()).toBe(200);
+   await route.abort('failed');
+  });
+  const failed=page.waitForEvent('requestfailed',request=>request.method()==='PATCH'&&new URL(request.url()).pathname===target);
+  await setListVisibility(page,'Draft','Public');
+  await failed;
+  await expect(draftPill).not.toHaveAttribute('aria-busy','true');
+  await publicList();
+
+  await setListVisibility(page,'Draft','Public');
+  await expect(page.getByRole('button',{name:'Visibility: Public',exact:true})).toBeFocused();
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+  expect((await editable(page.request,'collections',list.id)).publicationState).toBe('published');
+  expect((await editable(page.request,'recommendations',row.id)).publicationState).toBe('published');
+  expect((await editable(page.request,'recommendations',draft.id)).publicationState).toBe('draft');
+  await publicList();
+ }finally{await anonymous.close();}
 });
 
 test('Games manual: ready uploaded cover and gallery bytes enforce owner public and foreign attachment',async({page,browser})=>{
@@ -80,7 +143,7 @@ test('Games manual: ready uploaded cover and gallery bytes enforce owner public 
 });
 
 test('Games manual: provider unavailable preserves draft and forbids browser credential authority',async({page})=>{
- await signIn(page);const bad=monitor(page),list=await createList(page.request,'Unavailable provider');await page.goto(`/recommendations/games/${list.id}/add`);const search=page.getByRole('combobox');await search.fill('Halo');const catalog=page.waitForResponse(r=>new URL(r.url()).pathname===`${base}/catalog/games`&&new URL(r.url()).searchParams.get('query')==='Halo');await search.press('Enter');const response=await catalog;expect(response.status()).toBe(503);expect((await response.json()).error.code).toBe('PROVIDER_UNAVAILABLE');await expect(page.getByRole('alert')).toBeVisible();await page.getByRole('button',{name:"Can't find it? Add manually",exact:true}).click();await expect(page.getByLabel('Game title',{exact:true})).toHaveValue('Halo');await page.getByRole('button',{name:'4.5 stars',exact:true}).click();await page.locator('[contenteditable=true]').fill('Preserved thoughts');await expect(page.getByRole('slider',{name:'Your rating',exact:true})).toHaveAttribute('aria-valuenow','9');await expect(page.locator('[contenteditable=true]')).toContainText('Preserved thoughts');expect(bad).toEqual([]);expect(await page.evaluate(()=>Object.keys(localStorage).some(key=>/igdb|twitch|client_secret/i.test(key)))).toBe(false);
+ await signIn(page);const bad=monitor(page),list=await createList(page.request,'Unavailable provider');await page.goto(`/recommendations/games/${list.id}/add`);const search=page.getByRole('combobox');await search.fill('Halo');const catalog=page.waitForResponse(r=>new URL(r.url()).pathname===`${base}/catalog/games`&&new URL(r.url()).searchParams.get('query')==='Halo');await search.press('Enter');const response=await catalog;expect(response.status()).toBe(503);expect((await response.json()).error.code).toBe('PROVIDER_NOT_CONFIGURED');await expect(page.getByRole('status').filter({hasText:'Game search is not available yet. Add the game manually.'})).toBeVisible();await page.getByRole('button',{name:'Add manually',exact:true}).click();await expect(page.getByLabel('Game title',{exact:true})).toHaveValue('Halo');await page.getByRole('button',{name:'4.5 stars',exact:true}).click();await page.locator('[contenteditable=true]').fill('Preserved thoughts');await expect(page.getByRole('slider',{name:'Your rating',exact:true})).toHaveAttribute('aria-valuenow','9');await expect(page.locator('[contenteditable=true]')).toContainText('Preserved thoughts');expect(bad).toEqual([]);expect(await page.evaluate(()=>Object.keys(localStorage).some(key=>/igdb|twitch|client_secret/i.test(key)))).toBe(false);
 });
 
 test('Games manual: anonymous category and list continuation reveal later rows and terminal state',async({page})=>{
@@ -115,8 +178,12 @@ test('Games manual: two anonymous contexts and username transition never reuse p
  const a=await left.newPage(),b=await right.newPage();await Promise.all([a.goto(`/${owner.handle}/games`),b.goto(`/${other.handle}/games`)]);await expect(a.getByText('ownerA seed game 0-0',{exact:true}).first()).toBeVisible();await expect(b.getByText('ownerB seed game 0-0',{exact:true}).first()).toBeVisible();expect((await left.cookies()).length).toBe(0);expect((await right.cookies()).length).toBe(0);
  const shellPath=`${base}/profiles/${owner.handle}`;expect((await left.request.get(shellPath)).status()).toBe(200);await profileChange(page.request,{publicProfile:false});expect((await left.request.get(shellPath)).status()).toBe(404);expect((await right.request.get(`${base}/profiles/${owner.handle}/recommendations/games`)).status()).toBe(404);await profileChange(page.request,{publicProfile:true});
  let entered:(()=>void)|undefined;const held=new Promise<void>(done=>{entered=done;}),settled=new Promise<void>(done=>{release=done;});await a.route(`**/api/explorers/v1/profiles/${owner.handle}/recommendations/games*`,async route=>{const response=await route.fetch();entered?.();await settled;await route.fulfill({response}).catch(()=>{});});
- await a.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${other.handle}/games`);await expect(a.getByText('ownerB seed game 0-0',{exact:true}).first()).toBeVisible();await a.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${owner.handle}/games`);await held;await profileChange(page.request,{handle:changed});await a.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${other.handle}/games`);release?.();await expect(a.getByText('ownerB seed game 0-0',{exact:true}).first()).toBeVisible();await expect(a.getByText('ownerA seed game 0-0',{exact:true})).toHaveCount(0);expect((await left.request.get(`${base}/profiles/${owner.handle}/recommendations/games`)).status()).toBe(404);expect((await left.request.get(`${base}/profiles/${changed}/recommendations/games`)).status()).toBe(200);await b.reload();await expect(b.getByText('ownerB seed game 0-0',{exact:true}).first()).toBeVisible();
- }finally{release?.();await profileChange(page.request,{handle:owner.handle});await left.close();await right.close();}
+ await a.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${other.handle}/games`);await expect(a.getByText('ownerB seed game 0-0',{exact:true}).first()).toBeVisible();await a.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${owner.handle}/games`);await held;await profileChange(page.request,{handle:changed});await a.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${other.handle}/games`);release?.();await expect(a.getByText('ownerB seed game 0-0',{exact:true}).first()).toBeVisible();await expect(a.getByText('ownerA seed game 0-0',{exact:true})).toHaveCount(0);const changedPath=`${base}/profiles/${changed}/recommendations/games`;const moved=await left.request.get(`${base}/profiles/${owner.handle}/recommendations/games`,{maxRedirects:0});expect(moved.status()).toBe(308);expect(moved.headers().location).toBe(changedPath);expect((await left.request.get(changedPath)).status()).toBe(200);await b.reload();await expect(b.getByText('ownerB seed game 0-0',{exact:true}).first()).toBeVisible();
+ }finally{
+  release?.();
+  try{await Promise.all([left.close(),right.close()]);}
+  finally{await control(page.request,'reset-ownerA-profile');}
+ }
 });
 
 test('Games manual: account and route changes fence every deferred save continuation',async({page})=>{

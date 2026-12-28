@@ -84,6 +84,13 @@ describe('native manual Games', () => {
   mount(); searchFor('zelda');
   expect(await screen.findByRole('status')).toHaveTextContent('Game search is not available yet. Add the game manually.');
  });
+ it('preserves the search title when the configured catalog fails and the owner adds manually', async () => {
+  vi.mocked(GamesClient.search).mockRejectedValue(new ExplorersApiError(503, 'PROVIDER_UNAVAILABLE', 'Games provider is unavailable'));
+  mount(); searchFor('Halo');
+  expect(await screen.findByRole('alert')).toHaveTextContent("Search isn't working right now");
+  openManual();
+  expect(await screen.findByLabelText('Game title')).toHaveValue('Halo');
+ });
  it('offers platform chips in Add manually, with Switch toggling on and off', async () => {
   mount(); openManual();
   for (const platform of ['PC', 'PlayStation 5', 'Xbox Series X|S', 'Nintendo Switch']) expect(await screen.findByRole('button', { name: platform })).toHaveAttribute('aria-pressed', 'false');
