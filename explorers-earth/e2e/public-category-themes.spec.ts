@@ -11,6 +11,11 @@ async function openFixture(...args: Parameters<typeof openContainedFixture>) {
 
 const colorExpect = expect.configure({ soft: true, timeout: 1000 });
 
+function guideArtwork(url: string, placeId: string, width = 900) {
+  const id = `${placeId}-artwork`;
+  return { id, documentId: id, url, fileName: 'fixture.svg', width, height: 600, aspectRatio: `${width}:600` };
+}
+
 test('map adapter allowance preserves wrong-origin and unknown-module denial', async ({ browser, baseURL }) => {
   const visitor = await openFixture(browser, baseURL!, seedCategoryThemeState('minimal-light'));
   try {
@@ -113,7 +118,7 @@ for (const preset of ['minimal-light', 'emerald-nature'] as const) {
     state.lists.guides[0].Place_Details = { ...state.lists.guides[0].Place_Details, Place_Name: 'Fixture journey city' };
     for (const section of state.lists.guides[0].guide_sections) {
       const places = [...section.Timeline.morning, ...section.Timeline.afternoon, ...section.Timeline.evening];
-      section.Recommendation_Activity = { activities: places.map(place => ({ place_id: place.place_id, photos: [{ url: `${baseURL}/images/category-theme-fixture.svg` }] })) };
+      section.Recommendation_Activity = { activities: places.map(place => ({ ...place, photos: [guideArtwork(`${baseURL}/images/category-theme-fixture.svg`, place.place_id)] })) };
     }
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile' });
     const { page } = visitor;
@@ -227,11 +232,12 @@ for (const preset of ['minimal-light', 'emerald-nature'] as const) {
     guide.Tips_Notes = 'Practical master packing advice for a thoughtful contained journey. '.repeat(9);
     guide.Place_Details = { ...guide.Place_Details, Place_Name: 'Fixture journey city' };
     first.tips = 'Carry a refillable water bottle and allow time for a calm visit. '.repeat(5);
-    const second = { ...structuredClone(first), place_id: 'guide-transfer', name: 'Guide transfer', tips: 'Transfer tip.' };
+    const second = { ...structuredClone(first), id: 'guide-transfer', place_id: 'guide-transfer', name: 'Guide transfer', tips: 'Transfer tip.' };
     section.Timeline.morning.push(second);
-    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', duration: '10 minutes', distance: '1 km' }] };
-    section.Recommendation_Activity = { activities: [{ place_id: 'fixture-stay', photos: [{ url: `${baseURL}/images/category-theme-fixture.svg` }] }] };
-    section.Stay = { accommodations: [{ ...structuredClone(first), place_id: 'fixture-stay', name: 'Fixture accommodation' }] };
+    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', estimatedMinutes: 10, distanceKm: 1 }] };
+    const accommodation = { ...structuredClone(first), id: 'fixture-stay', place_id: 'fixture-stay', name: 'Fixture accommodation' };
+    section.Recommendation_Activity = { activities: [{ ...accommodation, photos: [guideArtwork(`${baseURL}/images/category-theme-fixture.svg`, accommodation.place_id)] }] };
+    section.Stay = { accommodations: [accommodation] };
     section.Budget = { morning: [{ name: 'Fixture admission', budgetAmount: 100, budgetCurrency: 'INR' }], afternoon: [], evening: [] };
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile' });
     const { page } = visitor;
@@ -366,8 +372,12 @@ for (const preset of ['minimal-light', 'emerald-nature'] as const) {
       evidence.mapLinkHover = await assertCompositedContrast(link);
       evidence.mapLinkFocusOutline = await focus(link);
       evidence.mapLinkFocus = await assertCompositedContrast(link);
-      evidence.mapCloseFocus = await focus(map.getByRole('button', { name: 'Close', exact: true }));
-      await map.getByRole('button', { name: 'Close', exact: true }).click();
+      const closeInfoWindow = map.getByRole('button', { name: 'Close', exact: true });
+      await page.keyboard.press('Shift+Tab');
+      await expect(closeInfoWindow).toBeFocused();
+      await expect.soft(closeInfoWindow).toHaveCSS('outline-style', 'solid', { timeout: 700 });
+      evidence.mapCloseFocus = await closeInfoWindow.evaluate(element => ({ outline: getComputedStyle(element).outlineStyle, color: getComputedStyle(element).outlineColor }));
+      await closeInfoWindow.click();
       await expect(link).toHaveCount(0);
       await mapRoot.getByRole('button', { name: 'List View', exact: true }).click();
       await expect(mapRoot).toHaveCount(0);
@@ -755,12 +765,14 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
     const state = seedCategoryThemeState(preset);
     const section = state.lists.guides[0].guide_sections[0];
     const first = section.Timeline.morning[0];
-    const second = { ...structuredClone(first), place_id: 'guide-transfer', name: 'Guide transfer' };
+    const second = { ...structuredClone(first), id: 'guide-transfer', place_id: 'guide-transfer', name: 'Guide transfer' };
     first.tips = 'Carry a refillable water bottle.';
     section.Timeline.morning.push(second);
-    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', duration: '10 minutes', distance: '1 km' }] };
-    section.Recommendation_Activity = { activities: [{ place_id: 'fixture-stay', photos: [{ url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600"%3E%3Crect width="800" height="600" fill="%23203040"/%3E%3C/svg%3E' }] }] };
-    section.Stay = { accommodations: [{ ...structuredClone(first), place_id: 'fixture-stay', name: 'Fixture accommodation' }] };
+    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', estimatedMinutes: 10, distanceKm: 1 }] };
+    const accommodation = { ...structuredClone(first), id: 'fixture-stay', place_id: 'fixture-stay', name: 'Fixture accommodation' };
+    const stayArtwork = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600"%3E%3Crect width="800" height="600" fill="%23203040"/%3E%3C/svg%3E';
+    section.Recommendation_Activity = { activities: [{ ...accommodation, photos: [guideArtwork(stayArtwork, accommodation.place_id, 800)] }] };
+    section.Stay = { accommodations: [accommodation] };
     section.Budget = { morning: [{ name: 'Fixture admission', budgetAmount: 100, budgetCurrency: 'INR' }], afternoon: [], evening: [] };
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile', reducedMotion: 'reduce' });
     const { page } = visitor;

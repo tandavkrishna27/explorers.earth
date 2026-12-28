@@ -94,8 +94,9 @@ export function seedCategoryThemeState(preset: ThemePresetId, origin = 'http://1
   firstPlace.Place_Details.Geometry = { lat: 26.9124, lng: 75.7873 };
   state.lists.recommendationLists[0].recommended_places.push({ ...structuredClone(firstPlace), documentId: 'place-1-2', Place_Details: { ...firstPlace.Place_Details, Title: 'City 1 place 2', Place_Name: 'City 1 place 2', Place_Id: 'fixture-1-2', Geometry: { lat: 26.9150, lng: 75.7900 } } });
   state.lists.guides[0].guide_sections.forEach((section: any, index: number) => {
+    const placeId = `guide-place-${index + 1}`;
     section.Timeline[index === 0 ? 'morning' : 'afternoon'] = [{
-      place_id: `guide-place-${index + 1}`, name: `Guide place ${index + 1}`, formatted_address: 'Fixture City',
+      id: placeId, place_id: placeId, name: `Guide place ${index + 1}`, formatted_address: 'Fixture City',
       geometry: { location: { lat: 26.9124 + index * .01, lng: 75.7873 + index * .01 } },
       rating: 4.5, user_ratings_total: 20, photos: [], types: ['cafe'],
     }];
