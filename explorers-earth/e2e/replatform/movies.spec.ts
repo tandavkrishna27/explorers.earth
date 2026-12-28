@@ -202,6 +202,22 @@ test('anonymous category later list complete hero and modal preserve zero fields
  expect(data.movieLists).toHaveLength(12);setMoviesPublicDiagnosticStage(info,'hero-count');
  expect(data.topPicks).toHaveLength(15);setMoviesPublicDiagnosticStage(info,'later-pin');
  expect(data.topPicks.some((r:any)=>r.title==='ownerB seed movie 13-0')).toBe(true);
+ const detailPath = `${base}/profiles/${owner.handle}/recommendations/movies/seed-list-0`;
+ let detailCursor: string | undefined;
+ for (let index = 0; index < 2; index++) {
+  const query = { limit: 12, ...(detailCursor ? { cursor: detailCursor } : {}) };
+  const detail = await page.request.get(detailPath, { params: query });
+  expect(detail.status()).toBe(200);
+  detailCursor = (await detail.json()).movieLists[0].recommended_movies_next_cursor;
+  expect(typeof detailCursor).toBe('string');
+ }
+ const later = await Promise.all(Array.from({ length: 8 }, () =>
+  page.request.get(detailPath, { params: { limit: 12, cursor: detailCursor! } }),
+ ));
+ expect(later.map(response => response.status())).toEqual(Array(8).fill(200));
+ for (const response of later) {
+  expect((await response.json()).movieLists[0].recommended_movies).toHaveLength(6);
+ }
  setMoviesPublicDiagnosticStage(info,'list-navigation');
  await page.goto(`/${owner.handle}/movies/seed-list-0`);setMoviesPublicDiagnosticStage(info,'list-continuation');
  await continueUntil(page,'Load more movies','ownerB seed movie 0-29');setMoviesPublicDiagnosticStage(info,'modal-open');
@@ -218,18 +234,18 @@ test('anonymous category later list complete hero and modal preserve zero fields
  const left=await contexts[0].newPage(),right=await contexts[1].newPage();setMoviesPublicDiagnosticStage(info,'contexts-monitor');
  const leftBad=monitor(left),rightBad=monitor(right);setMoviesPublicDiagnosticStage(info,'dual-navigation');
  await Promise.all([left.goto(`/${owner.handle}/movies`),right.goto(`/${owner.handle}/movies`)]);setMoviesPublicDiagnosticStage(info,'left-visible');
- await expect(left.getByText('ownerB seed movie 0-0',{exact:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'right-visible');
- await expect(right.getByText('ownerB seed movie 0-0',{exact:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'left-cookie-empty');
+ await expect(left.getByText('ownerB seed movie 0-0',{exact:true}).filter({visible:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'right-visible');
+ await expect(right.getByText('ownerB seed movie 0-0',{exact:true}).filter({visible:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'left-cookie-empty');
  expect(await contexts[0].cookies()).toEqual([]);setMoviesPublicDiagnosticStage(info,'right-cookie-empty');
  expect(await contexts[1].cookies()).toEqual([]);
  const other=fixture.personas.ownerA;setMoviesPublicDiagnosticStage(info,'switch-other');
  await left.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${other.handle}/movies`);setMoviesPublicDiagnosticStage(info,'other-visible');
- await expect(left.getByText('ownerA seed movie 0-0',{exact:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'prior-owner-absent');
+ await expect(left.getByText('ownerA seed movie 0-0',{exact:true}).filter({visible:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'prior-owner-absent');
  await expect(left.getByText('ownerB seed movie 0-0',{exact:true})).toHaveCount(0);setMoviesPublicDiagnosticStage(info,'right-still-visible');
- await expect(right.getByText('ownerB seed movie 0-0',{exact:true}).first()).toBeVisible();
+ await expect(right.getByText('ownerB seed movie 0-0',{exact:true}).filter({visible:true}).first()).toBeVisible();
  setMoviesPublicDiagnosticStage(info,'switch-back');
  await left.evaluate(path=>{history.pushState(null,'',path);dispatchEvent(new PopStateEvent('popstate'));},`/${owner.handle}/movies`);setMoviesPublicDiagnosticStage(info,'restored-visible');
- await expect(left.getByText('ownerB seed movie 0-0',{exact:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'other-owner-absent');
+ await expect(left.getByText('ownerB seed movie 0-0',{exact:true}).filter({visible:true}).first()).toBeVisible();setMoviesPublicDiagnosticStage(info,'other-owner-absent');
  await expect(left.getByText('ownerA seed movie 0-0',{exact:true})).toHaveCount(0);setMoviesPublicDiagnosticStage(info,'left-legacy-check');
  expect(leftBad).toEqual([]);setMoviesPublicDiagnosticStage(info,'right-legacy-check');
  expect(rightBad).toEqual([]);
