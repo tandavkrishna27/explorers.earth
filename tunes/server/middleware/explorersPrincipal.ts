@@ -7,11 +7,16 @@ import { authorizeOperation, AuthorizationError } from "../application/authoriza
 import { requestIdFor } from "../http/requestId";
 import { classifyUnexpectedError, logServerError } from "../http/unexpectedError";
 
-export async function requireActor(request: Request, auth: ExplorersAuth, db: Pick<Pool, "query">): Promise<Actor> {
+export async function requireActor(request: Request, auth: ExplorersAuth, db: Pick<Pool, "query">,
+  options: { refreshSession?: false } = {},
+): Promise<Actor> {
   if (request.headers.authorization || request.headers["x-account-id"] || request.headers["x-user-id"]) {
     throw new AuthorizationError(401, "UNAUTHENTICATED", "Ambiguous credentials");
   }
-  const session = await auth.api.getSession({ headers: fromNodeHeaders(request.headers) });
+  const session = await auth.api.getSession({
+    headers: fromNodeHeaders(request.headers),
+    ...(options.refreshSession === false ? { query: { disableRefresh: true, disableCookieCache: true } } : {}),
+  });
   if (!session?.user?.id || !session.session?.id) throw new AuthorizationError(401, "UNAUTHENTICATED", "Sign in is required");
   const result = await db.query<{ account_id: string; session_version: string; current_version: string; status: string; blocked_at: Date | null }>(
     `SELECT b.account_id,s.session_version::text,security.session_version::text AS current_version,

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { PublicAccountShellContext, suppressPublicAnalytics } from '../features/PublicHome/api/publicAccountShellContext';
 import useAuthStore from '../store/store';
 import {
   getSessionAttributionUtmParams,
@@ -159,12 +160,16 @@ export const useTrackAnalytics = (
   const lastCallTime = useRef(new Map<string, number>());
   const retryDeliveries = useRef(new Map<string, ExplorersAnalyticsWritePayload>());
   const { isAuthenticated, user } = useAuthStore();
+  const publicAccount = useContext(PublicAccountShellContext);
+  const publicShell = publicAccount?.shell.data;
 
   const shouldSkipTracking = Boolean(
-    isAuthenticated &&
+    (publicAccount && publicAccount.identity.status !== 'ready') ||
+      (publicShell && suppressPublicAnalytics in publicShell && publicShell[suppressPublicAnalytics] === true) ||
+      (isAuthenticated &&
       user?.username &&
       pageUsername &&
-      user.username.trim().toLowerCase() === pageUsername.trim().toLowerCase(),
+      user.username.trim().toLowerCase() === pageUsername.trim().toLowerCase()),
   );
 
   const getSessionKey = useCallback(

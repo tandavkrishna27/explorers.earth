@@ -18,11 +18,66 @@ test.beforeAll(async()=>{
 });
 async function oracle(page:Page){const r=await page.request.get('/api/__analytics-observer',{headers:{Authorization:`Bearer ${fixture.observerToken}`}});expect(r.status()).toBe(200);return r.json();}
 async function setup(page:Page,consent:boolean){await page.addInitScript(value=>{if(localStorage.getItem('explorers-cookie-consent')===null)localStorage.setItem('explorers-cookie-consent',JSON.stringify({analytics:value}));},consent);await page.route('**/*',route=>{const u=new URL(route.request().url());return u.origin===fixture.origin||['data:','blob:'].includes(u.protocol)?route.continue():route.abort();});}
-async function owner(page:Page){const p=fixture.personas.ownerB;const i=p.cookie.indexOf('=');await page.context().addCookies([{name:p.cookie.slice(0,i),value:p.cookie.slice(i+1),url:fixture.origin,sameSite:'Lax'}]);return p;}
+async function signIn(page: Page, persona: 'ownerA' | 'ownerB') {
+ const cookie = fixture.personas[persona].cookie;
+ const i = cookie.indexOf('=');
+ await page.context().addCookies([{ name: cookie.slice(0, i), value: cookie.slice(i + 1), url: fixture.origin, sameSite: 'Lax', httpOnly: true }]);
+}
 test('no consent still records one anonymous event and the owner records none',async({page})=>{
- const before=await oracle(page);await setup(page,false);await page.goto(`/${fixture.personas.ownerB.handle}/books`);await expect(page.getByRole('heading',{name:'ownerB seed book 0-0',exact:true})).toBeVisible();await expect.poll(async()=>(await oracle(page)).events.length).toBe(before.events.length+1);
- const anonymous=await oracle(page);expect(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith('analytics_')||k.startsWith('explorers-first-touch')).length)).toBe(0);
- await owner(page);await page.evaluate(()=>localStorage.setItem('explorers-cookie-consent',JSON.stringify({analytics:true})));await page.goto(`/${fixture.personas.ownerB.handle}/books`);await expect(page.getByRole('heading',{name:'ownerB seed book 0-0',exact:true})).toBeVisible();await page.waitForTimeout(350);expect((await oracle(page)).events.length).toBe(anonymous.events.length);
+ const handle = fixture.personas.ownerB.handle;
+ const shellPath = `/api/explorers/v1/profiles/${handle}`;
+ const visit = async () => {
+   const shell = page.waitForResponse(response => new URL(response.url()).pathname === shellPath && response.status() === 200);
+   await page.goto(`/${handle}/books`);
+   await expect(page.getByRole('link', { name: 'ownerB seed list 0', exact: true })).toBeVisible();
+   return await shell;
+ };
+ const posted: Array<Promise<boolean>> = [];
+ let authRequests = 0;
+ page.on('request', request => {
+   const path = new URL(request.url()).pathname;
+   if (path === endpoint && request.method() === 'POST') posted.push(request.headerValue('cookie').then(cookie => cookie !== null));
+   if (path === '/api/auth/get-session' || path === '/api/explorers/v1/me') authRequests++;
+ });
+
+ const before = (await oracle(page)).events.length;
+ await setup(page, false);
+ expect(await (await visit()).headerValue('x-explorers-analytics')).toBeNull();
+ await expect.poll(async () => (await oracle(page)).events.length).toBe(before + 1);
+ expect(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.startsWith('analytics_') || key.startsWith('explorers-first-touch')))).toBe(false);
+
+ await signIn(page, 'ownerA');
+ expect(await (await visit()).headerValue('x-explorers-analytics')).toBeNull();
+ await expect.poll(async () => (await oracle(page)).events.length).toBe(before + 2);
+
+ await signIn(page, 'ownerB');
+ await page.evaluate(() => localStorage.setItem('explorers-cookie-consent', JSON.stringify({ analytics: true })));
+ const ownerShell = await visit();
+ expect(await ownerShell.headerValue('x-explorers-analytics')).toBe('suppress');
+ expect(await ownerShell.headerValue('cache-control')).toBe('no-store');
+ expect((await ownerShell.headerValue('vary'))?.toLowerCase().split(/,\s*/)).toEqual(expect.arrayContaining(['cookie', 'sec-fetch-site']));
+ const ownerBody = await ownerShell.json();
+ expect(ownerBody).not.toHaveProperty('documentId');
+ expect(ownerBody).not.toHaveProperty('analyticsEligibility');
+
+ const conditionalHeaders = { 'If-None-Match': (await ownerShell.headerValue('etag'))!, 'Sec-Fetch-Site': 'same-origin' };
+ const ownerNotModified = await page.request.get(shellPath, { headers: conditionalHeaders });
+ expect(ownerNotModified.status()).toBe(304);
+ expect(ownerNotModified.headers()['x-explorers-analytics']).toBe('suppress');
+ const crossSite = await page.request.get(shellPath, { headers: { ...conditionalHeaders, 'Sec-Fetch-Site': 'cross-site' } });
+ expect(crossSite.status()).toBe(304);
+ expect(crossSite.headers()['x-explorers-analytics']).toBeUndefined();
+ const invalidSession = await page.request.get(shellPath, {
+   headers: { 'Sec-Fetch-Site': 'same-origin', Cookie: `${fixture.personas.ownerB.cookie.split('=')[0]}=invalid` },
+ });
+ expect(invalidSession.status()).toBe(200);
+ expect(invalidSession.headers()['x-explorers-analytics']).toBeUndefined();
+ expect(await invalidSession.json()).toEqual(ownerBody);
+ await page.getByRole('button', { name: /ownerB seed book 0-0.*Seed author/ }).click();
+ await expect(page.getByRole('dialog')).toBeVisible();
+ expect((await oracle(page)).events.length).toBe(before + 2);
+ expect(await Promise.all(posted)).toEqual([false, false]);
+ expect(authRequests).toBe(0);
 });
 test('profile Books list subject and card events persist issued targets',async({page})=>{
  await setup(page,true);const p=fixture.personas.ownerB;const bodies:any[]=[];page.on('request',r=>{if(new URL(r.url()).pathname===endpoint&&r.method()==='POST')bodies.push(r.postDataJSON());});

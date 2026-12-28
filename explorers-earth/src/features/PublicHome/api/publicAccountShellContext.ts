@@ -12,4 +12,7 @@ export type PublicAccountIdentity = {
 
 type PublicAccountShell = { identity: PublicAccountIdentity; shell: PublicProfileShellState };
 
+/** Per-response policy from the same-origin shell. This key is never serialized or persisted. */
+export const suppressPublicAnalytics = Symbol("suppressPublicAnalytics");
+
 export const PublicAccountShellContext = createContext<PublicAccountShell | null>(null);

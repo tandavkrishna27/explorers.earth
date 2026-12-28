@@ -52,7 +52,7 @@ async function sendGames(request:Request,response:Response,value:unknown){
 
 export function setupExplorersPublicProfileRoutes(
   app: Express,
-  dependencies: { peopleSector?(username:string,sectorSlug:string,limit:number,options?:{cursor?:string}):Promise<unknown|undefined>; movieGenre?(username:string,genreSlug:string,limit:number,options?:{bypassCache?:boolean;cursor?:string}):Promise<unknown|undefined>; shell?(username: string, options?: { bypassCache?: boolean }): Promise<unknown | undefined>; category(username: string, category: PublicCategory, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined>; detail?(username: string, category: PublicCategory, slug: string, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined> },
+  dependencies: { isViewerOwner?(request: Request, accountId: string): Promise<boolean>; peopleSector?(username:string,sectorSlug:string,limit:number,options?:{cursor?:string}):Promise<unknown|undefined>; movieGenre?(username:string,genreSlug:string,limit:number,options?:{bypassCache?:boolean;cursor?:string}):Promise<unknown|undefined>; shell?(username: string, options?: { bypassCache?: boolean }): Promise<unknown | undefined>; category(username: string, category: PublicCategory, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined>; detail?(username: string, category: PublicCategory, slug: string, limit: number, options?: { bypassCache?: boolean; cursor?: string;signal?:AbortSignal }): Promise<unknown | undefined> },
   options: { rateLimit?: { windowMs?: number; limit?: number; burstWindowMs?: number; burstLimit?: number } } = {},
 ): void {
   // A valid old handle does not entitle a visitor to a redirect for a hidden
@@ -120,6 +120,15 @@ export function setupExplorersPublicProfileRoutes(
     const moved = movedHandle(value);
     if (moved) return res.redirect(308, redirectLocation(req.originalUrl, moved));
     if (!value) return res.status(404).json(notFound);
+    if (dependencies.isViewerOwner) {
+      res.vary("Cookie").vary("Sec-Fetch-Site");
+      if (req.get("sec-fetch-site") === "same-origin"
+        && typeof value === "object" && "documentId" in value && typeof value.documentId === "string") {
+        // An expired, invalid or unavailable session never changes public visibility.
+        const viewerOwnsProfile = await dependencies.isViewerOwner(req, value.documentId).catch(() => false);
+        if (viewerOwnsProfile) res.setHeader("X-Explorers-Analytics", "suppress");
+      }
+    }
     // SEC-03: the anonymous shell names its creator by handle only, never by account id.
     value = withoutAccountIds(value, true);
     const etag = `"${createHash("sha256").update(JSON.stringify(value)).digest("base64url")}"`;
