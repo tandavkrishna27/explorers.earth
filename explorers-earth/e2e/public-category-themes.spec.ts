@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { categories, closeFixture, openFixture as openContainedFixture } from './setup/category-navigation';
+import { categories, closeFixture, fixtureState, openFixture as openContainedFixture } from './setup/category-navigation';
 import { assertCategoryKeyboardFocus, assertCategoryTokens, assertCompositedContrast, mediaFamilies, seedCategoryThemeState } from './setup/public-category-themes';
 
 async function openFixture(...args: Parameters<typeof openContainedFixture>) {
@@ -10,6 +10,11 @@ async function openFixture(...args: Parameters<typeof openContainedFixture>) {
 }
 
 const colorExpect = expect.configure({ soft: true, timeout: 1000 });
+
+function guideArtwork(url: string, placeId: string, width = 900) {
+  const id = `${placeId}-artwork`;
+  return { id, documentId: id, url, fileName: 'fixture.svg', width, height: 600, aspectRatio: `${width}:600` };
+}
 
 test('map adapter allowance preserves wrong-origin and unknown-module denial', async ({ browser, baseURL }) => {
   const visitor = await openFixture(browser, baseURL!, seedCategoryThemeState('minimal-light'));
@@ -113,7 +118,7 @@ for (const preset of ['minimal-light', 'emerald-nature'] as const) {
     state.lists.guides[0].Place_Details = { ...state.lists.guides[0].Place_Details, Place_Name: 'Fixture journey city' };
     for (const section of state.lists.guides[0].guide_sections) {
       const places = [...section.Timeline.morning, ...section.Timeline.afternoon, ...section.Timeline.evening];
-      section.Recommendation_Activity = { activities: places.map(place => ({ place_id: place.place_id, photos: [{ url: `${baseURL}/images/category-theme-fixture.svg` }] })) };
+      section.Recommendation_Activity = { activities: places.map(place => ({ ...place, photos: [guideArtwork(`${baseURL}/images/category-theme-fixture.svg`, place.place_id)] })) };
     }
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile' });
     const { page } = visitor;
@@ -227,11 +232,12 @@ for (const preset of ['minimal-light', 'emerald-nature'] as const) {
     guide.Tips_Notes = 'Practical master packing advice for a thoughtful contained journey. '.repeat(9);
     guide.Place_Details = { ...guide.Place_Details, Place_Name: 'Fixture journey city' };
     first.tips = 'Carry a refillable water bottle and allow time for a calm visit. '.repeat(5);
-    const second = { ...structuredClone(first), place_id: 'guide-transfer', name: 'Guide transfer', tips: 'Transfer tip.' };
+    const second = { ...structuredClone(first), id: 'guide-transfer', place_id: 'guide-transfer', name: 'Guide transfer', tips: 'Transfer tip.' };
     section.Timeline.morning.push(second);
-    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', duration: '10 minutes', distance: '1 km' }] };
-    section.Recommendation_Activity = { activities: [{ place_id: 'fixture-stay', photos: [{ url: `${baseURL}/images/category-theme-fixture.svg` }] }] };
-    section.Stay = { accommodations: [{ ...structuredClone(first), place_id: 'fixture-stay', name: 'Fixture accommodation' }] };
+    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', estimatedMinutes: 10, distanceKm: 1 }] };
+    const accommodation = { ...structuredClone(first), id: 'fixture-stay', place_id: 'fixture-stay', name: 'Fixture accommodation' };
+    section.Recommendation_Activity = { activities: [{ ...accommodation, photos: [guideArtwork(`${baseURL}/images/category-theme-fixture.svg`, accommodation.place_id)] }] };
+    section.Stay = { accommodations: [accommodation] };
     section.Budget = { morning: [{ name: 'Fixture admission', budgetAmount: 100, budgetCurrency: 'INR' }], afternoon: [], evening: [] };
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile' });
     const { page } = visitor;
@@ -366,8 +372,12 @@ for (const preset of ['minimal-light', 'emerald-nature'] as const) {
       evidence.mapLinkHover = await assertCompositedContrast(link);
       evidence.mapLinkFocusOutline = await focus(link);
       evidence.mapLinkFocus = await assertCompositedContrast(link);
-      evidence.mapCloseFocus = await focus(map.getByRole('button', { name: 'Close', exact: true }));
-      await map.getByRole('button', { name: 'Close', exact: true }).click();
+      const closeInfoWindow = map.getByRole('button', { name: 'Close', exact: true });
+      await page.keyboard.press('Shift+Tab');
+      await expect(closeInfoWindow).toBeFocused();
+      await expect.soft(closeInfoWindow).toHaveCSS('outline-style', 'solid', { timeout: 700 });
+      evidence.mapCloseFocus = await closeInfoWindow.evaluate(element => ({ outline: getComputedStyle(element).outlineStyle, color: getComputedStyle(element).outlineColor }));
+      await closeInfoWindow.click();
       await expect(link).toHaveCount(0);
       await mapRoot.getByRole('button', { name: 'List View', exact: true }).click();
       await expect(mapRoot).toHaveCount(0);
@@ -755,12 +765,14 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
     const state = seedCategoryThemeState(preset);
     const section = state.lists.guides[0].guide_sections[0];
     const first = section.Timeline.morning[0];
-    const second = { ...structuredClone(first), place_id: 'guide-transfer', name: 'Guide transfer' };
+    const second = { ...structuredClone(first), id: 'guide-transfer', place_id: 'guide-transfer', name: 'Guide transfer' };
     first.tips = 'Carry a refillable water bottle.';
     section.Timeline.morning.push(second);
-    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', duration: '10 minutes', distance: '1 km' }] };
-    section.Recommendation_Activity = { activities: [{ place_id: 'fixture-stay', photos: [{ url: 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600"%3E%3Crect width="800" height="600" fill="%23203040"/%3E%3C/svg%3E' }] }] };
-    section.Stay = { accommodations: [{ ...structuredClone(first), place_id: 'fixture-stay', name: 'Fixture accommodation' }] };
+    section.Transport = { segments: [{ fromPlaceId: first.place_id, toPlaceId: second.place_id, mode: 'walking', estimatedMinutes: 10, distanceKm: 1 }] };
+    const accommodation = { ...structuredClone(first), id: 'fixture-stay', place_id: 'fixture-stay', name: 'Fixture accommodation' };
+    const stayArtwork = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="800" height="600"%3E%3Crect width="800" height="600" fill="%23203040"/%3E%3C/svg%3E';
+    section.Recommendation_Activity = { activities: [{ ...accommodation, photos: [guideArtwork(stayArtwork, accommodation.place_id, 800)] }] };
+    section.Stay = { accommodations: [accommodation] };
     section.Budget = { morning: [{ name: 'Fixture admission', budgetAmount: 100, budgetCurrency: 'INR' }], afternoon: [], evening: [] };
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile', reducedMotion: 'reduce' });
     const { page } = visitor;
@@ -805,7 +817,10 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
 for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
   for (const family of Object.keys(stateContracts) as (keyof typeof stateContracts)[]) {
     for (const scenario of ['loading', 'empty', 'error', 'partial', 'retry', 'all-null'] as const) {
-      test(`${family} ${preset} ${scenario} state palette`, async ({ browser, baseURL }, info) => {
+      // Rich preview readers reject a malformed root collection before rendering any list.
+      const malformedRoot = scenario === 'partial' && family !== 'apps' && family !== 'products' && family !== 'guides';
+      const stateLabel = malformedRoot ? 'malformed collection' : scenario;
+      test(`${family} ${preset} ${stateLabel} state palette`, async ({ browser, baseURL }, info) => {
         const viewport = info.project.use.viewport!;
         const state = seedCategoryThemeState(preset);
         const target = categories.find(category => category.route === family)!;
@@ -830,9 +845,13 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
           expect(page.viewportSize()).toEqual(viewport);
           if (scenario === 'loading') {
             await page.goto('/fixture-owner');
-            await expect(page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: navLabel, exact: true })).toBeVisible();
-            await expect.poll(() => state.reads.filter(read => read.name === readKey).length).toBeGreaterThan(0);
-            await page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: navLabel, exact: true }).click();
+            const categoryLink = page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: navLabel, exact: true });
+            const categoryReads = () => state.reads.filter(read => read.name === readKey).length;
+            await expect(categoryLink).toBeVisible();
+            if (family === 'guides') await expect.poll(categoryReads).toBeGreaterThan(0);
+            // The held read may start on navigation instead of on the profile.
+            await categoryLink.click();
+            if (family !== 'guides') await expect.poll(categoryReads).toBeGreaterThan(0);
             await expect(page.locator(media ? '[data-category-page][aria-busy="true"], [data-category-page] [aria-busy="true"]' : `[data-category-page="${family}"][aria-busy="true"]`)).toBeVisible();
             const skeleton = page.locator(media ? '[data-category-page] [class*="category-skeleton"]' : '.skeleton-card').filter({ visible: true }).first();
             await expect(skeleton).toBeVisible();
@@ -852,13 +871,17 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
               await expect(heading).toBeVisible();
               await colorExpect(heading).toHaveCSS('color', media ? themes[preset].muted : themes[preset].text);
               await assertCompositedContrast(heading);
-            } else if (scenario === 'partial') {
+            } else if (scenario === 'partial' && !malformedRoot) {
               await expect(page.getByRole('status').filter({ hasText: `Some ${singular} data is unavailable.` })).toBeVisible();
               await assertCompositedContrast(page.getByRole('status').filter({ hasText: `Some ${singular} data is unavailable.` }));
               await expect(page.getByText(populatedText, { exact: true }).last()).toBeVisible();
             } else {
               const heading = page.getByRole('heading', { name: `${family[0].toUpperCase()}${family.slice(1)} unavailable`, exact: true });
               await expect(heading).toBeVisible();
+              if (malformedRoot) {
+                await expect(page.getByText(populatedText, { exact: true })).toHaveCount(0);
+                expect(state.reads.some(read => read.name === readKey)).toBe(true);
+              }
               await colorExpect(heading).toHaveCSS('color', themes[preset].text);
               await assertCompositedContrast(heading);
               const retry = page.getByRole('button', { name: 'Retry', exact: true });
@@ -1061,7 +1084,7 @@ for (const [preset, colors] of Object.entries(themes)) {
         await expect(list).toBeVisible();
         await assertCategoryTokens(page, preset as keyof typeof themes);
         await assertCompositedContrast(list);
-        await assertCategoryKeyboardFocus(page, preset as keyof typeof themes);
+        await assertCategoryKeyboardFocus(page, preset as keyof typeof themes, { allowReverseTab: true });
         // Removing the owner foreground/page tokens must break these computed-color checks.
         await colorExpect(list).toHaveCSS('color', colors.text);
         await colorExpect(page.locator('[data-public-profile-chrome]')).toHaveCSS('background-color', colors.page);
@@ -1105,7 +1128,27 @@ for (const [preset, colors] of Object.entries(themes)) {
         const panel = page.locator('[data-category-detail-panel]');
         await colorExpect(panel).toHaveCSS('background-color', colors.panel);
         await assertCompositedContrast(modalTitle);
-        await colorExpect(page.getByText('A considered recommendation with useful details.', { exact: true }).filter({ visible: true }).last()).toHaveCSS('color', colors.muted);
+        const detailBlurb = 'A considered recommendation with useful details.';
+        if (family === 'games') {
+          // Manual Games carry an author note and genre but no provider summary.
+          const note = panel.getByText('Recommended for its thoughtful design.', { exact: true });
+          const genre = panel.getByText('Adventure', { exact: true });
+          await expect(note).toBeVisible();
+          await expect(genre).toBeVisible();
+          await colorExpect(note).toHaveCSS('color', colors.text);
+          await colorExpect(genre).toHaveCSS('color', colors.muted);
+          await expect(panel.getByText(detailBlurb, { exact: true })).toHaveCount(0);
+        } else if (family === 'people') {
+          const note = panel.getByText('Recommended for its thoughtful design.', { exact: true });
+          const handle = panel.getByText('@person2', { exact: true });
+          await expect(note).toBeVisible();
+          await expect(handle).toBeVisible();
+          await colorExpect(note).toHaveCSS('color', colors.text);
+          await colorExpect(handle).toHaveCSS('color', colors.muted);
+          await expect(panel.getByText(detailBlurb, { exact: true })).toHaveCount(0);
+        } else {
+          await colorExpect(page.getByText(detailBlurb, { exact: true }).filter({ visible: true }).last()).toHaveCSS('color', colors.muted);
+        }
         if (viewport.width === 390 || ['minimal-light', 'cinematic-dark'].includes(preset)) {
           // Movies/Books/Games/Products use the existing unlabeled first header button for onClose.
           const close = ['apps', 'people'].includes(family) ? panel.getByRole('button', { name: /close/i }).first() : panel.getByRole('button').first();
@@ -1159,9 +1202,16 @@ for (const family of mediaFamilies) {
     const viewport = info.project.use.viewport!;
     const state = seedCategoryThemeState('minimal-light');
     for (const lists of Object.values(state.lists)) for (const list of lists) {
-      for (const item of list[`recommended_${family}`] ?? []) Object.assign(item, {
-        user_rating: 8, price_tier: 'Free', platforms: ['Web'], specifications: { Material: 'Aluminium', Weight: '200g' },
-      });
+      for (const item of list[`recommended_${family}`] ?? []) {
+        if (family === 'people') {
+          // These legacy fields remain readable on the wire but are hidden in the People UI.
+          Object.assign(item, { user_rating: 8, follower_count: '12345' });
+        } else {
+          Object.assign(item, {
+            user_rating: 8, price_tier: 'Free', platforms: ['Web'], specifications: { Material: 'Aluminium', Weight: '200g' },
+          });
+        }
+      }
     }
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile' });
     await visitor.context.route('**/images/category-theme-fixture.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#203040"/></svg>' }));
@@ -1177,8 +1227,16 @@ for (const family of mediaFamilies) {
       else await title.click();
       const panel = page.locator('[data-category-detail-panel]');
       await expect(panel).toBeVisible();
-      await colorExpect(panel.getByText("Creator's Rating", { exact: true })).toHaveCSS('color', themes['minimal-light'].text);
-      if (['apps', 'products', 'people'].includes(family)) {
+      const ratingLabel = panel.getByText("Creator's Rating", { exact: true });
+      const visibleLabel = family === 'people' ? panel.getByText("Creator's Note", { exact: true }) : ratingLabel;
+      if (family === 'people') {
+        await expect(ratingLabel).toHaveCount(0);
+        await expect(panel.getByText('8/10', { exact: true })).toHaveCount(0);
+        await expect(panel.getByText(/12345|followers/i)).toHaveCount(0);
+        await expect(panel.getByText('Recommended for its thoughtful design.', { exact: true })).toBeVisible();
+      }
+      await colorExpect(visibleLabel).toHaveCSS('color', themes['minimal-light'].text);
+      if (family === 'apps' || family === 'products') {
         const rating = panel.getByText('8/10', { exact: true });
         await colorExpect(rating).toHaveCSS('color', themes['minimal-light'].text);
         await colorExpect(rating.locator('svg')).toHaveCSS('color', 'rgb(161, 98, 7)');
@@ -1191,8 +1249,8 @@ for (const family of mediaFamilies) {
         await colorExpect(panel.getByRole('button', { name: 'Gallery 1', exact: true })).toHaveCSS('border-top-color', themes['minimal-light'].text);
         await colorExpect(panel.getByText('200g', { exact: true }).locator('..').locator('..')).toHaveCSS('background-color', themes['minimal-light'].card);
       }
-      await panel.getByText("Creator's Rating", { exact: true }).scrollIntoViewIfNeeded();
-      await expect(panel.getByText("Creator's Rating", { exact: true })).toBeInViewport();
+      await visibleLabel.scrollIntoViewIfNeeded();
+      await expect(visibleLabel).toBeInViewport();
       const rect = await panel.boundingBox();
       expect(rect!.x).toBeGreaterThanOrEqual(0);
       expect(rect!.y).toBeGreaterThanOrEqual(0);
@@ -1607,8 +1665,11 @@ test('@once blocking overlay nested YARL owns one Escape before Place cleanup', 
 
 test('review fix dark dashboard shared hero CTA preserves fill label and icon ink', async ({ browser, baseURL }, info) => {
   const viewport = info.project.use.viewport!;
-  const visitor = await openFixture(browser, baseURL!, seedCategoryThemeState('minimal-light'), { ...viewport, owner: true, theme: 'dark', touch: info.project.name === 'mobile' });
-  await visitor.context.route('**/images/category-theme-fixture.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#203040"/></svg>' }));
+  const publicState = seedCategoryThemeState('minimal-light');
+  const ownerState = fixtureState();
+  // The contained native owner fixture supports populated Books and empty Movies/Games lists.
+  ownerState.lists.bookLists = publicState.lists.bookLists;
+  const visitor = await openFixture(browser, baseURL!, ownerState, { ...viewport, owner: true, theme: 'dark', touch: info.project.name === 'mobile' });
   try {
     expect(visitor.page.viewportSize()).toEqual(viewport);
     for (const family of (info.project.name === 'mobile' ? ['books'] : ['books', 'games', 'movies'])) {
@@ -1635,15 +1696,20 @@ test('review fix dark dashboard shared hero CTA preserves fill label and icon in
       await colorExpect(manage).toHaveCSS('background-color', 'rgb(96, 165, 250)');
       // Original button.text-white !important wins over the less-specific accent contract.
       await colorExpect(manage).toHaveCSS('color', 'rgb(255, 255, 255)');
-      await colorExpect(manage.locator('svg').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
+      // The dashboard renders the star as text inside the same styled button.
+      await expect(manage).toHaveText(/^★\s+Manage Top (Reads|Picks)/);
     }
-    await visitor.page.goto('/fixture-owner/books');
-    const categoryCTA = visitor.page.getByRole('button', { name: 'See Details', exact: true }).filter({ visible: true }).first();
+  } finally { await closeFixture(visitor); }
+
+  const guest = await openFixture(browser, baseURL!, publicState, { ...viewport, touch: info.project.name === 'mobile' });
+  try {
+    await guest.page.goto('/fixture-owner/books');
+    const categoryCTA = guest.page.getByRole('button', { name: 'See Details', exact: true }).filter({ visible: true }).first();
     await expect(categoryCTA).toBeVisible();
     await colorExpect(categoryCTA).toHaveCSS('background-color', 'rgb(15, 23, 42)');
     await colorExpect(categoryCTA).toHaveCSS('color', 'rgb(255, 255, 255)');
     await colorExpect(categoryCTA.locator('svg').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
-  } finally { await closeFixture(visitor); }
+  } finally { await closeFixture(guest); }
 });
 
 test('review fix star-only Books creator rating has visible active and inactive stars', async ({ browser, baseURL }, info) => {

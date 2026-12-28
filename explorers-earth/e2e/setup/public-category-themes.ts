@@ -1,5 +1,6 @@
 import type { ThemePresetId } from '../../src/features/Profile/types/themeTypes';
-import { categories, fixtureState } from './category-navigation';
+import { categories, fixtureState, fixtureThemeDesignSector } from './category-navigation';
+import { publicPersonSchema } from '../../../tunes/shared/explorersPublicPeopleSectorContract';
 import { seedLongPublicCollection, seedScopedPlaces } from './public-scroll';
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -24,9 +25,20 @@ export async function assertCategoryTokens(page: Page, preset: keyof typeof cate
   await expect(page.locator('[data-profile-wallpaper], [data-profile-hero-backdrop], [data-music-cover]')).toHaveCount(0);
 }
 
-export async function assertCategoryKeyboardFocus(page: Page, preset: keyof typeof categoryTokens) {
+export async function assertCategoryKeyboardFocus(page: Page, preset: keyof typeof categoryTokens, { allowReverseTab = false } = {}) {
   const share = page.locator('.public-brand-header .public-brand-action');
-  for (let step = 0; step < 30 && !await share.evaluate(element => element === document.activeElement); step++) await page.keyboard.press('Tab');
+  let key = 'Tab';
+  let step = 0;
+  if (allowReverseTab) {
+    await expect(share).toBeVisible();
+    if (!await share.evaluate(element => element === document.activeElement)) {
+      await page.keyboard.press(key);
+      step++;
+      // Cold media pages can begin tabbing within the content after the header.
+      if (!await share.evaluate(element => element.closest('header')?.contains(document.activeElement))) key = 'Shift+Tab';
+    }
+  }
+  for (; step < 30 && !await share.evaluate(element => element === document.activeElement); step++) await page.keyboard.press(key);
   await expect(share).toBeFocused();
   await expect(share).toHaveCSS('outline-style', 'solid');
   // Keyboard traversal can scroll a carousel under the fixed header; explicitly sample its solid-page state.
@@ -88,14 +100,16 @@ export function seedCategoryThemeState(preset: ThemePresetId, origin = 'http://1
     landingTab: 'profile', visibleTabs: { recommendations: true, gallery: false, business: false },
     footerBranding: 'enabled',
   } } });
+  state.themeMedia = true;
   seedScopedPlaces(state);
   seedLongPublicCollection(state, 'guides', { lists: 1, items: 2 });
   const firstPlace = state.lists.recommendationLists[0].recommended_places[0];
   firstPlace.Place_Details.Geometry = { lat: 26.9124, lng: 75.7873 };
   state.lists.recommendationLists[0].recommended_places.push({ ...structuredClone(firstPlace), documentId: 'place-1-2', Place_Details: { ...firstPlace.Place_Details, Title: 'City 1 place 2', Place_Name: 'City 1 place 2', Place_Id: 'fixture-1-2', Geometry: { lat: 26.9150, lng: 75.7900 } } });
   state.lists.guides[0].guide_sections.forEach((section: any, index: number) => {
+    const placeId = `guide-place-${index + 1}`;
     section.Timeline[index === 0 ? 'morning' : 'afternoon'] = [{
-      place_id: `guide-place-${index + 1}`, name: `Guide place ${index + 1}`, formatted_address: 'Fixture City',
+      id: placeId, place_id: placeId, name: `Guide place ${index + 1}`, formatted_address: 'Fixture City',
       geometry: { location: { lat: 26.9124 + index * .01, lng: 75.7873 + index * .01 } },
       rating: 4.5, user_ratings_total: 20, photos: [], types: ['cafe'],
     }];
@@ -105,8 +119,18 @@ export function seedCategoryThemeState(preset: ThemePresetId, origin = 'http://1
     const root = categories.find(category => category.route === family)!.root;
     const list = state.lists[root][0];
     list.list_description = 'A thoughtful collection';
-    for (const [index, item] of list[`recommended_${family}`].entries()) {
-      Object.assign(item, { is_pinned: index === 0, pin_order: index === 0 ? 0 : null,
+    const recommendations = list[`recommended_${family}`];
+    for (const [index, item] of recommendations.entries()) {
+      const pin = { is_pinned: index === 0, pin_order: index === 0 ? 0 : null };
+      if (family === 'people') {
+        const sector = { ...fixtureThemeDesignSector, id: fixtureThemeDesignSector.documentId };
+        recommendations[index] = publicPersonSchema.parse({
+          ...item, ...pin, avatar_url: artwork, skills_tags: ['Design'],
+          user_recommendation_note: 'Recommended for its thoughtful design.', person_category: sector, people_category: sector,
+        });
+        continue;
+      }
+      Object.assign(item, { ...pin,
         description: 'A considered recommendation with useful details.',
         overview: 'A considered recommendation with useful details.',
         summary: 'A considered recommendation with useful details.',

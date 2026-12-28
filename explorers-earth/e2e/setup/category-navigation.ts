@@ -36,6 +36,7 @@ const recommendationRelationByRoute: Record<string, string> = {
 };
 const fixtureMovieGenres = new Map([['action', 'Action'], ['drama', 'Drama']]);
 const fixturePeopleSectors = new Map([['builders', 'Builders'], ['creators', 'Creators'], ['technology', 'Technology']]);
+export const fixtureThemeDesignSector = { documentId: bookFixtureId('people/sectors', 'design'), slug: 'design', Category_name: 'Design' } as const;
 type RequestRecord = { name: string; variables: Record<string, any>; owner: boolean };
 export type FixtureFault = {
   kind?: 'error' | 'partial' | 'lost' | 'expired' | 'offline';
@@ -68,6 +69,7 @@ export function fixtureState(extra: Record<string, unknown> = {}, mode: 'private
   }]])) as Record<string, Record<string, any>[]>;
   return {
     account, lists, mode, revision: 1, canonicalAccountRevision: 1, identityReady: true, ownerWorkspace: true,
+    themeMedia: false,
     // Opt-in, because contained-auth-session.spec.ts asserts that every auth path other
     // than get-session stays denied. Only a case that actually signs out enables it.
     signOutHandled: false,
@@ -366,21 +368,27 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
           const shell = { ...selectedAccount, public_navigation_counts: publicNavigationCounts };
           return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fault?.kind === 'partial' ? { ...shell, Bio: null } : shell) });
         }
+        const themeMedia = state.themeMedia && requestedUsername === fixtureUser.username;
         const facet = url.pathname.match(new RegExp(`^${prefix}/recommendations/(movies/genres|people/sectors)/([a-z0-9-]+)$`));
         if (facet) {
           const [facetRoute, slug] = facet.slice(1);
           const isMovie = facetRoute === 'movies/genres';
-          const label = (isMovie ? fixtureMovieGenres : fixturePeopleSectors).get(slug);
+          const themeFacet = themeMedia && slug === (isMovie ? 'drama' : fixtureThemeDesignSector.slug);
+          const label = themeFacet && !isMovie ? fixtureThemeDesignSector.Category_name : (isMovie ? fixtureMovieGenres : fixturePeopleSectors).get(slug);
           const visibility = isMovie ? selectedAccount.public_movie : selectedAccount.public_people;
           if (!label || selectedAccount.public_profile !== 'Yes' || visibility !== 'Yes') {
             expectedHttpErrors.set(request.url(), 404);
             return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ version: 'explorers-public-error/v1', error: { code: 'NOT_FOUND' } }) });
           }
           const documentId = bookFixtureId(facetRoute, slug);
-          const body = isMovie ? { genre: { documentId, slug, genre_name: label }, recommended_movies: [], nextCursor: null }
+          const lists = themeFacet ? state.lists[isMovie ? 'movieLists' : 'personLists'].filter(list => list.Visibility === true && list.visibility === true) : [];
+          const recommendations = isMovie
+            ? lists.flatMap(list => list.recommended_movies).filter(movie => movie.genres.some((genre: { name: string }) => genre.name === label))
+            : lists.flatMap(list => list.recommended_people).filter(person => person.people_category?.slug === slug);
+          const body = isMovie ? { genre: { documentId, slug, genre_name: label }, recommended_movies: recommendations, nextCursor: null }
             : publicPeopleSectorPageSchema.parse({
               version: 'explorers-public-people-sector/v1', sector: { documentId, slug, Category_name: label },
-              canonicalSlug: slug, redirectSlug: null, recommended_people: [], nextCursor: null,
+              canonicalSlug: slug, redirectSlug: null, recommended_people: recommendations, nextCursor: null,
             });
           return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
         }
@@ -443,8 +451,13 @@ export async function installContainedRoutes(context: BrowserContext, origin: st
           ? { ...body, [category.root]: fault.nullRootPage ? (body[category.root] as unknown[]).map(() => null) : [...(body[category.root] as unknown[]), null] }
           : body;
         const nextCursor = !match[2] && offset + limit < publicLists.length ? `o${offset + limit}.fixture` : null;
-        const movieBody = match[2] ? partialBody : { ...partialBody, topPicks: [], nextCursor };
-        let servedBody = category.route === 'movies' ? movieBody : partialBody;
+        let servedBody: unknown = partialBody;
+        if (category.route === 'movies' && !match[2]) {
+          const topPicks = themeMedia && selectedAccount.public_profile === 'Yes' && selectedAccount.public_movie === 'Yes' ? publicLists.flatMap(list => list.recommended_movies)
+            .filter(movie => movie.is_pinned === true && Number.isInteger(movie.pin_order))
+            .sort((a, b) => a.pin_order - b.pin_order) : [];
+          servedBody = { ...partialBody, topPicks, nextCursor };
+        }
         if (category.route === 'games') {
           const gameLists = (partialBody[category.root] as Array<Record<string, any> | null>).map((list, index) => {
             if (!list) return null;

@@ -6,7 +6,6 @@ const rootCategories = ['places', 'apps', 'books', 'movies', 'games', 'products'
 const rootName = (category: string, n: number) => category === 'places' ? `Destination ${n}` : `${category} collection ${n}`;
 const continuationCursor = (category: string, size: number) => `o${size}${category === 'movies' || category === 'games' ? '.fixture' : ''}`;
 const rootRead = (category: string) => category === 'apps' ? 'PublicAppData' : `Public${category[0].toUpperCase()}${category.slice(1)}Data`;
-const rootLabel = (category: string) => ({ places: 'city lists', apps: 'app lists', books: 'book lists', movies: 'movie lists', games: 'game lists', products: 'product lists', people: 'people lists', guides: 'guides' })[category]!;
 
 for (const width of [390, 1440]) {
 for (const category of rootCategories) {
@@ -90,13 +89,18 @@ for (const profile of [false, true]) {
     });
     try {
       await visitor.page.goto(`/fixture-owner/${profile ? 'profile' : 'apps'}`);
-      const retry = visitor.page.getByRole('button', { name: `Retry ${rootLabel('apps')}`, exact: true });
+      const retry = visitor.page.getByRole('button', { name: profile ? 'Retry Apps & Tools' : 'Retry', exact: true });
+      const continuation = visitor.page.getByRole('button', { name: 'Load more app lists', exact: true });
       if (profile) {
         const slot = visitor.page.getByTestId('recommendations-shelves').locator('[data-category-id="apps"]');
         await expect(slot).toHaveAttribute('aria-label', 'Apps & Tools unavailable');
-        await slot.scrollIntoViewIfNeeded();
+        await continuation.scrollIntoViewIfNeeded();
       } else await visitor.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await expect(retry).toBeVisible(); await retry.click();
+      await expect.poll(() => continuationAttempts).toBe(1);
+      await expect(continuation).toHaveCount(0);
+      await expect(retry).toBeVisible();
+      await retry.click();
+      if (!profile) await visitor.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await expect(visitor.page.getByRole('heading', { name: 'apps collection 13', exact: true })).toBeAttached();
       expect(state.reads.filter(read => read.name === 'PublicAppData' && read.variables.cursor !== null).map(read => read.variables.cursor)).toEqual(['o12', 'o12']);
       await expect(visitor.page.getByRole('button', { name: 'Load more app lists', exact: true })).toHaveCount(0);
@@ -150,7 +154,7 @@ for (const layout of ['grid', 'featured'] as const) {
   });
 }
 
-test('root continuation retry retains rows and a late response cannot cross category navigation', async ({ browser, baseURL }) => {
+test('root continuation 503 withdraws rows and a late response cannot cross category navigation', async ({ browser, baseURL }) => {
   const state = fixtureState(); seedPublicRoots(state);
   const visitor = await openFixture(browser, baseURL!, state, { owner: false, width: 390, height: 500 });
   let release!: () => void;
@@ -158,14 +162,17 @@ test('root continuation retry retains rows and a late response cannot cross cate
   try {
     await visitor.page.goto('/fixture-owner/apps');
     await expect(visitor.page.getByText('apps collection 1', { exact: true })).toBeVisible();
-    state.faults.set('PublicAppData', [{ kind: 'error', status: 503 }, { gate }]);
-    await visitor.page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    const retry = visitor.page.getByRole('button', { name: 'Retry app lists', exact: true });
-    await expect(retry).toBeVisible();
-    await expect(visitor.page.getByText('apps collection 1', { exact: true })).toBeAttached();
+    state.faults.set('PublicAppData', [{ kind: 'error', status: 503 }]);
+    await visitor.page.getByRole('button', { name: 'Load more app lists', exact: true }).scrollIntoViewIfNeeded();
+    await expect(visitor.page.getByRole('heading', { name: 'Apps unavailable', exact: true })).toBeVisible();
+    await expect(visitor.page.getByText('apps collection 1', { exact: true })).toHaveCount(0);
     await expect(visitor.page.locator('.earth-loader-wrapper')).toHaveCount(0);
-    await retry.click();
-    await expect(visitor.page.getByRole('button', { name: 'Load more app lists', exact: true })).toBeDisabled();
+    await visitor.page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(visitor.page.getByText('apps collection 1', { exact: true })).toBeAttached();
+    state.faults.set('PublicAppData', [{ gate }]);
+    const continuation = visitor.page.getByRole('button', { name: 'Load more app lists', exact: true });
+    await continuation.scrollIntoViewIfNeeded();
+    await expect(continuation).toBeDisabled();
     await visitor.page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: 'Books', exact: true }).click();
     await expect(visitor.page.getByText('books collection 1', { exact: true })).toBeVisible();
     release();
@@ -269,11 +276,15 @@ for (const width of [390, 1440]) {
       await modal.locator('button').first().press('Enter');
       state.faults.set('AppListBySlug', [{ kind: 'error', status: 503 }]);
       await visitor.page.getByRole('button', { name: 'Load more places', exact: true }).scrollIntoViewIfNeeded();
-      await expect(visitor.page.getByRole('button', { name: 'Retry places', exact: true })).toBeVisible();
-      await expect(visitor.page.getByText('City 13 place 1', { exact: true })).toHaveCount(1);
-      await visitor.page.getByRole('button', { name: 'Retry places', exact: true }).click();
+      await expect(visitor.page.getByRole('heading', { name: 'Places unavailable', exact: true })).toBeVisible();
+      await expect(visitor.page.getByText('City 13 place 1', { exact: true })).toHaveCount(0);
+      await visitor.page.getByRole('button', { name: 'Retry', exact: true }).click();
+      await expect(visitor.page.getByText('City 13 place 1', { exact: true })).toBeVisible();
+      await visitor.page.getByRole('button', { name: 'Load more places', exact: true }).scrollIntoViewIfNeeded();
       await expect(visitor.page.getByText('City 13 place 25', { exact: true })).toBeVisible();
-      expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toEqual([null, 'o24.fixture', 'o24.fixture']);
+      const cursors = state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor);
+      expect(cursors.filter(cursor => cursor !== null)).toEqual(['o24.fixture', 'o24.fixture']);
+      expect(cursors.slice(cursors.indexOf('o24.fixture') + 1, cursors.lastIndexOf('o24.fixture'))).toContain(null);
       expect(state.reads.filter(read => read.name === 'AppListBySlug').every(read => read.variables.limit === 24)).toBe(true);
       await expect(visitor.page.getByRole('button', { name: 'Load more places', exact: true })).toHaveCount(0);
     } finally { await closeFixture(visitor); }
@@ -350,7 +361,7 @@ test('Places preserves an open modal on append and requests o24 only once', asyn
     await expect(visitor.page.getByText('City 13 place 25', { exact: true })).toHaveCount(1);
     await expect(modal).toBeVisible();
     await expect(modal.getByRole('heading', { name: 'City 13 place 1', exact: true })).toBeVisible();
-    expect(state.reads.filter(read => read.name === 'AppListBySlug').map(read => read.variables.cursor)).toEqual([null, 'o24.fixture']);
+    expect(state.reads.filter(read => read.name === 'AppListBySlug' && read.variables.cursor !== null).map(read => read.variables.cursor)).toEqual(['o24.fixture']);
     await expect(continuation).toHaveCount(0);
   } finally { release(); await closeFixture(visitor); }
 });
@@ -447,7 +458,7 @@ for (const width of [390, 1440]) {
   });
 }
 
-test('page two failure retains cards until explicit retry, and browser refresh resets pagination', async ({ browser, baseURL }) => {
+test('page two 503 withdraws cards until explicit retry, and browser refresh resets pagination', async ({ browser, baseURL }) => {
   const state = fixtureState();
   seedLongPublicCollection(state, 'apps', { lists: 1, items: 25 });
   const visitor = await openFixture(browser, baseURL!, state, { width: 390, height: 500 });
@@ -456,10 +467,12 @@ test('page two failure retains cards until explicit retry, and browser refresh r
     await expect(visitor.page.getByText('App 1', { exact: true })).toBeVisible();
     state.faults.set('AppListBySlug', [{ kind: 'error', status: 503 }]);
     await visitor.page.getByRole('button', { name: 'Load more apps', exact: true }).scrollIntoViewIfNeeded();
-    await expect(visitor.page.getByRole('button', { name: 'Retry apps', exact: true })).toBeVisible();
-    await expect(visitor.page.getByText('App 1', { exact: true })).toHaveCount(1);
+    await expect(visitor.page.getByRole('heading', { name: 'App list unavailable', exact: true })).toBeVisible();
+    await expect(visitor.page.getByText('App 1', { exact: true })).toHaveCount(0);
     await expect(visitor.page.getByText('App 13', { exact: true })).toHaveCount(0);
-    await visitor.page.getByRole('button', { name: 'Retry apps', exact: true }).click();
+    await visitor.page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(visitor.page.getByText('App 1', { exact: true })).toBeVisible();
+    await visitor.page.getByRole('button', { name: 'Load more apps', exact: true }).scrollIntoViewIfNeeded();
     await expect(visitor.page.getByText('App 13', { exact: true })).toBeVisible();
     state.reads.length = 0;
     await visitor.page.reload();
