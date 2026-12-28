@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { categories, closeFixture, openFixture as openContainedFixture } from './setup/category-navigation';
+import { categories, closeFixture, fixtureState, openFixture as openContainedFixture } from './setup/category-navigation';
 import { assertCategoryKeyboardFocus, assertCategoryTokens, assertCompositedContrast, mediaFamilies, seedCategoryThemeState } from './setup/public-category-themes';
 
 async function openFixture(...args: Parameters<typeof openContainedFixture>) {
@@ -1202,9 +1202,16 @@ for (const family of mediaFamilies) {
     const viewport = info.project.use.viewport!;
     const state = seedCategoryThemeState('minimal-light');
     for (const lists of Object.values(state.lists)) for (const list of lists) {
-      for (const item of list[`recommended_${family}`] ?? []) Object.assign(item, {
-        user_rating: 8, price_tier: 'Free', platforms: ['Web'], specifications: { Material: 'Aluminium', Weight: '200g' },
-      });
+      for (const item of list[`recommended_${family}`] ?? []) {
+        if (family === 'people') {
+          // These legacy fields remain readable on the wire but are hidden in the People UI.
+          Object.assign(item, { user_rating: 8, follower_count: '12345' });
+        } else {
+          Object.assign(item, {
+            user_rating: 8, price_tier: 'Free', platforms: ['Web'], specifications: { Material: 'Aluminium', Weight: '200g' },
+          });
+        }
+      }
     }
     const visitor = await openFixture(browser, baseURL!, state, { ...viewport, touch: info.project.name === 'mobile' });
     await visitor.context.route('**/images/category-theme-fixture.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="400"><rect width="600" height="400" fill="#203040"/></svg>' }));
@@ -1220,8 +1227,16 @@ for (const family of mediaFamilies) {
       else await title.click();
       const panel = page.locator('[data-category-detail-panel]');
       await expect(panel).toBeVisible();
-      await colorExpect(panel.getByText("Creator's Rating", { exact: true })).toHaveCSS('color', themes['minimal-light'].text);
-      if (['apps', 'products', 'people'].includes(family)) {
+      const ratingLabel = panel.getByText("Creator's Rating", { exact: true });
+      const visibleLabel = family === 'people' ? panel.getByText("Creator's Note", { exact: true }) : ratingLabel;
+      if (family === 'people') {
+        await expect(ratingLabel).toHaveCount(0);
+        await expect(panel.getByText('8/10', { exact: true })).toHaveCount(0);
+        await expect(panel.getByText(/12345|followers/i)).toHaveCount(0);
+        await expect(panel.getByText('Recommended for its thoughtful design.', { exact: true })).toBeVisible();
+      }
+      await colorExpect(visibleLabel).toHaveCSS('color', themes['minimal-light'].text);
+      if (family === 'apps' || family === 'products') {
         const rating = panel.getByText('8/10', { exact: true });
         await colorExpect(rating).toHaveCSS('color', themes['minimal-light'].text);
         await colorExpect(rating.locator('svg')).toHaveCSS('color', 'rgb(161, 98, 7)');
@@ -1234,8 +1249,8 @@ for (const family of mediaFamilies) {
         await colorExpect(panel.getByRole('button', { name: 'Gallery 1', exact: true })).toHaveCSS('border-top-color', themes['minimal-light'].text);
         await colorExpect(panel.getByText('200g', { exact: true }).locator('..').locator('..')).toHaveCSS('background-color', themes['minimal-light'].card);
       }
-      await panel.getByText("Creator's Rating", { exact: true }).scrollIntoViewIfNeeded();
-      await expect(panel.getByText("Creator's Rating", { exact: true })).toBeInViewport();
+      await visibleLabel.scrollIntoViewIfNeeded();
+      await expect(visibleLabel).toBeInViewport();
       const rect = await panel.boundingBox();
       expect(rect!.x).toBeGreaterThanOrEqual(0);
       expect(rect!.y).toBeGreaterThanOrEqual(0);
@@ -1650,8 +1665,11 @@ test('@once blocking overlay nested YARL owns one Escape before Place cleanup', 
 
 test('review fix dark dashboard shared hero CTA preserves fill label and icon ink', async ({ browser, baseURL }, info) => {
   const viewport = info.project.use.viewport!;
-  const visitor = await openFixture(browser, baseURL!, seedCategoryThemeState('minimal-light'), { ...viewport, owner: true, theme: 'dark', touch: info.project.name === 'mobile' });
-  await visitor.context.route('**/images/category-theme-fixture.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="600"><rect width="900" height="600" fill="#203040"/></svg>' }));
+  const publicState = seedCategoryThemeState('minimal-light');
+  const ownerState = fixtureState();
+  // The contained native owner fixture supports populated Books and empty Movies/Games lists.
+  ownerState.lists.bookLists = publicState.lists.bookLists;
+  const visitor = await openFixture(browser, baseURL!, ownerState, { ...viewport, owner: true, theme: 'dark', touch: info.project.name === 'mobile' });
   try {
     expect(visitor.page.viewportSize()).toEqual(viewport);
     for (const family of (info.project.name === 'mobile' ? ['books'] : ['books', 'games', 'movies'])) {
@@ -1678,15 +1696,20 @@ test('review fix dark dashboard shared hero CTA preserves fill label and icon in
       await colorExpect(manage).toHaveCSS('background-color', 'rgb(96, 165, 250)');
       // Original button.text-white !important wins over the less-specific accent contract.
       await colorExpect(manage).toHaveCSS('color', 'rgb(255, 255, 255)');
-      await colorExpect(manage.locator('svg').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
+      // The dashboard renders the star as text inside the same styled button.
+      await expect(manage).toHaveText(/^★\s+Manage Top (Reads|Picks)/);
     }
-    await visitor.page.goto('/fixture-owner/books');
-    const categoryCTA = visitor.page.getByRole('button', { name: 'See Details', exact: true }).filter({ visible: true }).first();
+  } finally { await closeFixture(visitor); }
+
+  const guest = await openFixture(browser, baseURL!, publicState, { ...viewport, touch: info.project.name === 'mobile' });
+  try {
+    await guest.page.goto('/fixture-owner/books');
+    const categoryCTA = guest.page.getByRole('button', { name: 'See Details', exact: true }).filter({ visible: true }).first();
     await expect(categoryCTA).toBeVisible();
     await colorExpect(categoryCTA).toHaveCSS('background-color', 'rgb(15, 23, 42)');
     await colorExpect(categoryCTA).toHaveCSS('color', 'rgb(255, 255, 255)');
     await colorExpect(categoryCTA.locator('svg').first()).toHaveCSS('color', 'rgb(255, 255, 255)');
-  } finally { await closeFixture(visitor); }
+  } finally { await closeFixture(guest); }
 });
 
 test('review fix star-only Books creator rating has visible active and inactive stars', async ({ browser, baseURL }, info) => {
