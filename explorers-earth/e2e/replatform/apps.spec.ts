@@ -345,6 +345,7 @@ function appsPhase(info:TestInfo,initial:AppsPhase){
 test(titles[1],async({page},info)=>{
  const phase=appsPhase(info,'a');const m=await start(page,info);expect(m.collections).toHaveLength(2);expect(m.recommendations).toHaveLength(2);expect(m.uploadFiles).toHaveLength(2);
  const target=m.recommendations[0],survivor=m.recommendations[1],shared=m.media.find(x=>x.owner==='ownerA')!;expect(shared).toBeDefined();const contexts:BrowserContext[]=[];
+ let failure:unknown;
  try{
   phase('b');const guest=await anonymous(page);contexts.push(guest.context);const other=await anonymous(page);contexts.push(other.context);
   await signIn(other.page,m.personas.ownerB);const etag=await bytes(guest.request,shared.id,shared);await bytes(other.request,shared.id,shared);
@@ -380,8 +381,13 @@ test(titles[1],async({page},info)=>{
   await edit(page,target.collectionId,target.id,target.title);await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await page.getByRole('button',{name:'Remove screenshot',exact:true}).first().click();await save(page);await reloadApps(page);detail=await recommendation(page.request,target.id);expect(detail.appScreenshots?.screenshotMediaIds).toEqual([added[1]]);await bytes(page.request,added[1],m.uploadFiles[1]);
   const foreign=m.media.find(x=>x.owner==='ownerB')!;expect(foreign).toBeDefined();await status(await page.request.get(`${base}/media/${foreign.id}/content`),404);await status(await command(page.request,'delete',`/media/${foreign.id}`,{}),404);await bytes(other.request,foreign.id,foreign,true);await liveMedia(other.request,info,foreign.id,m.personas.ownerB.accountId,foreign);expect((await recommendation(page.request,target.id)).appScreenshots?.screenshotMediaIds).toEqual([added[1]]);
   await observe(page.request,info);
- // eslint-disable-next-line no-unsafe-finally -- unguarded: a cleanup failure here can replace an in-flight failure. Tracked as a follow-up; changing this control flow needs the Apps protected lane, which no CI job runs.
- }finally{const closed=await Promise.allSettled(contexts.map(context=>closeAppsContext(context)));if(closed.some(x=>x.status==='rejected'))throw Error('Apps isolated context cleanup failed');}
+ }catch(error){
+  failure=error;
+ }
+ const closed=await Promise.allSettled(contexts.map(context=>closeAppsContext(context)));
+ const cleanupErrors=closed.flatMap(result=>result.status==='rejected'?[result.reason]:[]);
+ if(cleanupErrors.length)throw new AggregateError(failure===undefined?cleanupErrors:[failure,...cleanupErrors],'Apps isolated context cleanup failed',{cause:failure??cleanupErrors[0]});
+ if(failure!==undefined)throw failure;
 });
 
 test(titles[2],async({page},info)=>{
