@@ -1,3 +1,4 @@
+import {readPublicCatalogPins} from './publicCatalogPins';
 import {guestCursorKey,publicAccountRef,publicAccountRefSchema} from './publicAccountRef';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {createHmac,timingSafeEqual} from 'node:crypto';
@@ -93,12 +94,7 @@ export async function publicMoviesProjection(pool:Pool,username:string,limit:num
     cover_image:row.cover_media_id?{documentId:row.cover_media_id,url:`/api/explorers/v1/media/${row.cover_media_id}/content`}:null,
     account:{documentId:observed.id,username:observed.handle},recommended_movies:page.books,recommended_movies_next_cursor:page.nextCursor});
   }
-  const heroRows=slug?[]:(await db.query(`SELECT r.id,r.account_id,r.entity_id,r.user_rating,CASE WHEN octet_length(r.note::text)<=1048576 THEN r.note END AS note,octet_length(r.note::text) AS note_bytes,CASE WHEN octet_length(o.display_values::text)<=1048576 THEN o.display_values END AS display_values,octet_length(o.display_values::text) AS override_bytes,
-   ci.display_order,c.id AS collection_id,c.title AS collection_title,c.slug AS collection_slug,tp.position AS pin_order ${membershipJoin}
-   JOIN category_recommendation_pins tp ON tp.recommendation_id=r.id AND tp.account_id=r.account_id AND tp.category=r.category AND tp.collection_id=c.id
-   LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
-   WHERE a.id=$1 AND c.category='movies' AND ${gate} AND ${listGate} AND ${recommendationGate}
-   ORDER BY tp.position,r.id LIMIT 16`,[observed.id])).rows;
+  const heroRows=slug?[]:await readPublicCatalogPins(db,observed.id,'movies');
   if(heroRows.length>15)throw new Error('Invalid public Movies pin bound');
   result={movieLists:lists,...(!slug?{topPicks:await projectRows(db,heroRows),nextCursor:rows.length>limit?signCursor(cursorKey,{...cursorBinding,offset:offset+limit}):null}:{})};
   if(Buffer.byteLength(JSON.stringify(result),'utf8')>4*1024*1024)throw new Error('Public Movies page exceeds read bound');
