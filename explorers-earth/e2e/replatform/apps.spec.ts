@@ -229,7 +229,7 @@ function saveButton(page:Page){return page.getByRole('toolbar',{name:'Item actio
 async function fillApp(page:Page,title:string,suffix:string){
  await page.getByLabel('App title',{exact:true}).fill(title);await page.getByLabel('Developer',{exact:true}).fill('Native Apps Developer');
  await page.getByLabel('App URL',{exact:true}).fill(`https://apps.example.invalid/app-${suffix}`);await page.getByLabel('Description',{exact:true}).fill('Native typed description');
- await page.getByLabel('Price',{exact:true}).selectOption('Paid');await page.getByRole('button',{name:'Web',exact:true}).click();await page.getByRole('button',{name:'Linux',exact:true}).click();
+ await page.getByRole('combobox',{name:'Price',exact:true}).selectOption('Paid');await page.getByRole('button',{name:'Web',exact:true}).click();await page.getByRole('button',{name:'Linux',exact:true}).click();
  await page.getByRole('slider',{name:'Your rating',exact:true}).getByRole('button',{name:'4 stars',exact:true}).click();await page.locator('[contenteditable="true"]').fill('Native Apps thoughts');
 }
 function acknowledgement(page:Page,path:string,method:string,body:(value:Record<string,unknown>)=>boolean){
@@ -251,11 +251,7 @@ async function invalidThenValid(page:Page,title:string,suffix:string){
  await manualEntry(page);await expect(saveButton(page)).toBeDisabled();await fillApp(page,title,suffix);await page.getByLabel('App URL',{exact:true}).fill('javascript:invalid');
  // An unsafe link is refused inline and Save stays off; nothing leaves the form and nothing is lost.
  const route=page.url();await expect(page.getByRole('alert')).toBeVisible();await expect(saveButton(page)).toBeDisabled();await expect(page).toHaveURL(route);await expect(page.getByLabel('App title',{exact:true})).toHaveValue(title);await expect(page.getByLabel('App URL',{exact:true})).toHaveValue('javascript:invalid');await expect(page.getByLabel('Developer',{exact:true})).toHaveValue('Native Apps Developer');await expect(page.locator('[contenteditable="true"]')).toContainText('Native Apps thoughts');
- const appUrl=page.getByLabel('App URL',{exact:true});
- await appUrl.fill(`https://apps.example.invalid/app-${suffix}`);
- // Finish the focus-triggered preview before clicking the sticky action bar.
- await appUrl.blur();
- await expect(appUrl).not.toHaveAttribute('aria-busy','true');
+ await page.getByLabel('App URL',{exact:true}).fill(`https://apps.example.invalid/app-${suffix}`);
 }
 async function createList(page:Page,title:string,slug:string){
  await visibleButton(page,/Create your first list$/).click();
