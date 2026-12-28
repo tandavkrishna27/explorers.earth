@@ -88,6 +88,8 @@ for (const key of ['DATABASE_URL', 'DATABASE_URL_TEST', 'DOCKER_HOST', 'DOCKER_C
   'MUSIC_DEPLOY_PRODUCTION', 'MUSIC_DEPLOY_PROD']) {
   if (process.env[key]) throw new Error('Ambient database or Docker authority is forbidden');
 }
+if (process.env.IGDB_CLIENT_ID || process.env.IGDB_CLIENT_SECRET)
+  throw new Error('Games browser fixture requires a manual-only catalog');
 if (process.env.NODE_ENV === 'production' || Object.keys(process.env).some((key) => key.startsWith('MUSIC_C10_STANDALONE_POSTGRES_')))
   throw new Error('Production or unrelated database authority is forbidden');
 const protectedReceipt = await createProtectedReceipt(root, 'games', receiptArguments);
@@ -200,7 +202,7 @@ async function main(): Promise<number> {
   const controlledAccounts=new Map<string,string>();
   registerBeforeCanonicalTerminator(composed.app,()=>{composed.app.post('/api/__games-fixture/control',async(req,res)=>{
    if(req.ip!=='127.0.0.1'||req.get('origin')!==origin||req.get('x-games-fixture-capability')!==controlCapability)return void res.sendStatus(404);
-   const body=req.body;if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1||(!['arm-storage','storage-state','release-storage','suspend-ownerA','restore-ownerA'].includes(body.action)&&!(typeof body.action==='string'&&/^public-(begin|end)-(desktop|mobile)-[0-9]$/.test(body.action))))return void res.sendStatus(422);
+   const body=req.body;if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length!==1||(!['arm-storage','storage-state','release-storage','suspend-ownerA','restore-ownerA','reset-ownerA-profile'].includes(body.action)&&!(typeof body.action==='string'&&/^public-(begin|end)-(desktop|mobile)-[0-9]$/.test(body.action))))return void res.sendStatus(422);
    try{
     if(body.action.startsWith('public-begin-'))return void res.json(await publicCases.begin(body.action.slice(13)));
     else if(body.action.startsWith('public-end-'))return void res.json(publicCases.end(body.action.slice(11)));
@@ -208,6 +210,15 @@ async function main(): Promise<number> {
     else if(body.action==='release-storage'){releaseStorage?.();releaseStorage=undefined;storageSettled=undefined;}
     else if(body.action==='suspend-ownerA')await db!.query("UPDATE creator_accounts SET status='suspended',suspended_at=now() WHERE id=$1",[controlledAccounts.get('ownerA')]);
     else if(body.action==='restore-ownerA')await db!.query("UPDATE creator_accounts SET status='active',suspended_at=NULL WHERE id=$1",[controlledAccounts.get('ownerA')]);
+    else if(body.action==='reset-ownerA-profile'){
+     // Restore fixture state between viewport cases without bypassing cooldown on the tested rename.
+     const owner=personas.ownerA;
+     await db!.query(`WITH restored AS (
+       UPDATE creator_accounts SET handle=$2, public_profile=true, revision=revision+1, updated_at=now()
+       WHERE id=$1 RETURNING id
+      ) DELETE FROM account_handle_holds WHERE account_id IN (SELECT id FROM restored) AND handle_key=$2`,
+      [controlledAccounts.get('ownerA'),owner.handle]);
+    }
     res.json({entered:storageEntered});
    }catch{res.sendStatus(500);}
   });});
@@ -232,7 +243,7 @@ async function main(): Promise<number> {
     controlledAccounts.set(name,selected.accountId);
     await seedGames(db,selected.accountId,name);
   }
-  probeHandle=personas.ownerA.handle;
+  probeHandle=personas.ownerB.handle;
   phase='frontend';const fixturePath = join(disposable, 'sessions.json');
   writeFileSync(fixturePath, JSON.stringify({ origin, personas, controlCapability }), { mode: 0o600 });
   const frontendRequire=createRequire(resolve(frontend,'package.json'));

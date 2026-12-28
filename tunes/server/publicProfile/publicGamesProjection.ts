@@ -160,7 +160,29 @@ async function project(pool:Pool,username:string,limit:number,cursor:string|unde
  const selected=rows.slice(0,slug?1:limit),lists=[];
  for(const row of selected){const page=await children(db,observed,username,row,slug?limit:12,slug?cursor:undefined,cursorKey,budget);lists.push({id:row.id,title:row.title,description:row.description,slug:row.slug,heading:row.heading,displayOrder:row.display_order,coverMediaId:row.cover_media_id,coverUrl:row.cover_media_id?`/api/explorers/v1/media/${row.cover_media_id}/content`:null,...page});}
  const last=selected.at(-1);
- const hero=slug?[]:await boundedRows(db,`SELECT tp.position AS pin_order,r.id,ci.collection_id,c.slug AS collection_slug,CASE WHEN octet_length(to_json(c.title)::text)<=32768 THEN c.title END AS collection_title,octet_length(to_json(c.title)::text) AS collection_title_bytes,r.account_id,r.entity_id,r.user_rating,CASE WHEN coalesce(octet_length(r.note::text),0)<=1048576 THEN r.note END AS note,coalesce(octet_length(r.note::text),0) AS note_bytes,CASE WHEN coalesce(octet_length(o.display_values::text),0)<=1048576 THEN o.display_values END AS display_values,coalesce(octet_length(o.display_values::text),0) AS override_bytes,CASE WHEN octet_length(to_json(e.title)::text)<=1048576 THEN e.title END AS canonical_title,octet_length(to_json(e.title)::text) AS title_bytes,ci.display_order ${membership} JOIN category_recommendation_pins tp ON tp.recommendation_id=r.id AND tp.account_id=r.account_id AND tp.category=r.category AND tp.collection_id=c.id WHERE a.id=$1 AND c.category='games' AND ${accountGate} AND ${listGate} AND ${recommendationGate} ORDER BY tp.position,r.id LIMIT 16`,[observed.id],budget,8192,'note_bytes>1048576 OR override_bytes>1048576 OR title_bytes>1048576 OR collection_title_bytes>32768');
+ const hero=slug?[]:await boundedRows(db,`
+  SELECT pinned.*,tp.position AS pin_order
+  FROM public.category_recommendation_pins tp
+  JOIN LATERAL (
+   SELECT r.id,ci.collection_id,c.slug AS collection_slug,
+    CASE WHEN octet_length(to_json(c.title)::text)<=32768 THEN c.title END AS collection_title,
+    octet_length(to_json(c.title)::text) AS collection_title_bytes,r.account_id,r.entity_id,r.user_rating,
+    CASE WHEN coalesce(octet_length(r.note::text),0)<=1048576 THEN r.note END AS note,
+    coalesce(octet_length(r.note::text),0) AS note_bytes,
+    CASE WHEN coalesce(octet_length(o.display_values::text),0)<=1048576 THEN o.display_values END AS display_values,
+    coalesce(octet_length(o.display_values::text),0) AS override_bytes,
+    CASE WHEN octet_length(to_json(e.title)::text)<=1048576 THEN e.title END AS canonical_title,
+    octet_length(to_json(e.title)::text) AS title_bytes,ci.display_order
+   ${membership}
+   WHERE (ci.collection_id,ci.recommendation_id,ci.account_id,ci.category)
+     = (tp.collection_id,tp.recommendation_id,tp.account_id,tp.category)
+     AND ${accountGate} AND ${listGate} AND ${recommendationGate}
+   -- Keep each guest-view lookup tied to its pin instead of flattening the joins.
+   OFFSET 0
+  ) pinned ON true
+  WHERE tp.account_id=$1 AND tp.category='games'
+  ORDER BY tp.position,tp.recommendation_id LIMIT 16`,
+  [observed.id],budget,8192,'note_bytes>1048576 OR override_bytes>1048576 OR title_bytes>1048576 OR collection_title_bytes>32768');
  if(hero.length>15)throw new PublicGameReadLimit();
  result=gamesPublicPageSchema.parse({version:'explorers-manual-games-page/v1',gameLists:lists,topPicks:await projectRows(db,hero),nextCursor:!slug&&rows.length>limit?sign(cursorKey,{...bound,expiresAt:state?.expiresAt??Date.now()+300000,after:{displayOrder:last.display_order,id:last.id}}):null});
  }await db.query('COMMIT');}

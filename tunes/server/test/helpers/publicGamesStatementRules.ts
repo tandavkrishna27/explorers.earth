@@ -17,8 +17,9 @@ export const gamesPublicRules:StatementRules={
  lists:sql=>sql.includes('FROM public.guest_collections c')&&sql.includes("c.category='games'"),
  /** One collection's member rows: membership join, bound to a single collection by `c.id=$2`. */
  children:sql=>sql.includes('FROM collection_items ci')&&sql.includes('c.id=$2'),
- /** Top picks: the same membership join plus the category pin join. */
- hero:sql=>sql.includes('FROM collection_items ci')&&sql.includes('JOIN category_recommendation_pins tp'),
+ /** Top picks: a pin-driven membership probe with its own planner boundary. */
+ hero:sql=>sql.includes('FROM public.category_recommendation_pins tp')&&
+  sql.includes('JOIN LATERAL')&&sql.includes('FROM collection_items ci')&&sql.includes('OFFSET 0'),
  /** Manual presentation origin probe (gameManualRepository). */
  manualOrigin:sql=>sql.includes('FROM recommendations r JOIN entities e')&&sql.includes("r.category='games'"),
  /** Manual presentation attachments (gameManualRepository). */
