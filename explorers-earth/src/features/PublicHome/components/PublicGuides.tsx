@@ -5,6 +5,11 @@ import { useParams, useNavigate, useOutletContext, useLocation } from "react-rou
 import GuideCardSkeleton from "../../../components/ui/GuideCardSkeleton";
 import HeroSkeleton from "../../../components/ui/HeroSkeleton";
 import PublicGuideCard from "../../Guides/components/PublicGuideCard";
+import { publicGuidePlaceDetails, publicGuidePlaceNames } from "../../Guides/utils/publicGuidePlaces";
+import { publicJourneyListingGrid, publicJourneyListingHeading } from "../../shared/PublicJourneyListingCard";
+import { readerArticleStyle } from "../../shared/PublicJourneyReader";
+import { publicJourneyDuration } from "../../shared/publicJourneyCoverMetadata";
+import { type PublicListingHistory, usePublicListingReturn, useRestorePublicListingCard } from "../../shared/usePublicListingReturn";
 import type { Guide } from "../../Guides/types";
 import { useTrackAnalytics } from "../../../services/analyticsService";
 import SEO from "../../../components/SEO";
@@ -31,6 +36,21 @@ interface FilterState {
   budgetType: string | null;
 }
 
+const emptyFilters: FilterState = {
+  guideType: null,
+  category: null,
+  numberOfDays: null,
+  bestTimeToVisit: null,
+  budgetType: null,
+};
+const listingHistory: PublicListingHistory<{
+  filters: FilterState;
+  isMultiCityFilter: boolean;
+  selectedLocation: string;
+  searchQuery: string;
+}> = {};
+const extractLocationNames = (guide: Guide) => publicGuidePlaceNames(publicGuidePlaceDetails(guide.Place_Details));
+
 type PublicGuideAccount = {
   username?: string;
   Account_Name?: string;
@@ -48,14 +68,10 @@ const PublicGuides = memo(() => {
   const { username } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const listingPath = `/${username}/guides`;
   const outletContext = useOutletContext<{ isShellRevealed?: boolean; setIsPageLoaded?: (val: boolean) => void } | null>();
-  const [filters, setFilters] = useState<FilterState>({
-    guideType: null,
-    category: null,
-    numberOfDays: null,
-    bestTimeToVisit: null,
-    budgetType: null,
-  });
+  const {pending, done, remember} = usePublicListingReturn(listingHistory);
+  const [filters, setFilters] = useState(pending?.view.filters ?? emptyFilters);
   const [showFilters, setShowFilters] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(() => (
     typeof window !== "undefined"
@@ -64,9 +80,9 @@ const PublicGuides = memo(() => {
         : window.innerWidth < 768)
   ));
   const filterOpenerRef = useRef<HTMLElement | null>(null);
-  const [isMultiCityFilter, setIsMultiCityFilter] = useState<boolean>(false);
-  const [selectedLocation, setSelectedLocation] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [isMultiCityFilter, setIsMultiCityFilter] = useState(pending?.view.isMultiCityFilter ?? false);
+  const [selectedLocation, setSelectedLocation] = useState(pending?.view.selectedLocation ?? "");
+  const [searchQuery, setSearchQuery] = useState(pending?.view.searchQuery ?? "");
   const [activeHeroIndex, setActiveHeroIndex] = useState<number>(0);
 
   useEffect(() => {
@@ -94,6 +110,12 @@ const PublicGuides = memo(() => {
   const allGuides: Guide[] = (Array.isArray(rawGuides) ? rawGuides : []).filter(isRenderableGuide);
   const completeCollection = Array.isArray(rawGuides) && rawGuides.every(isRenderableGuide);
   const hasUsableData = queryError ? allGuides.length > 0 : completeCollection;
+  useRestorePublicListingCard(pending, done, {
+    loading: loading || query.loadingMore,
+    failed: Boolean(queryError || query.loadMoreError),
+    loaded: allGuides.length,
+    loadMore: query.hasMore ? query.loadMore : undefined,
+  });
 
   const handleRetry = async () => {
     await settlePublicRouteRetries(refetchAccount, accountHandle ? refetchGuides : undefined);
@@ -118,60 +140,6 @@ const PublicGuides = memo(() => {
     pageUsername: username,
     autoTrackView: true,
   });
-
-  // Helper function to extract location names from Place_Details
-  const extractLocationNames = (guide: Guide): string[] => {
-    const locations: string[] = [];
-
-    if (!guide.Place_Details) return locations;
-
-    try {
-      let placeDetails: any = guide.Place_Details;
-      if (typeof guide.Place_Details === "string") {
-        placeDetails = JSON.parse(guide.Place_Details);
-      }
-
-      // Check if it's multi-city format
-      if (placeDetails.isMultiCity === true) {
-        // Multi-city: extract all cities
-        const departure = placeDetails.departure || placeDetails.from;
-        if (departure?.Place_Name) {
-          locations.push(departure.Place_Name);
-        } else if (departure?.Place_Address) {
-          locations.push(departure.Place_Address);
-        }
-
-        // Intermediate cities
-        const intermediateCities = placeDetails.intermediateCities || [];
-        intermediateCities.forEach((city: any) => {
-          if (city.Place_Name) {
-            locations.push(city.Place_Name);
-          } else if (city.Place_Address) {
-            locations.push(city.Place_Address);
-          }
-        });
-
-        // Arrival city
-        const arrival = placeDetails.arrival || placeDetails.to;
-        if (arrival?.Place_Name) {
-          locations.push(arrival.Place_Name);
-        } else if (arrival?.Place_Address) {
-          locations.push(arrival.Place_Address);
-        }
-      } else {
-        // Single city format
-        if (placeDetails.Place_Name) {
-          locations.push(placeDetails.Place_Name);
-        } else if (placeDetails.Place_Address) {
-          locations.push(placeDetails.Place_Address);
-        }
-      }
-    } catch (error) {
-      // Silently handle parsing errors
-    }
-
-    return locations.filter(loc => loc && loc.trim() !== "");
-  };
 
   // Extract unique filter values from guides
   const filterOptions = useMemo(() => {
@@ -385,13 +353,7 @@ const PublicGuides = memo(() => {
 
   // Clear all filters
   const handleClearFilters = () => {
-    setFilters({
-      guideType: null,
-      category: null,
-      numberOfDays: null,
-      bestTimeToVisit: null,
-      budgetType: null,
-    });
+    setFilters(emptyFilters);
     setIsMultiCityFilter(false);
     setSelectedLocation("");
     setSearchQuery("");
@@ -418,8 +380,8 @@ const PublicGuides = memo(() => {
     return budgetTypeMap[value] || value;
   };
 
-  // Handle guide click - navigate to guide detail page
-  const handleGuideClick = (guide: Guide) => {
+  const guidePath = (guide: Guide) => `${listingPath}/${publicGuideSlug(guide)}`;
+  const trackGuideClick = (guide: Guide) => {
     // Track guide card click for analytics
     // A guide is a Guides collection, so it is the list target (listId -> locationId).
     analytics.trackClick('guide-card', {
@@ -428,8 +390,10 @@ const PublicGuides = memo(() => {
       guideType: guide.Guide_Type,
       category: Array.isArray(guide.Category) ? guide.Category[0] : guide.Category,
     });
-    const slug = publicGuideSlug(guide);
-    navigate(`/${username}/guides/${slug}`);
+  };
+  const handleGuideClick = (guide: Guide) => {
+    trackGuideClick(guide);
+    navigate(guidePath(guide));
   };
 
   // SEO data
@@ -512,7 +476,7 @@ const PublicGuides = memo(() => {
 
       <div data-category-page="guides" style={categoryStyles ? { '--skeleton-bg': 'var(--category-card)' } as CSSProperties : undefined} className="h-full bg-[var(--category-page,#000000)] min-h-screen overflow-auto preview-scroll pb-20" aria-busy={loading || undefined}>
         {/* Guides Content */}
-        <div className="md:max-w-5xl md:mx-auto">
+        <div className="mx-auto w-full min-w-0 px-4 sm:px-6" style={{maxWidth: readerArticleStyle.maxWidth}}>
           
           {/* ── LOADING SKELETON: shown while account/guides queries resolve ── */}
           {loading && !hasUsableData && (
@@ -529,8 +493,8 @@ const PublicGuides = memo(() => {
                   <HeroSkeleton accentColor="yellow" mobile />
                 </div>
                 {/* Guide card grid skeleton */}
-                <div className="px-4 md:max-w-5xl md:mx-auto">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mt-4">
+                <div className="mt-4">
+                  <div className={publicJourneyListingGrid}>
                     <GuideCardSkeleton count={6} variant="public" />
                   </div>
                 </div>
@@ -615,10 +579,12 @@ const PublicGuides = memo(() => {
                                   <span className="text-white/40">•</span>
                                 </>
                               )}
-                              <span>{guide.Number_Of_Days || 0} {guide.Number_Of_Days === 1 ? "Day" : "Days"}</span>
+                              {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
+                                <span>{publicJourneyDuration(guide.Number_Of_Days)}</span>}
                               {guide.Guide_Type && (
                                 <>
-                                  <span className="text-white/40">•</span>
+                                  {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
+                                    <span className="text-white/40">•</span>}
                                   <span>{t(`dashboard.wp7.guideType.${guide.Guide_Type}`, guide.Guide_Type)}</span>
                                 </>
                               )}
@@ -771,10 +737,12 @@ const PublicGuides = memo(() => {
                                   <span className="text-white/40">•</span>
                                 </>
                               )}
-                              <span>{guide.Number_Of_Days || 0} {guide.Number_Of_Days === 1 ? "Day" : "Days"}</span>
+                              {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
+                                <span>{publicJourneyDuration(guide.Number_Of_Days)}</span>}
                               {guide.Guide_Type && (
                                 <>
-                                  <span className="text-white/40">•</span>
+                                  {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
+                                    <span className="text-white/40">•</span>}
                                   <span>{t(`dashboard.wp7.guideType.${guide.Guide_Type}`, guide.Guide_Type)}</span>
                                 </>
                               )}
@@ -801,12 +769,12 @@ const PublicGuides = memo(() => {
             </>
           )}
 
-          <div className="bg-[var(--category-page,#000000)] rounded-lg pt-2 px-4 pb-2 mx-4 mb-0">
+          <div className="text-[var(--category-text,#FFFFFF)] pt-4 pb-2 sm:pt-8">
             
             {/* Header Title & Side-by-side search row */}
             <div className="flex flex-col gap-3.5 mb-2">
               <div>
-                <h1 className="text-xl md:text-2xl font-poppins font-bold text-[var(--category-text,#FFFFFF)] mb-1">
+                <h1 className={publicJourneyListingHeading+" mb-1"}>
                   Travel Guides
                 </h1>
                 <p className="text-[var(--category-muted,#9CA3AF)] font-poppins text-xs md:text-sm">
@@ -820,13 +788,14 @@ const PublicGuides = memo(() => {
 
               {/* Search Box & Filters Toggle Button */}
               <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-1.5 bg-[var(--category-card,rgba(255,255,255,0.04))] border border-[var(--category-control-border,rgba(255,255,255,0.08))] rounded-xl px-2.5 h-9">
+                <div className="flex-1 flex items-center gap-2 bg-[var(--category-card,rgba(255,255,255,0.04))] border border-[var(--category-control-border,rgba(255,255,255,0.08))] rounded-xl px-3 min-h-11 focus-within:outline focus-within:outline-2 focus-within:outline-[var(--category-focus,#60A5FA)]">
                   <svg className="w-3.5 h-3.5 text-[var(--category-muted,rgba(255,255,255,0.4))]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
                   </svg>
                   <input
                     type="text"
-                    className="bg-transparent border-none text-[var(--category-text,#FFFFFF)] text-xs font-poppins w-full outline-none placeholder:text-[var(--category-muted,rgba(255,255,255,0.45))]"
+                    className="bg-transparent border-none text-[var(--category-text,#FFFFFF)] text-sm font-poppins w-full outline-none placeholder:text-[var(--category-muted,rgba(255,255,255,0.45))]"
+                    aria-label="Search guides, cities"
                     placeholder="Search guides, cities..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
@@ -838,7 +807,7 @@ const PublicGuides = memo(() => {
                     if (!showFilters) filterOpenerRef.current = event.currentTarget;
                     setShowFilters(!showFilters);
                   }}
-                  className={`relative w-9 h-9 flex items-center justify-center rounded-xl bg-[var(--category-card,rgba(255,255,255,0.04))] border border-[var(--category-control-border,rgba(255,255,255,0.08))] text-[var(--category-muted,rgba(255,255,255,0.85))] hover:bg-[var(--category-hover,rgba(255,255,255,0.08))] transition-colors cursor-pointer`}
+                  className={`relative size-11 flex items-center justify-center rounded-xl bg-[var(--category-card,rgba(255,255,255,0.04))] border border-[var(--category-control-border,rgba(255,255,255,0.08))] text-[var(--category-muted,rgba(255,255,255,0.85))] hover:bg-[var(--category-hover,rgba(255,255,255,0.08))] transition-colors cursor-pointer`}
                   aria-label="Filters"
                 >
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1123,7 +1092,7 @@ const PublicGuides = memo(() => {
 
           {/* Location Tags */}
           {!(Boolean(queryError) && !hasUsableData) && filterOptions.locations.length > 0 && (
-            <div className="px-4 mb-2">
+            <div className="mb-2">
               <div className="overflow-x-auto scrollbar-hide whitespace-nowrap py-1.5">
                 <div className="flex gap-3">
                   <Button
@@ -1150,32 +1119,30 @@ const PublicGuides = memo(() => {
 
           {/* Guides Grid */}
           {!(Boolean(queryError) && !hasUsableData) && (
-            <div className="px-4 mb-14">
-              <div className="bg-[var(--category-page,#000000)] rounded-lg py-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-6 overflow-visible">
-                  {loading && !hasUsableData ? (
-                    // Skeleton cards — same grid, public (dark) variant
-                    <GuideCardSkeleton count={6} variant="public" />
-                  ) : guides.length > 0 ? (
+            <div className="mb-14 py-4">
+              {loading && !hasUsableData ? null : guides.length > 0 ? (
+                <ul aria-label="Public Guides" className={publicJourneyListingGrid}>
+                  {
                     guides.map((guide) => (
-                      <PublicGuideCard
-                        key={guide.documentId}
-                        guide={guide}
-                        onClickHandler={() => handleGuideClick(guide)}
-                      />
-                    ))
-                  ) : (
-                    <div className="col-span-2 md:col-span-3 flex flex-col items-center justify-center min-h-[30vh] py-10 text-center">
-                      <h1 className="text-[var(--category-text,#FFFFFF)] font-poppins font-semibold text-lg md:text-xl mb-2">
-                        No Guides Yet
-                      </h1>
-                      <p className="text-[var(--category-muted,#9CA3AF)] font-poppins text-sm md:text-base max-w-md">
-                        {account?.Account_Name} has no guides matching these filters. Check back later for amazing travel insights!
-                      </p>
-                    </div>
-                  )}
+                      <li className="min-w-0" key={guide.documentId}>
+                        <PublicGuideCard guide={guide} to={guidePath(guide)} fromGuideListing={listingPath}
+                          onClick={event=>{
+                            remember(event, allGuides.length, {filters, isMultiCityFilter, selectedLocation, searchQuery});
+                            trackGuideClick(guide);
+                          }}/>
+                      </li>
+                    ))}
+                </ul>
+              ) : (
+                <div className="flex flex-col items-center justify-center min-h-[30vh] py-10 text-center">
+                  <h2 className="text-[var(--category-text,#FFFFFF)] font-poppins font-semibold text-lg md:text-xl mb-2">
+                    No Guides Yet
+                  </h2>
+                  <p className="text-[var(--category-muted,#9CA3AF)] font-poppins text-sm md:text-base max-w-md">
+                    {account?.Account_Name} has no guides matching these filters. Check back later for amazing travel insights!
+                  </p>
                 </div>
-              </div>
+              )}
             </div>
           )}
           <PublicScrollContinuation {...query} label="guides" />

@@ -133,7 +133,9 @@ const PublicGuideDetailPage = memo(() => {
   }, []);
 
   const handleBack = () => {
-    navigate(`/${username}/guides`);
+    const listingPath = `/${username}/guides`;
+    if (location.state?.fromGuideListing === listingPath) navigate(-1);
+    else navigate(listingPath);
   };
 
 
@@ -485,7 +487,7 @@ const PublicGuideDetailPage = memo(() => {
             backAction={(
               <button
                 type="button"
-                onClick={() => navigate(`/${username}/guides`)}
+                onClick={handleBack}
                 className="min-h-11 rounded-xl border border-[var(--category-control-border,rgba(255,255,255,0.15))] px-5 py-2 text-sm font-semibold text-[var(--category-text,#FFFFFF)]"
               >
                 Back to Guides
