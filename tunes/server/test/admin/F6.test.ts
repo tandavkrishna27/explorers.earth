@@ -132,6 +132,11 @@ describe("F6 optional private runtime",()=>{
      capabilities:["records"],mediaS3};
    expect(()=>parseConfig({...prod,capabilities:["records","audit","decisions"]})).toThrow();
    expect(parseConfig(prod).mediaS3).toEqual(mediaS3);
+   const r2={provider:"r2",bucket:"approved-media",region:"auto",
+     endpoint:"https://"+"1".repeat(32)+".r2.cloudflarestorage.com",
+     accessKeyId:"2".repeat(32),secretAccessKey:"3".repeat(64)};
+   expect(parseConfig({...prod,mediaS3:r2}).mediaS3).toEqual(r2);
+   expect(()=>parseConfig({...prod,mediaS3:{...r2,endpoint:r2.endpoint+"/other"}})).toThrow();
    for(const patch of [{...config,mediaS3}, {capabilities:[]},{mediaRoot:"/tmp"},{mediaS3:{...mediaS3,bucket:"a/path"}},
      {mediaS3:{...mediaS3,region:"somewhere.invalid"}},{mediaS3:{...mediaS3,endpoint:"https://invalid.test"}},
      {mediaS3:{...mediaS3,secretAccessKey:""}}]){
