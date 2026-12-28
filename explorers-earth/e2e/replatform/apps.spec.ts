@@ -223,7 +223,12 @@ async function fillApp(page:Page,title:string,suffix:string){
  await page.getByLabel('Price',{exact:true}).selectOption('Paid');await page.getByRole('button',{name:'Web',exact:true}).click();await page.getByRole('button',{name:'Linux',exact:true}).click();
  await page.getByRole('slider',{name:'Your rating',exact:true}).getByRole('button',{name:'4 stars',exact:true}).click();await page.locator('[contenteditable="true"]').fill('Native Apps thoughts');
 }
-function acknowledgement(page:Page,path:string,method:string,body:(value:Record<string,unknown>)=>boolean){return page.waitForResponse(r=>new URL(r.url()).origin===origin&&new URL(r.url()).pathname===`${base}${path}`&&r.request().method()===method&&body(r.request().postDataJSON()));}
+function acknowledgement(page:Page,path:string,method:string,body:(value:Record<string,unknown>)=>boolean){
+ const response=page.waitForResponse(r=>new URL(r.url()).origin===origin&&new URL(r.url()).pathname===`${base}${path}`&&r.request().method()===method&&body(r.request().postDataJSON()),{timeout:20000});
+ // The click can fail before its response can be joined.
+ void response.catch(()=>undefined);
+ return response;
+}
 async function browserBody(response:Response,expected:number){expect(response.status()).toBe(expected);const body=await response.json();expect(await response.finished()).toBeNull();return body;}
 async function save(page:Page){
  const route=new URL(page.url()).pathname,match=/^\/recommendations\/apps\/([a-f0-9-]+)\/(add|edit\/([a-f0-9-]+))$/.exec(route);if(!match)throw Error('Apps save route invalid');
@@ -237,7 +242,11 @@ async function invalidThenValid(page:Page,title:string,suffix:string){
  await manualEntry(page);await expect(saveButton(page)).toBeDisabled();await fillApp(page,title,suffix);await page.getByLabel('App URL',{exact:true}).fill('javascript:invalid');
  // An unsafe link is refused inline and Save stays off; nothing leaves the form and nothing is lost.
  const route=page.url();await expect(page.getByRole('alert')).toBeVisible();await expect(saveButton(page)).toBeDisabled();await expect(page).toHaveURL(route);await expect(page.getByLabel('App title',{exact:true})).toHaveValue(title);await expect(page.getByLabel('App URL',{exact:true})).toHaveValue('javascript:invalid');await expect(page.getByLabel('Developer',{exact:true})).toHaveValue('Native Apps Developer');await expect(page.locator('[contenteditable="true"]')).toContainText('Native Apps thoughts');
- await page.getByLabel('App URL',{exact:true}).fill(`https://apps.example.invalid/app-${suffix}`);
+ const appUrl=page.getByLabel('App URL',{exact:true});
+ await appUrl.fill(`https://apps.example.invalid/app-${suffix}`);
+ // Finish the focus-triggered preview before clicking the sticky action bar.
+ await appUrl.blur();
+ await expect(appUrl).not.toHaveAttribute('aria-busy','true');
 }
 async function createList(page:Page,title:string,slug:string){
  await visibleButton(page,/Create your first list$/).click();
@@ -378,11 +387,46 @@ test(titles[1],async({page},info)=>{
 test(titles[2],async({page},info)=>{
  const m=await start(page,info);expect(m.collections).toHaveLength(1);const list=m.collections[0],guest=await anonymous(page);
  try{
-  await navigateApps(page,`/recommendations/apps/${list.id}`);await page.getByRole('button',{name:'Add App',exact:true}).click();await manualEntry(page);await fillApp(page,'Native Keep Draft App','draft');const draft=await save(page);await page.getByRole('button',{name:'Keep Draft',exact:true}).click();await expect(page.getByRole('button',{name:'Keep Draft',exact:true})).toHaveCount(0);expect((await collection(page.request,list.id)).visibility).toBe('private');expect((await recommendation(page.request,draft)).publicationState).toBe('draft');expect((await publicApps(guest.request,m.personas.ownerA.handle)).appLists.some(x=>x.documentId===list.id)).toBe(false);
-  await page.getByRole('button',{name:'Add App',exact:true}).click();await manualEntry(page);await fillApp(page,'Native Publish App','publish');const published=await save(page);const listAck=acknowledgement(page,`/collections/${list.id}`,'PATCH',body=>body.visibility==='public'&&body.publicationState==='published'&&typeof body.expectedRevision==='number');await page.getByRole('button',{name:'Yes, Publish',exact:true}).click();expect((await browserBody(await listAck,200)).collection.id).toBe(list.id);await expect(page.getByRole('button',{name:'Yes, Publish',exact:true})).toHaveCount(0);await expect(page.getByRole('switch',{name:'Published',exact:true})).toBeVisible();await reloadApps(page);expect((await collection(page.request,list.id)).publicationState).toBe('published');expect((await recommendation(page.request,published)).publicationState).toBe('draft');
-  const publishAck=acknowledgement(page,`/recommendations/${published}`,'PATCH',body=>body.publicationState==='published'&&typeof body.expectedRevision==='number');await page.getByRole('button',{name:'Publish Native Publish App',exact:true}).click();expect((await browserBody(await publishAck,200)).recommendation.id).toBe(published);await expect(page.getByRole('button',{name:'Keep Native Publish App as draft',exact:true})).toBeVisible();await reloadApps(page);expect((await recommendation(page.request,published)).publicationState).toBe('published');
-  const projection=await publicApps(guest.request,m.personas.ownerA.handle);const rows=projection.appLists.find(x=>x.documentId===list.id)!.recommended_apps;expect(rows.map(x=>x.documentId)).toEqual([published]);await gallery(guest.page,m.personas.ownerA.handle,list,'Native Publish App','Native Apps Developer',[]);
-  const withdrawAck=acknowledgement(page,`/collections/${list.id}`,'PATCH',body=>body.visibility==='private'&&body.publicationState==='draft'&&typeof body.expectedRevision==='number');await page.getByRole('switch',{name:'Published',exact:true}).click();expect((await browserBody(await withdrawAck,200)).collection.id).toBe(list.id);await expect(page.getByRole('switch',{name:'Draft',exact:true})).toBeVisible();await reloadApps(page);expect((await publicApps(guest.request,m.personas.ownerA.handle)).appLists.some(x=>x.documentId===list.id)).toBe(false);expect((await recommendation(page.request,published)).publicationState).toBe('published');
+  await navigateApps(page,`/recommendations/apps/${list.id}`);
+  await addApp(page).click();
+  await manualEntry(page);
+  await fillApp(page,'Native Keep Draft App','draft');
+  const draft=await save(page);
+  expect((await collection(page.request,list.id)).visibility).toBe('private');
+  expect((await recommendation(page.request,draft)).publicationState).toBe('draft');
+  expect((await publicApps(guest.request,m.personas.ownerA.handle)).appLists.some(x=>x.documentId===list.id)).toBe(false);
+
+  await addApp(page).click();
+  await manualEntry(page);
+  await fillApp(page,'Native Publish App','publish');
+  const published=await save(page);
+  const listAck=acknowledgement(page,`/collections/${list.id}`,'PATCH',body=>body.visibility==='public'&&body.publicationState==='published'&&typeof body.expectedRevision==='number');
+  await page.getByRole('button',{name:'Visibility: Draft',exact:true}).click();
+  await page.getByRole('menuitemradio',{name:/^Public/}).click();
+  expect((await browserBody(await listAck,200)).collection.id).toBe(list.id);
+  await expect(page.getByRole('button',{name:'Visibility: Public',exact:true})).toBeVisible();
+  await reloadApps(page);
+  expect((await collection(page.request,list.id)).publicationState).toBe('published');
+  const recommendationDraft=await recommendation(page.request,published);
+  expect(recommendationDraft.publicationState).toBe('draft');
+  expect((await publicApps(guest.request,m.personas.ownerA.handle)).appLists.find(x=>x.documentId===list.id)?.recommended_apps??[]).toHaveLength(0);
+
+  // The list visibility menu only writes the collection. Exercise the owner recommendation command separately.
+  await status(await command(page.request,'patch',`/recommendations/${published}`,{expectedRevision:recommendationDraft.revision,publicationState:'published'}),200);
+  expect((await recommendation(page.request,published)).publicationState).toBe('published');
+  const projection=await publicApps(guest.request,m.personas.ownerA.handle);
+  const rows=projection.appLists.find(x=>x.documentId===list.id)!.recommended_apps;
+  expect(rows.map(x=>x.documentId)).toEqual([published]);
+  await gallery(guest.page,m.personas.ownerA.handle,list,'Native Publish App','Native Apps Developer',[]);
+
+  const withdrawAck=acknowledgement(page,`/collections/${list.id}`,'PATCH',body=>body.visibility==='private'&&body.publicationState==='draft'&&typeof body.expectedRevision==='number');
+  await page.getByRole('button',{name:'Visibility: Public',exact:true}).click();
+  await page.getByRole('menuitemradio',{name:/^Draft/}).click();
+  expect((await browserBody(await withdrawAck,200)).collection.id).toBe(list.id);
+  await expect(page.getByRole('button',{name:'Visibility: Draft',exact:true})).toBeVisible();
+  await reloadApps(page);
+  expect((await publicApps(guest.request,m.personas.ownerA.handle)).appLists.some(x=>x.documentId===list.id)).toBe(false);
+  expect((await recommendation(page.request,published)).publicationState).toBe('published');
   await observe(page.request,info);
  }finally{await closeAppsContext(guest.context);}
 });
