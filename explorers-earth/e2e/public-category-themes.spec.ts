@@ -842,9 +842,13 @@ for (const preset of ['minimal-light', 'cinematic-dark'] as const) {
           expect(page.viewportSize()).toEqual(viewport);
           if (scenario === 'loading') {
             await page.goto('/fixture-owner');
-            await expect(page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: navLabel, exact: true })).toBeVisible();
-            await expect.poll(() => state.reads.filter(read => read.name === readKey).length).toBeGreaterThan(0);
-            await page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: navLabel, exact: true }).click();
+            const categoryLink = page.getByRole('navigation', { name: 'Public navigation' }).getByRole('link', { name: navLabel, exact: true });
+            const categoryReads = () => state.reads.filter(read => read.name === readKey).length;
+            await expect(categoryLink).toBeVisible();
+            if (family === 'guides') await expect.poll(categoryReads).toBeGreaterThan(0);
+            // The held read may start on navigation instead of on the profile.
+            await categoryLink.click();
+            if (family !== 'guides') await expect.poll(categoryReads).toBeGreaterThan(0);
             await expect(page.locator(media ? '[data-category-page][aria-busy="true"], [data-category-page] [aria-busy="true"]' : `[data-category-page="${family}"][aria-busy="true"]`)).toBeVisible();
             const skeleton = page.locator(media ? '[data-category-page] [class*="category-skeleton"]' : '.skeleton-card').filter({ visible: true }).first();
             await expect(skeleton).toBeVisible();
