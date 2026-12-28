@@ -95,9 +95,10 @@ if [[ "$storage_provider" == r2 ]]; then
     name="EXPLORERS_${scope}_SECRET_ACCESS_KEY"
     [[ "$(env_value "$name")" =~ ^[a-f0-9]{64}$ ]] || problem "$name must be a 64-digit R2 secret access key"
   done
-  [[ "$(env_value EXPLORERS_MEDIA_ACCESS_KEY_ID)" != "$(env_value EXPLORERS_BACKUP_ACCESS_KEY_ID)" &&
-     "$(env_value EXPLORERS_MEDIA_SECRET_ACCESS_KEY)" != "$(env_value EXPLORERS_BACKUP_SECRET_ACCESS_KEY)" ]] ||
-    problem "R2 media and backup must have distinct credentials"
+  [[ "$(env_value EXPLORERS_MEDIA_ACCESS_KEY_ID)" != "$(env_value EXPLORERS_BACKUP_ACCESS_KEY_ID)" ]] ||
+    problem "EXPLORERS_MEDIA_ACCESS_KEY_ID and EXPLORERS_BACKUP_ACCESS_KEY_ID must differ"
+  [[ "$(env_value EXPLORERS_MEDIA_SECRET_ACCESS_KEY)" != "$(env_value EXPLORERS_BACKUP_SECRET_ACCESS_KEY)" ]] ||
+    problem "EXPLORERS_MEDIA_SECRET_ACCESS_KEY and EXPLORERS_BACKUP_SECRET_ACCESS_KEY must differ"
 fi
 
 # Games search (IGDB) is optional: both blank keeps Games manual-only. Twitch
