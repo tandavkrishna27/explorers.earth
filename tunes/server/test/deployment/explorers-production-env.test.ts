@@ -46,6 +46,17 @@ const INPUTS: Record<string, string> = {
 };
 // Optional: Games search uses IGDB only when both are set.
 const IGDB = { IGDB_CLIENT_ID: "igdbclientsentinel", IGDB_CLIENT_SECRET: "igdbsecretsentinel0123" };
+const R2 = {
+  EXPLORERS_STORAGE_PROVIDER: "r2",
+  EXPLORERS_STORAGE_ENDPOINT: `https://${"1".repeat(32)}.r2.cloudflarestorage.com`,
+  EXPLORERS_STORAGE_REGION: "auto",
+  EXPLORERS_MEDIA_BUCKET: "fixture-media",
+  EXPLORERS_BACKUP_BUCKET: "fixture-backups",
+  EXPLORERS_MEDIA_ACCESS_KEY_ID: "2".repeat(32),
+  EXPLORERS_MEDIA_SECRET_ACCESS_KEY: "3".repeat(64),
+  EXPLORERS_BACKUP_ACCESS_KEY_ID: "4".repeat(32),
+  EXPLORERS_BACKUP_SECRET_ACCESS_KEY: "5".repeat(64),
+};
 const SECRET_VALUES = [
   INPUTS.EXPLORERS_AUTH_SECRET, INPUTS.MUSIC_GATE_ATTESTATION_KEY, INPUTS.GOOGLE_CLIENT_SECRET,
   INPUTS.GOOGLE_BOOKS_API_KEY, INPUTS.TMDB_ACCESS_TOKEN, INPUTS.EXPLORERS_S3_ACCESS_KEY_ID,
@@ -103,9 +114,13 @@ describe("explorers.yml renders production.env from the explorers-production env
 
   it("takes every value from a step environment variable of the same GitHub name", () => {
     const secrets = ["EXPLORERS_AUTH_SECRET", "MUSIC_GATE_ATTESTATION_KEY", "GOOGLE_CLIENT_SECRET", "GOOGLE_BOOKS_API_KEY",
-      "TMDB_ACCESS_TOKEN", "EXPLORERS_S3_ACCESS_KEY_ID", "EXPLORERS_S3_SECRET_ACCESS_KEY", "IGDB_CLIENT_SECRET", "GOOGLE_PLACES_API_KEY"];
+      "TMDB_ACCESS_TOKEN", "EXPLORERS_S3_ACCESS_KEY_ID", "EXPLORERS_S3_SECRET_ACCESS_KEY", "IGDB_CLIENT_SECRET", "GOOGLE_PLACES_API_KEY",
+      "EXPLORERS_MEDIA_ACCESS_KEY_ID", "EXPLORERS_MEDIA_SECRET_ACCESS_KEY",
+      "EXPLORERS_BACKUP_ACCESS_KEY_ID", "EXPLORERS_BACKUP_SECRET_ACCESS_KEY"];
     const variables = ["GOOGLE_CLIENT_ID", "EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION",
-      "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID"];
+      "EXPLORERS_BACKUP_AGE_RECIPIENT", "EXPLORERS_TRUSTED_PROXY_IP", "IGDB_CLIENT_ID",
+      "EXPLORERS_STORAGE_PROVIDER", "EXPLORERS_STORAGE_ENDPOINT", "EXPLORERS_STORAGE_REGION",
+      "EXPLORERS_MEDIA_BUCKET", "EXPLORERS_BACKUP_BUCKET"];
     const expected = Object.fromEntries([
       ...secrets.map((name) => [name, `\${{ secrets.${name} }}`]),
       ...variables.map((name) => [name, `\${{ vars.${name} }}`]),
@@ -144,6 +159,57 @@ describe("explorers.yml renders production.env from the explorers-production env
 });
 
 describe("deploy/render-production-env.sh", () => {
+  it("uses only the selected R2 credential family and never echoes its values", () => {
+    const result = render({ ...INPUTS, ...R2, EXPLORERS_S3_SECRET_ACCESS_KEY: "ignored\nlegacy" });
+    expect(result.status, result.output).toBe(0);
+    const file = readFileSync(result.out, "utf8");
+    for (const [name, value] of Object.entries(R2)) {
+      expect(file.split("\n")).toContain(`${name}=${value}`);
+      if (name.endsWith("KEY_ID") || name.endsWith("ACCESS_KEY")) expect(result.output).not.toContain(value);
+    }
+    expect(file).not.toMatch(/^(AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)|EXPLORERS_MEDIA_S3_(BUCKET|REGION))=/m);
+  });
+
+  it("does not activate R2 when its settings exist without the provider switch", () => {
+    const { EXPLORERS_STORAGE_PROVIDER: _provider, ...r2 } = R2;
+    const result = render({ ...INPUTS, ...r2 });
+    expect(result.status, result.output).toBe(0);
+    const file = readFileSync(result.out, "utf8");
+    expect(file).not.toMatch(/^EXPLORERS_(STORAGE_ENDPOINT|MEDIA_ACCESS_KEY_ID|BACKUP_SECRET_ACCESS_KEY)=/m);
+    expect(file).toContain(`AWS_ACCESS_KEY_ID=${INPUTS.EXPLORERS_S3_ACCESS_KEY_ID}`);
+  });
+
+  it("rejects R2 partial config rather than falling back to the supplied AWS keys", () => {
+    const result = render({ ...INPUTS, ...R2, EXPLORERS_BACKUP_SECRET_ACCESS_KEY: "" });
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain("EXPLORERS_BACKUP_SECRET_ACCESS_KEY is not set");
+    expect(existsSync(result.out)).toBe(false);
+  });
+
+  it.each([
+    ["EXPLORERS_STORAGE_ENDPOINT", "https://r2.cloudflarestorage.com.evil.test"],
+    ["EXPLORERS_STORAGE_REGION", "us-east-1"],
+    ["EXPLORERS_BACKUP_BUCKET", R2.EXPLORERS_MEDIA_BUCKET],
+    ["EXPLORERS_BACKUP_ACCESS_KEY_ID", R2.EXPLORERS_MEDIA_ACCESS_KEY_ID],
+    ["EXPLORERS_BACKUP_SECRET_ACCESS_KEY", R2.EXPLORERS_MEDIA_SECRET_ACCESS_KEY],
+  ])("rejects misconfigured R2 %s", (name, value) => {
+    const result = render({ ...INPUTS, ...R2, [name]: value });
+    expect(result.status, result.output).toBe(1);
+    expect(result.output).toContain(name);
+    expect(result.output).not.toContain(value);
+    expect(existsSync(result.out)).toBe(false);
+  });
+
+  it("rejects manually staged mixed storage credentials", () => {
+    const result = render({ ...INPUTS, ...R2 });
+    expect(result.status, result.output).toBe(0);
+    const file = readFileSync(result.out, "utf8");
+    const mixed = validate(file + "AWS_ACCESS_KEY_ID=legacy-credential\n");
+    expect(mixed.status).toBe(1);
+    expect(mixed.output).toContain("AWS_ACCESS_KEY_ID belongs to the inactive storage provider");
+    expect(mixed.output).not.toContain("legacy-credential");
+  });
+
   it("renders every name 0600, maps the S3 keys, and prints no value", () => {
     // A decoy in the runner environment: the renderer must never read the SES keys.
     const result = render({ ...INPUTS, AWS_ACCESS_KEY_ID: "SESDECOYKEY", AWS_SECRET_ACCESS_KEY: "SESDECOYSECRET" });
@@ -361,11 +427,11 @@ install_staged_env`;
     return { ...result, staging, opt, env: join(opt, "production.env"), output: `${result.stdout}${result.stderr}` };
   }
 
-  it("runs first in backup and in stage, before preflight reads the file", () => {
-    for (const phase of ["backup", "stage"]) {
-      const body = hostScript.slice(hostScript.indexOf(`${phase}() {`));
-      expect(body.split("\n").slice(1, 3).map((line) => line.trim()), phase).toEqual(["install_staged_env", "preflight"]);
-    }
+  it("installs before preflight except when an R2 backup uses staged storage independently", () => {
+    const backup = hostScript.slice(hostScript.indexOf("backup() {"), hostScript.indexOf("stage() {"));
+    expect(backup).toContain('if [[ -e "$ENV_FILE" ]] && staged_r2_config; then');
+    expect(backup).toContain("use_staged_r2=true\n  else\n    install_staged_env\n  fi\n  preflight");
+    expect(hostScript.slice(hostScript.indexOf("stage() {"))).toContain("install_staged_env\n  preflight");
     // The installed file must still pass the existing root-owned 0600 check.
     expect(hostScript).toContain(`[[ "$(stat -c '%u %a' "$ENV_FILE")" == "0 600" ]] || fail "$ENV_FILE must be root-owned mode 0600"`);
     expect(installFunction).toContain('install -m 0600 -o root -g root "$staged" "$ENV_FILE.next"');

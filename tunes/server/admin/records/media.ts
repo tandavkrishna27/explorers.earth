@@ -3,6 +3,7 @@ import { open, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { isR2Endpoint } from "../../services/s3Endpoint";
 import { AdminError, AdminImage } from "../endpoints";
 
 export type ReadOnlyMedia = {
@@ -41,23 +42,24 @@ export function localAdminMedia(root: string): ReadOnlyMedia {
 
 export type ProductionMediaConfig = {
   bucket: string;
-  region: string;
   accessKeyId: string;
   secretAccessKey: string;
-};
+} & ({ provider?: undefined; region: string } | { provider: "r2"; region: "auto"; endpoint: string });
 type SendObject = (
   command: GetObjectCommand, options: {abortSignal: AbortSignal}
 ) => Promise<{ContentLength?: number; Body?: unknown}>;
 
-function productionSender({region,accessKeyId,secretAccessKey}: ProductionMediaConfig): SendObject {
+function productionSender(config: ProductionMediaConfig): SendObject {
+  const {region,accessKeyId,secretAccessKey} = config;
   // Explicitly pin the endpoint as well as the credentials. A configured
   // SDK endpoint or default credential chain must never select the origin.
   const client = new S3Client({
     region, credentials: {accessKeyId, secretAccessKey},
-    endpoint: "https://s3." + region + ".amazonaws.com",
+    endpoint: config.provider === "r2" ? config.endpoint : "https://s3." + region + ".amazonaws.com",
     forcePathStyle: true, followRegionRedirects: false, maxAttempts: 1,
     useArnRegion: false, useAccelerateEndpoint: false, useDualstackEndpoint: false,
     useFipsEndpoint: false, disableMultiregionAccessPoints: true, disableS3ExpressSessionAuth: true,
+    ...(config.provider === "r2" && { responseChecksumValidation: "WHEN_REQUIRED" }),
   });
   return (command, options) => client.send(command, options);
 }
@@ -67,8 +69,11 @@ const productionKey = new RegExp("^prod/" + uuid + "/" + uuid + "$");
 
 export function productionAdminMedia(config: ProductionMediaConfig, injected?: SendObject): ReadOnlyMedia {
   const {bucket,region,accessKeyId,secretAccessKey} = config;
+  const validDestination = config.provider === "r2"
+    ? region === "auto" && isR2Endpoint(config.endpoint)
+    : /^[a-z]{2}-(?:[a-z]+-){1,3}\d$/.test(region);
   if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket) || bucket.includes("..") ||
-      /^\d+(?:\.\d+){3}$/.test(bucket) || !/^[a-z]{2}-(?:[a-z]+-){1,3}\d$/.test(region) ||
+      /^\d+(?:\.\d+){3}$/.test(bucket) || !validDestination ||
       !accessKeyId?.trim() || !secretAccessKey?.trim()) throw new Error("Invalid private media configuration");
   const send = injected ?? productionSender(config);
   return {

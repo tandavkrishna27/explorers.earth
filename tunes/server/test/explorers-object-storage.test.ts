@@ -44,6 +44,33 @@ describe("private environment-selected media storage", () => {
     expect(send.mock.calls[1][0].input).toMatchObject({ Key: key, VersionId: "orphan-v1" });
     expect(send).toHaveBeenCalledTimes(2);
   });
+
+  it("deletes an unversioned object directly and rejects old version identifiers", async () => {
+    const send = vi.fn().mockResolvedValue({});
+    const storage = new S3ObjectStorage("qa", "private-fixture-bucket", { send } as unknown as S3Client,
+      undefined, "unversioned");
+    await storage.delete(key);
+    await storage.delete(key);
+    await expect(storage.delete(key, "old-version")).rejects.toThrow("unversioned storage");
+    expect(send).toHaveBeenCalledTimes(2);
+    for (const [command] of send.mock.calls) {
+      expect(command).toBeInstanceOf(DeleteObjectCommand);
+      expect(command.input).toEqual({ Bucket: "private-fixture-bucket", Key: key });
+    }
+  });
+
+  it("fails closed if the explicitly selected R2 configuration is incomplete or points elsewhere", () => {
+    const settings = { NODE_ENV: "production", EXPLORERS_MEDIA_ENVIRONMENT: "prod",
+      EXPLORERS_STORAGE_PROVIDER: "r2", EXPLORERS_STORAGE_ENDPOINT: "https://" + "a".repeat(32) + ".r2.cloudflarestorage.com",
+      EXPLORERS_STORAGE_REGION: "auto", EXPLORERS_MEDIA_BUCKET: "private-fixture-bucket",
+      EXPLORERS_MEDIA_ACCESS_KEY_ID: "fixture-access-key", EXPLORERS_MEDIA_SECRET_ACCESS_KEY: "fixture-secret-key",
+      EXPLORERS_MEDIA_S3_BUCKET: "legacy-bucket", EXPLORERS_MEDIA_S3_REGION: "us-east-1" };
+    expect(resolveObjectStorage(settings).environment).toBe("prod");
+    expect(() => resolveObjectStorage({ ...settings, EXPLORERS_MEDIA_SECRET_ACCESS_KEY: "" })).toThrow("R2");
+    expect(() => resolveObjectStorage({ ...settings, EXPLORERS_STORAGE_REGION: "us-east-1" })).toThrow("R2");
+    expect(() => resolveObjectStorage({ ...settings, EXPLORERS_STORAGE_ENDPOINT: settings.EXPLORERS_STORAGE_ENDPOINT + ".example" })).toThrow("R2");
+    expect(() => resolveObjectStorage({ ...settings, EXPLORERS_STORAGE_PROVIDER: "unknown" })).toThrow("Unsupported");
+  });
 });
 it('rechecks publication after bytes arrive before returning anonymous media',async()=>{
  const record={id:'22222222-2222-4222-8222-222222222222',account_id:'11111111-1111-4111-8111-111111111111',status:'ready',purpose:'recommendation',storage_environment:'qa',object_key:key,mime_type:'image/png',byte_size:'8',alternative_text:null,caption:null,storage_version_id:null,content_sha256:Buffer.alloc(32)};

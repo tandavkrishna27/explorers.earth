@@ -60,6 +60,10 @@ on:
         description: "Install the private Super Admin config during an approved reserved deploy."
         type: boolean
         default: false
+      backup_only:
+        description: "Write a production backup to staged R2 without installing the release."
+        type: boolean
+        default: false
       image_digest:
         description: "sha256 digest tunes.yml's publish-image job pushed for this same commit on main"
         required: true
@@ -163,11 +167,20 @@ jobs:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
           EXPLORERS_S3_ACCESS_KEY_ID: ${{ secrets.EXPLORERS_S3_ACCESS_KEY_ID }}
           EXPLORERS_S3_SECRET_ACCESS_KEY: ${{ secrets.EXPLORERS_S3_SECRET_ACCESS_KEY }}
+          EXPLORERS_MEDIA_ACCESS_KEY_ID: ${{ secrets.EXPLORERS_MEDIA_ACCESS_KEY_ID }}
+          EXPLORERS_MEDIA_SECRET_ACCESS_KEY: ${{ secrets.EXPLORERS_MEDIA_SECRET_ACCESS_KEY }}
+          EXPLORERS_BACKUP_ACCESS_KEY_ID: ${{ secrets.EXPLORERS_BACKUP_ACCESS_KEY_ID }}
+          EXPLORERS_BACKUP_SECRET_ACCESS_KEY: ${{ secrets.EXPLORERS_BACKUP_SECRET_ACCESS_KEY }}
           IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
           GOOGLE_PLACES_API_KEY: ${{ secrets.GOOGLE_PLACES_API_KEY }}
           GOOGLE_CLIENT_ID: ${{ vars.GOOGLE_CLIENT_ID }}
           EXPLORERS_MEDIA_S3_BUCKET: ${{ vars.EXPLORERS_MEDIA_S3_BUCKET }}
           EXPLORERS_MEDIA_S3_REGION: ${{ vars.EXPLORERS_MEDIA_S3_REGION }}
+          EXPLORERS_STORAGE_PROVIDER: ${{ vars.EXPLORERS_STORAGE_PROVIDER }}
+          EXPLORERS_STORAGE_ENDPOINT: ${{ vars.EXPLORERS_STORAGE_ENDPOINT }}
+          EXPLORERS_STORAGE_REGION: ${{ vars.EXPLORERS_STORAGE_REGION }}
+          EXPLORERS_MEDIA_BUCKET: ${{ vars.EXPLORERS_MEDIA_BUCKET }}
+          EXPLORERS_BACKUP_BUCKET: ${{ vars.EXPLORERS_BACKUP_BUCKET }}
           EXPLORERS_BACKUP_AGE_RECIPIENT: ${{ vars.EXPLORERS_BACKUP_AGE_RECIPIENT }}
           EXPLORERS_TRUSTED_PROXY_IP: ${{ vars.EXPLORERS_TRUSTED_PROXY_IP }}
           IGDB_CLIENT_ID: ${{ vars.IGDB_CLIENT_ID }}
@@ -313,16 +326,21 @@ jobs:
       # this candidate, and a drill has proven a backup at that schema level restores.
       - name: Take a pre-deploy backup on the host
         shell: bash
+        env:
+          BACKUP_ONLY: ${{ inputs.backup_only }}
         run: |
           set -euo pipefail
           remote='${{ steps.stage.outputs.remote }}'
-          ssh explorers "sudo bash '$remote/explorers-deploy.sh' backup '$remote'"
+          phase=backup
+          if [[ "$BACKUP_ONLY" == true ]]; then phase=backup-only; fi
+          ssh explorers "sudo bash '$remote/explorers-deploy.sh' '$phase' '$remote'"
           scp -q "explorers:$remote/backup-result" "$RUNNER_TEMP/backup-result"
           if [[ "$(cat "$RUNNER_TEMP/backup-result")" == backed-up ]]; then
             scp -q "explorers:$remote/backup-manifest.json" "$RUNNER_TEMP/backup-manifest.json"
           fi
 
       - name: Refuse the deploy without recovery evidence
+        if: inputs.backup_only == false
         shell: bash
         run: |
           set -euo pipefail
@@ -344,7 +362,7 @@ jobs:
             --candidate-marker "$marker"
 
       - name: Install the private Super Admin config
-        if: inputs.admin_route == 'reserved' && inputs.prepare_admin_config
+        if: inputs.backup_only == false && inputs.admin_route == 'reserved' && inputs.prepare_admin_config
         shell: bash
         env:
           SUPER_ADMIN_GOOGLE_CLIENT_ID: ${{ vars.SUPER_ADMIN_GOOGLE_CLIENT_ID || secrets.SUPER_ADMIN_GOOGLE_CLIENT_ID }}
@@ -364,6 +382,7 @@ jobs:
             ssh -T explorers "sudo -n bash '$remote/explorers-deploy.sh' prepare-admin '$remote'"
 
       - name: Stage the API
+        if: inputs.backup_only == false
         shell: bash
         run: |
           set -euo pipefail
@@ -372,6 +391,7 @@ jobs:
       # The API is live from here; the SPA is still the previous one. Fail now rather
       # than after the swap.
       - name: API acceptance checks, before the SPA switches
+        if: inputs.backup_only == false
         shell: bash
         run: |
           set -euo pipefail
@@ -380,6 +400,7 @@ jobs:
           bash deploy/host/api-acceptance.sh http://127.0.0.1:15000 "$EXPLORERS_SERVER_NAME"
 
       - name: Switch the SPA and the nginx site
+        if: inputs.backup_only == false
         shell: bash
         run: |
           set -euo pipefail
