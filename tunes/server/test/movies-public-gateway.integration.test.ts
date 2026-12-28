@@ -31,7 +31,13 @@ it('uses category-wide pins outside the first list page and opaque exact-scope c
 it('keeps list continuations bound to list, limit, account and observed content revision',async()=>{
  const f=await fixture();const first=await publicMoviesProjection(pool,f.handle,1,undefined,f.lists[0].slug,secret),token=first.movieLists[0].recommended_movies_next_cursor;
  expect(token).toEqual(expect.any(String));expect(first.movieLists[0].recommended_movies[0].documentId).toBe(f.recs[0]);
- const next=await publicMoviesProjection(pool,f.handle,1,token,f.lists[0].slug,secret);expect(next.movieLists[0].recommended_movies[0].documentId).toBe(f.recs[1]);expect(next.movieLists[0].recommended_movies_next_cursor).toBeNull();
+ const pages = await Promise.all(Array.from({ length: 8 }, () =>
+  publicMoviesProjection(pool, f.handle, 1, token, f.lists[0].slug, secret),
+ ));
+ for (const next of pages) {
+  expect(next.movieLists[0].recommended_movies.map((movie: { documentId: string }) => movie.documentId)).toEqual([f.recs[1]]);
+  expect(next.movieLists[0].recommended_movies_next_cursor).toBeNull();
+ }
  await expect(publicMoviesProjection(pool,f.handle,1,token,f.lists[1].slug,secret)).rejects.toBeInstanceOf(PublicMovieCursorError);
  await expect(publicMoviesProjection(pool,f.handle,2,token,f.lists[0].slug,secret)).rejects.toBeInstanceOf(PublicMovieCursorError);
  const other=await fixture();await expect(publicMoviesProjection(pool,other.handle,1,token,other.lists[0].slug,secret)).rejects.toBeInstanceOf(PublicMovieCursorError);

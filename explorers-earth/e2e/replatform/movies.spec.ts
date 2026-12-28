@@ -202,22 +202,6 @@ test('anonymous category later list complete hero and modal preserve zero fields
  expect(data.movieLists).toHaveLength(12);setMoviesPublicDiagnosticStage(info,'hero-count');
  expect(data.topPicks).toHaveLength(15);setMoviesPublicDiagnosticStage(info,'later-pin');
  expect(data.topPicks.some((r:any)=>r.title==='ownerB seed movie 13-0')).toBe(true);
- const detailPath = `${base}/profiles/${owner.handle}/recommendations/movies/seed-list-0`;
- let detailCursor: string | undefined;
- for (let index = 0; index < 2; index++) {
-  const query = { limit: 12, ...(detailCursor ? { cursor: detailCursor } : {}) };
-  const detail = await page.request.get(detailPath, { params: query });
-  expect(detail.status()).toBe(200);
-  detailCursor = (await detail.json()).movieLists[0].recommended_movies_next_cursor;
-  expect(typeof detailCursor).toBe('string');
- }
- const later = await Promise.all(Array.from({ length: 8 }, () =>
-  page.request.get(detailPath, { params: { limit: 12, cursor: detailCursor! } }),
- ));
- expect(later.map(response => response.status())).toEqual(Array(8).fill(200));
- for (const response of later) {
-  expect((await response.json()).movieLists[0].recommended_movies).toHaveLength(6);
- }
  setMoviesPublicDiagnosticStage(info,'list-navigation');
  await page.goto(`/${owner.handle}/movies/seed-list-0`);setMoviesPublicDiagnosticStage(info,'list-continuation');
  await continueUntil(page,'Load more movies','ownerB seed movie 0-29');setMoviesPublicDiagnosticStage(info,'modal-open');
