@@ -86,7 +86,7 @@ type RailItem<Id extends string> = { id: Id; label: string; icon?: ReactNode };
 export function PublicJourneyNavigation({children}: {children:ReactNode}) {
   return <div data-public-journey-navigation
     className="sticky top-[var(--public-header-reserved-offset,0px)] z-30 grid min-w-0 self-start gap-2 bg-[#111827] py-2"
-    style={{background:"linear-gradient(var(--category-page,#111827),var(--category-page,#111827)), #111827"}}>
+    style={{background:"var(--public-journey-dock, linear-gradient(var(--category-page,#111827),var(--category-page,#111827)), #111827)"}}>
     {children}
   </div>;
 }

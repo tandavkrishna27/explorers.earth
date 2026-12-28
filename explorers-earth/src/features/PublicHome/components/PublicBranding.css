@@ -29,6 +29,7 @@
 }
 
 .public-profile-shell {
+  --public-journey-dock: linear-gradient(var(--category-page, #111827), var(--category-page, #111827)), #111827;
   isolation: isolate;
   min-height: 100%;
   position: relative;
@@ -79,6 +80,18 @@
   padding-inline: 12px;
   pointer-events: none;
   width: 100%;
+}
+
+[data-journey-header-solid="true"] .public-brand-header::before {
+  background: var(--public-journey-dock);
+  content: "";
+  height: var(--public-header-reserved-offset);
+  left: calc(0px - var(--public-safe-left, 0px));
+  pointer-events: none;
+  position: absolute;
+  right: calc(0px - var(--public-safe-right, 0px));
+  top: calc(0px - var(--public-safe-top, 0px));
+  z-index: -1;
 }
 
 [data-public-profile-chrome] .public-brand-logo,

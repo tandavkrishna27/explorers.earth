@@ -10,12 +10,13 @@ import { PublicHeaderDescriptorProvider } from "./PublicHeaderDescriptorContext"
 import { getPublicCategoryThemeStyles, PublicCategoryThemeProvider } from './PublicCategoryThemeContext';
 
 const SCROLLING_CATEGORY_SEGMENTS = new Set([
-  "places", "movies", "books", "games", "guides", "apps", "products", "people",
+  "places", "movies", "books", "games", "guides", "trips", "apps", "products", "people",
 ]);
 
 const PUBLIC_CATEGORY_NEUTRAL_SURFACES: Readonly<Record<string, string>> = {
   places: "#000000",
   guides: "#000000",
+  trips: "#0d1117",
   books: "#000000",
   movies: "#0d1117",
   games: "#0d1117",
@@ -27,6 +28,7 @@ const PUBLIC_CATEGORY_NEUTRAL_SURFACES: Readonly<Record<string, string>> = {
 const PUBLIC_HEADER_ANALYTICS_PAGES: Readonly<Record<string, string>> = {
   places: "public-home",
   guides: "public-guides",
+  trips: "public-trips",
   books: "public-books",
   movies: "public-movies",
   games: "public-games",
@@ -138,6 +140,22 @@ export default function PublicProfileThemeProvider({ children, showShellChrome =
   const ownsPublicRoute = routeSegments[0]?.toLowerCase() === username?.toLowerCase();
   const routeCategory = ownsPublicRoute ? routeSegments[1]?.toLowerCase() : undefined;
   const isCategoryRoute = Boolean(routeCategory && SCROLLING_CATEGORY_SEGMENTS.has(routeCategory));
+  const isJourneyRoute = routeCategory === "trips" && routeSegments.length === 2 ||
+    routeCategory === "guides" && (routeSegments.length === 3 ||
+      routeSegments.length === 4 && routeSegments[2]?.toLowerCase() === "trips");
+  const watchJourneyScroll = isJourneyRoute && showShellChrome;
+  const [journeyScrolled, setJourneyScrolled] = useState(false);
+  useLayoutEffect(() => {
+    if (!watchJourneyScroll) {
+      setJourneyScrolled(false);
+      return;
+    }
+    const update = () => setJourneyScrolled(window.scrollY > 0);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, [watchJourneyScroll]);
+  const solidJourneyHeader = watchJourneyScroll && journeyScrolled;
   const showProviderFooter = hasScrollingCategoryFooter(location.pathname, username);
   const normalizedUsername = username?.trim().toLowerCase();
   const matched = identity.status === 'ready'
@@ -148,7 +166,8 @@ export default function PublicProfileThemeProvider({ children, showShellChrome =
   const theme = useMemo(() => normalizeThemeSettings(account?.social_media?.theme_settings), [account?.social_media?.theme_settings]);
   const observesRootBanner = isProfileRoot && theme.wallpaperMode === 'banner-top' && showShellChrome;
   const { headerOverHero, shellRef } = useRootHeroHeaderIntersection(observesRootBanner);
-  const categoryHeader = useCategoryArtworkHeaderIntersection(shellRef, matched && isCategoryRoute && showShellChrome, location.key);
+  const categoryHeader = useCategoryArtworkHeaderIntersection(shellRef,
+    matched && isCategoryRoute && showShellChrome && !solidJourneyHeader, location.key);
   // White only where a dark scrim is guaranteed behind the header: over the banner cover. The
   // full wallpaper takes the preset's page colour, so its header uses the text colour that was
   // verified against that page (white on dark presets, ink on Minimal Light).
@@ -165,7 +184,9 @@ export default function PublicProfileThemeProvider({ children, showShellChrome =
   const style = useMemo(() => getThemeTokenStyles(theme), [theme]);
   const categoryStyles = useMemo(() => matched && isCategoryRoute ? getPublicCategoryThemeStyles(theme) : null, [isCategoryRoute, matched, theme]);
   const pendingCategorySurface = !matched && routeCategory ? PUBLIC_CATEGORY_NEUTRAL_SURFACES[routeCategory] : undefined;
-  return <div ref={shellRef} className={`public-profile-shell${isCategoryRoute ? ' public-profile-shell--category' : ''}`} data-public-profile-chrome data-shell-revealed={showShellChrome ? "true" : "false"} data-theme-preset={theme.preset} data-wallpaper-mode={theme.wallpaperMode} style={{
+  return <div ref={shellRef} className={`public-profile-shell${isCategoryRoute ? ' public-profile-shell--category' : ''}`}
+    data-public-profile-chrome data-journey-header-solid={solidJourneyHeader || undefined}
+    data-shell-revealed={showShellChrome ? "true" : "false"} data-theme-preset={theme.preset} data-wallpaper-mode={theme.wallpaperMode} style={{
     ...style,
     ...(categoryStyles || {}),
       ...(categoryHeader.logo !== 'solid' ? { '--category-header-logo-ink': '#FFFFFF' } : {}),

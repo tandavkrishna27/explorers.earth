@@ -23,13 +23,15 @@ describe("PublicJourneyHost",()=>{
     render(<MemoryRouter><PublicJourneyHost handle="unused" hosts={hosts}/></MemoryRouter>);
     const owner=screen.getByRole("link",{name:"Hosted by @maya"});
     expect(owner).toHaveAccessibleDescription("Maya Rivera");
+    expect(owner).toHaveClass("min-h-11","min-w-11","bg-transparent");
+    expect(owner.querySelector("[data-journey-host-avatar]")).toHaveClass("size-9","rounded-full","overflow-hidden");
     const image=owner.querySelector("img")!;
     expect(image).toHaveAttribute("src",`/api/explorers/v1/media/${avatarMediaId}/content`);
     fireEvent.error(image);
     expect(owner.querySelector("img")).toBeNull();
     expect(owner).toHaveTextContent("MA");
     expect(screen.getAllByRole("link")).toHaveLength(3);
-    expect(screen.getByRole("link",{name:"Alex Wong (@alex)"})).toHaveClass("-ml-2");
+    expect(screen.getByRole("link",{name:"Alex Wong (@alex)"})).toHaveClass("-ml-4");
     expect(screen.queryByRole("link",{name:"Jo Adebayo"})).not.toBeInTheDocument();
     const overflow=screen.getByRole("button",{name:"Show all 4 hosts"});
     expect(overflow).toHaveTextContent("+1");

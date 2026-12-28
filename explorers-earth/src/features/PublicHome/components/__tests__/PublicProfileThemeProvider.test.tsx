@@ -80,6 +80,31 @@ describe("PublicProfileThemeProvider", () => {
     expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
   });
+  it.each([
+    ['/alice/guides/two-days', true],
+    ['/alice/guides/trips/bali', true],
+    ['/alice/trips', true],
+    ['/alice/guides', false],
+    ['/alice', false],
+  ] as const)('keeps the header surface scoped to the Journey routes on %s', (url, applies) => {
+    const original = Object.getOwnPropertyDescriptor(window, "scrollY")!;
+    const scroll = (value: number) => {
+      Object.defineProperty(window, "scrollY", { configurable: true, value });
+      fireEvent.scroll(window);
+    };
+    try {
+      scroll(0);
+      const {container} = renderProfile(url);
+      const shell = container.querySelector("[data-public-profile-chrome]");
+      expect(shell).not.toHaveAttribute("data-journey-header-solid");
+      scroll(81);
+      expect(shell?.hasAttribute("data-journey-header-solid")).toBe(applies);
+      scroll(0);
+      expect(shell).not.toHaveAttribute("data-journey-header-solid");
+    } finally {
+      Object.defineProperty(window, "scrollY", original);
+    }
+  });
   it('owns injectable safe-area, reserved-offset, and isolated stacking tokens', () => {
     const view = renderProfile('/alice/books', <h1>Books</h1>, true, <nav aria-label="Fixture public navigation">Tabs</nav>);
     const shell = view.container.querySelector<HTMLElement>('[data-public-profile-chrome]');

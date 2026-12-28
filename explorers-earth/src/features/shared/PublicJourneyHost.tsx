@@ -2,10 +2,11 @@ import { Link } from "react-router-dom";
 import { useId,useRef,useState } from "react";
 import {publicJourneyHostSchema,type PublicJourneyHost as Host} from "../../../../tunes/shared/phase1/journeyHosts";
 
-function HostAvatar({host,outlined}:{host:Host;outlined:boolean}){
+function HostAvatar({host,outlined,surfaceClasses}:{host:Host;outlined:boolean;surfaceClasses:string}){
   const [failed,setFailed]=useState(false);
   const monogram=Array.from(host.displayName.replace(/^@/,"")).slice(0,2).join("").toUpperCase();
-  return <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center overflow-hidden rounded-full bg-inherit text-xs font-semibold ${outlined?"border-2 border-current":""}`}>
+  return <span aria-hidden="true" data-journey-host-avatar
+    className={`grid size-9 shrink-0 place-items-center overflow-hidden rounded-full text-xs font-semibold ${surfaceClasses} ${outlined?"border-2 border-current":""}`}>
     {host.avatarMediaId&&!failed?<img alt="" className="size-full object-cover"
       src={`/api/explorers/v1/media/${host.avatarMediaId}/content`} onError={()=>setFailed(true)}/>:monogram}
   </span>;
@@ -42,8 +43,8 @@ export function PublicJourneyHost({handle,hosts,surface="cover"}:{handle?:string
         {profiles.slice(0,3).map((host,index)=><Link key={host.handle} to={href(host)} title={host.displayName}
           aria-label={index===0?`Hosted by @${host.handle}`:`${host.displayName} (@${host.handle})`}
           aria-describedby={index===0?ownerNameId:undefined}
-          className={`relative grid min-h-11 place-items-center rounded-full focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${surfaceClasses} ${index?"-ml-2":""}`}>
-          <HostAvatar key={host.avatarMediaId??"no-image"} host={host} outlined={surface==="workspace"}/>
+          className={`relative grid min-h-11 min-w-11 place-items-center rounded-full bg-transparent focus-visible:z-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${index?"-ml-4":""}`}>
+          <HostAvatar key={host.avatarMediaId??"no-image"} host={host} outlined={surface==="workspace"} surfaceClasses={surfaceClasses}/>
         </Link>)}
       </div>
       {extra>0&&<button type="button" ref={overflowButton} aria-expanded={expanded} aria-controls={listId}
