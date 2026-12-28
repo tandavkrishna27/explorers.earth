@@ -1330,7 +1330,9 @@ test.describe("public recommendation presentation visual matrix", () => {
             name: "explorers.earth",
           }),
         ).toBeVisible();
-        await expect(page.getByRole("img", { name: "Explorers.Earth", exact: true })).toBeVisible();
+        const footerMark = page.locator("footer").getByRole("img", { name: "Explorers.Earth", exact: true });
+        await expect(footerMark).toBeVisible();
+        await expect(footerMark.locator("svg")).toBeVisible();
         const footerColors = await page.locator("footer").evaluate((node) => {
           const style = getComputedStyle(node);
           const probe = document.createElement("div");
