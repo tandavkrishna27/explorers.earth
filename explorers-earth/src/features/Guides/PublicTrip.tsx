@@ -20,7 +20,7 @@ import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 import {publicJourneyDestinations,publicJourneyDuration,publicTripDepartureRange} from "../shared/publicJourneyCoverMetadata";
 import {revealHorizontally} from "../shared/revealHorizontally";
-import {journeyVisitId,PublicJourneyCover,PublicJourneyDayRail,PublicJourneyFindStop,PublicJourneyNavigation,PublicJourneyOverview,PublicJourneySectionRail,PublicJourneyStopContent,PublicJourneyStopPhoto,useJourneyStopFocus,readerArticleClass,readerArticleStyle,readerDetailsCardClass,readerStopActionClass,readerStopCardClass} from "../shared/PublicJourneyReader";
+import {PublicJourneyCover,PublicJourneyDayRail,PublicJourneyNavigation,PublicJourneyOverview,PublicJourneySectionRail,PublicJourneyStopContent,PublicJourneyStopPhoto,readerArticleClass,readerArticleStyle,readerDetailsCardClass,readerStopActionClass,readerStopCardClass} from "../shared/PublicJourneyReader";
 import {PublicJourneyShare} from "../shared/PublicJourneyShare";
 import {usePublicCategoryThemeStyles} from "../PublicHome/components/PublicCategoryThemeContext";
 import {createCanonicalUrl} from "../../utils/getCurrentDomain";
@@ -90,7 +90,6 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
   const sectionParam=searchParams.get("section");
   const selectedSection=sectionParam==="details"||sectionParam==="transport"||sectionParam==="stay"||sectionParam==="tips"?sectionParam:"journey";
   const selectedDay=dayParam&&plan?.sections.some(day=>day.id===dayParam)?dayParam:"overview";
-  const focusStop=useJourneyStopFocus(selectedDay,selectedSection==="journey");
   const [selectedPlace,setSelectedPlace]=useState<NonNullable<PublicDay["items"][number]["place"]>>();
   const stopButtons=useRef(new Map<string,HTMLButtonElement>());
   const mapStopButtons=useRef(new Map<string,HTMLButtonElement>());
@@ -140,10 +139,6 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
     }finally{setBusy(false);}
   }
   const days=plan?.sections.filter(day=>selectedDay==="overview"||selectedDay===day.id)??[];
-  const searchableStops=plan?.sections.flatMap(day=>day.items.flatMap(item=>item.place?[{
-    day:day.id,visit:item.localId,dayLabel:publicTripDayLabel(trip.startDate,day.displayOrder,locale)??"Day "+(day.displayOrder+1),
-    name:item.place.name,
-  }]:[]))??[];
   const visibleSections=plan?.publicSections??{transport:true,stay:true,tips:true};
   const relatedPost=trip.overview?.relatedPostUrl?.startsWith("https://")?trip.overview.relatedPostUrl:undefined;
   const expectations=Boolean(trip.overview?.included.length||trip.overview?.excluded.length||trip.overview?.optional.length||trip.overview?.estimatedExtraCosts);
@@ -179,16 +174,10 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
     <ReaderMapPreview hidden={mapOpen} triggerRef={mapTrigger} points={previewPoints} label="Open trip map" onOpen={()=>setMapOpen(true)}/>
     <PublicJourneyNavigation>
       <PublicJourneySectionRail label="Trip sections" selected={selectedSection} onSelect={section=>select({section})} items={sectionTabs}/>
-      <div className="flex min-w-0 items-start justify-center gap-2">
-        {selectedSection!=="details"&&!!plan?.sections.length&&<nav aria-label="Trip itinerary days" className="min-w-0">
-          <PublicJourneyDayRail selected={selectedDay} onSelect={day=>select({day})} scrollRef={dayRailRef}
-            items={plan.sections.map(day=>({id:day.id,label:publicTripDayLabel(trip.startDate,day.displayOrder,locale)??(day.title||"Day "+(day.displayOrder+1))}))}/>
-        </nav>}
-        {(searchableStops.length>0||plan&&plan.nextOrder!==null)&&<PublicJourneyFindStop stops={searchableStops}
-          more={plan&&plan.nextOrder!==null?()=>void more():undefined} loading={busy} error={error} onSelect={stop=>{
-            focusStop(stop);select({day:stop.day,section:"journey"});
-          }}/>}
-      </div>
+      {selectedSection!=="details"&&!!plan?.sections.length&&<nav aria-label="Trip itinerary days" className="min-w-0">
+        <PublicJourneyDayRail selected={selectedDay} onSelect={day=>select({day})} scrollRef={dayRailRef}
+          items={plan.sections.map(day=>({id:day.id,label:publicTripDayLabel(trip.startDate,day.displayOrder,locale)??(day.title||"Day "+(day.displayOrder+1))}))}/>
+      </nav>}
     </PublicJourneyNavigation>
     {selectedSection==="details"&&<PublicTripDetails trip={trip} expectations={expectations} relatedPost={relatedPost}/>}
     {selectedSection==="journey"&&selectedDay==="overview"&&<PublicJourneyOverview summary={trip.overview?.summary} relatedPost={relatedPost}/>}
@@ -231,8 +220,7 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
             {tip&&<span className="whitespace-pre-line break-words text-sm">{tip}</span>}
           </PublicJourneyStopContent>;
           const interactiveClass=readerStopCardClass+" "+readerStopActionClass;
-          return <li key={item.localId} id={journeyVisitId(day.id,item.localId)}
-            className="min-w-0 scroll-mt-[calc(var(--public-header-reserved-offset,0px)+9rem)]">
+          return <li key={item.localId} className="min-w-0">
             {item.place
               ?<button type="button" ref={element=>{
                 if(element)stopButtons.current.set(focusKey,element);else stopButtons.current.delete(focusKey);

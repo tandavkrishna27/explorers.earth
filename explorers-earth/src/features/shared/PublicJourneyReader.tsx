@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useState, type CSSProperties, type ReactNode, type Ref } from "react";
 
 export const readerBorderClass = "border-[var(--category-border,#374151)]";
 const readerFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--category-focus,#60A5FA)]";
@@ -88,54 +88,6 @@ export function PublicJourneyNavigation({children}: {children:ReactNode}) {
     className="sticky top-[var(--public-header-reserved-offset,0px)] z-30 grid min-w-0 self-start gap-2 bg-[#111827] py-2"
     style={{background:"var(--public-journey-dock, linear-gradient(var(--category-page,#111827),var(--category-page,#111827)), #111827)"}}>
     {children}
-  </div>;
-}
-
-export type JourneySearchStop={day:string; visit:string; dayLabel:string; name:string};
-export const journeyVisitId=(day:string,visit:string)=>"journey-visit-"+encodeURIComponent(day+":"+visit);
-
-export function useJourneyStopFocus(selectedDay:string,showingJourney:boolean){
-  const [target,setTarget]=useState<JourneySearchStop>();
-  useEffect(()=>{
-    if(!target||!showingJourney||target.day!==selectedDay)return;
-    const row=document.getElementById(journeyVisitId(target.day,target.visit));
-    if(!row)return;
-    row.scrollIntoView?.({block:"start"});
-    row.querySelector<HTMLElement>("button,a")?.focus({preventScroll:true});
-    setTarget(undefined);
-  },[target,selectedDay,showingJourney]);
-  return setTarget;
-}
-
-export function PublicJourneyFindStop({stops,onSelect,more,loading,error}:{
-  stops:readonly JourneySearchStop[];onSelect:(stop:JourneySearchStop)=>void;
-  more?:()=>void;loading?:boolean;error?:boolean;
-}) {
-  const [open,setOpen]=useState(false),[query,setQuery]=useState("");
-  const id=useId(), trigger=useRef<HTMLButtonElement>(null);
-  const term=query.trim().toLocaleLowerCase();
-  const results=term?stops.filter(stop=>stop.name.toLocaleLowerCase().includes(term)):[];
-  return <div className="relative shrink-0" onKeyDown={event=>{
-    if(event.key==="Escape"&&open){event.stopPropagation();setOpen(false);trigger.current?.focus();}
-  }}>
-    <button ref={trigger} type="button" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(value=>!value)}
-      className={`min-h-11 whitespace-nowrap rounded-lg border ${readerBorderClass} px-2 text-sm ${readerFocus}`}>Find a stop</button>
-    {open&&<div id={id} role="search" aria-label="Itinerary stops"
-      className={`absolute right-0 top-full z-10 mt-2 grid max-h-[45vh] w-[min(19rem,80vw)] gap-2 overflow-y-auto rounded-xl border ${readerBorderClass} bg-[var(--category-panel,#111827)] p-3 shadow-lg`}>
-      <label className="grid gap-1 text-sm">Stop name
-        <input autoFocus type="search" value={query} maxLength={120} onChange={event=>setQuery(event.currentTarget.value)}
-          className={`min-h-11 min-w-0 rounded-lg border ${readerBorderClass} bg-transparent px-2 ${readerFocus}`}/>
-      </label>
-      {!!results.length&&<ul className="grid gap-1">{results.map(stop=><li key={journeyVisitId(stop.day,stop.visit)}>
-        <button type="button" onClick={()=>{setOpen(false);onSelect(stop);}}
-          className={`min-h-11 w-full rounded text-left hover:underline ${readerFocus}`}>{stop.name} <span className="text-sm opacity-80">· {stop.dayLabel}</span></button>
-      </li>)}</ul>}
-      {term&&!results.length&&<p role="status" className="text-sm">{more?"No matches in the loaded days.":"No stops match."}</p>}
-      {error&&<p role="alert" className="text-sm">Could not load more days.</p>}
-      {more&&<button type="button" onClick={more} disabled={loading} className="min-h-11 text-left text-sm underline">
-        {loading?"Loading days…":"Search more days"}
-      </button>}
-    </div>}
   </div>;
 }
 

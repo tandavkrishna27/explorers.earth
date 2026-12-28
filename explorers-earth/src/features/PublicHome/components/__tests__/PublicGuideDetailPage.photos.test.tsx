@@ -118,6 +118,7 @@ describe('PublicGuideDetailPage photo boundary', () => {
     state.data = freeze(payload([section('first', 1), section('second', 2)]));
     render(tree('/reader/guides/fixture?keep=theme&day=day-2'));
     const journey = await screen.findByRole('button', { name: 'Journey' });
+    expect(screen.queryByRole('button', { name: 'Find a stop' })).not.toBeInTheDocument();
     expect(journey).toHaveAttribute('aria-pressed', 'true');
     const days = screen.getByRole('navigation', { name: 'Guide itinerary days' });
     const dayTwo = within(days).getByRole('button', { name: 'Day 2' });

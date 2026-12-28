@@ -11,7 +11,6 @@ import TransportationIcon from "../../../assets/icons/TransportationIcon";
 import StayIcon from "../../../assets/icons/StayIcon";
 import TipsIcon from "../../../assets/icons/TipsIcon";
 import DayNavigationView from "./PublicGuideViews/DayNavigationView";
-import {guideVisits} from "../utils/guideReaderVisits";
 import { revealHorizontally } from "../../shared/revealHorizontally";
 import PublicGuideTransportView from "./PublicGuideViews/PublicGuideTransportView";
 import PublicGuideStayView from "./PublicGuideViews/PublicGuideStayView";
@@ -36,7 +35,7 @@ import { PublicScrollContinuation } from "./PublicScrollContinuation";
 import { useFormatMoney } from "../../../lib/money";
 import { PublicJourneyHost } from "../../shared/PublicJourneyHost";
 import { publicJourneyDestinations, publicJourneyDuration } from "../../shared/publicJourneyCoverMetadata";
-import { PublicJourneyCover, PublicJourneyDayRail, PublicJourneyFindStop, PublicJourneyNavigation, PublicJourneySectionRail, useJourneyStopFocus, readerArticleClass, readerArticleStyle, readerCoverActionClass, readerDetailsCardClass } from "../../shared/PublicJourneyReader";
+import { PublicJourneyCover, PublicJourneyDayRail, PublicJourneyNavigation, PublicJourneySectionRail, readerArticleClass, readerArticleStyle, readerCoverActionClass, readerDetailsCardClass } from "../../shared/PublicJourneyReader";
 import { PublicJourneyShare } from "../../shared/PublicJourneyShare";
 
 const hasNonEmptyString = (value: unknown): value is string => (
@@ -145,7 +144,6 @@ const PublicGuideDetailPage = memo(() => {
   const guideFormat = guide?.Guide_Type || "Itinerary";
   const undated = guideFormat === "Theme";
   const selectedDay = undated ? "overview" : requestedDay;
-  const focusStop=useJourneyStopFocus(selectedDay,activeTab==="journey");
   const hasUsableData = Boolean(guide);
   const queryError = accountError || error;
   const loadingState = accountLoading || loading;
@@ -276,12 +274,6 @@ const PublicGuideDetailPage = memo(() => {
 
   // Get days with data for the current active tab
   const daysWithData = sections;
-  const searchableStops=sections.flatMap((day:Parameters<typeof guideVisits>[0],index:number)=>{
-    const number=day.Sequence??index+1;
-    return guideVisits(day,sections).filter(visit=>Boolean(visit.place)).map(visit=>({
-      day:undated?"overview":"day-"+number,visit:undated?number+":"+visit.key:visit.key,dayLabel:undated?"Items":"Day "+number,name:visit.name,
-    }));
-  });
   useEffect(() => {
     const rail = tabsScrollRef.current;
     revealHorizontally(rail, rail?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null);
@@ -564,19 +556,12 @@ const PublicGuideDetailPage = memo(() => {
             <div data-public-guide-main-tabs>
               <PublicJourneySectionRail label="Guide sections" items={availableTabs} selected={activeTab} onSelect={handleTabChange}/>
             </div>
-            <div className="flex min-w-0 items-start justify-center gap-2">
-              {!undated&&activeTab!=="details"&&(daysWithData.length>0||page.hasMore||page.loadMoreError!=null)&&<nav aria-label="Guide itinerary days" className="min-w-0">
-                <PublicJourneyDayRail items={daysWithData.map((day:{Sequence:number})=>({id:`day-${day.Sequence}`,label:`Day ${day.Sequence}`}))}
-                  selected={selectedDay} onSelect={setSelectedDay} scrollRef={setTabsScrollRef}>
-                  <PublicScrollContinuation {...page} label="days" root={dayScrollRoot} className="!w-auto shrink-0"/>
-                </PublicJourneyDayRail>
-              </nav>}
-              {(searchableStops.length>0||page.hasMore)&&<PublicJourneyFindStop stops={searchableStops}
-                more={page.hasMore?()=>void page.loadMore().catch(()=>undefined):undefined}
-                loading={page.loadingMore} error={Boolean(page.loadMoreError)} onSelect={stop=>{
-                  focusStop(stop);updateSelection(stop.day,null,false,"journey");
-                }}/>}
-            </div>
+            {!undated&&activeTab!=="details"&&(daysWithData.length>0||page.hasMore||page.loadMoreError!=null)&&<nav aria-label="Guide itinerary days" className="min-w-0">
+              <PublicJourneyDayRail items={daysWithData.map((day:{Sequence:number})=>({id:`day-${day.Sequence}`,label:`Day ${day.Sequence}`}))}
+                selected={selectedDay} onSelect={setSelectedDay} scrollRef={setTabsScrollRef}>
+                <PublicScrollContinuation {...page} label="days" root={dayScrollRoot} className="!w-auto shrink-0"/>
+              </PublicJourneyDayRail>
+            </nav>}
           </PublicJourneyNavigation>
 
           {guide.Source_Credit&&<Link className="w-fit underline" to={"/"+encodeURIComponent(guide.Source_Credit.handle)+"/guides/"+encodeURIComponent(guide.Source_Credit.slug)}>

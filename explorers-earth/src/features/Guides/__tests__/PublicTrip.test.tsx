@@ -44,16 +44,17 @@ function tree(entry="/guide/trips/target"){return <PublicCategoryThemeProvider s
 beforeEach(()=>{state.request.mockReset();state.modal.mockReset();state.participation.mockReset();state.request.mockImplementation((path:string)=>
   Promise.resolve(path==="public/trips/target"?trip:plan));});
 describe("PublicTrip place details",()=>{
-  it("finds repeat visits by day and moves focus to the exact stop",async()=>{
+  it("switches between repeated visits using the itinerary days",async()=>{
     const second={...plan.sections[0],id:"second",title:"Second day",displayOrder:1};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:{
       ...plan,sections:[plan.sections[0],second],
     }));
     render(tree());
-    fireEvent.click(await screen.findByRole("button",{name:"Find a stop"}));
-    fireEvent.change(screen.getByRole("searchbox",{name:"Stop name"}),{target:{value:"harbor"}});
-    fireEvent.click(screen.getByRole("button",{name:"Harbor · Day 2"}));
-    expect(await screen.findByRole("button",{name:"View details for Harbor"})).toHaveFocus();
+    const secondDay=await screen.findByRole("button",{name:"Second day"});
+    expect(screen.queryByRole("button",{name:"Find a stop"})).not.toBeInTheDocument();
+    fireEvent.click(secondDay);
+    expect(await screen.findByRole("button",{name:"View details for Harbor"})).toBeVisible();
+    expect(secondDay).toHaveAttribute("aria-pressed","true");
     expect(screen.getByTestId("search")).toHaveTextContent("day=second");
   });
   it("shows an eligible Stay checkout day number without requiring that day to be loaded",async()=>{

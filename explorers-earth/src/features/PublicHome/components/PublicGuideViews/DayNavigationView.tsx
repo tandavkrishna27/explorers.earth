@@ -8,7 +8,7 @@ import type { DayPlace, TravelMode } from "../../../Guides/types/guideSectionTyp
 import GooglePlaceModal from "./GooglePlaceModal";
 import ModalPortal from "../../../../components/ui/ModalPortal";
 import { guideDescriptionText } from "../../../../utils/guideDescriptionText";
-import { journeyVisitId, PublicJourneyOverview, PublicJourneyStopContent, readerStopActionClass, readerStopCardClass } from "../../../shared/PublicJourneyReader";
+import { PublicJourneyOverview, PublicJourneyStopContent, readerStopActionClass, readerStopCardClass } from "../../../shared/PublicJourneyReader";
 
 type Connector = { mode?:TravelMode; distance?: string; duration?: string };
 
@@ -202,8 +202,7 @@ const DayNavigationView = memo(({ sections, guide, selectedDay="overview", trans
         {visits.length>0?<ol className="mt-3 grid gap-3">
           {visits.map(visit=>{
             const connector = connectors.get(visit.key);
-            return <li key={visit.key} className="min-w-0 scroll-mt-[calc(var(--public-header-reserved-offset,0px)+9rem)]"
-              id={journeyVisitId(undated?"overview":"day-"+number,undated?number+":"+visit.key:visit.key)}>
+            return <li key={visit.key} className="min-w-0">
               {connector&&<GuideConnector connector={connector} versioned={Array.isArray(day.Plan_Items)}/>}
               <GuideVisitCard visit={tipsVisible?visit:{...visit,tip:undefined}} onOpen={openPlace}/>
             </li>;
