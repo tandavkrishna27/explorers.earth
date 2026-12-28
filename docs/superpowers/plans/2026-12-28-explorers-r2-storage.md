@@ -18,3 +18,7 @@ R2 uses the HTTPS account endpoint and region `auto`. Use its object-level token
 - [ ] **Resume the claim pilot.** Integrate the storage release into PR #245, rerun CI and rehearse the new backup from `0111` through `0117` using the recovered Super Admin keys. Deploy the one-profile pilot and test wrong-account rejection, matching Instagram proof, ownership confirmation and ordinary login.
 
 Media and deployment configuration can be reviewed independently once the environment contract is agreed. Backup isolation and restore qualification come before the production switch. A disposable R2 prefix or an empty test bucket may supplement local mocks. It does not replace the proof from a real production backup.
+
+## First production backup
+
+After merge and image qualification, select the existing enabled Super Admin route and use the production workflow with `backup_only=true`. Set the protected `EXPLORERS_STORAGE_PROVIDER` variable to `r2` only for this qualified workflow revision. Backup-only copies the candidate storage settings into a root-private temporary directory, creates a real backup from the live PostgreSQL instance, and skips the live configuration, API and SPA changes. Confirm the resulting manifest appears in the R2 backup bucket. Use a bucket-scoped read-only operator token to download and restore that backup. Review the resulting receipt before starting the normal deployment with `backup_only=false`.

@@ -427,11 +427,11 @@ install_staged_env`;
     return { ...result, staging, opt, env: join(opt, "production.env"), output: `${result.stdout}${result.stderr}` };
   }
 
-  it("runs first in backup and in stage, before preflight reads the file", () => {
-    for (const phase of ["backup", "stage"]) {
-      const body = hostScript.slice(hostScript.indexOf(`${phase}() {`));
-      expect(body.split("\n").slice(1, 3).map((line) => line.trim()), phase).toEqual(["install_staged_env", "preflight"]);
-    }
+  it("installs before preflight except when an R2 backup uses staged storage independently", () => {
+    const backup = hostScript.slice(hostScript.indexOf("backup() {"), hostScript.indexOf("stage() {"));
+    expect(backup).toContain('if [[ -e "$ENV_FILE" ]] && staged_r2_config; then');
+    expect(backup).toContain("use_staged_r2=true\n  else\n    install_staged_env\n  fi\n  preflight");
+    expect(hostScript.slice(hostScript.indexOf("stage() {"))).toContain("install_staged_env\n  preflight");
     // The installed file must still pass the existing root-owned 0600 check.
     expect(hostScript).toContain(`[[ "$(stat -c '%u %a' "$ENV_FILE")" == "0 600" ]] || fail "$ENV_FILE must be root-owned mode 0600"`);
     expect(installFunction).toContain('install -m 0600 -o root -g root "$staged" "$ENV_FILE.next"');
