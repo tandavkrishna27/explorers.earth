@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import sharp from "sharp";
 import { setupMockAuthentication } from "./setup/auth";
+import { canonicalCategoryAccount } from "../src/test/canonicalAccountFixture";
 
 type PresetId =
   | "cinematic-dark"
@@ -210,6 +211,13 @@ const accountFixture = (state: FixtureState) => {
   };
 };
 
+const emptyGamesPage = {
+  version: "explorers-manual-games-page/v1",
+  gameLists: [],
+  topPicks: [],
+  nextCursor: null,
+};
+
 const placesFixture = (mode: ScenarioMode) => ({
   recommendationLists: [
     {
@@ -218,6 +226,12 @@ const placesFixture = (mode: ScenarioMode) => ({
       slug: "long-fixture-title",
       Visibility: true,
       List_Name_Details: null,
+      collection_revision: "1",
+      category_content_revision: "1",
+      eligibility_fingerprint: "f".repeat(64),
+      eligible_item_count: 1,
+      eligible_pin_count: 0,
+      recommended_places_next_cursor: null,
       recommendationCount: Array.from({ length: 500 }, (_, index) => ({
         documentId: `place-${index}`,
       })),
@@ -365,7 +379,7 @@ async function installPublicFixture(
     contentType: "application/json",
     body: JSON.stringify({ ...accountFixture(state), username: "testuser" }),
   }));
-  await page.route("**/api/explorers/v1/profiles/presentation-fixture/recommendations/**", async (route) => {
+  await page.route("**/api/explorers/v1/profiles/{presentation-fixture,testuser}/recommendations/**", async (route) => {
     const pathSegments = new URL(route.request().url()).pathname.split("/");
     const category = pathSegments[7] ?? "";
     if (category === "books" && pathSegments[8] === "fixture-books") {
@@ -378,8 +392,8 @@ async function installPublicFixture(
       places: { recommendationLists: [] },
       books: { bookLists: [] },
       guides: { guides: [] },
-      movies: { movieLists: [] },
-      games: { gameLists: [] },
+      movies: { movieLists: [], topPicks: [], nextCursor: null },
+      games: emptyGamesPage,
       apps: { appLists: [] },
       products: { productLists: [] },
       people: { personLists: [] },
@@ -388,8 +402,8 @@ async function installPublicFixture(
       places: placesFixture(state.mode),
       books: booksFixture(state.mode),
       guides: guidesFixture,
-      movies: { movieLists: [] },
-      games: { gameLists: [] },
+      movies: { movieLists: [], topPicks: [], nextCursor: null },
+      games: emptyGamesPage,
       apps: { appLists: [] },
       products: { productLists: [] },
       people: { personLists: [] },
@@ -809,17 +823,14 @@ test.describe("public recommendation presentation visual matrix", () => {
       contentType: "image/png",
       body: Buffer.from(ONE_PIXEL_PNG, "base64"),
     }));
-    await page.addInitScript(() => {
-      if (!localStorage.getItem("explorers-cookie-consent")) {
-        localStorage.setItem(
-          "explorers-cookie-consent",
-          JSON.stringify({
-            essential: true,
-            analytics: false,
-            marketing: false,
-          }),
-        );
-      }
+    await page.route("https://zupimages.net/up/19/34/4820.gif", (route) => route.fulfill({
+      status: 200,
+      contentType: "image/gif",
+      body: Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"),
+    }));
+    await page.route("**/api/explorers/analytics/events", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      return route.fulfill({ status: 201, json: { status: "committed", duplicate: false } });
     });
     const consoleIssues: string[] = [];
     const failedResponses: string[] = [];
@@ -868,7 +879,7 @@ test.describe("public recommendation presentation visual matrix", () => {
     expect(visualConsoleIssues.get(page) || []).toEqual([]);
   });
 
-  test("tracks consented public views and clicks with complete UTM attribution", async ({
+  test("tracks anonymous public views and clicks with complete UTM attribution", async ({
     page,
   }) => {
     const events: Array<{
@@ -876,6 +887,7 @@ test.describe("public recommendation presentation visual matrix", () => {
       headers: Record<string, string>;
     }> = [];
     await page.addInitScript(() => {
+      localStorage.setItem("explorers-cookie-consent", JSON.stringify({ essential: true, analytics: false, marketing: false }));
       Object.defineProperty(navigator, "share", {
         configurable: true,
         value: () => Promise.resolve(),
@@ -908,15 +920,6 @@ test.describe("public recommendation presentation visual matrix", () => {
       waitUntil: "domcontentloaded",
     });
     await expect(page.getByRole("tab", { name: "Recommendations" })).toBeVisible();
-    await page.waitForTimeout(300);
-    expect(events).toHaveLength(0);
-
-    // Consent is collected on the landing page; public routes consume the
-    // persisted preference and react to the shared preference-change signal.
-    await page.evaluate(() => {
-      localStorage.setItem("explorers-cookie-consent", JSON.stringify({ essential: true, analytics: true, marketing: true }));
-      window.dispatchEvent(new Event("explorers:analytics-consent-changed"));
-    });
     await expect.poll(() => events.length).toBe(1);
 
     const share = page.getByRole("button", { name: "Share" });
@@ -929,8 +932,8 @@ test.describe("public recommendation presentation visual matrix", () => {
     const [view, click] = events;
     expect(view.headers.authorization).toBeUndefined();
     expect(view.body).toMatchObject({
-      consent: true,
-      accountId: "fixture-account",
+      basis: "anonymous-v1",
+      accountId: "presentation-fixture",
       locationId: null,
       recommendationId: null,
       event: {
@@ -946,8 +949,10 @@ test.describe("public recommendation presentation visual matrix", () => {
         },
       },
     });
+    expect(view.body).not.toHaveProperty("consent");
     expect(click.body).toMatchObject({
-      accountId: "fixture-account",
+      basis: "anonymous-v1",
+      accountId: "presentation-fixture",
       event: {
         type: "click",
         element: "share-button",
@@ -970,12 +975,10 @@ test.describe("public recommendation presentation visual matrix", () => {
     page,
   }) => {
     await setupMockAuthentication(context);
-    await context.addInitScript(() => {
-      localStorage.setItem(
-        "explorers-cookie-consent",
-        JSON.stringify({ necessary: true, analytics: true }),
-      );
-    });
+    await page.route("**/api/explorers/v1/me", (route) => route.fulfill({
+      status: 200,
+      json: { account: canonicalCategoryAccount({ handle: "testuser" }) },
+    }));
     let analyticsRequests = 0;
     await page.route("**/api/explorers/analytics/events*", async (route) => {
       analyticsRequests += 1;
@@ -993,7 +996,14 @@ test.describe("public recommendation presentation visual matrix", () => {
     };
     await installPublicFixture(page, state, []);
 
-    await page.goto("/testuser", { waitUntil: "domcontentloaded" });
+    // The dashboard verifies the cookie and resolves the canonical owner. Keep that
+    // in-memory session when navigating to the public route in the same SPA.
+    await page.goto("/profile", { waitUntil: "domcontentloaded" });
+    await expect(page.getByRole("tab", { name: "Appearance", exact: true })).toBeVisible();
+    await page.evaluate(() => {
+      history.pushState(null, "", "/testuser");
+      dispatchEvent(new PopStateEvent("popstate"));
+    });
     await expect(page.getByRole("tab", { name: "Recommendations" })).toBeVisible();
     await page.waitForTimeout(300);
     expect(analyticsRequests).toBe(0);
@@ -1073,21 +1083,13 @@ test.describe("public recommendation presentation visual matrix", () => {
       await expect(page).toHaveURL(`/presentation-fixture/${category.path}`);
       await expect(page.getByText(category.ready, { exact: true }).first()).toBeVisible();
 
-      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.goBack({ waitUntil: "domcontentloaded" });
+      await expect(page).toHaveURL("/presentation-fixture");
+      await page.goForward({ waitUntil: "domcontentloaded" });
       await expect(page).toHaveURL(`/presentation-fixture/${category.path}`);
       await expect(page.getByText(category.ready, { exact: true }).first()).toBeVisible();
 
-      await page.evaluate(() => window.history.back());
-      await expect(page).not.toHaveURL(`/presentation-fixture/${category.path}`);
-      if (new URL(page.url()).pathname === `/presentation-fixture/${category.path}`) {
-        await page.evaluate(() => window.history.back());
-      }
-      await expect(page).toHaveURL("/presentation-fixture");
-      await page.evaluate(() => window.history.forward());
-      await expect(page).not.toHaveURL("/presentation-fixture");
-      if (new URL(page.url()).pathname === "/presentation-fixture") {
-        await page.evaluate(() => window.history.forward());
-      }
+      await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page).toHaveURL(`/presentation-fixture/${category.path}`);
       await expect(page.getByText(category.ready, { exact: true }).first()).toBeVisible();
     }
@@ -1526,7 +1528,7 @@ test.describe("public recommendation presentation visual matrix", () => {
     }
   });
 
-  test("distinguishes loading, empty, partial, cached-error, and retry states", async ({
+  test("distinguishes loading, empty, partial, failed rereads, and retry states", async ({
     page,
   }) => {
     test.setTimeout(90_000);
@@ -1569,10 +1571,13 @@ test.describe("public recommendation presentation visual matrix", () => {
 
     state.mode = "stale-error";
     state.attempts = {};
-    await page.getByRole("link", { name: "Profile" }).click();
+    await page.getByRole("link", { name: "Profile", exact: true }).click();
     await expect(page).toHaveURL(/\/presentation-fixture$/);
     await expect(page.getByRole("tab", { name: "Recommendations" })).toHaveAttribute("aria-selected", "true");
-    await expect(page.getByRole("region", { name: "Places unavailable" })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: "Places unavailable" })).toBeVisible();
+    await expect(page.getByRole("link", { name: LONG_TITLE })).toHaveCount(0);
+    state.mode = "success";
+    await page.getByRole("button", { name: "Retry Places" }).click();
     await expect(page.getByRole("link", { name: LONG_TITLE })).toBeVisible();
 
     state.preset = "cinematic-dark";
@@ -1583,13 +1588,15 @@ test.describe("public recommendation presentation visual matrix", () => {
     await expect(page.getByRole("region", { name: "Places unavailable" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Books unavailable" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Guides unavailable" })).toBeVisible();
-    await page.getByRole("button", { name: "Retry Places" }).click();
-    await page.getByRole("button", { name: "Retry Books" }).click();
-    await page.getByRole("button", { name: "Retry Guides" }).click();
+    state.mode = "success";
+    for (const category of ["Places", "Books", "Guides"]) {
+      const key = `Gateway:${category.toLowerCase()}`;
+      const before = state.attempts[key];
+      await page.getByRole("button", { name: `Retry ${category}` }).click();
+      await expect(page.getByRole("link", { name: `Open ${category}`, exact: true })).toBeVisible();
+      expect(state.attempts[key]).toBeGreaterThan(before);
+    }
     await expect(page.getByTestId("recommendations-grid")).toBeVisible();
-    expect(state.attempts["Gateway:places"]).toBeGreaterThan(2);
-    expect(state.attempts["Gateway:books"]).toBeGreaterThan(2);
-    expect(state.attempts["Gateway:guides"]).toBeGreaterThan(2);
   });
 
   test("covers responsive, focus, contrast, media resilience, RTL, and privacy boundaries", async ({
@@ -1753,6 +1760,16 @@ test.describe("public recommendation presentation visual matrix", () => {
       });
     });
     const mutations: string[] = [];
+    await page.route("**/api/explorers/v1/{me,account}", (route) => {
+      if (route.request().method() !== "GET") {
+        mutations.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+        return route.fulfill({ status: 405 });
+      }
+      return route.fulfill({
+        status: 200,
+        json: { account: canonicalCategoryAccount({ handle: "testuser", displayName: "Fixture Explorer" }) },
+      });
+    });
     const dashboardAccount = {
       __typename: "Account",
       documentId: "fixture-account",
@@ -1888,7 +1905,9 @@ test.describe("public recommendation presentation visual matrix", () => {
       await expect(page.getByRole("radio", { name: "Classic Shelves" })).toBeVisible();
       await expect(page.getByRole("radio", { name: "Category Mosaic" })).toBeVisible();
       await expect(page.getByRole("radio", { name: "Featured First" })).toBeVisible();
-      await expect(page.getByLabel("First view").locator("option")).toHaveCount(12);
+      const firstView = page.getByLabel("First view");
+      await expect(firstView.locator("option")).toHaveCount(11);
+      await expect(firstView.locator('option[value="music"]')).toHaveCount(0);
       await expect(
         page.getByTestId("recommendations-order-category"),
       ).toHaveCount(8);
