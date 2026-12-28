@@ -29,10 +29,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
-  closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync,
+  closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync,
   rmSync, statSync, writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ADMIN_SCHEMA_QUERY, adminFingerprint, adminTables, expectedAdminFingerprint } from "./admin-schema.mjs";
@@ -125,11 +125,77 @@ export function parseBackupCommand(args) {
   return { environment, reason, prune, candidateDigest, candidateCommit, outputManifest };
 }
 
-export function preflight(root, environment) {
+const R2_STORAGE_FIELDS = [
+  "EXPLORERS_STORAGE_PROVIDER", "EXPLORERS_STORAGE_ENDPOINT", "EXPLORERS_STORAGE_REGION",
+  "EXPLORERS_MEDIA_BUCKET", "EXPLORERS_MEDIA_ACCESS_KEY_ID", "EXPLORERS_MEDIA_SECRET_ACCESS_KEY",
+  "EXPLORERS_BACKUP_BUCKET", "EXPLORERS_BACKUP_ACCESS_KEY_ID", "EXPLORERS_BACKUP_SECRET_ACCESS_KEY",
+];
+const STORAGE_CREDENTIAL_FIELDS = [
+  "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+  ...R2_STORAGE_FIELDS.filter(name => name.endsWith("_KEY_ID") || name.endsWith("_SECRET_ACCESS_KEY")),
+];
+
+export function redactStorageError(error, read) {
+  let message = error instanceof Error ? error.message : "failed";
+  const values = STORAGE_CREDENTIAL_FIELDS.map(read).filter(value => typeof value === "string" && value.length > 0);
+  for (const value of values.sort((first, second) => second.length - first.length)) {
+    message = message.replaceAll(value, "[redacted]");
+  }
+  return message;
+}
+
+export function isR2BackupEndpoint(value) {
+  return typeof value === "string" && value === value.trim()
+    && /^https:\/\/[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(value);
+}
+
+export function isBackupBucketName(value) {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(value);
+}
+
+function validateR2Storage(values) {
+  if (!isR2BackupEndpoint(values.get("EXPLORERS_STORAGE_ENDPOINT")) || values.get("EXPLORERS_STORAGE_REGION") !== "auto") {
+    refuse("the R2 backup endpoint or signing region is invalid");
+  }
+  for (const scope of ["MEDIA", "BACKUP"]) {
+    if (!isBackupBucketName(values.get(`EXPLORERS_${scope}_BUCKET`))) refuse(`invalid R2 ${scope.toLowerCase()} bucket`);
+    if (!/^[a-f0-9]{32}$/.test(values.get(`EXPLORERS_${scope}_ACCESS_KEY_ID`) ?? "") ||
+      !/^[a-f0-9]{64}$/.test(values.get(`EXPLORERS_${scope}_SECRET_ACCESS_KEY`) ?? "")) {
+      refuse(`invalid R2 ${scope.toLowerCase()} credentials`);
+    }
+  }
+  if (values.get("EXPLORERS_MEDIA_BUCKET") === values.get("EXPLORERS_BACKUP_BUCKET") ||
+    values.get("EXPLORERS_MEDIA_ACCESS_KEY_ID") === values.get("EXPLORERS_BACKUP_ACCESS_KEY_ID") ||
+    values.get("EXPLORERS_MEDIA_SECRET_ACCESS_KEY") === values.get("EXPLORERS_BACKUP_SECRET_ACCESS_KEY")) {
+    refuse("separate R2 media and backup buckets and credentials are required");
+  }
+}
+
+export function preflight(root, environment, storageConfigFile) {
   const safeRoot = requireSafeRoot(root);
   const environmentFile = requireRegularPrivateFile(join(safeRoot, "production.env"), "production.env");
   requireRegularPrivateFile(join(safeRoot, "production.compose.yml"), "production.compose.yml");
   const values = parseEnvFile(readFileSync(environmentFile, "utf8"));
+  if (storageConfigFile !== undefined) {
+    if (environment !== "prod" || !isAbsolute(storageConfigFile) ||
+      resolve(storageConfigFile) !== storageConfigFile ||
+      !storageConfigFile.startsWith(safeRoot + sep) ||
+      storageConfigFile === environmentFile) refuse("backup storage configuration path is invalid");
+    const file = requireRegularPrivateFile(storageConfigFile, "backup storage configuration");
+    if (realpathSync(file) !== storageConfigFile) refuse("backup storage configuration path is invalid");
+    const overlay = readFileSync(file, "utf8").split(/\r?\n/).filter(line => line && !line.startsWith("#"));
+    const seen = new Set();
+    for (const line of overlay) {
+      const index = line.indexOf("=");
+      const key = line.slice(0, index);
+      if (index < 1 || !R2_STORAGE_FIELDS.includes(key) || seen.has(key)) refuse("backup storage configuration contains an invalid field");
+      seen.add(key);
+      values.set(key, line.slice(index + 1));
+    }
+    if (seen.size !== R2_STORAGE_FIELDS.length || values.get("EXPLORERS_STORAGE_PROVIDER") !== "r2") {
+      refuse("backup storage configuration must contain the complete R2 settings");
+    }
+  }
   assertAgeRecipient(values.get("EXPLORERS_BACKUP_AGE_RECIPIENT"));
   for (const variable of ["DB_NAME", "DB_MIGRATOR_USER", "DB_RUNTIME_USER"]) {
     if (!/^[a-z_][a-z0-9_]{1,62}$/.test(values.get(variable) ?? "")) refuse(`${variable} is absent from production.env or malformed`);
@@ -144,8 +210,13 @@ export function preflight(root, environment) {
     if (values.has("EXPLORERS_MEDIA_LOCAL_ROOT") || values.has("EXPLORERS_BACKUP_LOCAL_DESTINATION")) {
       refuse("local backup settings are invalid for production");
     }
-    for (const variable of ["EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION"]) {
-      if (!values.get(variable)) refuse(`${variable} is absent from production.env`);
+    const provider = values.get("EXPLORERS_STORAGE_PROVIDER");
+    if (provider === "r2") validateR2Storage(values);
+    else {
+      if (provider && provider !== "aws") refuse("the backup storage provider is not supported");
+      for (const variable of ["EXPLORERS_MEDIA_S3_BUCKET", "EXPLORERS_MEDIA_S3_REGION"]) {
+        if (!values.get(variable)) refuse(`${variable} is absent from production.env`);
+      }
     }
   } else {
     for (const variable of ["EXPLORERS_BACKUP_LOCAL_DESTINATION", "EXPLORERS_MEDIA_LOCAL_ROOT"]) {
@@ -463,6 +534,10 @@ export function parseMediaInventory(text, environment) {
 }
 
 const AWS_ENVIRONMENT = ["--env", "AWS_ACCESS_KEY_ID", "--env", "AWS_SECRET_ACCESS_KEY", "--env", "AWS_SESSION_TOKEN", "--env", "AWS_REGION"];
+const R2_ENVIRONMENT = ["--env", "AWS_ACCESS_KEY_ID", "--env", "AWS_SECRET_ACCESS_KEY", "--env", "AWS_REGION=auto",
+  "--env", "AWS_REQUEST_CHECKSUM_CALCULATION=when_required", "--env", "AWS_RESPONSE_CHECKSUM_VALIDATION=when_required"];
+// Same upper bound as the application's largest accepted media upload.
+const MAX_R2_MEDIA_BYTES = 10 * 1024 * 1024;
 
 /** Credentials reach the aws-cli container by name from the docker CLI's own
  *  environment, never as values on a command line. */
@@ -473,6 +548,24 @@ export function awsEnvironment(values) {
     if (value) environment[name] = value;
   }
   return environment;
+}
+
+function r2Command(endpoint, args, volume) {
+  if (!isR2BackupEndpoint(endpoint)) refuse("the R2 backup endpoint is invalid");
+  return { file: "docker", args: ["run", "--rm", ...R2_ENVIRONMENT, ...(volume ? ["--volume", volume] : []),
+    AWS_CLI_IMAGE, "--endpoint-url", endpoint, ...args] };
+}
+
+function storageTarget(values, scope) {
+  if (values.get("EXPLORERS_STORAGE_PROVIDER") !== "r2") {
+    return { bucket: values.get("EXPLORERS_MEDIA_S3_BUCKET"), env: awsEnvironment(values) };
+  }
+  const env = { ...process.env };
+  // Pass only the selected bucket token across the Docker boundary.
+  env.AWS_ACCESS_KEY_ID = values.get(`EXPLORERS_${scope}_ACCESS_KEY_ID`);
+  env.AWS_SECRET_ACCESS_KEY = values.get(`EXPLORERS_${scope}_SECRET_ACCESS_KEY`);
+  delete env.AWS_SESSION_TOKEN;
+  return { bucket: values.get(`EXPLORERS_${scope}_BUCKET`), endpoint: values.get("EXPLORERS_STORAGE_ENDPOINT"), env };
 }
 
 /** Keep the `<accountId>/<id>` tail so the restore can reconstruct the original
@@ -501,13 +594,47 @@ export function assertMediaInventoryComplete(inventory, outcome) {
   return true;
 }
 
-function copyMedia({ environment, values, inventory, prefix, run }) {
+export function copyR2Media({ values, row, destinationPrefix, work, run }) {
+  if (!Number.isSafeInteger(row.bytes) || row.bytes < 1 || row.bytes > MAX_R2_MEDIA_BYTES) {
+    throw new Error("R2 media object exceeds the backup copy bounds");
+  }
+  if (row.version) throw new Error("a versioned media object cannot be copied from R2");
+  const media = storageTarget(values, "MEDIA"), backup = storageTarget(values, "BACKUP");
+  if (!media.endpoint || !backup.endpoint || !/^prod\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(row.object_key) ||
+    !/^prod\/backups\/[^/]+\/media\/$/.test(destinationPrefix)) {
+    throw new Error("invalid R2 media copy target");
+  }
+  const object = "r2-media-object";
+  const localPath = join(work, object);
+  try {
+    // Request one byte beyond the inventory size. A larger object cannot match
+    // a truncated valid prefix, and the download can never exceed 10 MiB + 1.
+    const download = r2Command(media.endpoint, ["s3api", "get-object", "--bucket", media.bucket,
+      "--key", row.object_key, "--range", `bytes=0-${row.bytes}`, `/work/${object}`], `${work}:/work`);
+    run(download.file, download.args, { encoding: "utf8", env: media.env, timeout: 120000 });
+    if (statSync(localPath).size !== row.bytes) throw new Error("downloaded R2 media size does not match the inventory");
+    const bytes = readFileSync(localPath);
+    if (sha256Hex(bytes) !== row.sha256) throw new Error("downloaded R2 media hash does not match the inventory");
+    const upload = r2Command(backup.endpoint, ["s3api", "put-object", "--bucket", backup.bucket,
+      "--key", backupMediaKey(row.object_key, destinationPrefix), "--body", `/work/${object}`,
+      "--content-md5", createHash("md5").update(bytes).digest("base64")], `${work}:/work:ro`);
+    run(upload.file, upload.args, { encoding: "utf8", env: backup.env, timeout: 120000 });
+  } finally {
+    rmSync(localPath, { force: true });
+  }
+}
+
+function copyMedia({ environment, values, inventory, prefix, work, run }) {
   const copied = [], failed = [];
   for (const row of inventory) {
     try {
       if (environment === "prod") {
-        const command = buildMediaCopyCommand({ bucket: values.get("EXPLORERS_MEDIA_S3_BUCKET"), sourceKey: row.object_key, destinationPrefix: prefix });
-        run(command.file, command.args, { encoding: "utf8", env: awsEnvironment(values) });
+        if (values.get("EXPLORERS_STORAGE_PROVIDER") === "r2") {
+          copyR2Media({ values, row, destinationPrefix: prefix, work, run });
+        } else {
+          const command = buildMediaCopyCommand({ bucket: values.get("EXPLORERS_MEDIA_S3_BUCKET"), sourceKey: row.object_key, destinationPrefix: prefix });
+          run(command.file, command.args, { encoding: "utf8", env: awsEnvironment(values) });
+        }
       } else {
         const source = join(values.get("EXPLORERS_MEDIA_LOCAL_ROOT"), ...row.object_key.split("/"));
         const destination = join(values.get("EXPLORERS_BACKUP_LOCAL_DESTINATION"), ...backupMediaKey(row.object_key, prefix).split("/"));
@@ -553,10 +680,13 @@ export function buildDecryptCommand({ identityPath, directory, inputName, output
   };
 }
 
-export function buildUploadCommand({ bucket, localPath, key }) {
+export function buildUploadCommand({ bucket, localPath, key, endpoint }) {
   if (!/^(prod|local)\/backups\/[^/]+\/[^/]+$/.test(key) && !/^(prod|local)\/backups\/LATEST\.json$/.test(key)) {
     throw new Error("backup objects may only be written under a backups prefix");
   }
+  if (endpoint !== undefined) return r2Command(endpoint,
+    ["s3", "cp", `/payload/${basename(localPath)}`, `s3://${bucket}/${key}`, "--only-show-errors"],
+    `${dirname(localPath)}:/payload:ro`);
   return {
     file: "docker",
     args: ["run", "--rm", ...AWS_ENVIRONMENT, "--volume", `${dirname(localPath)}:/payload:ro`, AWS_CLI_IMAGE,
@@ -566,8 +696,9 @@ export function buildUploadCommand({ bucket, localPath, key }) {
 
 function publish({ environment, values, localPath, key, run }) {
   if (environment === "prod") {
-    const command = buildUploadCommand({ bucket: values.get("EXPLORERS_MEDIA_S3_BUCKET"), localPath, key });
-    run(command.file, command.args, { encoding: "utf8", env: awsEnvironment(values) });
+    const { bucket, endpoint, env } = storageTarget(values, "BACKUP");
+    const command = buildUploadCommand({ bucket, localPath, key, endpoint });
+    run(command.file, command.args, { encoding: "utf8", env });
     return;
   }
   buildUploadCommand({ bucket: "local", localPath, key });
@@ -658,9 +789,12 @@ export function applyRetention(plan, { remove }) {
 function listRuns({ environment, values, run }) {
   let folders;
   if (environment === "prod") {
-    const output = run("docker", ["run", "--rm", ...AWS_ENVIRONMENT, AWS_CLI_IMAGE, "s3api", "list-objects-v2",
-      "--bucket", values.get("EXPLORERS_MEDIA_S3_BUCKET"), "--prefix", "prod/backups/", "--delimiter", "/",
-      "--query", "CommonPrefixes[].Prefix", "--output", "json"], { encoding: "utf8", env: awsEnvironment(values) });
+    const { bucket, endpoint, env } = storageTarget(values, "BACKUP");
+    const args = ["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", "prod/backups/", "--delimiter", "/",
+      "--query", "CommonPrefixes[].Prefix", "--output", "json"];
+    const command = endpoint ? r2Command(endpoint, args) :
+      { file: "docker", args: ["run", "--rm", ...AWS_ENVIRONMENT, AWS_CLI_IMAGE, ...args] };
+    const output = run(command.file, command.args, { encoding: "utf8", env });
     folders = (JSON.parse(output || "null") ?? []).map(prefix => prefix.split("/")[2]);
   } else {
     const directory = join(values.get("EXPLORERS_BACKUP_LOCAL_DESTINATION"), "local", "backups");
@@ -675,9 +809,11 @@ function listRuns({ environment, values, run }) {
 function removeRun({ environment, values, run }) {
   return prefix => {
     if (environment === "prod") {
-      run("docker", ["run", "--rm", ...AWS_ENVIRONMENT, AWS_CLI_IMAGE, "s3", "rm",
-        `s3://${values.get("EXPLORERS_MEDIA_S3_BUCKET")}/${prefix}`, "--recursive", "--only-show-errors"],
-      { encoding: "utf8", env: awsEnvironment(values) });
+      const { bucket, endpoint, env } = storageTarget(values, "BACKUP");
+      const args = ["s3", "rm", `s3://${bucket}/${prefix}`, "--recursive", "--only-show-errors"];
+      const command = endpoint ? r2Command(endpoint, args) :
+        { file: "docker", args: ["run", "--rm", ...AWS_ENVIRONMENT, AWS_CLI_IMAGE, ...args] };
+      run(command.file, command.args, { encoding: "utf8", env });
       return;
     }
     const root = resolve(values.get("EXPLORERS_BACKUP_LOCAL_DESTINATION"));
@@ -780,7 +916,8 @@ if (isEntryPoint()) {
 export async function main(argv, { run = runCommand, now = () => new Date() } = {}) {
   process.umask(0o077);
   const command = parseBackupCommand(argv);
-  const context = preflight(process.env.EXPLORERS_BACKUP_ROOT ?? "/opt/explorers", command.environment);
+  const context = preflight(process.env.EXPLORERS_BACKUP_ROOT ?? "/opt/explorers", command.environment,
+    process.env.EXPLORERS_BACKUP_STORAGE_CONFIG_FILE);
   const { values } = context;
   const startedAt = now();
   const runId = runIdentifier();
@@ -842,7 +979,7 @@ export async function main(argv, { run = runCommand, now = () => new Date() } = 
     writeFileSync(join(work, "members", "media", "inventory.jsonl"),
       inventory.map(row => JSON.stringify(row)).join("\n") + (inventory.length ? "\n" : ""), { mode: 0o600, flag: "wx" });
     const mediaPrefix = `${prefix}media/`;
-    assertMediaInventoryComplete(inventory, copyMedia({ environment: command.environment, values, inventory, prefix: mediaPrefix, run }));
+    assertMediaInventoryComplete(inventory, copyMedia({ environment: command.environment, values, inventory, prefix: mediaPrefix, work, run }));
     log({ stage: "media", objects: inventory.length });
 
     stage = "archive";
@@ -892,7 +1029,7 @@ export async function main(argv, { run = runCommand, now = () => new Date() } = 
   } catch (error) {
     // A failed run is evidence too. It is recorded with complete:false, which the
     // recovery contract refuses as a restore candidate.
-    const message = (error instanceof Error ? error.message : "failed").slice(0, 400);
+    const message = redactStorageError(error, name => values.get(name) || process.env[name]).slice(0, 400);
     try {
       mkdirSync(join(context.root, "backup-failures"), { recursive: true, mode: 0o700 });
       const failure = writeJson(join(context.root, "backup-failures", `${folder}.json`),

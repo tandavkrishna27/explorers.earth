@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   backupManifestSchema,
   canonicalRecoveryDigest,
@@ -196,13 +196,26 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
-  assertDumpIsRestorable, buildConfigurationEntries, buildDumpCommand, buildGlobalsCommand, readTar, writeTar,
+  assertDumpIsRestorable, buildConfigurationEntries, buildDumpCommand, buildGlobalsCommand, preflight, readTar,
+  redactStorageError, type RunCommand, sha256Hex, writeTar,
 } from "../../../deployment/platform-backup.mjs";
 
 const backupScript = resolve(import.meta.dirname, "../../../deployment/platform-backup.mjs");
 // A throwaway, syntactically valid age recipient. It is generated material for the
 // shape check only; nothing is ever encrypted to it.
 const RECIPIENT = `age1${"q".repeat(58)}`;
+const R2_ENDPOINT = `https://${"f".repeat(32)}.r2.cloudflarestorage.com`;
+const r2Storage = {
+  EXPLORERS_STORAGE_PROVIDER: "r2",
+  EXPLORERS_STORAGE_ENDPOINT: R2_ENDPOINT,
+  EXPLORERS_STORAGE_REGION: "auto",
+  EXPLORERS_MEDIA_BUCKET: "fixture-r2-media",
+  EXPLORERS_BACKUP_BUCKET: "fixture-r2-backups",
+  EXPLORERS_MEDIA_ACCESS_KEY_ID: "1".repeat(32),
+  EXPLORERS_MEDIA_SECRET_ACCESS_KEY: "2".repeat(64),
+  EXPLORERS_BACKUP_ACCESS_KEY_ID: "3".repeat(32),
+  EXPLORERS_BACKUP_SECRET_ACCESS_KEY: "4".repeat(64),
+};
 
 /** A host-shaped root: what deploy/host/explorers-deploy.sh leaves in /opt/explorers. */
 function hostRoot(overrides: Record<string, string | null> = {}): string {
@@ -260,6 +273,42 @@ function runBackup(root: string, extra: string[] = [], environment: Record<strin
 }
 
 describe("host backup preflight", () => {
+  it("admits a root-private R2 overlay while preserving the live environment", () => {
+    const root = hostRoot();
+    try {
+      const staging = join(root, ".staged-backup-fixture");
+      mkdirSync(staging, { mode: 0o700 });
+      const path = join(staging, "storage.env");
+      const live = readFileSync(join(root, "production.env"), "utf8");
+      const body = Object.entries(r2Storage).map(([key, value]) => `${key}=${value}\n`).join("");
+      writeFileSync(path, body, { mode: 0o600 });
+      const { values } = preflight(root, "prod", path);
+      expect(values.get("EXPLORERS_BACKUP_BUCKET")).toBe(r2Storage.EXPLORERS_BACKUP_BUCKET);
+      expect(values.get("DB_NAME")).toBe("explorers");
+      expect(readFileSync(join(root, "production.env"), "utf8")).toBe(live);
+      expect(() => preflight(root, "local", path)).toThrow(/path/);
+      writeFileSync(path, body + "DB_NAME=other\n");
+      expect(() => preflight(root, "prod", path)).toThrow(/invalid field/);
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("refuses an R2 backup if bucket authority is incomplete, reused or sent to an untrusted endpoint", () => {
+    for (const patch of [
+      { EXPLORERS_BACKUP_ACCESS_KEY_ID: null },
+      { EXPLORERS_BACKUP_BUCKET: r2Storage.EXPLORERS_MEDIA_BUCKET },
+      { EXPLORERS_BACKUP_SECRET_ACCESS_KEY: r2Storage.EXPLORERS_MEDIA_SECRET_ACCESS_KEY },
+      { EXPLORERS_STORAGE_ENDPOINT: R2_ENDPOINT + ".other.example" },
+    ]) {
+      const root = hostRoot({ ...r2Storage, ...patch });
+      try {
+        const result = runBackup(root);
+        expect(result.stderr).toMatch(/R2/);
+        expect(result.calls).toBe("");
+        expect(result.stderr).not.toContain(r2Storage.EXPLORERS_BACKUP_SECRET_ACCESS_KEY);
+      } finally { rmSync(root, { recursive: true, force: true }); }
+    }
+  });
+
   it("refuses a root that is not absolute, is / or is /opt", () => {
     for (const root of ["relative/path", "/", "/opt"]) {
       expect(runBackup(root).stderr).toMatch(/backup root is unsafe/);
@@ -428,7 +477,7 @@ describe("host configuration capture", () => {
 
 import {
   MEDIA_INVENTORY_QUERY, applyRetention, assertMediaInventoryComplete, buildDecryptCommand, buildEncryptCommand,
-  buildManifest, buildMediaCopyCommand, buildUploadCommand, parseMediaInventory, parseRunFolder, planRetention,
+  buildManifest, buildMediaCopyCommand, buildUploadCommand, copyR2Media, parseMediaInventory, parseRunFolder, planRetention,
   RETENTION, runFolderName,
 } from "../../../deployment/platform-backup.mjs";
 
@@ -436,6 +485,32 @@ const ACCOUNT = "11111111-1111-4111-8111-111111111111";
 const MEDIA = "22222222-2222-4222-8222-222222222222";
 
 describe("media capture", () => {
+  it("copies bounded R2 bytes between separately scoped credentials and never uploads a bad copy", () => {
+    const work = mkdtempSync(join(tmpdir(), "platform-r2-media-"));
+    const object = join(work, "r2-media-object");
+    const contents = Buffer.from("new-media");
+    const row = { object_key: `prod/${ACCOUNT}/${MEDIA}`, bytes: contents.length, sha256: sha256Hex(contents), version: null };
+    const values = new Map(Object.entries(r2Storage));
+    const destinationPrefix = "prod/backups/fixture-run/media/";
+    const fake = vi.fn<RunCommand>((_file, args) => {
+      if (args.includes("get-object")) writeFileSync(object, contents);
+    });
+    try {
+      copyR2Media({ values, row, destinationPrefix, work, run: fake });
+      expect(fake.mock.calls[0][1]).toEqual(expect.arrayContaining(["--endpoint-url", R2_ENDPOINT, "--bucket",
+        r2Storage.EXPLORERS_MEDIA_BUCKET, "--range", `bytes=0-${contents.length}`]));
+      expect(fake.mock.calls[1][1]).toEqual(expect.arrayContaining(["put-object", "--bucket",
+        r2Storage.EXPLORERS_BACKUP_BUCKET, "--key", `${destinationPrefix}${ACCOUNT}/${MEDIA}`, "--content-md5"]));
+      expect(fake.mock.calls[0][2]?.env?.AWS_ACCESS_KEY_ID).toBe(r2Storage.EXPLORERS_MEDIA_ACCESS_KEY_ID);
+      expect(fake.mock.calls[1][2]?.env?.AWS_ACCESS_KEY_ID).toBe(r2Storage.EXPLORERS_BACKUP_ACCESS_KEY_ID);
+      expect(() => readFileSync(object)).toThrow();
+      fake.mockClear();
+      expect(() => copyR2Media({ values, row: { ...row, sha256: "0".repeat(64) }, destinationPrefix, work, run: fake })).toThrow(/hash/);
+      expect(fake).toHaveBeenCalledTimes(1);
+      expect(() => readFileSync(object)).toThrow();
+    } finally { rmSync(work, { recursive: true, force: true }); }
+  });
+
   it("inventories ready objects with key, version, size and content hash", () => {
     // Only `ready` rows have bytes that must exist; `uploading` and `pending_delete`
     // rows are excluded, because the sweeper deletes their objects
@@ -944,7 +1019,7 @@ describe("recovery evidence gate", () => {
 });
 
 import { adminTables, expectedAdminFingerprint } from "../../../deployment/admin-schema.mjs";
-import { assertRestoredEnvironment } from "../../../../scripts/platform-restore-drill";
+import { assertRestoredEnvironment, buildBackupDownload } from "../../../../scripts/platform-restore-drill";
 
 describe("private backup evidence", () => {
   const marker = "0111_super_admin_profile_corrections";
@@ -1010,6 +1085,35 @@ describe("private backup evidence", () => {
     expect(() => assertRestoredEnvironment({ ...makePrivate(), databaseName: "elsewhere" }, host)).toThrow(/environment/);
     expect(() => assertRestoredEnvironment({ ...makePrivate(), environment: "local" }, host)).toThrow(/environment/);
     expect(() => assertRestoredEnvironment(makePrivate(), new Map(host).set("EXPLORERS_MEDIA_LOCAL_ROOT", "/other"))).toThrow(/environment/);
+  });
+  it("attests an archived R2 configuration while using explicit operator download credentials", () => {
+    const host = new Map(Object.entries({ ...r2Storage, DB_NAME: "explorers",
+      DB_MIGRATOR_USER: "explorers_migrator", DB_RUNTIME_USER: "explorers_runtime" }));
+    expect(() => assertRestoredEnvironment(makePrivate(), host)).not.toThrow();
+    const beforeCutover = new Map([["DB_NAME", "explorers"], ["DB_MIGRATOR_USER", "explorers_migrator"],
+      ["DB_RUNTIME_USER", "explorers_runtime"], ["EXPLORERS_MEDIA_S3_BUCKET", "legacy-aws-bucket"]]);
+    expect(() => assertRestoredEnvironment(makePrivate(), beforeCutover)).not.toThrow();
+    const environment = {
+      EXPLORERS_BACKUP_S3_BUCKET: r2Storage.EXPLORERS_BACKUP_BUCKET, EXPLORERS_BACKUP_S3_ENDPOINT: R2_ENDPOINT,
+      AWS_REGION: "auto", AWS_ACCESS_KEY_ID: "a".repeat(32), AWS_SECRET_ACCESS_KEY: "b".repeat(64),
+      AWS_SESSION_TOKEN: "unrelated-session-token",
+    };
+    const transport = buildBackupDownload(tmpdir(), environment);
+    expect(transport.bucket).toBe(r2Storage.EXPLORERS_BACKUP_BUCKET);
+    expect(transport.args).toEqual(expect.arrayContaining(["--endpoint-url", R2_ENDPOINT, "AWS_REGION=auto"]));
+    expect(transport.args).not.toContain(environment.AWS_SECRET_ACCESS_KEY);
+    expect(transport.args).not.toContain("AWS_SESSION_TOKEN");
+    expect(transport.env.AWS_ACCESS_KEY_ID).toBe(environment.AWS_ACCESS_KEY_ID);
+    expect(transport.env.AWS_SESSION_TOKEN).toBeUndefined();
+    expect(() => buildBackupDownload(tmpdir(), { ...environment, EXPLORERS_BACKUP_S3_ENDPOINT: R2_ENDPOINT + "/wrong" })).toThrow(/invalid/);
+    expect(() => buildBackupDownload(tmpdir(), { ...environment, EXPLORERS_BACKUP_S3_ENDPOINT: undefined })).toThrow(/ENDPOINT/);
+  });
+  it("redacts backup and media tokens and old AWS credentials from failure evidence", () => {
+    const values = new Map(Object.entries({ ...r2Storage, AWS_SECRET_ACCESS_KEY: "legacy-aws-credential" }));
+    const sensitive = [...values].filter(([name]) => /ACCESS_KEY/.test(name)).map(([, value]) => value);
+    const raw = new Error("Rejected " + sensitive.join(" and "));
+    const message = redactStorageError(raw, name => values.get(name));
+    expect(message).toBe("Rejected " + sensitive.map(() => "[redacted]").join(" and "));
   });
   it("refuses to publish or admit a private marker described by only public counts and roles", () => {
     const missing = { ...manifest(), migrationMarker: marker };

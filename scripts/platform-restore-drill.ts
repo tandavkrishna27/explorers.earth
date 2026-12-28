@@ -11,8 +11,8 @@
  *     --identity <age identity file> --receipt <fresh dir under the temp dir> [--keep-archive]
  *
  * A local backup is read from the directory its manifest sits in. A production
- * backup is downloaded with the operator's own AWS credentials from
- * EXPLORERS_BACKUP_S3_BUCKET.
+ * backup is downloaded with the operator's own bucket read credentials from
+ * EXPLORERS_BACKUP_S3_BUCKET. R2 also uses EXPLORERS_BACKUP_S3_ENDPOINT and AWS_REGION=auto.
  */
 import { spawnSync } from "node:child_process";
 import { createHmac, randomBytes, randomInt } from "node:crypto";
@@ -33,7 +33,8 @@ import { PUBLIC_RECOMMENDATION_CATEGORIES } from "../tunes/server/publicProfile/
 import { DRILL_DATABASE, quarantinePrivateRestore, restorePrivateRoles } from "./platform-private-recovery";
 import type { ObjectStorage, StorageEnvironment } from "../tunes/server/services/objectStorage";
 import {
-  AWS_CLI_IMAGE, buildDecryptCommand, ensureAgeImage, parseEnvFile, readTar, runCommand, sha256Hex,
+  AWS_CLI_IMAGE, buildDecryptCommand, ensureAgeImage, isBackupBucketName, isR2BackupEndpoint,
+  parseEnvFile, readTar, redactStorageError, runCommand, sha256Hex,
   capturedRoles, matchesRecoveryRoles, PERMITTED_GLOBAL_ROLES, ROLE_INHERITANCE,
   matchesPrivateSchema, PRIVATE_ROW_COUNT_QUERY,
 } from "../tunes/deployment/platform-backup.mjs";
@@ -114,13 +115,46 @@ export function assertRestoredEnvironment(
   manifest: Pick<BackupManifest, "databaseName" | "migratorRole" | "runtimeLoginRole" | "environment">,
   values: ReadonlyMap<string, string>,
 ): void {
+  const provider = values.get("EXPLORERS_STORAGE_PROVIDER") || "aws";
+  const hasRemoteStorage = provider === "r2"
+    ? isR2BackupEndpoint(values.get("EXPLORERS_STORAGE_ENDPOINT"))
+      && values.get("EXPLORERS_STORAGE_REGION") === "auto"
+      && isBackupBucketName(values.get("EXPLORERS_MEDIA_BUCKET"))
+      && isBackupBucketName(values.get("EXPLORERS_BACKUP_BUCKET"))
+      && values.get("EXPLORERS_MEDIA_BUCKET") !== values.get("EXPLORERS_BACKUP_BUCKET")
+    : provider === "aws" && !!values.get("EXPLORERS_MEDIA_S3_BUCKET");
   if (values.get("DB_NAME") !== manifest.databaseName || values.get("DB_MIGRATOR_USER") !== manifest.migratorRole
     || values.get("DB_RUNTIME_USER") !== manifest.runtimeLoginRole
     || (manifest.environment === "local"
       ? !values.get("EXPLORERS_MEDIA_LOCAL_ROOT") || !values.get("EXPLORERS_BACKUP_LOCAL_DESTINATION")
-      : !values.get("EXPLORERS_MEDIA_S3_BUCKET") || values.has("EXPLORERS_MEDIA_LOCAL_ROOT") || values.has("EXPLORERS_BACKUP_LOCAL_DESTINATION"))) {
+      : !hasRemoteStorage || values.has("EXPLORERS_MEDIA_LOCAL_ROOT") || values.has("EXPLORERS_BACKUP_LOCAL_DESTINATION"))) {
     throw new Error("restored host environment does not match the backup");
   }
+}
+
+export function buildBackupDownload(work: string, environment: NodeJS.ProcessEnv) {
+  const bucket = environment.EXPLORERS_BACKUP_S3_BUCKET;
+  if (!bucket) throw new Error("EXPLORERS_BACKUP_S3_BUCKET is required to drill a production backup");
+  const endpoint = environment.EXPLORERS_BACKUP_S3_ENDPOINT;
+  const args = ["run", "--rm", "--env", "AWS_ACCESS_KEY_ID", "--env", "AWS_SECRET_ACCESS_KEY"];
+  const env = { ...process.env, AWS_ACCESS_KEY_ID: environment.AWS_ACCESS_KEY_ID,
+    AWS_SECRET_ACCESS_KEY: environment.AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN: environment.AWS_SESSION_TOKEN,
+    AWS_REGION: environment.AWS_REGION };
+  if (endpoint !== undefined) {
+    if (!isR2BackupEndpoint(endpoint) || !isBackupBucketName(bucket) || environment.AWS_REGION !== "auto" ||
+      !/^[a-f0-9]{32}$/.test(environment.AWS_ACCESS_KEY_ID ?? "") || !/^[a-f0-9]{64}$/.test(environment.AWS_SECRET_ACCESS_KEY ?? "")) {
+      throw new Error("R2 restore bucket, endpoint, signing region or operator credentials are invalid");
+    }
+    args.push("--env", "AWS_REGION=auto", "--env", "AWS_RESPONSE_CHECKSUM_VALIDATION=when_required");
+    delete env.AWS_SESSION_TOKEN;
+  } else {
+    if (environment.AWS_REGION === "auto") throw new Error("EXPLORERS_BACKUP_S3_ENDPOINT is required for R2");
+    args.push("--env", "AWS_SESSION_TOKEN", "--env", "AWS_REGION");
+  }
+  args.push("--volume", `${work}:/work`, AWS_CLI_IMAGE);
+  if (endpoint !== undefined) args.push("--endpoint-url", endpoint);
+  args.push("s3", "cp", "--only-show-errors");
+  return { bucket, args, env };
 }
 
 export function planRoleBootstrap(
@@ -461,12 +495,9 @@ export async function runRestoreDrill(argv: string[], environment: Record<string
         copyFileSync(join(dirname(manifestPath), "archive.tar.age"), join(work, "archive.tar.age"));
         return;
       }
-      const bucket = environment.EXPLORERS_BACKUP_S3_BUCKET;
-      if (!bucket) throw new Error("EXPLORERS_BACKUP_S3_BUCKET is required to drill a production backup");
-      const aws = ["run", "--rm", "--env", "AWS_ACCESS_KEY_ID", "--env", "AWS_SECRET_ACCESS_KEY", "--env", "AWS_SESSION_TOKEN",
-        "--env", "AWS_REGION", "--volume", `${work}:/work`, AWS_CLI_IMAGE, "s3", "cp", "--only-show-errors"];
-      runCommand("docker", [...aws, `s3://${bucket}/${manifest.archive.key}`, "/work/archive.tar.age"], { encoding: "utf8" });
-      if (manifest.media.objects) runCommand("docker", [...aws, "--recursive", `s3://${bucket}/${manifest.media.prefix}`, "/work/media-source/"], { encoding: "utf8" });
+      const { bucket, args, env } = buildBackupDownload(work, environment);
+      runCommand("docker", [...args, `s3://${bucket}/${manifest.archive.key}`, "/work/archive.tar.age"], { encoding: "utf8", env });
+      if (manifest.media.objects) runCommand("docker", [...args, "--recursive", `s3://${bucket}/${manifest.media.prefix}`, "/work/media-source/"], { encoding: "utf8", env });
     });
     const ciphertext = readFileSync(join(work, "archive.tar.age"));
     if (ciphertext.length !== manifest.archive.bytes || sha256Hex(ciphertext) !== manifest.archive.sha256) {
@@ -652,7 +683,7 @@ export async function runRestoreDrill(argv: string[], environment: Record<string
     proofs.media = await timed("media", () => proveRestoredMedia({ baseUrl, store, inventory }));
     result = "passed";
   } catch (error) {
-    failure = (error instanceof Error ? error.message : "failed").slice(0, 500);
+    failure = redactStorageError(error, name => environment[name]).slice(0, 500);
   } finally {
     if (server) await new Promise<void>(done => server!.close(() => done()));
     await runtimePool?.end().catch(() => undefined);
