@@ -117,14 +117,16 @@ test('[A01] cancel and retry sign-in for the same public Trip', async ({session,
     expect(response.status()).toBe(200);
     return (await response.json()).items;
   }
-  const signInToJoin = page.getByRole('button', {name:'Sign in to join', exact:true});
+  const signInToJoin = page.getByRole('button', {name:'Sign in with Google', exact:true});
   await page.goto(path);
   await expect(page.getByRole('heading', {name:title, exact:true})).toBeVisible();
+  await page.getByRole('button', {name:'Join', exact:true}).click();
   await signIn(page, signInToJoin, accounts.callbackCode, '/login?error=oauth_failed', true);
   expect((await page.request.get(base + '/viewer')).status()).toBe(401);
   expect(await roster()).toEqual([]);
 
   await page.goto(path);
+  await page.getByRole('button', {name:'Join', exact:true}).click();
   await signIn(page, signInToJoin, accounts.callbackCode, path);
   const participation = page.getByRole('region', {name:'Participation'});
   const confirm = participation.getByRole('button', {name:'Confirm join'});

@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react";
 
 export const readerBorderClass = "border-[var(--category-border,#374151)]";
 const readerFocus = "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--category-focus,#60A5FA)]";
@@ -8,7 +8,31 @@ export const readerArticleClass = "mx-auto grid w-full min-w-0 gap-4 px-4 text-[
 export const readerDetailsCardClass = `rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-4 sm:p-6`;
 export const readerCoverActionClass = "inline-flex min-h-11 max-w-full items-center justify-center gap-1.5 rounded-full border border-white/30 bg-slate-950/85 px-2.5 text-center text-xs font-medium leading-tight text-white hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 sm:px-3 sm:text-sm";
 export const readerStopCardClass = `block w-full min-w-0 overflow-hidden rounded-xl border ${readerBorderClass} bg-[var(--category-card,#111827)] text-left`;
-export const readerStopActionClass = `min-h-11 active:bg-[var(--category-panel,#1F2937)] motion-safe:transition-colors motion-safe:hover:bg-[var(--category-panel,#1F2937)] ${readerFocus}`;
+export const readerStopActionClass = `group min-h-11 active:bg-[var(--category-panel,#1F2937)] motion-safe:transition-colors motion-safe:hover:bg-[var(--category-panel,#1F2937)] ${readerFocus}`;
+
+export function PublicJourneyStopPhoto({name, photos}: {name:string; photos:readonly string[]}) {
+  const [failed,setFailed]=useState<string[]>([]);
+  const photo=photos.find(url=>!failed.includes(url));
+  if(!photo)return null;
+  return <span className="block overflow-hidden">
+    <img key={photo} alt={name} src={photo} loading="lazy"
+      className="aspect-video w-full object-cover motion-safe:transition-transform motion-safe:group-hover:scale-105"
+      onError={()=>setFailed(previous=>[...previous,photo])}/>
+  </span>;
+}
+
+export function PublicJourneyStopContent({name,time,photos,children}: {
+  name:string;time?:string|null;photos?:readonly string[];children?:ReactNode;
+}) {
+  return <>
+    {photos?.length ? <PublicJourneyStopPhoto name={name} photos={photos}/> : null}
+    <span className="grid gap-1 p-3 sm:p-4">
+      <span className="break-words font-medium">{name}</span>
+      {time&&<time className="text-sm text-[var(--category-muted,#9CA3AF)]">{time}</time>}
+      {children}
+    </span>
+  </>;
+}
 
 type CoverProps = {
   kind: "Guide" | "Trip";
@@ -36,7 +60,7 @@ export function PublicJourneyCover({ kind, title, label, date, metadata, image, 
     </div>
     <div className="min-w-0">
       {label&&<p className="mb-2 text-sm font-medium text-slate-200">{label}</p>}
-      {date&&<p className="mb-2 inline-block rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-semibold text-slate-950 sm:text-base">{date}</p>}
+      {date&&<p className="mb-3 inline-block rounded-lg bg-slate-100 px-3 py-1.5 text-base font-bold text-slate-950 sm:text-lg">{date}</p>}
       <h1 className="max-w-[22ch] break-words text-[clamp(2.125rem,6vw,4.25rem)] font-semibold leading-[1.04] tracking-tight text-white">{title}</h1>
       {metadata&&<p className="mt-2 max-w-2xl break-words text-sm font-medium text-slate-100 sm:text-base">{metadata}</p>}
       {notice&&<div className="mt-2 break-words text-sm font-medium text-slate-100">{notice}</div>}
@@ -58,6 +82,62 @@ export function PublicJourneyOverview({ summary, relatedPost }: { summary?: stri
 }
 
 type RailItem<Id extends string> = { id: Id; label: string; icon?: ReactNode };
+
+export function PublicJourneyNavigation({children}: {children:ReactNode}) {
+  return <div data-public-journey-navigation
+    className="sticky top-[var(--public-header-reserved-offset,0px)] z-30 grid min-w-0 self-start gap-2 bg-[#111827] py-2"
+    style={{background:"linear-gradient(var(--category-page,#111827),var(--category-page,#111827)), #111827"}}>
+    {children}
+  </div>;
+}
+
+export type JourneySearchStop={day:string; visit:string; dayLabel:string; name:string};
+export const journeyVisitId=(day:string,visit:string)=>"journey-visit-"+encodeURIComponent(day+":"+visit);
+
+export function useJourneyStopFocus(selectedDay:string,showingJourney:boolean){
+  const [target,setTarget]=useState<JourneySearchStop>();
+  useEffect(()=>{
+    if(!target||!showingJourney||target.day!==selectedDay)return;
+    const row=document.getElementById(journeyVisitId(target.day,target.visit));
+    if(!row)return;
+    row.scrollIntoView?.({block:"start"});
+    row.querySelector<HTMLElement>("button,a")?.focus({preventScroll:true});
+    setTarget(undefined);
+  },[target,selectedDay,showingJourney]);
+  return setTarget;
+}
+
+export function PublicJourneyFindStop({stops,onSelect,more,loading,error}:{
+  stops:readonly JourneySearchStop[];onSelect:(stop:JourneySearchStop)=>void;
+  more?:()=>void;loading?:boolean;error?:boolean;
+}) {
+  const [open,setOpen]=useState(false),[query,setQuery]=useState("");
+  const id=useId(), trigger=useRef<HTMLButtonElement>(null);
+  const term=query.trim().toLocaleLowerCase();
+  const results=term?stops.filter(stop=>stop.name.toLocaleLowerCase().includes(term)):[];
+  return <div className="relative shrink-0" onKeyDown={event=>{
+    if(event.key==="Escape"&&open){event.stopPropagation();setOpen(false);trigger.current?.focus();}
+  }}>
+    <button ref={trigger} type="button" aria-expanded={open} aria-controls={id} onClick={()=>setOpen(value=>!value)}
+      className={`min-h-11 whitespace-nowrap rounded-lg border ${readerBorderClass} px-2 text-sm ${readerFocus}`}>Find a stop</button>
+    {open&&<div id={id} role="search" aria-label="Itinerary stops"
+      className={`absolute right-0 top-full z-10 mt-2 grid max-h-[45vh] w-[min(19rem,80vw)] gap-2 overflow-y-auto rounded-xl border ${readerBorderClass} bg-[var(--category-panel,#111827)] p-3 shadow-lg`}>
+      <label className="grid gap-1 text-sm">Stop name
+        <input autoFocus type="search" value={query} maxLength={120} onChange={event=>setQuery(event.currentTarget.value)}
+          className={`min-h-11 min-w-0 rounded-lg border ${readerBorderClass} bg-transparent px-2 ${readerFocus}`}/>
+      </label>
+      {!!results.length&&<ul className="grid gap-1">{results.map(stop=><li key={journeyVisitId(stop.day,stop.visit)}>
+        <button type="button" onClick={()=>{setOpen(false);onSelect(stop);}}
+          className={`min-h-11 w-full rounded text-left hover:underline ${readerFocus}`}>{stop.name} <span className="text-sm opacity-80">· {stop.dayLabel}</span></button>
+      </li>)}</ul>}
+      {term&&!results.length&&<p role="status" className="text-sm">{more?"No matches in the loaded days.":"No stops match."}</p>}
+      {error&&<p role="alert" className="text-sm">Could not load more days.</p>}
+      {more&&<button type="button" onClick={more} disabled={loading} className="min-h-11 text-left text-sm underline">
+        {loading?"Loading days…":"Search more days"}
+      </button>}
+    </div>}
+  </div>;
+}
 
 export function PublicJourneySectionRail<Id extends string>({ label, items, selected, onSelect }: {
   label: string; items: readonly RailItem<Id>[]; selected: Id; onSelect: (id: Id) => void;

@@ -20,19 +20,21 @@ import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 import {PublicJourneyHost} from "../shared/PublicJourneyHost";
 import {publicJourneyDestinations,publicJourneyDuration,publicTripDepartureRange} from "../shared/publicJourneyCoverMetadata";
 import {revealHorizontally} from "../shared/revealHorizontally";
-import {PublicJourneyCover,PublicJourneyDayRail,PublicJourneyOverview,PublicJourneySectionRail,readerArticleClass,readerArticleStyle,readerDetailsCardClass,readerStopActionClass,readerStopCardClass} from "../shared/PublicJourneyReader";
+import {journeyVisitId,PublicJourneyCover,PublicJourneyDayRail,PublicJourneyFindStop,PublicJourneyNavigation,PublicJourneyOverview,PublicJourneySectionRail,PublicJourneyStopContent,PublicJourneyStopPhoto,useJourneyStopFocus,readerArticleClass,readerArticleStyle,readerDetailsCardClass,readerStopActionClass,readerStopCardClass} from "../shared/PublicJourneyReader";
 import {PublicJourneyShare} from "../shared/PublicJourneyShare";
 import {usePublicCategoryThemeStyles} from "../PublicHome/components/PublicCategoryThemeContext";
 import {createCanonicalUrl} from "../../utils/getCurrentDomain";
 import type {TripOverview,TripMeeting,PublicTripRelatedList} from "../../../../tunes/shared/phase1/trips";
 import type {PublicJourneyHost as CreditedHost} from "../../../../tunes/shared/phase1/journeyHosts";
 import TripCoverImage from "./TripCoverImage";
+import {mediaContentUrl} from "./api/guidesViewModel";
 import {publicTripRelatedListPath} from "./tripRelatedListPath";
 
 export type TripSummary={
   title:string;handle:string;targetId:string;revision:number;accessRevision:number;owner:boolean;
   startDate:string|null;endDate:string|null;startsAt:string|null;timeZone:string|null;departureOffset:string|null;
   audience:"public"|"private"|"invited"|"link";published:boolean;mode:"view"|"instant"|"request";
+  publiclyVisible?:boolean;
   capacity:number|null;cancelled:boolean;endedEarly?:boolean;openForParticipation:boolean;items:{id:string;title:string}[];
   completed?:boolean;archived?:boolean;restored?:boolean;canComplete?:boolean;canArchive?:boolean;canRestore?:boolean;canDelete?:boolean;
   overview?:TripOverview;
@@ -46,7 +48,7 @@ export type TripSummary={
 };
 
 type PublicDay={id:string;title:string;displayOrder:number;description:string|null;
-  items:{localId:string;kind:string;timeLabel:string|null;path?:string;scheduleConflict?:"outside-trip"|"different-day";text?:string;place?:{name:string;tips:string|null;placeId:string|null;geometry:{location:{lat:number;lng:number}}|null};snapshot?:{title:string}}[];
+  items:{localId:string;kind:string;timeLabel:string|null;path?:string;scheduleConflict?:"outside-trip"|"different-day";text?:string;place?:{name:string;tips:string|null;placeId:string|null;geometry:{location:{lat:number;lng:number}}|null;photos?:{mediaId:string}[]};snapshot?:{title:string}}[];
   stays:{name:string;checkoutDay?:number}[];activities:{name:string}[];
   transport:{fromLocalId:string;toLocalId:string;mode:string;distanceKm?:number|null;estimatedMinutes:number|null}[];
   packingList:string[];preTasks:string[];
@@ -54,8 +56,7 @@ type PublicDay={id:string;title:string;displayOrder:number;description:string|nu
 };
 type PublicPlan={sections:PublicDay[];nextOrder:number|null;tripRevision:number;collectionRevision:number;
   relatedLists?:PublicTripRelatedList[];
-  publicSections?:{transport:boolean;stay:boolean;tips:boolean};
-  sourceCredit?:{title:string;author:string;slug:string;handle:string}|null};
+  publicSections?:{transport:boolean;stay:boolean;tips:boolean}};
 
 function TripMapCamera({places}:{places:{lat:number;lng:number}[]}){
   const map=useMap();
@@ -89,6 +90,7 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
   const sectionParam=searchParams.get("section");
   const selectedSection=sectionParam==="details"||sectionParam==="transport"||sectionParam==="stay"||sectionParam==="tips"?sectionParam:"journey";
   const selectedDay=dayParam&&plan?.sections.some(day=>day.id===dayParam)?dayParam:"overview";
+  const focusStop=useJourneyStopFocus(selectedDay,selectedSection==="journey");
   const [selectedPlace,setSelectedPlace]=useState<NonNullable<PublicDay["items"][number]["place"]>>();
   const stopButtons=useRef(new Map<string,HTMLButtonElement>());
   const mapStopButtons=useRef(new Map<string,HTMLButtonElement>());
@@ -138,6 +140,10 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
     }finally{setBusy(false);}
   }
   const days=plan?.sections.filter(day=>selectedDay==="overview"||selectedDay===day.id)??[];
+  const searchableStops=plan?.sections.flatMap(day=>day.items.flatMap(item=>item.place?[{
+    day:day.id,visit:item.localId,dayLabel:publicTripDayLabel(trip.startDate,day.displayOrder,locale)??"Day "+(day.displayOrder+1),
+    name:item.place.name,
+  }]:[]))??[];
   const visibleSections=plan?.publicSections??{transport:true,stay:true,tips:true};
   const relatedPost=trip.overview?.relatedPostUrl?.startsWith("https://")?trip.overview.relatedPostUrl:undefined;
   const expectations=Boolean(trip.overview?.included.length||trip.overview?.excluded.length||trip.overview?.optional.length||trip.overview?.estimatedExtraCosts);
@@ -171,16 +177,21 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
   return <section className="grid min-w-0 gap-4 sm:gap-6" aria-label="Itinerary">
     <h2 className="sr-only">Itinerary</h2>
     <ReaderMapPreview hidden={mapOpen} triggerRef={mapTrigger} points={previewPoints} label="Open trip map" onOpen={()=>setMapOpen(true)}/>
-    <PublicJourneySectionRail label="Trip sections" selected={selectedSection} onSelect={section=>select({section})} items={sectionTabs}/>
-    {selectedSection!=="details"&&!!plan?.sections.length&&<nav aria-label="Trip itinerary days" className="min-w-0">
-      <PublicJourneyDayRail selected={selectedDay} onSelect={day=>select({day})} scrollRef={dayRailRef}
-        items={plan.sections.map(day=>({id:day.id,label:publicTripDayLabel(trip.startDate,day.displayOrder,locale)??(day.title||"Day "+(day.displayOrder+1))}))}/>
-    </nav>}
+    <PublicJourneyNavigation>
+      <PublicJourneySectionRail label="Trip sections" selected={selectedSection} onSelect={section=>select({section})} items={sectionTabs}/>
+      <div className="flex min-w-0 items-start justify-center gap-2">
+        {selectedSection!=="details"&&!!plan?.sections.length&&<nav aria-label="Trip itinerary days" className="min-w-0">
+          <PublicJourneyDayRail selected={selectedDay} onSelect={day=>select({day})} scrollRef={dayRailRef}
+            items={plan.sections.map(day=>({id:day.id,label:publicTripDayLabel(trip.startDate,day.displayOrder,locale)??(day.title||"Day "+(day.displayOrder+1))}))}/>
+        </nav>}
+        {(searchableStops.length>0||plan&&plan.nextOrder!==null)&&<PublicJourneyFindStop stops={searchableStops}
+          more={plan&&plan.nextOrder!==null?()=>void more():undefined} loading={busy} error={error} onSelect={stop=>{
+            focusStop(stop);select({day:stop.day,section:"journey"});
+          }}/>}
+      </div>
+    </PublicJourneyNavigation>
     {selectedSection==="details"&&<PublicTripDetails trip={trip} expectations={expectations} relatedPost={relatedPost}/>}
     {selectedSection==="journey"&&selectedDay==="overview"&&<PublicJourneyOverview summary={trip.overview?.summary} relatedPost={relatedPost}/>}
-    {plan?.sourceCredit&&<Link className="underline" to={"/"+encodeURIComponent(plan.sourceCredit.handle)+"/guides/"+encodeURIComponent(plan.sourceCredit.slug)}>
-      Based on {plan.sourceCredit.title} by {plan.sourceCredit.author}
-    </Link>}
     {selectedSection==="journey"&&!!plan?.relatedLists?.length&&<section aria-label="Related lists" className="grid gap-2">
       <h3 className="font-semibold">Related lists</h3>
       <ul className="grid gap-2 sm:grid-cols-2">{plan.relatedLists.map(list=>{
@@ -212,25 +223,23 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
         {selectedSection==="journey"&&!day.items.length&&<p className="text-sm text-[var(--category-muted,#9CA3AF)]">Nothing planned for this day yet.</p>}
         {selectedSection==="journey"&&<ol className="mt-3 grid gap-3">{day.items.map(item=>{
           const focusKey=day.id+":"+item.localId;
-          const label=names.get(item.localId);
+          const label=names.get(item.localId)??"";
           const tip=visibleSections.tips?item.place?.tips:undefined;
           const connector=connectors.get(item.localId);
-          const content=<span className="grid gap-1 p-3 sm:p-4">
-            <span className="break-words font-medium">{label}</span>
-            {item.timeLabel&&<time className="text-sm text-[var(--category-muted,#9CA3AF)]">{item.timeLabel}</time>}
+          const content=<PublicJourneyStopContent name={label} time={item.timeLabel}
+            photos={item.place?.photos?.map(({mediaId})=>mediaContentUrl(mediaId))}>
             {tip&&<span className="whitespace-pre-line break-words text-sm">{tip}</span>}
-          </span>;
+          </PublicJourneyStopContent>;
           const interactiveClass=readerStopCardClass+" "+readerStopActionClass;
-          return <li key={item.localId} className="min-w-0">
-            {item.place&&(item.place.placeId||item.place.geometry)
+          return <li key={item.localId} id={journeyVisitId(day.id,item.localId)}
+            className="min-w-0 scroll-mt-[calc(var(--public-header-reserved-offset,0px)+9rem)]">
+            {item.place
               ?<button type="button" ref={element=>{
                 if(element)stopButtons.current.set(focusKey,element);else stopButtons.current.delete(focusKey);
               }} className={interactiveClass} aria-label={`View details for ${item.place.name}`}
                 onClick={event=>openPlace(item.place!,focusKey,event.currentTarget)}>{content}</button>
               :item.path?<Link aria-label={label} className={interactiveClass} to={item.path}>{content}</Link>
               :<div className={readerStopCardClass}>{content}</div>}
-            {item.place?.geometry&&<a className="inline-flex min-h-11 items-center px-3 text-sm underline" href={"https://www.google.com/maps/search/?api=1&query="+
-              encodeURIComponent(item.place.geometry.location.lat+","+item.place.geometry.location.lng)}>Open map</a>}
             {item.scheduleConflict&&<p className="mt-1 text-sm text-[var(--category-muted,#9CA3AF)]">
               {item.scheduleConflict==="outside-trip"?"The hosted date falls outside this Trip.":"The hosted date is on a different itinerary day."}
             </p>}
@@ -305,15 +314,19 @@ function PublicItinerary({trip,locale}:{trip:TripSummary;locale?:string}){
       <div className="fixed inset-0 bg-black md:bg-opacity-40 md:backdrop-blur-md z-[160]" />
       {selectedPlace.placeId
        ?<div className="fixed md:max-w-4xl md:mx-auto inset-x-0 bottom-0 top-0 z-[161] overflow-x-hidden">
-         <GooglePlaceModal place={{place_id:selectedPlace.placeId,name:selectedPlace.name,geometry:selectedPlace.geometry}}
+         <GooglePlaceModal place={{place_id:selectedPlace.placeId,name:selectedPlace.name,geometry:selectedPlace.geometry,
+           photos:selectedPlace.photos?.map(({mediaId})=>({url:mediaContentUrl(mediaId)}))}}
            isOpen onClose={closePlace} />
         </div>
        :<DialogPanel ariaLabel={selectedPlace.name} onClose={closePlace} className="fixed inset-x-0 bottom-0 top-20 z-[161] mx-auto max-w-2xl overflow-y-auto rounded-t-2xl border border-[var(--category-control-border,#374151)] bg-[var(--category-panel,#111827)] p-5 text-[var(--category-text,#F9FAFB)] md:top-16 md:rounded-2xl">
          <button type="button" className="mb-4 min-h-11 underline" onClick={closePlace}>Close place</button>
          <h2 className="text-xl font-semibold">{selectedPlace.name}</h2>
+         {!!selectedPlace.photos?.length&&<div className="mt-3 overflow-hidden rounded-lg">
+           <PublicJourneyStopPhoto name={selectedPlace.name} photos={selectedPlace.photos.map(({mediaId})=>mediaContentUrl(mediaId))}/>
+         </div>}
          {selectedPlace.tips&&<p className="mt-3 whitespace-pre-wrap">{selectedPlace.tips}</p>}
          {selectedPlace.geometry&&<a className="mt-4 inline-block underline" target="_blank" rel="noreferrer"
-           href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(selectedPlace.geometry.location.lat+','+selectedPlace.geometry.location.lng)}>Open map</a>}
+           href={'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(selectedPlace.geometry.location.lat+','+selectedPlace.geometry.location.lng)}>Open in Google Maps</a>}
         </DialogPanel>}
     </div>,document.body)}
   </section>;

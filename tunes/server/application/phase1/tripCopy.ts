@@ -152,6 +152,7 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
     copyNote:()=>preserveNotes,
     copyDescription:()=>preserveNotes,
     copyStayCheckout:guide.account_id===accountId||original?.publicSections.stay===true,
+    photoForRecipient:guide.account_id===accountId ? id=>id : undefined,
     omitSourceDetails:true,
   })};
 }
@@ -282,7 +283,8 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
           ...(conflict&&{scheduleConflict:conflict})});
       }else if(item.kind==="place"){
         items.push({kind:item.kind,localId:item.localId,timeLabel:item.timeLabel,place:{name:item.place.name,tips:item.place.tips,
-          geometry:item.place.geometry,placeId:item.place.source==="google"?item.place.placeId:null}});
+          geometry:item.place.geometry,placeId:item.place.source==="google"?item.place.placeId:null,
+          photos:item.place.photos.map(({mediaId})=>({mediaId}))}});
       }else{
         items.push(item);
       }
@@ -310,8 +312,7 @@ export async function publicTripPlan(pool:Pick<Pool,"query">,targetId:string,aft
   const current=await readPlan();
   if(JSON.stringify(current)!==JSON.stringify(plan))throw new CommandError("CONFLICT");
   for(const item of linked)if(!await publicTripLink(pool,item.binding,item.targetId))throw new CommandError("CONFLICT");
-  const sourceCredit=plan.sourceGuideId?await publicGuideCredit(pool,plan.sourceGuideId):null;
-  return {sections,nextOrder:plan.nextOrder,sectionCount:plan.sectionCount,sourceCredit,publicSections:settings,
+  return {sections,nextOrder:plan.nextOrder,sectionCount:plan.sectionCount,publicSections:settings,
     tripRevision:plan.tripRevision,collectionRevision:plan.collectionRevision,relatedLists:plan.relatedLists};
 }
 

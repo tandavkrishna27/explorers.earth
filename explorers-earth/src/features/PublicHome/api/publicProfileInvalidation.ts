@@ -4,7 +4,7 @@ export const PUBLIC_PROFILE_INVALIDATION_SEEN_EVENT_LIMIT = 200;
 
 const LOCAL_EVENT = "explorers-public-profile-invalidation";
 const categories = [
-  "public_profile", "public_recommendations", "public_music", "public_guides", "public_movie",
+  "public_profile", "public_recommendations", "public_music", "public_guides", "public_trips", "public_movie",
   "public_books", "public_games", "public_apps", "public_products", "public_people",
 ] as const;
 const actions = ["publish", "unpublish", "pin", "unpin", "set-auto-pinning", "content-changed"] as const;

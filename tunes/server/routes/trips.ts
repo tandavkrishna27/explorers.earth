@@ -17,7 +17,41 @@ import {requireViewer} from "../middleware/viewer";
 export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:ExplorersAuthConfig,enabled:boolean,allowStandaloneExpenses=false){
   const limit=rateLimit({windowMs:60000,limit:30,standardHeaders:"draft-7",legacyHeaders:false});
   const readLimit=rateLimit({windowMs:60000,limit:90,standardHeaders:"draft-7",legacyHeaders:false});
+  const discoveryLimit=rateLimit({windowMs:60000,limit:90,standardHeaders:"draft-7",legacyHeaders:false});
   const params=z.strictObject({id:z.uuid().toLowerCase()});
+  const profileParams=z.strictObject({handle:z.string().min(1).max(63).regex(/^[a-z0-9_-]+$/i)});
+  const listingCursor=z.strictObject({after:z.uuid().optional(),day:z.iso.date().optional()})
+    .refine(value=>!value.day||!!value.after);
+  app.get("/api/explorers/v1/trip-profile/eligible-count",discoveryLimit,async(req,res)=>{
+    res.set("Cache-Control","private, no-store");
+    try{
+      if(!enabled)throw new CommandError("NOT_FOUND");
+      const actor=await requireViewer(req,auth,pool);
+      if(actor.viewer.state!=="publisher")throw new CommandError("NOT_FOUND");
+      const {rows:[row]}=await pool.query<{count:number|null}>(
+        "SELECT public.phase1_own_eligible_trip_count($1) AS count",[actor.sessionId]);
+      if(row?.count==null)throw new CommandError("NOT_FOUND");
+      res.json({count:row.count});
+    }catch(error){
+      if(error instanceof CommandError)return void res.status(error.status).json({error:{code:error.code}});
+      sendActorError(req,res,error);
+    }
+  });
+  app.get("/api/explorers/v1/public/trip-listings/:handle",discoveryLimit,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+    if(!enabled)return void res.status(404).json({error:{code:"NOT_FOUND"}});
+    const handle=profileParams.safeParse(req.params),cursor=listingCursor.safeParse(req.query);
+    if(!handle.success||!cursor.success)return void res.status(422).json({error:{code:"INVALID_INPUT"}});
+    try{
+      const {rows}=await pool.query("SELECT id,start_date::text AS day,summary FROM public.phase1_public_trip_listing($1,$2,$3)",
+        [handle.data.handle,cursor.data.day??null,cursor.data.after??null]);
+      const page=rows.slice(0,12),last=page.at(-1);
+      res.json({items:page.flatMap(({summary})=>summary?[{targetId:summary.targetId,title:summary.title,
+        startDate:summary.startDate,endDate:summary.endDate,coverMediaId:summary.coverMediaId??null,
+        destinationLabels:summary.destinationLabels??[]}]:[]),
+        next:rows.length>12&&last?{after:last.id,day:last.day}:null});
+    }catch(error){sendActorError(req,res,error);}
+  });
   app.post("/api/explorers/v1/trips",limit,phase1Command({
     pool,auth,config,enabled,params:z.strictObject({}),body:tripInput,
     execute:({actor,body,requestId})=>createTrip(pool,actor,body,requestId)

@@ -53,7 +53,8 @@ it.each([["join","Confirm join"],["request","Confirm request to join"]] as const
     signIn.mockResolvedValue(undefined);
     const tripReturn={returnTo:"/guide/trips/"+id,scheduleRevision:3};
     const guest=show({trip:true,publicAction:action,tripReturn});
-    await act(async()=>fireEvent.click(screen.getByRole("button",{name:"Sign in to "+(action==="join"?"join":"request to join")})));
+    fireEvent.click(screen.getByRole("button",{name:action==="join"?"Join":"Request to join"}));
+    await act(async()=>fireEvent.click(screen.getByRole("button",{name:"Sign in with Google"})));
     expect(signIn).toHaveBeenCalledWith(false,expect.objectContaining({
       route:tripReturn.returnTo,action,target:id,scheduleRevision:3,
     }));
@@ -70,6 +71,21 @@ it.each([["join","Confirm join"],["request","Confirm request to join"]] as const
     expect(writes()).toHaveLength(0);
   },
 );
+
+it("keeps a failed Trip Google launch visible through the verification generation",async()=>{
+  useAuthStore.setState({status:"signed-out",isAuthenticated:false});
+  signIn.mockImplementationOnce(async()=>{
+    const generation=useAuthStore.getState().beginVerification();
+    useAuthStore.getState().verificationFailed(generation,"error");
+    throw Error("Fixture provider unavailable");
+  });
+  show({trip:true,publicAction:"request",tripReturn:{returnTo:"/guide/trips/"+id,scheduleRevision:3}});
+  fireEvent.click(screen.getByRole("button",{name:"Request to join"}));
+  fireEvent.click(screen.getByRole("button",{name:"Sign in with Google"}));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not start Google sign-in");
+  expect(screen.getByRole("button",{name:"Retry Google sign-in"})).toBeEnabled();
+  expect(writes()).toHaveLength(0);
+});
 
 it("shows the server-confirmed pending request and exact Trip Timeline target after confirmation",async()=>{
   let decisionCount=0;

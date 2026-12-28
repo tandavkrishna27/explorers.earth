@@ -49,7 +49,8 @@ export async function updateTrip(pool:Pool,actor:CommandActor,tripId:string,patc
 export async function tripSummary(pool:Pick<Pool,"query">,target:string,actor?:Pick<CommandActor,"userId"|"sessionId">){
   const {rows:[row]}=await pool.query(`WITH authorized AS MATERIALIZED (
     SELECT public.phase1_trip_summary($1,$2,$3,NULL,$4) AS trip
-  ) SELECT trip||jsonb_build_object('hosts',${publicJourneyHostsSql("(access.scope->>'ownerId')::uuid","$1::uuid")})
+  ) SELECT trip||jsonb_build_object('hosts',${publicJourneyHostsSql("(access.scope->>'ownerId')::uuid","$1::uuid")},
+       'publiclyVisible',coalesce((access.scope->>'publiclyVisible')::boolean,false))
     || CASE WHEN NOT $4 AND trip->>'owner'='true' THEN
       jsonb_build_object('guestCounts',public.phase1_trip_owner_guest_counts($1,$2,$3))
       ELSE '{}'::jsonb END AS trip
@@ -328,6 +329,7 @@ export async function editTripDay(pool:Pool,actor:CommandActor,tripId:string,day
     return {resultRef:changesDays&&input.change==="duplicate"?actionId:selectedDay,revision:row.revision};
   }).catch(error=>{
     if((error as {code?:string})?.code==="P4229")throw new CommandError("STAY_CHECKOUT_CONFLICT");
+    if((error as {code?:string})?.code==="23514")throw new CommandError("INVALID_INPUT");
     throw error;
   });
 }

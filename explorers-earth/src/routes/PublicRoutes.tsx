@@ -17,6 +17,7 @@ const MapView = lazy(() => import("../features/PublicHome/components/MapView"));
 const PlaceMapView = lazy(() => import("../features/PublicHome/components/PlaceMapView"));
 const PublicGuides = lazy(() => import("../features/PublicHome/components/PublicGuides"));
 const PublicTrip = lazy(() => import("../features/Guides/PublicTrip"));
+const PublicTrips = lazy(() => import("../features/Guides/PublicTrips"));
 const PublicGuideDetailPage = lazy(() => import("../features/PublicHome/components/PublicGuideDetailPage"));
 const PublicMovies = lazyNamed(() => import("../features/Movies"), "PublicMovies");
 const PublicMovieList = lazyNamed(() => import("../features/Movies"), "PublicMovieList");
@@ -85,6 +86,8 @@ const PublicRoutes = [
         </TabVisibilityGuard>
       } />
     </Route>
+    {import.meta.env.VITE_PHASE1_TRIPS === "true" &&
+      <Route path="trips" element={<TabVisibilityGuard tabField="public_trips"><PublicTrips/></TabVisibilityGuard>}/>}
     <Route path="guides">
       <Route index element={
         <TabVisibilityGuard tabField="public_guides" defaultVisible={false}>

@@ -1,5 +1,5 @@
 import {base,origin,test,expect,command} from "./fixtures";
-import type {Request,Response} from "@playwright/test";
+import type {Request,Response,Route} from "@playwright/test";
 import {ownerCollectionPageSchema} from "../../../tunes/shared/explorersOwnerContentContract";
 import {readFile} from "node:fs/promises";
 import jsQR from "jsqr";
@@ -814,7 +814,7 @@ test("[T06] keep January and February Trip copies independent", async ({ account
     await expect(metadata).toBeVisible();
     const hostName=cover.getByText(longHostName,{exact:true});
     await expect(hostName).toBeVisible();
-    const join=cover.getByRole("button",{name:"Sign in to join",exact:true});
+    const join=cover.getByRole("button",{name:"Join",exact:true});
     await expect(join).toBeEnabled();
     await join.click({trial:true});
     const widths=await publicCoverPage.evaluate(()=>({
@@ -861,7 +861,12 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await february.getByRole("button",{name:"Remove Trip cover"}).click();
   await removeCover.getByRole("button",{name:"Remove cover",exact:true}).click();
   await expect(coverImage).toHaveCount(0);
+  const coverReload=february.waitForResponse(response=>
+    new URL(response.url()).pathname===base+"/trips/targets/"+feb.targetId);
   await february.reload();
+  const reloadedCover=await coverReload;
+  expect(reloadedCover.status(),"Organizer Trip summary after removing both covers").toBe(200);
+  expect((await reloadedCover.json()).coverMediaId).toBeNull();
   await expect(february.getByRole("button",{name:"Add Trip cover"})).toBeVisible();
   await february.getByRole("tab",{name:"Plan"}).click();
   await related.getByRole("button",{name:"Remove related list "+readingTitle}).click();
@@ -911,12 +916,25 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
   const tripCreate = "**" + base + "/trips";
   const postTrip = (response: { url(): string; request(): { method(): string } }) =>
     new URL(response.url()).pathname === base + "/trips" && response.request().method() === "POST";
+  async function interceptNextTripCreate(handle: (route: Route) => Promise<void>) {
+    let consumed = false;
+    const intercept = async (route: Route) => {
+      if (route.request().method() !== "POST" || consumed) return route.fallback();
+      consumed = true;
+      try {
+        await handle(route);
+      } finally {
+        await page.unroute(tripCreate, intercept);
+      }
+    };
+    await page.route(tripCreate, intercept);
+  }
 
   await page.goto(tripPath + "?guide=" + collectionId);
   const create = page.getByRole("button", { name: "Create trip", exact: true });
   const failure = page.getByRole("alert").filter({ hasText: "Couldn’t load or save this trip." });
   await page.getByLabel("Trip title").fill(title);
-  await page.route(tripCreate, async route => {
+  await interceptNextTripCreate(async route => {
     const { source } = route.request().postDataJSON();
     const edited = await command(owner.request, "patch", sourcePath, {
       expectedRevision: source.expectedRevision, expectedLegacyRevision: source.expectedLegacyRevision,
@@ -924,7 +942,7 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
     });
     expect(edited.ok(), await edited.text()).toBe(true);
     await route.continue();
-  }, { times: 1 });
+  });
   const stale = page.waitForResponse(postTrip);
   await create.click();
   expect((await stale).status()).toBe(409);
@@ -935,13 +953,13 @@ test("[T07] recover a 25-day Trip copy after source and page changes", async ({ 
 
   let committed: TripReceipt | undefined;
   let commitKey: string | undefined;
-  await page.route(tripCreate, async route => {
+  await interceptNextTripCreate(async route => {
     const response = await route.fetch();
     expect(response.ok(), await response.text()).toBe(true);
     committed = await response.json();
     commitKey = route.request().headers()["idempotency-key"];
     await route.abort();
-  }, { times: 1 });
+  });
   await create.click();
   await expect(failure).toBeVisible();
   expect(committed).toBeDefined();

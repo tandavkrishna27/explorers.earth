@@ -20,6 +20,7 @@ const ABANDONED = `(
           AND NOT EXISTS (SELECT 1 FROM profile_feed_items WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM collection_media WHERE media_id=m.id)
           AND NOT public.phase1_trip_cover_attachment(m.id,false)
+          AND NOT public.phase1_trip_photo_attachment(m.id,false)
           AND NOT EXISTS (SELECT 1 FROM guide_section_photos WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM recommendation_media WHERE media_id=m.id)
           AND NOT EXISTS (SELECT 1 FROM recommendation_book_covers WHERE media_id=m.id)
@@ -128,7 +129,7 @@ export class MediaRepository {
       JOIN collections c ON c.id=gs.collection_id AND c.account_id=gs.account_id AND c.category=gs.category
       JOIN creator_accounts a ON a.id=c.account_id
       JOIN account_category_settings s ON s.account_id=c.account_id AND s.category=c.category
-      WHERE p.media_id=$1 AND c.category='guides' AND m.purpose='guide' AND m.status='ready'
+      WHERE p.media_id=$1 AND c.category='guides' AND c.trip_copy IS NULL AND m.purpose='guide' AND m.status='ready'
         AND gs.archived_at IS NULL
         AND ${publicAccountGate} AND ${publicCollectionGate}
       UNION ALL
@@ -148,7 +149,7 @@ export class MediaRepository {
         AND ((rm.required_category IS NULL AND r.category IN(${list(GENERIC_MEDIA_CATEGORIES)})) OR rm.required_category=r.category)
         AND (rm.source_entity_id IS NULL OR rm.source_entity_id=r.entity_id) AND ${publicAccountGate} AND ${publicCollectionGate}
         AND ${publicRecommendationGate}
-    ) OR public.phase1_trip_cover_attachment($1,true) AS visible`, [id]);
+    ) OR public.phase1_trip_cover_attachment($1,true) OR public.phase1_trip_photo_attachment($1,true) AS visible`, [id]);
     return result.rows[0]?.visible === true;
   }
 
@@ -162,6 +163,7 @@ export class MediaRepository {
         + (SELECT count(*) FROM profile_feed_items WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM collection_media WHERE media_id=$1 AND account_id=$2)
         + (CASE WHEN public.phase1_trip_cover_attachment($1,false) THEN 1 ELSE 0 END)
+        + (CASE WHEN public.phase1_trip_photo_attachment($1,false) THEN 1 ELSE 0 END)
         + (SELECT count(*) FROM guide_section_photos WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_media WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_book_covers WHERE media_id=$1 AND account_id=$2) + (SELECT count(*) FROM recommendation_movie_media WHERE media_id=$1 AND account_id=$2)
         + (SELECT count(*) FROM recommendation_app_screenshots WHERE media_id=$1 AND account_id=$2)

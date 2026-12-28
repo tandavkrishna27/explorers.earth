@@ -83,6 +83,7 @@ export class ExplorersAccountRepository {
       categories: settings.rows.filter((value) => knownCategories.has(value.category))
         .map((value) => ({ category: value.category, isPublic: value.is_public,
           displayOrder: value.display_order, pinnedOrder: value.pinned_order })),
+      tripProfile: {visible:row.trip_profile_visible===true,pinnedOrder:row.trip_profile_pin??null},
       themeSettings: knownThemeSettings(p.theme_settings) as AccountDto["themeSettings"], socialLinks: p.social_links, businessDetails: p.business_details,
       profileImage: mediaDto("profile"), backgroundImage: mediaDto("background"),
       feedItems: feed.rows.map((item) => ({ id: item.id, mediaId: item.media_id,
@@ -125,7 +126,8 @@ export class ExplorersAccountRepository {
     const client = await this.db.connect();
     try {
       await client.query("BEGIN");
-      const current = await client.query<{ revision: string; handle: string | null }>("SELECT revision::text,handle FROM creator_accounts WHERE id=$1 FOR UPDATE", [accountId]);
+      const current = await client.query<{revision:string;handle:string|null;trip_profile_pin:number|null}>(
+        "SELECT revision::text,handle,trip_profile_pin FROM creator_accounts WHERE id=$1 FOR UPDATE",[accountId]);
       if (!current.rows[0] || Number(current.rows[0].revision) !== expectedRevision) throw new AccountConflict("revision");
       if (input.publicProfile!==undefined && !(await client.query(
         "SELECT public.phase1_legacy_edit('profile',$1) AS allowed",[accountId])).rows[0].allowed)
@@ -156,6 +158,14 @@ export class ExplorersAccountRepository {
           WHERE account_id=$1 AND category='music'`,
           [accountId, Math.max(-1, ...written.map((item) => item.displayOrder)) + 1]);
       }
+      const tripPin=input.tripProfile?input.tripProfile.pinnedOrder:current.rows[0].trip_profile_pin;
+      if((input.categories||input.tripProfile)&&tripPin!=null){
+        const collision=await client.query("SELECT 1 FROM account_category_settings WHERE account_id=$1 AND pinned_order=$2",
+          [accountId,tripPin]);
+        if(collision.rowCount)throw new SettingsConflict();
+      }
+      if(input.tripProfile)await client.query("UPDATE creator_accounts SET trip_profile_visible=$2,trip_profile_pin=$3 WHERE id=$1",
+        [accountId,input.tripProfile.visible,input.tripProfile.pinnedOrder]);
       if (handleChange) await this.recordHandleChange(client, accountId, handleChange.from, handleChange.to);
       const p: Array<[string, unknown]> = [];
       if (input.themeSettings !== undefined) {

@@ -25,6 +25,7 @@ function isValidPublicPath(pathname: string): boolean {
   const [, ...restSegments] = decodedLowerSegments(pathname);
   if (restSegments.length === 0) return true;
   const [currentRoute, section, targetId] = restSegments;
+  if(currentRoute==="trips")return restSegments.length===1&&import.meta.env.VITE_PHASE1_TRIPS==="true";
   if (restSegments.length === 3 && TARGET_ID.test(targetId)) {
     if (currentRoute === "experiences" && section === "hosted") {
       return import.meta.env.VITE_PHASE1_TIMELINE === "true";

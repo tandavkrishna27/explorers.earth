@@ -2,7 +2,7 @@
   "schemaVersion": "music-runtime-table-manifest/v1",
   "migrationChain": {
     "engine": "postgresql-15",
-    "expectedId": "0127_trip_stay_checkout",
+    "expectedId": "0129_trip_profile_discovery",
     "files": [
       "0001_runtime_baseline.sql",
       "0002_identity_lifecycle.sql",
@@ -130,7 +130,9 @@
       "0124_trip_create_departure.sql",
       "0125_guide_related_post.sql",
       "0126_trip_guest_extra_costs.sql",
-      "0127_trip_stay_checkout.sql"
+      "0127_trip_stay_checkout.sql",
+      "0128_trip_stop_photos.sql",
+      "0129_trip_profile_discovery.sql"
     ],
     "controlTables": [
       "music_schema_migrations",

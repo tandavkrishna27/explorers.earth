@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 type UnpublishCategoryDialogProps = {
   open: boolean;
   categoryName: string;
+  description?: string;
   pending: boolean;
   error?: string;
   onCancel(): void;
@@ -13,6 +14,7 @@ type UnpublishCategoryDialogProps = {
 export function UnpublishCategoryDialog({
   open,
   categoryName,
+  description,
   pending,
   error,
   onCancel,
@@ -71,7 +73,7 @@ export function UnpublishCategoryDialog({
       >
         <h2 id="unpublish-category-title" className="text-lg font-bold text-dashboard">{t("settings.ui.unpublishTitle", { defaultValue: "Unpublish {{categoryName}}", categoryName, interpolation: { escapeValue: false } })}</h2>
         <p className="mt-2 text-sm text-dashboard-light">
-          {t("settings.ui.unpublishBody", { defaultValue: "This removes {{categoryName}} from your public profile and it will be removed from your public navigation. Your recommendations stay saved.", categoryName, interpolation: { escapeValue: false } })}
+          {description??t("settings.ui.unpublishBody", { defaultValue: "This removes {{categoryName}} from your public profile and it will be removed from your public navigation. Your recommendations stay saved.", categoryName, interpolation: { escapeValue: false } })}
         </p>
         {error && <p role="alert" className="mt-3 text-sm text-red-400">{error}</p>}
         <div className="mt-6 flex justify-end gap-3">

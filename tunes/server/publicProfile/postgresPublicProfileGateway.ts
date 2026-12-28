@@ -47,6 +47,7 @@ export class PostgresPublicProfileGateway implements PublicProfileGateway {
     const result = await this.db.query(`SELECT a.id,a.handle,a.display_name,a.account_type,a.bio_plain,a.bio_rich,
       a.public_address,a.profile_place_details,a.public_profile,a.auto_pinning,a.mobile_number,a.mobile_number_visible,
       a.created_at,p.social_links,p.theme_settings,portrait.id AS profile_media_id,background.id AS background_media_id,
+      a.trip_profile_visible,a.trip_profile_pin,public.phase1_public_trip_count(a.id) AS public_trip_count,
       (SELECT jsonb_agg(jsonb_build_object('category',s.category,'pinned_order',s.pinned_order,'lists',
         (SELECT count(*) FROM collections c WHERE c.account_id=s.account_id AND c.category=s.category AND ${publicCollectionGate})))
         FROM account_category_settings s WHERE s.account_id=a.id AND s.is_public) AS categories,
@@ -62,6 +63,7 @@ export class PostgresPublicProfileGateway implements PublicProfileGateway {
     const a = result.rows[0];
     if (!a) return undefined;
     const categories: Array<{category:string; pinned_order:number|null; lists:number}> = a.categories ?? [];
+    if(a.trip_profile_visible===true)categories.push({category:"trips",pinned_order:a.trip_profile_pin??null,lists:a.public_trip_count??0});
     const social: Record<string, unknown> = { theme_settings: a.theme_settings ?? {} };
     if (Array.isArray(a.social_links)) for (const link of a.social_links) {
       if (link?.visible === true && typeof link.platform === "string" && typeof link.url === "string")
@@ -80,10 +82,11 @@ export class PostgresPublicProfileGateway implements PublicProfileGateway {
       bg_picture: a.background_media_id ? { url: `/api/explorers/v1/media/${a.background_media_id}/content` } : null,
       ...(a.mobile_number_visible ? { mobile_number: a.mobile_number, mobile_number_visibility: true } : {}),
     };
-    for (const [category, legacyFlag] of Object.entries(flag)) publicShell[legacyFlag] = categories.some(row => row.category === category) ? "Yes" : "No";
+    const navigationFlags={...flag,trips:"public_trips"} as Record<string,string>;
+    for (const [category, legacyFlag] of Object.entries(navigationFlags)) publicShell[legacyFlag] = categories.some(row => row.category === category) ? "Yes" : "No";
     publicShell.public_navigation_counts = Object.fromEntries(categories
-      .filter(row => flag[row.category])
-      .map(row => [flag[row.category], row.lists]));
+      .filter(row => navigationFlags[row.category])
+      .map(row => [navigationFlags[row.category], row.lists]));
     // The compatibility shell addresses nav tabs by legacy visibility flag, not by
     // category: navPinning's NAV_TAB_ORDER holds public_* ids and isTabVisible reads
     // account[tabId]. Emitting bare category names made every manual pin fall through
@@ -91,7 +94,7 @@ export class PostgresPublicProfileGateway implements PublicProfileGateway {
     publicShell.pinned_nav_tabs = categories
       .filter((row) => row.pinned_order !== null)
       .sort((x, y) => Number(x.pinned_order) - Number(y.pinned_order))
-      .map((row) => flag[row.category])
+      .map((row) => navigationFlags[row.category])
       .filter((value): value is string => Boolean(value));
     return publicShell;
   }

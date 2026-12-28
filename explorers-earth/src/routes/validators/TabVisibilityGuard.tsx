@@ -7,7 +7,7 @@ import { subscribePublicProfileInvalidation } from "../../features/PublicHome/ap
 
 interface TabVisibilityGuardProps {
     /** Which tab visibility field to check */
-    tabField: "public_profile" | "public_recommendations" | "public_music" | "public_guides" | "public_movie" | "public_books" | "public_games" | "public_apps" | "public_products" | "public_people";
+    tabField: "public_profile" | "public_recommendations" | "public_music" | "public_guides" | "public_trips" | "public_movie" | "public_books" | "public_games" | "public_apps" | "public_products" | "public_people";
     /** Default visibility if the field is not set */
     defaultVisible?: boolean;
     /** The content to render if the tab is enabled */

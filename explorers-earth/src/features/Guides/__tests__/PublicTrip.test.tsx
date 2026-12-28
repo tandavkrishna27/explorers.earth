@@ -44,6 +44,18 @@ function tree(entry="/guide/trips/target"){return <PublicCategoryThemeProvider s
 beforeEach(()=>{state.request.mockReset();state.modal.mockReset();state.participation.mockReset();state.request.mockImplementation((path:string)=>
   Promise.resolve(path==="public/trips/target"?trip:plan));});
 describe("PublicTrip place details",()=>{
+  it("finds repeat visits by day and moves focus to the exact stop",async()=>{
+    const second={...plan.sections[0],id:"second",title:"Second day",displayOrder:1};
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:{
+      ...plan,sections:[plan.sections[0],second],
+    }));
+    render(tree());
+    fireEvent.click(await screen.findByRole("button",{name:"Find a stop"}));
+    fireEvent.change(screen.getByRole("searchbox",{name:"Stop name"}),{target:{value:"harbor"}});
+    fireEvent.click(screen.getByRole("button",{name:"Harbor · Day 2"}));
+    expect(await screen.findByRole("button",{name:"View details for Harbor"})).toHaveFocus();
+    expect(screen.getByTestId("search")).toHaveTextContent("day=second");
+  });
   it("shows an eligible Stay checkout day number without requiring that day to be loaded",async()=>{
     const projected={...plan,nextOrder:0,sections:[{...plan.sections[0],stays:[{name:"Harbor Lodge",checkoutDay:16},{name:"Camp"}]}]};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:projected));
@@ -285,7 +297,7 @@ describe("PublicTrip place details",()=>{
     expect(screen.queryByRole("link",{name:"Open map"})).toBeNull();
     fireEvent.click(open);
     expect(await screen.findByRole("dialog",{name:"Harbor"})).toBeTruthy();
-    expect(state.modal.mock.calls.at(-1)?.[0].place).toEqual({place_id:"provider-harbor",name:"Harbor",geometry:null});
+    expect(state.modal.mock.calls.at(-1)?.[0].place).toEqual({place_id:"provider-harbor",name:"Harbor",geometry:null,photos:undefined});
     fireEvent.click(screen.getByRole("button",{name:"Close place"}));
     await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Harbor"})).toBeNull());
     expect(screen.getByRole("button",{name:"View details for Harbor"})).toBeVisible();
@@ -297,10 +309,12 @@ describe("PublicTrip place details",()=>{
       geometry:{location:{lat:12.9,lng:77.6}},tips:"Use the east entrance"}}]}]};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:manual));
     render(tree());
-    fireEvent.click(await screen.findByRole("button",{name:"View details for Harbor"}));
-    expect(await screen.findByRole("dialog",{name:"Harbor"})).toBeTruthy();
+    const card=await screen.findByRole("button",{name:"View details for Harbor"});
+    expect(screen.queryByRole("link",{name:/Open.*map/i})).toBeNull();
+    fireEvent.click(card);
+    const dialog=await screen.findByRole("dialog",{name:"Harbor"});
     expect(screen.getAllByText("Use the east entrance")).toHaveLength(2);
-    expect(screen.getAllByRole("link",{name:"Open map"}).at(-1)).toHaveAttribute("href",expect.stringContaining("12.9%2C77.6"));
+    expect(within(dialog).getByRole("link",{name:"Open in Google Maps"})).toHaveAttribute("href",expect.stringContaining("12.9%2C77.6"));
     expect(state.modal).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button",{name:"Close place"}));
     await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Harbor"})).toBeNull());
@@ -487,13 +501,31 @@ describe("PublicTrip place details",()=>{
     expect(placeDetails.className).toContain("text-[var(--category-text,#F9FAFB)]");
   });
 
-  it("preserves public Guide source credit on the Trip cover-to-itinerary path",async()=>{
+  it("keeps the Trip host byline and ignores a source credit on an older public payload",async()=>{
     const credited={...plan,sourceCredit:{title:"Coastal Guide",author:"Guide Maker",slug:"coastal-guide",handle:"guide-maker"}};
     state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:credited));
     render(tree());
-    expect(await screen.findByRole("link",{name:"Hosted by @guide"})).toHaveAttribute("href","/guide");
-    expect(screen.getByRole("link",{name:"Based on Coastal Guide by Guide Maker"})).toHaveAttribute(
-      "href","/guide-maker/guides/coastal-guide");
+    await screen.findByRole("button",{name:"View details for Harbor"});
+    expect(screen.getByRole("link",{name:"Hosted by @guide"})).toHaveAttribute("href","/guide");
+    expect(screen.queryByRole("link",{name:/Based on/})).toBeNull();
+  });
+
+  it("shows the first authorized stop photo on the whole card and falls back through later photos",async()=>{
+    const hydrated={...plan,sections:[{...plan.sections[0],items:[{...plan.sections[0].items[0],place:{
+      ...place,placeId:null,photos:[{mediaId:"first"},{mediaId:"second"}],
+    }}]}]};
+    state.request.mockImplementation((path:string)=>Promise.resolve(path==="public/trips/target"?trip:hydrated));
+    render(tree());
+    const card=await screen.findByRole("button",{name:"View details for Harbor"});
+    const photo=within(card).getByRole("img",{name:"Harbor"});
+    expect(photo).toHaveAttribute("src","/api/explorers/v1/media/first/content");
+    fireEvent.error(photo);
+    const fallback=within(card).getByRole("img",{name:"Harbor"});
+    expect(fallback).toHaveAttribute("src","/api/explorers/v1/media/second/content");
+    fireEvent.error(fallback);
+    expect(within(card).queryByRole("img")).toBeNull();
+    fireEvent.click(card);
+    expect(within(await screen.findByRole("dialog",{name:"Harbor"})).getByRole("img",{name:"Harbor"})).toBeVisible();
   });
 
   it("shows an ended-early state while keeping the public itinerary available",async()=>{

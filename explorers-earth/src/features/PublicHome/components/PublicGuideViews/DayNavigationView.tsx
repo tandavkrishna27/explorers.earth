@@ -1,7 +1,6 @@
 import { memo, useRef, useState } from "react";
 import { Bus } from "lucide-react";
-import { convertPlace, selectGuidePlaceThumbnail } from "../../utils/publicGuidePhotoViewModel";
-import { parseTimeline } from "../../../Guides/utils/guideDataParser";
+import {guideVisits,type ReaderDay,type Visit} from "../../utils/guideReaderVisits";
 import { getTransportSegments } from "../../../Guides/utils/guideHelpers";
 import { formatTravelTime, getTravelModeConfig } from "../../../Guides/utils/travelModeConfig";
 import { travelLegBetween } from "../../../Guides/utils/travelLegs";
@@ -9,14 +8,8 @@ import type { DayPlace, TravelMode } from "../../../Guides/types/guideSectionTyp
 import GooglePlaceModal from "./GooglePlaceModal";
 import ModalPortal from "../../../../components/ui/ModalPortal";
 import { guideDescriptionText } from "../../../../utils/guideDescriptionText";
-import { PublicJourneyOverview, readerStopActionClass, readerStopCardClass } from "../../../shared/PublicJourneyReader";
+import { journeyVisitId, PublicJourneyOverview, PublicJourneyStopContent, readerStopActionClass, readerStopCardClass } from "../../../shared/PublicJourneyReader";
 
-type ReaderDay = { documentId?: string; Sequence?: number; Title?: string; Description?: unknown;
-  Timeline?: unknown; Plan_Items?: OrderedItem[]; Transport?: unknown; Map_Details?: unknown };
-type OrderedItem = { kind: string; localId: string; place?: { name?: string }; text?: string;
-  snapshot?: { title?: string }; timeLabel?: string | null; tip?: string };
-type ReaderPlace = DayPlace & { localId?: string; rating?: number; user_ratings_total?: number };
-type Visit = { key: string; name: string; isPlace: boolean; place?: ReaderPlace; time?: string | null; photo?: string; tip?: string };
 type Connector = { mode?:TravelMode; distance?: string; duration?: string };
 
 function publicTransportSegments(section: ReaderDay) {
@@ -27,26 +20,6 @@ function publicTransportSegments(section: ReaderDay) {
     return typeof fromPlaceId === "string" && typeof toPlaceId === "string"
       ? [{ ...segment, fromPlaceId, toPlaceId }] : [];
   });
-}
-
-function guideVisits(day: ReaderDay, sections: ReaderDay[]): Visit[] {
-  if (Array.isArray(day.Plan_Items)) {
-    return day.Plan_Items.flatMap(item => {
-      const isPlace = item.kind === "place";
-      const place = isPlace ? convertPlace(item.place) : undefined;
-      const name = isPlace ? item.place?.name : item.kind === "note" ? item.text : item.snapshot?.title;
-      return typeof name==="string"&&name.trim() ? [{ key: item.localId, name, isPlace, place, time: item.timeLabel, photo: place?.photos?.[0]?.url, tip: item.tip }] : [];
-    });
-  }
-
-  const timeline = parseTimeline(day.Timeline as Parameters<typeof parseTimeline>[0]);
-  return [...timeline.morning, ...timeline.afternoon, ...timeline.evening].map((place:ReaderPlace, index) => ({
-    key: place.localId || place.id || String(index),
-    name: place.name || place.formatted_address || "Place",
-    isPlace: true,
-    place,
-    photo: selectGuidePlaceThumbnail(place, sections)?.url,
-  }));
 }
 
 function guideConnectors(day: ReaderDay, visits: Visit[], visible: boolean) {
@@ -87,18 +60,14 @@ function GuideConnector({ connector, versioned }: { connector: Connector; versio
 
 function GuideVisitCard({ visit, onOpen }: { visit: Visit; onOpen: (place: DayPlace, opener: HTMLElement) => void }) {
   const place = visit.place;
-  const content = <>
-    {visit.photo&&<img alt={visit.name} src={visit.photo} loading="lazy" className="aspect-video w-full object-cover"/>}
-    <span className="grid gap-1 p-3 sm:p-4">
-      <span className="break-words font-medium">{visit.name}</span>
-      {visit.time&&<time className="text-sm text-[var(--category-muted,#9CA3AF)]">{visit.time}</time>}
+  const photos = visit.photo ? [visit.photo,...(place?.photos??[]).map(photo=>photo.url).filter(url=>url!==visit.photo)] : undefined;
+  const content = <PublicJourneyStopContent name={visit.name} time={visit.time} photos={photos}>
       {place?.formatted_address&&<span className="break-words text-sm text-[var(--category-muted,#9CA3AF)]">{place.formatted_address}</span>}
       {typeof place?.rating==="number"&&<span className="text-sm text-[var(--category-muted,#9CA3AF)]">
         {place.rating.toFixed(1)} / 5{typeof place.user_ratings_total==="number" ? " (" + place.user_ratings_total + ")" : ""}
       </span>}
       {visit.tip&&<span className="whitespace-pre-line break-words text-sm">{visit.tip}</span>}
-    </span>
-  </>;
+  </PublicJourneyStopContent>;
   return place?<button type="button" aria-label={"View details for "+visit.name}
     className={readerStopCardClass+" "+readerStopActionClass}
     onClick={event=>onOpen(place,event.currentTarget)}>{content}</button>:<div className={readerStopCardClass}>{content}</div>;
@@ -230,10 +199,11 @@ const DayNavigationView = memo(({ sections, guide, selectedDay="overview", trans
         <h3 className="break-words text-xl font-semibold text-[var(--category-text,#F9FAFB)] sm:text-2xl">{title||label}</h3>
         {location&&selectedDay!=="overview"&&<p className="mt-1 break-words text-sm text-[var(--category-muted,#9CA3AF)]">{location}</p>}
         {body&&<p className="mt-2 max-w-prose whitespace-pre-line break-words">{body}</p>}
-        {visits.length>0?<ol className={`mt-3 grid gap-3 ${selectedDay==="overview"?"sm:grid-cols-2":"mx-auto max-w-2xl"}`}>
+        {visits.length>0?<ol className="mt-3 grid gap-3">
           {visits.map(visit=>{
             const connector = connectors.get(visit.key);
-            return <li key={visit.key} className={`min-w-0 ${visit.photo?"":"sm:col-span-full"}`}>
+            return <li key={visit.key} className="min-w-0 scroll-mt-[calc(var(--public-header-reserved-offset,0px)+9rem)]"
+              id={journeyVisitId(undated?"overview":"day-"+number,undated?number+":"+visit.key:visit.key)}>
               {connector&&<GuideConnector connector={connector} versioned={Array.isArray(day.Plan_Items)}/>}
               <GuideVisitCard visit={tipsVisible?visit:{...visit,tip:undefined}} onOpen={openPlace}/>
             </li>;

@@ -1,7 +1,7 @@
 import { GuideSaveAction } from "../../Saved/GuideSaveAction";
 import { isGuideReaderSection, type GuideReaderSection } from "../../Authentication/returnIntent";
 import { convertPublicGuideSection } from "../utils/publicGuidePhotoViewModel";
-import { memo, useState, useMemo, useEffect, useRef, useCallback, type CSSProperties } from "react";
+import { memo, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { Link, useParams, useNavigate, useOutletContext, useLocation } from "react-router-dom";
 import { Info, BriefcaseBusiness, X } from "lucide-react";
 import { guideDayTipsSchema } from "../../../../../tunes/shared/explorersGuideContract";
@@ -11,6 +11,7 @@ import TransportationIcon from "../../../assets/icons/TransportationIcon";
 import StayIcon from "../../../assets/icons/StayIcon";
 import TipsIcon from "../../../assets/icons/TipsIcon";
 import DayNavigationView from "./PublicGuideViews/DayNavigationView";
+import {guideVisits} from "../utils/guideReaderVisits";
 import { revealHorizontally } from "../../shared/revealHorizontally";
 import PublicGuideTransportView from "./PublicGuideViews/PublicGuideTransportView";
 import PublicGuideStayView from "./PublicGuideViews/PublicGuideStayView";
@@ -27,7 +28,6 @@ import { guideDescriptionText } from "../../../utils/guideDescriptionText";
 import { publicGuideSlug } from "../../../utils/publicGuideSlug";
 import { createLocationGEOData } from "../../../utils/geoHelpers";
 import { usePublicHeaderDescriptor } from "./PublicHeaderDescriptorContext";
-import { measureGuideDayTabsStickyGeometry, measureGuideMainTabsStickyGeometry } from "./guideStickyGeometry";
 import { isNonNullObject, PublicRouteErrorState, PublicRouteLoadingState, PublicRoutePartialNotice, settlePublicRouteRetries } from "./PublicRouteContentState";
 import { usePublicProfileShell } from "../api/usePublicProfileShell";
 import { usePublicProfileDetail } from "../api/usePublicProfileDetail";
@@ -36,7 +36,7 @@ import { PublicScrollContinuation } from "./PublicScrollContinuation";
 import { useFormatMoney } from "../../../lib/money";
 import { PublicJourneyHost } from "../../shared/PublicJourneyHost";
 import { publicJourneyDestinations, publicJourneyDuration } from "../../shared/publicJourneyCoverMetadata";
-import { PublicJourneyCover, PublicJourneyDayRail, PublicJourneySectionRail, readerArticleClass, readerArticleStyle, readerCoverActionClass, readerDetailsCardClass } from "../../shared/PublicJourneyReader";
+import { PublicJourneyCover, PublicJourneyDayRail, PublicJourneyFindStop, PublicJourneyNavigation, PublicJourneySectionRail, useJourneyStopFocus, readerArticleClass, readerArticleStyle, readerCoverActionClass, readerDetailsCardClass } from "../../shared/PublicJourneyReader";
 import { PublicJourneyShare } from "../../shared/PublicJourneyShare";
 
 const hasNonEmptyString = (value: unknown): value is string => (
@@ -116,9 +116,6 @@ const PublicGuideDetailPage = memo(() => {
     navigate({search: next.toString()}, {replace: true, state: location.state});
   }, [activeTab, location.search, location.state, navigate]);
   const setSelectedDay = useCallback((day: string) => updateSelection(day, null, false), [updateSelection]);
-  const [isMainTabsSticky, setIsMainTabsSticky] = useState(false);
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const mainTabsRef = useRef<HTMLDivElement>(null);
   const mapTrigger=useRef<HTMLButtonElement>(null);
   const restoreMapFocus=useRef(false);
   useEffect(()=>{
@@ -129,16 +126,12 @@ const PublicGuideDetailPage = memo(() => {
     });
     return ()=>cancelAnimationFrame(frame);
   },[isMapView]);
-  const coverImageRef = useRef<HTMLElement>(null);
-  const dayTabsRef = useRef<HTMLElement | null>(null);
   const tabsScrollRef = useRef<HTMLDivElement | null>(null);
   const [dayScrollRoot, setDayScrollRoot] = useState<HTMLDivElement | null>(null);
   const setTabsScrollRef = useCallback((node: HTMLDivElement | null) => {
     tabsScrollRef.current = node;
     setDayScrollRoot(node);
   }, []);
-  const [isDayTabsSticky, setIsDayTabsSticky] = useState(false);
-  const [stickyMainTabsHeight, setStickyMainTabsHeight] = useState(0);
 
   const handleBack = () => {
     navigate(`/${username}/guides`);
@@ -152,6 +145,7 @@ const PublicGuideDetailPage = memo(() => {
   const guideFormat = guide?.Guide_Type || "Itinerary";
   const undated = guideFormat === "Theme";
   const selectedDay = undated ? "overview" : requestedDay;
+  const focusStop=useJourneyStopFocus(selectedDay,activeTab==="journey");
   const hasUsableData = Boolean(guide);
   const queryError = accountError || error;
   const loadingState = accountLoading || loading;
@@ -201,62 +195,6 @@ const PublicGuideDetailPage = memo(() => {
     );
   }, [refetchAccount, refetchGuide]);
 
-  // Scroll detection for sticky tabs inside the page-owned overflow root.
-  // This effect needs to run after guide data is loaded and DOM is ready
-  useEffect(() => {
-    // Wait for guide data to be loaded
-    if (loadingState || !guide) return;
-
-    let cleanup: (() => void) | null = null;
-    let timeoutId: NodeJS.Timeout;
-
-    const initializeScroll = () => {
-      const scrollContainer = scrollContainerRef.current;
-      const mainTabs = mainTabsRef.current;
-      const coverImage = coverImageRef.current;
-
-      if (!scrollContainer || !mainTabs) {
-        // Retry after a short delay if refs aren't ready
-        timeoutId = setTimeout(initializeScroll, 100);
-        return;
-      }
-
-      let ticking = false;
-
-      const handleScroll = () => {
-        if (!ticking) {
-          window.requestAnimationFrame(() => {
-            const geometry = measureGuideMainTabsStickyGeometry(scrollContainer, mainTabs, coverImage);
-            setIsMainTabsSticky(geometry.shouldStick);
-            ticking = false;
-          });
-          ticking = true;
-        }
-      };
-
-      // The guide owns this overflow root, so only its scroll drives sticky tabs.
-      scrollContainer.addEventListener('scroll', handleScroll, { passive: true });
-
-      // Initial check after a small delay to ensure DOM is fully rendered
-      setTimeout(() => {
-        handleScroll();
-      }, 100);
-
-      cleanup = () => {
-        scrollContainer.removeEventListener('scroll', handleScroll);
-      };
-    };
-
-    // Initialize after a short delay to ensure DOM is ready
-    timeoutId = setTimeout(initializeScroll, 50);
-
-    return () => {
-      clearTimeout(timeoutId);
-      if (cleanup) {
-        cleanup();
-      }
-    };
-  }, [loadingState, guide]);
 
   const sections = guide?.guide_sections ?? [];
 
@@ -338,6 +276,12 @@ const PublicGuideDetailPage = memo(() => {
 
   // Get days with data for the current active tab
   const daysWithData = sections;
+  const searchableStops=sections.flatMap((day:Parameters<typeof guideVisits>[0],index:number)=>{
+    const number=day.Sequence??index+1;
+    return guideVisits(day,sections).filter(visit=>Boolean(visit.place)).map(visit=>({
+      day:undated?"overview":"day-"+number,visit:undated?number+":"+visit.key:visit.key,dayLabel:undated?"Items":"Day "+number,name:visit.name,
+    }));
+  });
   useEffect(() => {
     const rail = tabsScrollRef.current;
     revealHorizontally(rail, rail?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? null);
@@ -392,36 +336,6 @@ const PublicGuideDetailPage = memo(() => {
 
   const handleTabChange = (newTab: GuideReaderSection) => updateSelection(selectedDay, null, false, newTab);
 
-  // Scroll detection for sticky day tabs
-  useEffect(() => {
-    if (!scrollContainerRef?.current || !dayTabsRef.current) return;
-
-    const scrollContainer = scrollContainerRef.current;
-    const dayTabs = dayTabsRef.current;
-    const mainTabs = mainTabsRef.current;
-    if (!mainTabs) return;
-
-    const handleScroll = () => {
-      // Day tabs should only be sticky when:
-      // 1. Main tabs are sticky (we've scrolled past cover image)
-      // 2. AND day tabs would be scrolled past their position
-      const geometry = measureGuideDayTabsStickyGeometry(
-        scrollContainer,
-        mainTabs,
-        dayTabs,
-        isMainTabsSticky,
-      );
-      setStickyMainTabsHeight((current) => current === geometry.mainTabsHeight ? current : geometry.mainTabsHeight);
-      setIsDayTabsSticky(geometry.shouldStick);
-    };
-
-    scrollContainer.addEventListener('scroll', handleScroll, { passive: true });
-    handleScroll(); // Initial check
-
-    return () => {
-      scrollContainer.removeEventListener('scroll', handleScroll);
-    };
-  }, [activeTab, isMainTabsSticky, daysWithData.length]);
 
   // Parse Place_Details to extract location information
   const placeDetails = useMemo(() => {
@@ -619,12 +533,12 @@ const PublicGuideDetailPage = memo(() => {
         geoData={geoData}
       />
 
-      <div data-category-page="guides" ref={scrollContainerRef}
-        className="h-full min-h-screen overflow-auto bg-[var(--category-page,#000000)] pb-20 preview-scroll"
+      <div data-category-page="guides"
+        className="h-full min-h-screen bg-[var(--category-page,#000000)] pb-20"
         aria-busy={loadingState || undefined}>
         {Boolean(queryError) && <PublicRoutePartialNotice message="Some guide data is unavailable." />}
         <div className={readerArticleClass + " pt-4"} style={readerArticleStyle}>
-          <PublicJourneyCover kind="Guide" title={guide.Title} coverRef={coverImageRef}
+          <PublicJourneyCover kind="Guide" title={guide.Title}
             label={t(`dashboard.wp7.guideType.${guideFormat}`, String(guideFormat))}
             metadata={[locationNames.join(" → "), coverDuration].filter(Boolean).join(" · ")}
             image={guide.Guide_Media?.[0]?.url?<img alt="" className="size-full object-cover" src={guide.Guide_Media[0].url}/>:undefined}
@@ -646,24 +560,24 @@ const PublicGuideDetailPage = memo(() => {
           {hasPlacesForMap&&<ReaderMapPreview hidden={isMapView} triggerRef={mapTrigger} points={previewPoints}
             label="Map View" onOpen={()=>updateSelection(mapDay,highlightedPlaceId,true)}/>}
 
-          <div ref={mainTabsRef} data-public-guide-main-tabs
-            className={`z-40 min-w-0 ${isMainTabsSticky ? "fixed inset-x-0 top-[var(--public-header-reserved-offset)] bg-[var(--category-page,#000000)]" : "relative"}`}>
-            <PublicJourneySectionRail label="Guide sections" items={availableTabs} selected={activeTab} onSelect={handleTabChange}/>
-          </div>
-
-          {!undated&&activeTab!=="details"&&(daysWithData.length>0||page.hasMore||page.loadMoreError!=null)&&<nav
-            ref={dayTabsRef} aria-label="Guide itinerary days"
-            style={{"--guide-main-tabs-height":`${stickyMainTabsHeight}px`} as CSSProperties}
-            className={`z-30 min-w-0 ${isDayTabsSticky
-              ? `fixed inset-x-0 bg-[var(--category-page,#000000)] px-4 py-2 ${isMainTabsSticky
-                ? "top-[calc(var(--public-header-reserved-offset)+var(--guide-main-tabs-height))]"
-                : "top-[var(--public-header-reserved-offset)]"}`
-              : "relative"}`}>
-            <PublicJourneyDayRail items={daysWithData.map((day:{Sequence:number})=>({id:`day-${day.Sequence}`,label:`Day ${day.Sequence}`}))}
-              selected={selectedDay} onSelect={setSelectedDay} scrollRef={setTabsScrollRef}>
-              <PublicScrollContinuation {...page} label="days" root={dayScrollRoot} className="!w-auto shrink-0"/>
-            </PublicJourneyDayRail>
-          </nav>}
+          <PublicJourneyNavigation>
+            <div data-public-guide-main-tabs>
+              <PublicJourneySectionRail label="Guide sections" items={availableTabs} selected={activeTab} onSelect={handleTabChange}/>
+            </div>
+            <div className="flex min-w-0 items-start justify-center gap-2">
+              {!undated&&activeTab!=="details"&&(daysWithData.length>0||page.hasMore||page.loadMoreError!=null)&&<nav aria-label="Guide itinerary days" className="min-w-0">
+                <PublicJourneyDayRail items={daysWithData.map((day:{Sequence:number})=>({id:`day-${day.Sequence}`,label:`Day ${day.Sequence}`}))}
+                  selected={selectedDay} onSelect={setSelectedDay} scrollRef={setTabsScrollRef}>
+                  <PublicScrollContinuation {...page} label="days" root={dayScrollRoot} className="!w-auto shrink-0"/>
+                </PublicJourneyDayRail>
+              </nav>}
+              {(searchableStops.length>0||page.hasMore)&&<PublicJourneyFindStop stops={searchableStops}
+                more={page.hasMore?()=>void page.loadMore().catch(()=>undefined):undefined}
+                loading={page.loadingMore} error={Boolean(page.loadMoreError)} onSelect={stop=>{
+                  focusStop(stop);updateSelection(stop.day,null,false,"journey");
+                }}/>}
+            </div>
+          </PublicJourneyNavigation>
 
           {guide.Source_Credit&&<Link className="w-fit underline" to={"/"+encodeURIComponent(guide.Source_Credit.handle)+"/guides/"+encodeURIComponent(guide.Source_Credit.slug)}>
             {t("guides.sourceCredit",{defaultValue:"Based on {{title}} by {{author}}",title:guide.Source_Credit.title,author:guide.Source_Credit.author})}

@@ -12,6 +12,7 @@ export const PUBLIC_TAB_PRELOADERS: Readonly<Record<string, () => Promise<unknow
   public_profile: () => import("../features/PublicHome/components/PublicProfile"),
   public_recommendations: () => import("../pages/public/PublicHomePage"),
   public_guides: () => import("../features/PublicHome/components/PublicGuides"),
+  public_trips: () => import("../features/Guides/PublicTrips"),
   public_movie: () => import("../features/Movies"),
   public_books: () => import("../features/Books"),
   public_games: () => import("../features/Games"),

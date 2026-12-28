@@ -48,8 +48,36 @@ export function ParticipationPanel({ targetId, publicAction, preview, trip, expl
   const generation = useAuthStore(state => state.generation);
   const signedIn = useAuthStore(state => state.isAuthenticated);
   const loading = useAuthStore(state => state.status === "loading");
-  if (preview || !timelineEnabled() || loading) return null;
+  if (preview || !timelineEnabled()) return null;
+  if (tripReturn && !signedIn && publicAction) {
+    return <TripVisitorAction key={targetId + ":" + publicAction} targetId={targetId} action={publicAction}
+      continuation={tripReturn} loading={loading}/>;
+  }
+  if (loading) return null;
   return <Panel key={targetId + ":" + generation + ":" + signedIn} targetId={targetId} publicAction={publicAction} trip={trip} signedIn={signedIn} exploreDate={exploreDate} tripReturn={tripReturn} />;
+}
+
+function TripVisitorAction({targetId,action,continuation,loading}: {
+  targetId:string;action:"join"|"request";continuation:TripParticipationReturn;loading:boolean;
+}) {
+  const [step,setStep]=useState<"action"|"confirm"|"starting"|"failed">("action");
+  async function start(){
+    setStep("starting");
+    try{
+      await authClient.startGoogleSignIn(false,{route:continuation.returnTo,action,target:targetId,
+        scheduleRevision:continuation.scheduleRevision});
+    }catch{setStep("failed");}
+  }
+  if(step==="action")return loading?null:
+    <button type="button" className={button} onClick={()=>setStep("confirm")}>{labels[action]}</button>;
+  return <section aria-label="Sign in to continue" className="grid max-w-xs gap-2 p-2 text-sm">
+    <p>Sign in to continue. You’ll return to this Trip to confirm.</p>
+    {step==="failed"&&<p role="alert">Could not start Google sign-in. Try again.</p>}
+    <button type="button" className={button} disabled={step==="starting"} onClick={()=>void start()}>
+      {step==="starting"?"Starting sign-in…":step==="failed"?"Retry Google sign-in":"Sign in with Google"}
+    </button>
+    <button type="button" className="min-h-11 underline" disabled={step==="starting"} onClick={()=>setStep("action")}>Back</button>
+  </section>;
 }
 
 function Panel({ targetId, publicAction, signedIn, trip, exploreDate, tripReturn }: Props & { signedIn: boolean }) {

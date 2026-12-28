@@ -2,6 +2,7 @@ import { assertCompleteOwnerContent, explorersApiClient } from '../../lib/explor
 import useAuthStore from '../../store/store';
 import { ownerCollectionDtoSchema } from '../../../../tunes/shared/explorersOwnerContentContract';
 import type { Scope, CategoryId, Eligibility } from './categoryNavigationPolicy';
+import {request} from '../Phase1/shareEntry';
 export type NavigationContent = { counts: Partial<Record<CategoryId, number>>; eligibility: Partial<Record<CategoryId, Eligibility>> };
 const native = [['public_recommendations','places'],['public_guides','guides'],['public_books','books'],['public_movie','movies'],['public_games','games'],['public_apps','apps'],['public_products','products'],['public_people','people']] as const;
 const unknown = (): NavigationContent => ({ counts: {}, eligibility: { public_books:'unknown',public_movie:'unknown',public_games:'unknown',public_recommendations:'unknown',public_guides:'unknown',public_apps:'unknown',public_products:'unknown',public_people:'unknown' } });
@@ -22,6 +23,14 @@ export async function readCanonicalNavigationContent(scope: Scope, isCurrent: ()
    const count=items.filter(item=>!item.archived&&item.visibility==='public'&&item.publicationState==='published').length;
    result.counts[field]=count;result.eligibility[field]=count>0?'allowed':'no-content';
   } catch { if(!current())return unknown(); }
+ }
+ if(current()&&import.meta.env.VITE_PHASE1_TRIPS==="true") {
+   try {
+     const {count}=await request("trip-profile/eligible-count");
+     if(typeof count!=="number"||!Number.isSafeInteger(count)||count<0)throw Error("Expected an eligible Trip count");
+     result.counts.public_trips=count;
+     result.eligibility.public_trips=count>0?"allowed":"no-content";
+   }catch{result.eligibility.public_trips="unknown";}
  }
  return current()?result:unknown();
 }

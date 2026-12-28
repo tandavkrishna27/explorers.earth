@@ -19,6 +19,7 @@ export const PROFILE_TAB = "public_profile";
 export const NAV_TAB_ORDER: string[] = [
   "public_recommendations",
   "public_guides",
+  "public_trips",
   "public_movie",
   "public_books",
   "public_games",

@@ -84,9 +84,9 @@ function tripScheduleValue(trip:TripPlan){
   }:null;
 }
 
-function tripVisibilityLabel(summary:TripSummary,categoryVisible:boolean){
+function tripVisibilityLabel(summary:TripSummary){
   if(!summary.published)return summary.audience==="invited"?"Draft · Invited editors":"Draft · Only me";
-  if(summary.audience==="public")return categoryVisible?"Public":"Public · Guides hidden";
+  if(summary.audience==="public")return summary.publiclyVisible===false?"Public link unavailable":"Public";
   return summary.audience==="link"?"Anyone with the link":"Invited people";
 }
 
@@ -97,7 +97,7 @@ export default function TripsPage(){
   const {t,i18n}=useTranslation();
   const navigate=useNavigate();
   const location=useLocation();
-  const categoryVisible=navigation.snapshot?.visibility.public_guides==="Yes";
+  const categoryVisible=navigation.snapshot?.visibility.public_trips==="Yes";
   const linkedGuideId=query.get("guide");
   const publicGuideId=query.get("source");
   const [guideSource,setGuideSource]=useState<{id:string;title:string;dayCount:number;expectedRevision:number;expectedLegacyRevision:number}>();
@@ -414,7 +414,7 @@ export default function TripsPage(){
       <NavigationStatus navigation={navigation}/>
       <GuideTripDashboardActions active="trips" visibility={categoryVisible?"public":"hidden"}
         busy={navigation.busy||!navigation.authority}
-        onVisibility={next=>{const origin=navigation.authority;if(origin&&!navigation.busy)void navigation.request({category:"public_guides",action:next==="public"?"publish":"unpublish"},origin);}}
+        onVisibility={next=>{const origin=navigation.authority;if(origin&&!navigation.busy)void navigation.request({category:"public_trips",action:next==="public"?"publish":"unpublish"},origin);}}
         onNewGuide={()=>navigate("/recommendations/guides?new=1")}/>
     </>}
     {failed&&tripId&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
@@ -434,7 +434,7 @@ export default function TripsPage(){
                 ?{...current,tripRevision:summary.revision}:current);
             }}/>}
           {editableSummary&&<button type="button" className={tripCoverAction} onClick={()=>setDetailsFor(plan.tripId)}>Edit Trip details</button>}
-          {!archived&&<TripWorkspaceVisibility summary={ownerSummary} categoryVisible={categoryVisible}
+          {!archived&&<TripWorkspaceVisibility summary={ownerSummary}
             onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}/>}
         </>}
       />
@@ -523,7 +523,7 @@ export default function TripsPage(){
           {t("trips.exportGuide","Save itinerary as a new Guide")}
         </button>}
       </section>
-      {plan.canManage&&["share","manage","guests"].includes(workspaceTab)&&<TripAccess key={plan.targetId+":"+workspaceTab} targetId={plan.targetId} timed={!!plan.startsAt} categoryVisible={categoryVisible}
+      {plan.canManage&&["share","manage","guests"].includes(workspaceTab)&&<TripAccess key={plan.targetId+":"+workspaceTab} targetId={plan.targetId} timed={!!plan.startsAt}
         summary={ownerSummary} onSummary={summary=>setOwnerSummary(current=>current?.targetId===summary.targetId?summary:current)}
         activeTab={workspaceTab==="guests"?"people":workspaceTab==="share"?"share":"manage"}
         onChanged={()=>void syncWorkspace(plan.targetId,plan.tripId).catch(()=>setFailed(true))}
@@ -902,13 +902,13 @@ function TripOverviewForm({kind,trip,overview,meeting,onSaved,onClose}:{
   </TripEditorDialog>;
 }
 
-function TripWorkspaceVisibility({summary,categoryVisible,onChanged}:{
-  summary:TripSummary;categoryVisible:boolean;onChanged:()=>void;
+function TripWorkspaceVisibility({summary,onChanged}:{
+  summary:TripSummary;onChanged:()=>void;
 }){
   const [open,setOpen]=useState(false);
   return <>
-    <button type="button" className={tripCoverAction} aria-label={"Trip visibility: "+tripVisibilityLabel(summary,categoryVisible)}
-      onClick={()=>setOpen(true)}>{tripVisibilityLabel(summary,categoryVisible)}</button>
+    <button type="button" className={tripCoverAction} aria-label={"Trip visibility: "+tripVisibilityLabel(summary)}
+      onClick={()=>setOpen(true)}>{tripVisibilityLabel(summary)}</button>
     {open&&<TripEditorDialog title="Trip visibility" onClose={()=>setOpen(false)}>
       <SharePanel data={{targetId:summary.targetId,revision:summary.accessRevision,audience:summary.audience,published:summary.published}}
         reload={()=>{onChanged();setOpen(false);}} allowPublic subject="trip" audienceInPlace/>
@@ -1273,8 +1273,8 @@ function TripSchedule({trip,onSaved}:{trip:TripPlan;onSaved:(trip:TripPlan)=>voi
   </TripEditorDialog>}</>;
 }
 
-function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,onRosterChange,onDeleted,onOpenShare,activeTab:tab="manage"}:{targetId:string;timed:boolean;
-  categoryVisible:boolean;summary?:TripSummary;onSummary:(summary:TripSummary)=>void;
+function TripAccess({targetId,timed,summary,onSummary,onChanged,onRosterChange,onDeleted,onOpenShare,activeTab:tab="manage"}:{targetId:string;timed:boolean;
+  summary?:TripSummary;onSummary:(summary:TripSummary)=>void;
   onChanged:()=>void;onRosterChange:()=>void;onDeleted:()=>void;onOpenShare:()=>void;activeTab?:"people"|"share"|"manage"}){
   const [confirmCancel,setConfirmCancel]=useState(false);
   const [confirmEndEarly,setConfirmEndEarly]=useState(false);
@@ -1287,7 +1287,7 @@ function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="text-xl font-semibold">{tab==="people"?"Guests":tab==="share"?"Share Trip":"Manage Trip"}</h2>
       {tab==="share"&&summary&&<span className="rounded-full border border-dashboard-border px-3 py-1 text-sm">
-        {summary.archived?"Archived":tripVisibilityLabel(summary,categoryVisible)}
+        {summary.archived?"Archived":tripVisibilityLabel(summary)}
       </span>}
     </div>
     {error&&<p role="alert">Couldn’t update this trip. Refresh and try again.</p>}
@@ -1351,7 +1351,7 @@ function TripAccess({targetId,timed,categoryVisible,summary,onSummary,onChanged,
     {tab==="share"&&summary?.owner&&!summary.archived&&<SharePanel key={summary.accessRevision} data={{
       targetId,revision:summary.accessRevision,audience:summary.audience,published:summary.published,
     }} reload={onChanged} allowPublic subject="trip">
-      {summary.audience==="public"&&summary.published&&categoryVisible&&summary.handle&&<TripPublicShare url={window.location.origin+"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId}/>}
+      {summary.audience==="public"&&summary.published&&summary.publiclyVisible!==false&&summary.handle&&<TripPublicShare url={window.location.origin+"/"+encodeURIComponent(summary.handle)+"/guides/trips/"+targetId}/>}
     </SharePanel>}
   </section>;
 }
@@ -1593,7 +1593,7 @@ function TripDayContent({trip,day,onSaved,panel,stayDays,active,adding,closeAdd}
         </TripItineraryRow>;
       })}</ol>
       {active&&placeEditor&&<TripEditorDialog title="Edit place" busy={saving} onClose={()=>setPlaceEditor(false)}>
-        <TripManualPlaceForm initial={placeEditor.place} initialTime={placeEditor.timeLabel}
+        <TripManualPlaceForm initial={placeEditor.place} initialTime={placeEditor.timeLabel} canEditPhotos={trip.canManage}
           onSave={saveTripPlace} onCancel={()=>setPlaceEditor(false)}/>
       </TripEditorDialog>}
     </>}
@@ -1605,7 +1605,7 @@ function TripDayContent({trip,day,onSaved,panel,stayDays,active,adding,closeAdd}
           <label>Find a mapped place <input type="search" className={tripField} value={placeSearch} maxLength={120}
             onChange={event=>setPlaceSearch(event.target.value)}/></label>
           <button type="button" className={tripAction+" justify-self-start"} disabled={saving} onClick={()=>setPlaceEditor(null)}>Add manual place</button>
-          {placeEditor===null&&<TripManualPlaceForm onSave={saveTripPlace} onCancel={()=>setPlaceEditor(false)}/>}
+          {placeEditor===null&&<TripManualPlaceForm canEditPhotos={trip.canManage} onSave={saveTripPlace} onCancel={()=>setPlaceEditor(false)}/>}
           {placeSearch.trim()&&places.length===0&&<p role="status">No mapped places match. Add a manual place or coordinates.</p>}
           <ul className="grid gap-2">{places.map(place=><li key={place.placeId} className="flex flex-wrap items-center gap-2">
             <span>{place.name}{place.formattedAddress&&" · "+place.formattedAddress}</span>

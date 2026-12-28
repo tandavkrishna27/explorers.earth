@@ -3,7 +3,7 @@ import NavButton from "./ui/NavButton";
 import DirectionBoard from "../assets/icons/DirectionBoard";
 import Profile from "../assets/icons/Profile";
 import TravelGuideIcon from "../assets/icons/TravelGuideIcon";
-import { Film, BookOpen, Gamepad2, Smartphone, ShoppingBag, Users } from "lucide-react";
+import { Film, BookOpen, Gamepad2, Smartphone, ShoppingBag, Users, BriefcaseBusiness } from "lucide-react";
 import { useLocation, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { computePinnedNavTabIds } from "../utils/navPinning";
@@ -65,6 +65,7 @@ const PublicNav = memo(() => {
   const showRecommendationsTab = accountData?.public_recommendations === "Yes";
   const showProfileTab = true; // Always show public profile tab
   const showGuidesTab = accountData?.public_guides === "Yes";
+  const showTripsTab = import.meta.env.VITE_PHASE1_TRIPS==="true"&&accountData?.public_trips==="Yes";
   const showMoviesTab = accountData?.public_movie === "Yes";
   const showBooksTab = accountData?.public_books === "Yes";
   const showGamesTab = accountData?.public_games === "Yes";
@@ -111,7 +112,7 @@ const PublicNav = memo(() => {
   // Helper function to check if current path is for guides
   const isGuidesPath = (currentPath: string) => {
     const normalizedPath = normalizePath(currentPath);
-    return normalizedPath.includes('/guides');
+    return normalizedPath.includes('/guides')&&!normalizedPath.includes('/guides/trips/');
   };
 
   // Map each tab ID to its published list count for ranking.
@@ -125,6 +126,7 @@ const PublicNav = memo(() => {
     public_products:        navigationCount(accountData, "public_products", products.data?.productLists?.length ?? 0),
     public_people:          navigationCount(accountData, "public_people", people.data?.personLists?.length ?? 0),
     public_guides:          navigationCount(accountData, "public_guides", guides.data?.guides?.length ?? 0),
+    public_trips:           navigationCount(accountData, "public_trips", 0),
     // Profile has no "lists" — it's always guaranteed a slot via default pin.
     public_profile:         0,
   }), [accountData?.public_navigation_counts, apps.data, books.data, games.data, guides.data, movies.data, people.data, places.data, products.data]);
@@ -216,6 +218,12 @@ const PublicNav = memo(() => {
         : <TravelGuideIcon outline strokeColor="rgba(255,255,255,0.5)" />,
       text: t("publicProfile.nav.guides", "Guides"),
       path: `/${username}/guides`,
+    }] : []),
+    ...(showTripsTab ? [{
+      id:"public_trips",
+      icon:<BriefcaseBusiness size={18} strokeWidth={activePathname.includes("/trips")?2.5:1.5}/>,
+      text:t("publicProfile.nav.trips","Trips"),
+      path:`/${username}/trips`,
     }] : []),
     // Only add profile tab if visibility is enabled
     ...(showProfileTab ? [{
@@ -311,7 +319,8 @@ const PublicNav = memo(() => {
             (item.path.includes('/apps') && isAppsPath(activePathname)) ||
             (item.path.includes('/products') && isProductsPath(activePathname)) ||
             (item.path.includes('/people') && isPeoplePath(activePathname)) ||
-            (item.path.includes('/guides') && isGuidesPath(activePathname));
+            (item.path.includes('/guides') && isGuidesPath(activePathname)) ||
+            (item.id==="public_trips" && activePathname.includes('/guides/trips/'));
 
           return (
             <NavButton

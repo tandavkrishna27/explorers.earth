@@ -1,6 +1,6 @@
 import type { AccountDto } from '../../../../tunes/shared/explorersContract';
 export const CATEGORY_IDS = [
-  'public_recommendations', 'public_guides', 'public_movie',
+  'public_recommendations', 'public_guides', 'public_trips', 'public_movie',
   'public_books', 'public_games', 'public_apps', 'public_products', 'public_people',
 ] as const;
 
@@ -13,6 +13,7 @@ export type NavigationSnapshot = {
   scope: Scope;
   revision: number;
   categories: AccountDto['categories'];
+  tripProfile?: AccountDto['tripProfile'];
   visibility: Record<CategoryId, 'Yes' | 'No' | null>;
   savedPins: unknown;
   autoPinning: boolean;

@@ -1,3 +1,4 @@
+import { BriefcaseBusiness } from "lucide-react";
 import { NavigationStatus } from "../navigation/NavigationStatus";
 import { useCategoryNavigation } from "../navigation/CategoryNavigationProvider";
 import { CATEGORY_IDS, type CategoryId } from "../navigation/categoryNavigationPolicy";
@@ -585,6 +586,7 @@ const IdentitySettings = ({ lifecycleIdentity }: { lifecycleIdentity: ReturnType
                             { key: 'public_guides', label: 'Guides Tab', icon: (
                               <svg className="w-3.5 h-3.5 text-dashboard" fill="currentColor" viewBox="0 0 20 20"><path d="M9 4.804A7.968 7.968 0 005.5 4c-1.255 0-2.443.29-3.5.804v10A7.969 7.969 0 015.5 14c1.669 0 3.218.51 4.5 1.385A7.962 7.962 0 0114.5 14c1.255 0 2.443.29 3.5.804v-10A7.968 7.968 0 0014.5 4c-1.255 0-2.443.29-3.5.804V12a1 1 0 11-2 0V4.804z" /></svg>
                             )},
+                            ...(import.meta.env.VITE_PHASE1_TRIPS==="true"?[{ key: 'public_trips', label: 'Trips Tab', icon: <BriefcaseBusiness aria-hidden="true" className="size-3.5 text-dashboard"/> }]:[]),
                             { key: 'public_movie', label: 'Movies & Shows Tab', icon: (
                               <svg className="w-3.5 h-3.5 text-dashboard" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" /></svg>
                             )},
@@ -734,6 +736,7 @@ const IdentitySettings = ({ lifecycleIdentity }: { lifecycleIdentity: ReturnType
                               { key: 'public_guides', label: 'Guides Tab', icon: (
                                 <svg className="w-3.5 h-3.5 text-dashboard" fill="currentColor" viewBox="0 0 20 20"><path d="M9 4.804A7.968 7.968 0 005.5 4c-1.255 0-2.443.29-3.5.804v10A7.969 7.969 0 015.5 14c1.669 0 3.218.51 4.5 1.385a7.962 7.962 0 0114.5 14c1.255 0 2.443.29 3.5.804v-10a7.968 7.968 0 00-14.5 4c-1.255 0-2.443.29-3.5.804V12a1 1 0 11-2 0V4.804z" /></svg>
                               )},
+                              ...(import.meta.env.VITE_PHASE1_TRIPS==="true"?[{ key: 'public_trips', label: 'Trips Tab', icon: <BriefcaseBusiness aria-hidden="true" className="size-3.5 text-dashboard"/> }]:[]),
                               { key: 'public_movie', label: 'Movies & Shows Tab', icon: (
                                 <svg className="w-3.5 h-3.5 text-dashboard" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" /></svg>
                               )},
@@ -859,6 +862,7 @@ const IdentitySettings = ({ lifecycleIdentity }: { lifecycleIdentity: ReturnType
       <UnpublishCategoryDialog
         open={unpublishTarget !== null}
         categoryName={unpublishTarget?.label.replace(" Tab", "") ?? "Category"}
+        description={unpublishTarget?.category==="public_trips"?"This hides Trips from your profile and navigation. Each Trip keeps its current sharing settings.":undefined}
         pending={unpublishTarget ? isCategoryPending(unpublishTarget.category) : false}
         onCancel={() => setUnpublishTarget(null)}
         onConfirm={async () => {

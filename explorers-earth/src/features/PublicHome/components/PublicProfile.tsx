@@ -13,7 +13,7 @@ import PublicProfileFooter from "./PublicProfileFooter";
 import { PublicProfileHeroBackdrop, PublicProfileIdentity, PublicProfileWallpaper } from "./PublicProfileChromePrimitives";
 import { useTranslation } from "react-i18next";
 import { memo, useEffect, useState, useMemo, type KeyboardEvent } from "react";
-import { useParams, useNavigate, useOutletContext } from "react-router-dom";
+import { Link, useParams, useNavigate, useOutletContext } from "react-router-dom";
 import { usePublicProfileShell } from "../api/usePublicProfileShell";
 import { useTrackAnalytics, createAnalyticsOptions } from "../../../services/analyticsService";
 import WhatsappIcon from "../../../assets/icons/WhatsappIcon";
@@ -955,6 +955,12 @@ const PublicProfile = memo(() => {
               </div>
 
               {/* Tab Panels */}
+              {import.meta.env.VITE_PHASE1_TRIPS==="true"&&accountData.public_trips==="Yes"&&
+                Number(accountData.public_navigation_counts?.public_trips)>0&&
+                <Link to={`/${encodeURIComponent(username??"")}/trips`}
+                  className="mt-2 inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium underline focus-visible:outline">
+                  {t("publicProfile.nav.trips","Trips")}
+                </Link>}
               <div className="relative mt-2">
 
                 {/* ── Recommendations Tab ── */}

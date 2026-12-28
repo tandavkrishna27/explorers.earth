@@ -38,8 +38,8 @@ it("persists Trip public section choices while keeping organizer data and costs 
   const card=async()=> (await get("trips",host).expect(200)).body.items.find((item:{tripId:string})=>item.tripId===trip.tripId);
   expect(await card()).toMatchObject({audience:"public",published:true,publiclyVisible:true});
   await sql.query("UPDATE account_category_settings SET is_public=false WHERE account_id=$1 AND category='guides'",[host.accountId]);
-  expect(await card()).toMatchObject({audience:"public",published:true,publiclyVisible:false});
-  await get("public/trips/"+trip.targetId+"/plan").expect(404);
+  expect(await card()).toMatchObject({audience:"public",published:true,publiclyVisible:true});
+  await get("public/trips/"+trip.targetId+"/plan").expect(200);
   await sql.query("UPDATE account_category_settings SET is_public=true WHERE account_id=$1 AND category='guides'",[host.accountId]);
   const visibleResponse=await get("public/trips/"+trip.targetId+"/plan");
   expect(visibleResponse.status,JSON.stringify(visibleResponse.body)).toBe(200);
