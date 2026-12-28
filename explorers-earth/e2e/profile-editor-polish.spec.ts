@@ -7,7 +7,9 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
-import { accountDtoSchema, type AccountDto } from "../../tunes/shared/explorersContract";
+import {
+  accountDtoSchema, mediaDtoSchema, updateAccountRequestSchema, type AccountDto, type RevisionInput, type UpdateAccountInput,
+} from "../../tunes/shared/explorersContract";
 import { canonicalCategoryAccount } from "../src/test/canonicalAccountFixture";
 
 const ownerCookieName = "better-auth.session_token";
@@ -43,10 +45,13 @@ const ONE_PIXEL_PNG = Buffer.from(
   "base64",
 );
 
+const seedMediaId = "11111111-1111-4111-8111-111111111113";
+const uploadMediaId = "11111111-1111-4111-8111-111111111114";
+const mediaUrl = (id: string) => `/api/explorers/v1/media/${id}/content`;
 const FEED_ITEM = {
-  id: "feed-seed",
-  documentId: "feed-seed-document",
-  url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  id: "11111111-1111-4111-8111-111111111112",
+  documentId: seedMediaId,
+  url: mediaUrl(seedMediaId),
   fileName: "synthetic-seed.png",
   type: "image",
   aspectRatio: "1:1",
@@ -54,17 +59,12 @@ const FEED_ITEM = {
   height: 1,
   uploadSource: "manual",
 };
-
 const UPLOADED_FEED_ITEM = {
-  id: "feed-uploaded-91",
-  documentId: "synthetic-upload-document",
-  url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  ...FEED_ITEM,
+  id: "11111111-1111-4111-8111-111111111115",
+  documentId: uploadMediaId,
+  url: mediaUrl(uploadMediaId),
   fileName: "task-6-gallery.png",
-  type: "image",
-  aspectRatio: "1:1",
-  width: 1,
-  height: 1,
-  uploadSource: "manual",
 };
 
 const PLATFORM_LINKS = {
@@ -182,64 +182,45 @@ const SAVED_ORDER: CategoryId[] = [
   "places",
 ];
 
+type AccountUpdate = UpdateAccountInput & RevisionInput;
+
+const expectedFeedItems = [FEED_ITEM, UPLOADED_FEED_ITEM].map(item => ({
+  mediaId: item.documentId,
+  externalUrl: null,
+  source: "manual",
+  type: "image",
+  caption: null,
+  details: { fileName: item.fileName, aspectRatio: "1:1", width: 1, height: 1 },
+}));
+
 const EXPECTED_SAVED_DATA = {
-  Bio: "<p>A&nbsp;deterministic&nbsp;synthetic&nbsp;profile.</p>",
-  Account_Name: "Synthetic Explorer Edited",
-  Addresss: {
-    streetName: "Fixture Lane",
-    postalCode: "00001",
-    state: "Test State",
-    city: "Test City",
-    country: "Test Country",
-    address: "1 Fixture Lane, Test City",
+  expectedRevision: 1,
+  displayName: "Synthetic Explorer Edited",
+  handle: INITIAL_ACCOUNT.username,
+  accountType: "Personal",
+  bioPlain: INITIAL_ACCOUNT.Bio,
+  bioRich: { blocks: [{ text: INITIAL_ACCOUNT.Bio }] },
+  primaryAddress: INITIAL_ACCOUNT.Primary_Address,
+  additionalAddresses: [INITIAL_ACCOUNT.Addresss],
+  publicAddress: { ...INITIAL_ACCOUNT.Public_Profile_Address, places: null },
+  feedItems: expectedFeedItems,
+  socialLinks: [
+    ...Object.keys(PLATFORM_LINKS).map(key => {
+      const platform = key as keyof typeof PLATFORM_LINKS;
+      const profile = platformFixture(platform);
+      return { platform, url: platform === "email" ? ownerUser.email : profile.link, visible: profile.visibility };
+    }),
+    { platform: "localTunes", url: INITIAL_ACCOUNT.localtunes_public, visible: true },
+  ],
+  themeSettings: {
+    preset: "sunset-glow",
+    wallpaperMode: "ambient-gradient",
+    accentColor: "#EC4899",
+    landingTab: "movies",
+    recommendations: { layout: "featured", categoryOrder: SAVED_ORDER },
   },
-  Primary_Address: { address: "Test City, Test Country" },
-  Public_Profile_Address: {
-    title: "Synthetic Studio",
-    address: "9 Business Road",
-    contact: "+10000000001",
-    website: "https://business.example.test",
-    about: "A synthetic business fixture.",
-    placeId: "synthetic-place-id",
-    places: null,
-  },
-  Feed_Data: [FEED_ITEM, UPLOADED_FEED_ITEM],
-  social_media: {
-    futureSocial: { keep: "social-future" },
-    localTunes: {
-      link: "https://localtunes.earth/playlist/synthetic-playlist",
-      visibility: true,
-      futurePlatform: "localTunes-preserved",
-    },
-    instagram: platformFixture("instagram"),
-    youtube: platformFixture("youtube"),
-    whatsapp: platformFixture("whatsapp"),
-    website: platformFixture("website"),
-    facebook: platformFixture("facebook"),
-    linkedin: platformFixture("linkedin"),
-    snapchat: platformFixture("snapchat"),
-    tiktok: platformFixture("tiktok"),
-    email: platformFixture("email"),
-    X: platformFixture("X"),
-    spotify: platformFixture("spotify"),
-    youtubeMusic: platformFixture("youtubeMusic"),
-    appleMusic: platformFixture("appleMusic"),
-    theme_settings: {
-      preset: "sunset-glow",
-      wallpaperMode: "ambient-gradient",
-      accentColor: "#EC4899",
-      landingTab: "movies",
-      futureTheme: { keep: "theme-future" },
-      recommendations: {
-        layout: "featured",
-        categoryOrder: SAVED_ORDER,
-        futureRecommendation: { keep: "recommendation-future" },
-      },
-    },
-  },
-  Account_Type: "Personal",
-  mobile_number_visibility: false,
-  mobile_number: "+10000000000",
+  mobileNumberVisible: false,
+  mobileNumber: INITIAL_ACCOUNT.mobile_number,
 };
 
 type AccountFixture = typeof INITIAL_ACCOUNT;
@@ -269,8 +250,8 @@ function editorAccount(): AccountDto {
       recommendations: { layout: "shelves", categoryOrder: [...CATEGORY_IDS] },
     },
     feedItems: [{
-      id: "11111111-1111-4111-8111-111111111112",
-      mediaId: "11111111-1111-4111-8111-111111111113",
+      id: FEED_ITEM.id,
+      mediaId: seedMediaId,
       url: FEED_ITEM.url,
       source: "manual",
       type: "image",
@@ -375,12 +356,13 @@ const categoryPayload = (operation: string) => {
 class SyntheticProfileFixture {
   account: AccountFixture = clone(INITIAL_ACCOUNT);
   ownerAccount = editorAccount();
-  mutationVariables: Array<{ documentId: string; data: unknown }> = [];
+  mutationVariables: AccountUpdate[] = [];
   successfulMutations = 0;
   failNextUpdate = false;
   unhandledRequests: string[] = [];
   descriptorAbortExpected = false;
-  private instagramQueue: DeferredResponse[] = [];
+  private googlePhotoQueue: DeferredResponse[] = [];
+  googleFailureObserved = false;
   private uploadQueue: DeferredResponse[] = [];
 
   acknowledgeUnhandled(fragment: string) {
@@ -395,9 +377,9 @@ class SyntheticProfileFixture {
     this.unhandledRequests.splice(matches[0].index, 1);
   }
 
-  deferInstagram() {
+  deferGooglePhotos() {
     const deferred = deferredResponse();
-    this.instagramQueue.push(deferred);
+    this.googlePhotoQueue.push(deferred);
     return deferred;
   }
 
@@ -408,6 +390,8 @@ class SyntheticProfileFixture {
   }
 
   async install(context: BrowserContext, origin: string) {
+    if (!/^http:\/\/(localhost|127\.0\.0\.1):[1-9]\d{1,4}$/.test(origin))
+      throw new Error("The profile editor fixture requires a loopback origin");
     await context.addCookies([{ name: ownerCookieName, value: ownerCookieValue, url: origin, httpOnly: true, sameSite: "Lax" }]);
     await context.addInitScript(() => {
       class MockMap {
@@ -433,8 +417,30 @@ class SyntheticProfileFixture {
         element = document.createElement("div");
       }
       class MockAutocomplete {
-        addListener() { return { remove: () => {} }; }
-        getPlace() { return null; }
+        private selected = "";
+        private removeListener?: () => void;
+        constructor(private input: HTMLInputElement) {}
+        addListener(event: string, callback: () => void) {
+          if (event !== "place_changed") return { remove: () => {} };
+          const select = (event: KeyboardEvent) => {
+            if (event.key !== "Enter" || !["Fixture Gallery", "Failing Gallery"].includes(this.input.value)) return;
+            event.preventDefault();
+            this.selected = this.input.value;
+            callback();
+          };
+          this.input.addEventListener("keydown", select);
+          this.removeListener = () => this.input.removeEventListener("keydown", select);
+          return { remove: this.removeListener };
+        }
+        getPlace() {
+          return {
+            name: this.selected,
+            formatted_address: this.selected,
+            place_id: this.selected === "Failing Gallery" ? "fixture-gallery-failure" : "fixture-gallery",
+            geometry: { location: { lat: () => 0, lng: () => 0 } },
+          };
+        }
+        clearListeners() { this.removeListener?.(); }
       }
       const placesLibrary = {
         Autocomplete: MockAutocomplete,
@@ -462,7 +468,7 @@ class SyntheticProfileFixture {
           places: placesLibrary,
           event: {
             addListener: () => ({ remove: () => {} }),
-            clearInstanceListeners: () => {},
+            clearInstanceListeners: (instance: unknown) => { if (instance instanceof MockAutocomplete) instance.clearListeners(); },
             removeListener: () => {},
           },
         },
@@ -522,6 +528,47 @@ class SyntheticProfileFixture {
         return fulfillJson(route, { account: this.ownerAccount });
       }
 
+      if (isSameOrigin && !url.search && request.method() === "GET" &&
+          [mediaUrl(seedMediaId), mediaUrl(uploadMediaId)].includes(pathname)) {
+        return route.fulfill({ contentType: "image/png", body: ONE_PIXEL_PNG });
+      }
+
+      if (isSameOrigin && !url.search && request.headers().origin === origin &&
+          ((pathname === "/api/explorers/v1/account" && request.method() === "PATCH") ||
+           (pathname === "/api/explorers/v1/media" && request.method() === "POST"))) {
+        const cookie = await request.headerValue("cookie");
+        if (!cookie?.split(/;\s*/).includes(`${ownerCookieName}=${ownerCookieValue}`))
+          return fulfillJson(route, { error: { code: "UNAUTHENTICATED", message: "Fixture owner session required" } }, 401);
+        if (pathname === "/api/explorers/v1/account") return this.updateAccount(route);
+        const fileName = request.headers()["x-file-name"];
+        const googleImport = /^\d{13}-[a-z0-9]{6}\.jpg$/.test(fileName ?? "") && this.uploadQueue.length > 0;
+        if (request.headers()["x-media-purpose"] === "feed" &&
+            request.headers()["content-type"] === "image/png" &&
+            (fileName === UPLOADED_FEED_ITEM.fileName || googleImport) &&
+            request.postDataBuffer()?.equals(ONE_PIXEL_PNG)) {
+          const result = googleImport ? await this.uploadQueue.shift()!.promise : "success";
+          if (result === "failure") return fulfillJson(route, { error: { code: "UNAVAILABLE", message: "Synthetic upload failure", requestId: "profile-editor-feed" } }, 503);
+          return fulfillJson(route, { media: mediaDtoSchema.parse({
+            id: uploadMediaId, url: mediaUrl(uploadMediaId), mimeType: "image/png",
+            size: ONE_PIXEL_PNG.length, alternativeText: null, caption: null,
+          }) }, 201);
+        }
+      }
+
+      if (isSameOrigin && pathname === "/api/explorers/analytics/events" && !url.search &&
+          request.method() === "POST" && request.headers().origin === origin) {
+        const headers = await request.allHeaders();
+        const body = request.postDataJSON();
+        if (!headers.cookie && !headers.authorization && body?.basis === "anonymous-v1" &&
+            body.accountId === INITIAL_ACCOUNT.username && body.locationId === null && body.recommendationId === null &&
+            typeof body.eventId === "string" && body.event?.type === "view" && body.event.page === "public-profile" &&
+            body.event.canonicalPath === `/${INITIAL_ACCOUNT.username}`) {
+          return fulfillJson(route, { status: "committed", duplicate: false }, 201);
+        }
+        this.unhandledRequests.push(`${request.method()} ${request.url()}`);
+        return route.abort("blockedbyclient");
+      }
+
       if (pathname.endsWith("/graphql") || pathname === "/graphql") {
         return this.handleGraphQL(route);
       }
@@ -553,60 +600,27 @@ class SyntheticProfileFixture {
         return fulfillJson(route, clone(payload));
       }
 
-      if (pathname === "/api/instagram/account-posts") {
-        const result = this.instagramQueue.length
-          ? await this.instagramQueue.shift()!.promise
-          : "success";
-        if (result === "failure") {
-          return fulfillJson(
-            route,
-            { success: false, message: "Synthetic Instagram failure" },
-            503,
-          );
-        }
-        return fulfillJson(route, {
-          success: true,
-          data: {
-            totalMedia: 1,
-            posts: [
-              {
-                shortcode: "synthetic-post",
-                media: [
-                  {
-                    url: "https://media.example.test/synthetic-instagram.png",
-                    type: "image",
-                    width: 1,
-                    height: 1,
-                  },
-                ],
-              },
-            ],
-          },
-        });
-      }
-
-      if (pathname === "/api/instagram/media-proxy") {
+      const isGooglePhotoRequest = url.origin === "https://places.googleapis.com" && request.method() === "GET"
+        && (request.headers().origin === origin || (request.resourceType() === "image" && !request.headers().origin));
+      const placeMatch = pathname.match(/^\/v1\/places\/(fixture-gallery(?:-failure)?)$/);
+      if (isGooglePhotoRequest && placeMatch && url.searchParams.get("fields") === "photos" &&
+          [...url.searchParams.keys()].sort().join(",") === "fields,key") {
+        const result = this.googlePhotoQueue.length ? await this.googlePhotoQueue.shift()!.promise : "success";
+        if (result === "failure") this.googleFailureObserved = true;
         return route.fulfill({
-          status: 200,
-          contentType: "image/png",
-          body: ONE_PIXEL_PNG,
+          status: result === "failure" ? 503 : 200,
+          headers: { "access-control-allow-origin": origin },
+          json: result === "failure" ? { error: { message: "Synthetic Google photos failure" } }
+            : { photos: [{ name: `places/${placeMatch[1]}/photos/gallery-photo` }] },
         });
       }
-
-      if (pathname.endsWith("/upload")) {
-        const result = this.uploadQueue.length
-          ? await this.uploadQueue.shift()!.promise
-          : "success";
-        if (result === "failure") {
-          return fulfillJson(route, { message: "Synthetic upload failure" }, 503);
-        }
-        return fulfillJson(route, [
-          {
-            id: 91,
-            documentId: "synthetic-upload-document",
-            url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
-          },
-        ]);
+      if (isGooglePhotoRequest && pathname === "/v1/places/fixture-gallery/photos/gallery-photo/media"
+          && url.searchParams.get("maxWidthPx") === "800" && [...url.searchParams.keys()].sort().join(",") === "key,maxWidthPx") {
+        return route.fulfill({ headers: { "access-control-allow-origin": origin }, contentType: "image/png", body: ONE_PIXEL_PNG });
+      }
+      if (url.origin === "https://places.googleapis.com" && pathname.startsWith("/v1/places/fixture-gallery")) {
+        this.unhandledRequests.push(`${request.method()} ${url.origin}${pathname}`);
+        return route.abort("blockedbyclient");
       }
 
       if (pathname === "/api/playlist/synthetic-playlist") {
@@ -707,6 +721,36 @@ class SyntheticProfileFixture {
     });
   }
 
+  private async updateAccount(route: Route) {
+    const result = updateAccountRequestSchema.safeParse(route.request().postDataJSON());
+    if (!result.success) return fulfillJson(route, { error: { code: "INVALID_INPUT", message: "Fixture rejected noncanonical profile data" } }, 422);
+    const { expectedRevision, feedItems, ...profile } = result.data;
+    this.mutationVariables.push(clone(result.data));
+    if (expectedRevision !== this.ownerAccount.revision)
+      return fulfillJson(route, { error: { code: "CONFLICT", message: "Fixture profile revision changed" } }, 409);
+    if (this.failNextUpdate) {
+      this.failNextUpdate = false;
+      return fulfillJson(route, { error: { code: "UNAVAILABLE", message: "Synthetic save failure", requestId: "profile-editor-save" } }, 503);
+    }
+    const feedRecords = [FEED_ITEM, UPLOADED_FEED_ITEM];
+    const nextFeed = feedItems?.map(({ mediaId, externalUrl, ...item }) => {
+      const record = feedRecords.find(candidate => candidate.documentId === mediaId);
+      if (!record || externalUrl !== null) throw new Error("Fixture profile update references unowned feed media");
+      return { ...item, id: record.id, url: record.url, mediaId };
+    });
+    this.ownerAccount = accountDtoSchema.parse({
+      ...this.ownerAccount, ...profile, ...(nextFeed ? { feedItems: nextFeed } : {}), revision: expectedRevision + 1,
+    });
+    this.account = {
+      ...this.account,
+      Account_Name: this.ownerAccount.displayName!,
+      social_media: { ...this.account.social_media, theme_settings: this.ownerAccount.themeSettings } as AccountFixture["social_media"],
+      Feed_Data: nextFeed ? feedRecords.filter(record => nextFeed.some(item => item.mediaId === record.documentId)) : this.account.Feed_Data,
+    };
+    this.successfulMutations += 1;
+    return fulfillJson(route, { account: this.ownerAccount });
+  }
+
   private async handleGraphQL(route: Route) {
     const operation = graphQLOperation(route);
     const account = clone(this.account);
@@ -736,29 +780,6 @@ class SyntheticProfileFixture {
       operation === "UsersPermissionsUser"
     ) {
       return fulfillJson(route, { data: { usersPermissionsUser: user } });
-    }
-
-    if (operation === "UpdateAccount") {
-      const payload = route.request().postDataJSON() as {
-        variables: { documentId: string; data: Record<string, unknown> };
-      };
-      this.mutationVariables.push(clone(payload.variables));
-      if (this.failNextUpdate) {
-        this.failNextUpdate = false;
-        return fulfillJson(route, {
-          data: { updateAccount: null },
-          errors: [{ message: "Synthetic save failure" }],
-        });
-      }
-      this.account = {
-        ...this.account,
-        ...clone(payload.variables.data),
-        updatedAt: "2026-08-21T00:00:00.000Z",
-      } as AccountFixture;
-      this.successfulMutations += 1;
-      return fulfillJson(route, {
-        data: { updateAccount: clone(this.account) },
-      });
     }
 
     if (operation === "CheckUsername") {
@@ -842,6 +863,7 @@ const test = base.extend<{ synthetic: SyntheticProfileFixture }>({
         const text = message.text();
         const expectedFixtureFailure =
           text.includes("server responded with a status of 503") ||
+          (fixture.googleFailureObserved && text.startsWith("Google fetch failed")) ||
           (fixture.descriptorAbortExpected && text.includes("net::ERR_BLOCKED_BY_CLIENT"));
         if (
           !expectedFixtureFailure &&
@@ -854,8 +876,8 @@ const test = base.extend<{ synthetic: SyntheticProfileFixture }>({
       page.on("response", (response) => {
         const expectedFixtureFailure =
           response.status() === 503 &&
-          (response.url().includes("/api/instagram/account-posts") ||
-            response.url().endsWith("/upload"));
+          ["/v1/places/fixture-gallery-failure", "/api/explorers/v1/media", "/api/explorers/v1/account"]
+            .includes(new URL(response.url()).pathname);
         if (response.status() >= 400 && !expectedFixtureFailure) {
           failedResponses.push(`${response.status()} ${response.url()}`);
         }
@@ -1046,24 +1068,29 @@ test.describe("deterministic editor-to-public profile parity", () => {
     expect((await visiblePreviewCategoryIds(page))[0]).toBe("movies");
     expect(synthetic.mutationVariables).toEqual([]);
 
-    const preFailureAccount = clone(synthetic.account);
+    const preFailureAccount = clone(synthetic.ownerAccount);
     synthetic.failNextUpdate = true;
-    await page.getByRole("button", { name: "Save & Publish", exact: true }).click();
+    const save = page.getByRole("button", { name: "Save & Publish", exact: true });
+    const rejectedSave = page.waitForResponse(response => new URL(response.url()).pathname === "/api/explorers/v1/account" &&
+      response.request().method() === "PATCH" && response.status() === 503);
+    await save.click();
+    await rejectedSave;
+    await expect(page.getByText("An unexpected error occurred. Please try again.", { exact: true })).toBeVisible();
+    await expect(save).toBeEnabled();
     await expect.poll(() => synthetic.mutationVariables.length).toBe(1);
-    await expect(page.getByText(/Synthetic save failure/)).toBeVisible();
-    expect(synthetic.account).toEqual(preFailureAccount);
+    expect(synthetic.ownerAccount).toEqual(preFailureAccount);
     expect(synthetic.successfulMutations).toBe(0);
     expect(await readOrder(page)).toEqual(SAVED_ORDER);
     await expect(page.getByLabel("First view")).toHaveValue("movies");
     await expect(page.getByRole("radio", { name: "Featured First" })).toBeChecked();
     await expect(accountName).toHaveValue("Synthetic Explorer Edited");
 
-    await page.getByRole("button", { name: "Save & Publish", exact: true }).click();
+    await save.press("Enter");
     await expect.poll(() => synthetic.mutationVariables.length).toBe(2);
     await expect.poll(() => synthetic.successfulMutations).toBe(1);
     expect(synthetic.mutationVariables).toEqual([
-      { documentId: "fixture-account", data: EXPECTED_SAVED_DATA },
-      { documentId: "fixture-account", data: EXPECTED_SAVED_DATA },
+      EXPECTED_SAVED_DATA,
+      EXPECTED_SAVED_DATA,
     ]);
 
     await page.reload({ waitUntil: "domcontentloaded" });
@@ -1118,27 +1145,25 @@ test.describe("deterministic editor-to-public profile parity", () => {
     });
     await importDisclosure.click();
     await expect(importDisclosure).toHaveAttribute("aria-expanded", "true");
-    const instagramAction = page.getByRole("button", {
-      name: "Instagram",
-      exact: true,
-    });
-    await instagramAction.click();
-    await expect(instagramAction).toHaveAttribute("aria-pressed", "true");
-    const input = page.getByPlaceholder("username or https://instagram.com/username");
-    await input.fill("synthetic.account");
+    const googleAction = page.getByRole("button", { name: "Google Photos", exact: true });
+    await googleAction.click();
+    await expect(googleAction).toHaveAttribute("aria-pressed", "true");
+    const placeInput = page.getByPlaceholder("Type and select a place");
 
-    const fetchSuccess = synthetic.deferInstagram();
-    await page.getByRole("button", { name: "Fetch", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Fetching..." })).toBeDisabled();
+    const fetchSuccess = synthetic.deferGooglePhotos();
+    await placeInput.fill("Fixture Gallery");
+    await placeInput.press("Enter");
+    await expect(googleAction).toBeDisabled();
     await page.getByRole("tab", { name: "Appearance", exact: true }).click();
     await page.getByRole("button", { name: "Save & Publish", exact: true }).click();
-    await expect(page.getByText(/Finish the instagram fetch before saving/i)).toBeVisible();
+    await expect(page.getByText(/Finish the google fetch before saving/i)).toBeVisible();
     expect(synthetic.mutationVariables).toEqual([]);
     await page.getByRole("tab", { name: "Gallery", exact: true }).click();
-    await expect(input).toHaveValue("synthetic.account");
-    await expect(page.getByRole("button", { name: "Fetching..." })).toBeDisabled();
+    await expect(placeInput).toHaveValue("Fixture Gallery");
+    await expect(googleAction).toBeDisabled();
 
     fetchSuccess.resolve("success");
+    await page.getByRole("button", { name: "Select image for feed", exact: true }).click();
     await expect(page.getByText("1 selected of 1")).toBeVisible();
     expect(synthetic.mutationVariables).toEqual([]);
     await page.getByRole("tab", { name: "Profile", exact: true }).click();
@@ -1146,33 +1171,36 @@ test.describe("deterministic editor-to-public profile parity", () => {
     await expect(page.getByText("1 selected of 1")).toBeVisible();
 
     const uploadSuccess = synthetic.deferUpload();
+    const uploadRequest = page.waitForRequest(request => request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/explorers/v1/media");
     await page.getByRole("button", { name: "Save to Feed", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Uploading..." })).toBeDisabled();
+    await uploadRequest;
     await page.getByRole("tab", { name: "Appearance", exact: true }).click();
     await page.getByRole("button", { name: "Save & Publish", exact: true }).click();
-    await expect(page.getByText(/Finish the instagram import before saving/i)).toBeVisible();
+    await expect(page.getByText(/Finish the google import before saving/i)).toBeVisible();
     expect(synthetic.mutationVariables).toEqual([]);
     await page.getByRole("tab", { name: "Gallery", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Uploading..." })).toBeDisabled();
-    uploadSuccess.resolve("success");
-    await expect(page.getByText(/uploaded to feed successfully/i)).toBeVisible();
-    expect(synthetic.mutationVariables).toEqual([]);
-    await expect(input).toHaveCount(0);
+    await expect(page.getByText("1 selected of 1")).toBeVisible();
 
-    await instagramAction.click();
-    await expect(instagramAction).toHaveAttribute("aria-pressed", "true");
-    const retryInput = page.getByPlaceholder("username or https://instagram.com/username");
-    await retryInput.fill("failing.account");
-    const fetchFailure = synthetic.deferInstagram();
-    await page.getByRole("button", { name: "Fetch", exact: true }).click();
+    uploadSuccess.resolve("success");
+    await expect(page.getByText(/Added 1 image/)).toBeVisible();
+    expect(synthetic.mutationVariables).toEqual([]);
+    await expect(placeInput).toHaveCount(0);
+
+    await googleAction.click();
+    await expect(googleAction).toHaveAttribute("aria-pressed", "true");
+    const fetchFailure = synthetic.deferGooglePhotos();
+    await placeInput.fill("Failing Gallery");
+    await placeInput.press("Enter");
+    await expect(googleAction).toBeDisabled();
     await page.getByRole("tab", { name: "Profile", exact: true }).click();
     await page.getByRole("tab", { name: "Gallery", exact: true }).click();
-    await expect(retryInput).toHaveValue("failing.account");
+    await expect(placeInput).toHaveValue("Failing Gallery");
     fetchFailure.resolve("failure");
-    await expect(page.getByText("Synthetic Instagram failure")).toBeVisible();
+    await expect(page.getByText("Failed to fetch images", { exact: true })).toBeVisible();
     expect(synthetic.mutationVariables).toEqual([]);
-    await expect(page.getByRole("button", { name: "Fetch", exact: true })).toBeEnabled();
-    await expect(retryInput).toHaveValue("failing.account");
+    await expect(googleAction).toBeEnabled();
+    await expect(placeInput).toHaveValue("Failing Gallery");
   });
 });
 
