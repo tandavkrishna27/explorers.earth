@@ -1138,6 +1138,14 @@ for (const [preset, colors] of Object.entries(themes)) {
           await colorExpect(note).toHaveCSS('color', colors.text);
           await colorExpect(genre).toHaveCSS('color', colors.muted);
           await expect(panel.getByText(detailBlurb, { exact: true })).toHaveCount(0);
+        } else if (family === 'people') {
+          const note = panel.getByText('Recommended for its thoughtful design.', { exact: true });
+          const handle = panel.getByText('@person2', { exact: true });
+          await expect(note).toBeVisible();
+          await expect(handle).toBeVisible();
+          await colorExpect(note).toHaveCSS('color', colors.text);
+          await colorExpect(handle).toHaveCSS('color', colors.muted);
+          await expect(panel.getByText(detailBlurb, { exact: true })).toHaveCount(0);
         } else {
           await colorExpect(page.getByText(detailBlurb, { exact: true }).filter({ visible: true }).last()).toHaveCSS('color', colors.muted);
         }

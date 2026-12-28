@@ -1,5 +1,6 @@
 import type { ThemePresetId } from '../../src/features/Profile/types/themeTypes';
-import { categories, fixtureState } from './category-navigation';
+import { categories, fixtureState, fixtureThemeDesignSector } from './category-navigation';
+import { publicPersonSchema } from '../../../tunes/shared/explorersPublicPeopleSectorContract';
 import { seedLongPublicCollection, seedScopedPlaces } from './public-scroll';
 import { expect, type Locator, type Page } from '@playwright/test';
 
@@ -99,6 +100,7 @@ export function seedCategoryThemeState(preset: ThemePresetId, origin = 'http://1
     landingTab: 'profile', visibleTabs: { recommendations: true, gallery: false, business: false },
     footerBranding: 'enabled',
   } } });
+  state.themeMedia = true;
   seedScopedPlaces(state);
   seedLongPublicCollection(state, 'guides', { lists: 1, items: 2 });
   const firstPlace = state.lists.recommendationLists[0].recommended_places[0];
@@ -117,8 +119,18 @@ export function seedCategoryThemeState(preset: ThemePresetId, origin = 'http://1
     const root = categories.find(category => category.route === family)!.root;
     const list = state.lists[root][0];
     list.list_description = 'A thoughtful collection';
-    for (const [index, item] of list[`recommended_${family}`].entries()) {
-      Object.assign(item, { is_pinned: index === 0, pin_order: index === 0 ? 0 : null,
+    const recommendations = list[`recommended_${family}`];
+    for (const [index, item] of recommendations.entries()) {
+      const pin = { is_pinned: index === 0, pin_order: index === 0 ? 0 : null };
+      if (family === 'people') {
+        const sector = { ...fixtureThemeDesignSector, id: fixtureThemeDesignSector.documentId };
+        recommendations[index] = publicPersonSchema.parse({
+          ...item, ...pin, avatar_url: artwork, skills_tags: ['Design'],
+          user_recommendation_note: 'Recommended for its thoughtful design.', person_category: sector, people_category: sector,
+        });
+        continue;
+      }
+      Object.assign(item, { ...pin,
         description: 'A considered recommendation with useful details.',
         overview: 'A considered recommendation with useful details.',
         summary: 'A considered recommendation with useful details.',
