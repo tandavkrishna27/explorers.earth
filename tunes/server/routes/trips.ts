@@ -5,7 +5,7 @@ import type {Express} from "express";
 import type {Pool} from "pg";
 import {rateLimit} from "express-rate-limit";
 import {z} from "zod";
-import {tripBlocksInput,tripDestinationsInput,tripEndEarlyInput,tripInput,tripLifecycleInput,tripParticipationInput,tripPlanPageQuery,tripRelatedListBody,tripRelatedListInput,tripReplaceLinkInput,tripUpdate} from "../../shared/phase1/trips";
+import {tripBlocksInput,tripDestinationsInput,tripEndEarlyInput,tripInput,tripLifecycleInput,tripParticipationInput,tripPlanPageQuery,tripRelatedListBody,tripRelatedListInput,tripReplaceLinkInput,tripTopPicksInput,tripUpdate} from "../../shared/phase1/trips";
 import {createTrip,listTrips,presentTripPlan,publicTripPlan,tripGuideSource,tripSavedSources} from "../application/phase1/tripCopy";
 import {CommandError} from "../application/phase1/command";
 import type {ExplorersAuth,ExplorersAuthConfig} from "../auth/betterAuth";
@@ -43,15 +43,39 @@ export function setupTrips(app:Express,pool:Pool,auth:ExplorersAuth,config:Explo
     const handle=profileParams.safeParse(req.params),cursor=listingCursor.safeParse(req.query);
     if(!handle.success||!cursor.success)return void res.status(422).json({error:{code:"INVALID_INPUT"}});
     try{
-      const {rows}=await pool.query("SELECT id,start_date::text AS day,summary FROM public.phase1_public_trip_listing($1,$2,$3)",
+      const {rows:[result]}=await pool.query(`SELECT
+        coalesce((SELECT jsonb_agg(listing ORDER BY listing.day NULLS LAST,listing.id) FROM (
+          SELECT id,start_date::text AS day,summary FROM public.phase1_public_trip_listing($1,$2,$3)
+        ) listing),'[]') AS listings,
+        CASE WHEN $3::uuid IS NULL THEN public.phase1_public_trip_top_picks($1) END AS picks`,
         [handle.data.handle,cursor.data.day??null,cursor.data.after??null]);
+      const rows=result.listings as Array<{id:string;day:string|null;summary?:{
+        targetId:string;title:string;startDate:string|null;endDate:string|null;coverMediaId?:string;destinationLabels?:string[];
+      }}>;
       const page=rows.slice(0,12),last=page.at(-1);
       res.json({items:page.flatMap(({summary})=>summary?[{targetId:summary.targetId,title:summary.title,
         startDate:summary.startDate,endDate:summary.endDate,coverMediaId:summary.coverMediaId??null,
         destinationLabels:summary.destinationLabels??[]}]:[]),
+        ...(result.picks&&{topPicks:result.picks}),
         next:rows.length>12&&last?{after:last.id,day:last.day}:null});
     }catch(error){sendActorError(req,res,error);}
   });
+  app.patch("/api/explorers/v1/trips/top-picks",limit,phase1Command({
+    pool,auth,config,enabled,params:z.strictObject({}),body:tripTopPicksInput,
+    async execute({actor,body}){
+      try{
+        const {rows:[row]}=await pool.query("SELECT public.phase1_set_trip_top_picks($1,$2,$3) AS ids",
+          [actor.sessionId,body.previous,body.ids]);
+        return {ids:row.ids};
+      }catch(error){
+        const code=(error as {code?:string})?.code;
+        if(code==="42501")throw new CommandError("NOT_FOUND");
+        if(code==="40001")throw new CommandError("CONFLICT");
+        if(code==="23514"||code==="23503")throw new CommandError("INVALID_INPUT");
+        throw error;
+      }
+    }
+  }));
   app.post("/api/explorers/v1/trips",limit,phase1Command({
     pool,auth,config,enabled,params:z.strictObject({}),body:tripInput,
     execute:({actor,body,requestId})=>createTrip(pool,actor,body,requestId)

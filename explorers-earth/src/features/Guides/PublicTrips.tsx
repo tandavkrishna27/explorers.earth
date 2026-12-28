@@ -4,13 +4,14 @@ import {useTranslation} from "react-i18next";
 import {request} from "../Phase1/shareEntry";
 import {publicTripDepartureRange} from "../shared/publicJourneyCoverMetadata";
 import {readerArticleClass,readerArticleStyle} from "../shared/PublicJourneyReader";
-import {PublicJourneyListingCard,publicJourneyListingGrid,publicJourneyListingHeading} from "../shared/PublicJourneyListingCard";
+import {PublicJourneyListingCard,publicJourneyListingGrid} from "../shared/PublicJourneyListingCard";
 import {type PublicListingHistory,usePublicListingReturn,useRestorePublicListingCard} from "../shared/usePublicListingReturn";
+import {PublicJourneyTopPicks} from "../shared/PublicJourneyTopPicks";
 import {mediaContentUrl} from "./api/guidesViewModel";
 
 type TripListing={targetId:string;title:string;startDate:string|null;endDate:string|null;
   coverMediaId:string|null;destinationLabels:string[]};
-type TripListingPage={items:TripListing[];next:{after:string;day:string|null}|null};
+type TripListingPage={items:TripListing[];topPicks?:TripListing[];next:{after:string;day:string|null}|null};
 const listingHistory:PublicListingHistory<undefined>={};
 
 function TripListing({username}: {username:string}) {
@@ -41,16 +42,25 @@ function TripListing({username}: {username:string}) {
   useEffect(()=>{if(!loading)outlet?.setIsPageLoaded?.(true);},[loading,outlet]);
   const items=pages.flatMap(page=>page.items);
   const next=pages[pages.length-1]?.next;
+  const tripPath=(targetId:string)=>`/${encodeURIComponent(username)}/guides/trips/${encodeURIComponent(targetId)}`;
   useRestorePublicListingCard(pending,done,{
     loading,failed:error,loaded:pages.length,loadMore:next?()=>setCursor(next):undefined,
   });
 
   return <section className={readerArticleClass+" pt-4 pb-28 sm:pt-8"} style={readerArticleStyle} aria-label="Public Trips">
-    <h1 className={publicJourneyListingHeading}>{t("trips.title","Trips")}</h1>
+    <h1 className="sr-only">{t("trips.title","Trips")}</h1>
+    {!!pages[0]?.topPicks?.length&&<PublicJourneyTopPicks initialPickId={pending?.cardId}
+      picks={pages[0].topPicks.map(trip=>({
+        id:"trip-top-pick-"+trip.targetId,to:tripPath(trip.targetId),title:trip.title,
+        image:trip.coverMediaId?mediaContentUrl(trip.coverMediaId):null,
+        metadata:[publicTripDepartureRange(trip.startDate,trip.endDate,i18n.resolvedLanguage)??"Dates to be decided",
+          trip.destinationLabels.join(" → ")].filter(Boolean).join(" · "),
+        onClick:event=>remember(event,pages.length,undefined),
+      }))}/>}
     {!loading&&!error&&items.length===0&&<p>No public Trips yet.</p>}
-    {!!items.length&&<ul className={publicJourneyListingGrid}>{items.map(trip=><li className="min-w-0" key={trip.targetId}>
+    {!!items.length&&<ul aria-label="Public Trips" className={publicJourneyListingGrid}>{items.map(trip=><li className="min-w-0" key={trip.targetId}>
       <PublicJourneyListingCard id={"trip-listing-"+trip.targetId} kind="trip"
-        to={`/${encodeURIComponent(username)}/guides/trips/${encodeURIComponent(trip.targetId)}`}
+        to={tripPath(trip.targetId)}
         title={trip.title} coverUrl={trip.coverMediaId?mediaContentUrl(trip.coverMediaId):null}
         label={publicTripDepartureRange(trip.startDate,trip.endDate,i18n.resolvedLanguage)??"Dates to be decided"}
         destinations={trip.destinationLabels} onClick={event=>remember(event,pages.length,undefined)}/>

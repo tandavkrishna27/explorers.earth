@@ -1868,3 +1868,140 @@ test("[T09] archive and restore a Trip with confirmed guest history",async({acco
   await revokedPage.goto(priorLink);
   await expect(revokedPage.getByRole("alert")).toHaveText("Access unavailable. Check your account or request a new link.");
 });
+
+test("[T07] curate public Guide and Trip Top Picks across layouts",async({session,accounts},testInfo)=>{
+  const organizer=await session("owner");
+  const anonymous=await session("guest");
+  const owner=await organizer.newPage();
+  const visitor=await anonymous.newPage();
+  const handle=accounts.owner.handle;
+  const touch=testInfo.project.name.endsWith("-touch");
+
+  async function write(method:"post"|"patch",path:string,data:unknown){
+    const response=await command(organizer.request,method,path,data);
+    expect(response.ok(),await response.text()).toBe(true);
+    return response.json();
+  }
+
+  async function createTrip(title:string){
+    return await write("post","/trips",{title,source:{kind:"blank"}}) as TripReceipt;
+  }
+
+  async function tripVisibility(targetId:string,audience:"private"|"public"){
+    const response=await organizer.request.get(base+"/trips/targets/"+targetId);
+    expect(response.ok()).toBe(true);
+    await write("patch","/targets/"+targetId+"/access",{expectedRevision:(await response.json()).accessRevision,audience});
+  }
+
+  const coast=await createTrip("Coast Trip pick");
+  const hills=await createTrip("Hills Trip pick");
+  await createTrip("Private Trip fixture");
+  await tripVisibility(coast.targetId,"public");
+  await tripVisibility(hills.targetId,"public");
+
+  const guideTitle="Piers of Ubud";
+  const guide=await write("post","/guides",{
+    title:guideTitle,description:null,details:{guideType:"itinerary",multiCity:false,numberOfDays:1,
+      estimatedBudget:null,budgetCurrency:null,budgetType:null,budgetTier:null,startDate:null,
+      bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null},
+    sections:[{title:"At the coast",description:null,blocks:{...guideEmptySectionBlocks,items:[
+      {kind:"place",localId:"guide-top-stop",timeLabel:null,place:{
+        localId:"guide-top-stop",placeId:"fixture-guide-top-stop",name:"Pier visit",formattedAddress:null,geometry:{location:{lat:-8.65,lng:115.2}},
+        types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:"manual",verified:false,
+      }},
+    ]}}],
+  });
+  const plan=(await (await organizer.request.get(base+"/collections/"+guide.collectionId+"/guide/plan")).json()).plan;
+  const published=await write("patch","/collections/"+guide.collectionId,{
+    expectedRevision:plan.collectionRevision,visibility:"public",publicationState:"published",
+  });
+
+  const profile=(await (await organizer.request.get(base+"/me")).json()).account;
+  const settings=await organizer.request.patch(base+"/account",{
+    headers:{Origin:origin,"Idempotency-Key":crypto.randomUUID(),"X-Expected-Profile":profile.id},
+    data:{expectedRevision:profile.revision,tripProfile:{visible:true,pinnedOrder:null},
+      categories:profile.categories.map((category:{category:string;isPublic:boolean})=>category.category==="guides"
+        ?{...category,isPublic:true}:category)},
+  });
+  expect(settings.ok(),await settings.text()).toBe(true);
+
+  await visitor.goto("/"+handle+"/guides");
+  await expect(visitor.getByRole("list",{name:"Public Guides"}).getByRole("link",{name:new RegExp(guideTitle)})).toBeVisible();
+  await expect(visitor.getByRole("region",{name:"Top Picks"})).toHaveCount(0);
+  await expect(visitor.getByRole("textbox",{name:"Search guides, cities"})).toHaveCount(0);
+  await expect(visitor.getByRole("button",{name:"Filters",exact:true})).toHaveCount(0);
+  await expect(visitor.getByText("Travel Guides",{exact:true})).toHaveCount(0);
+
+  const manager=owner.getByRole("dialog",{name:"Manage Top Picks"});
+  const open=()=>owner.getByRole("button",{name:/Manage Top Picks/}).click();
+  const save=async()=>{
+    await manager.getByRole("button",{name:"Save Top Picks"}).click();
+    await expect(manager).toHaveCount(0);
+  };
+  await owner.goto("/recommendations/guides");
+  await open();
+  await manager.getByRole("button",{name:"Pin "+guideTitle,exact:true}).click();
+  await save();
+
+  const publicHero=visitor.getByRole("region",{name:"Top Picks"});
+  await visitor.reload();
+  await expect(publicHero.getByRole("link",{name:new RegExp(guideTitle)}))
+    .toHaveAttribute("href","/"+handle+"/guides/"+published.collection.slug);
+
+  await visitor.goto("/"+handle+"/trips");
+  const tripList=visitor.getByRole("list",{name:"Public Trips"});
+  await expect(tripList.getByRole("link",{name:/Coast Trip pick/})).toBeVisible();
+  await expect(tripList.getByRole("link",{name:/Hills Trip pick/})).toBeVisible();
+  await expect(publicHero).toHaveCount(0);
+
+  await owner.goto("/recommendations/guides/trips");
+  await open();
+  await expect(manager.getByRole("button",{name:"Pin Private Trip fixture",exact:true})).toBeDisabled();
+  await manager.getByRole("button",{name:"Pin Coast Trip pick",exact:true}).click();
+  await manager.getByRole("button",{name:"Close",exact:true}).click();
+  await expect(manager).toHaveCount(0);
+  expect((await (await organizer.request.get(base+"/trips")).json()).topPicks).toEqual([]);
+
+  await open();
+  await manager.getByRole("button",{name:"Pin Coast Trip pick",exact:true}).click();
+  await manager.getByRole("button",{name:"Pin Hills Trip pick",exact:true}).click();
+  await manager.getByRole("button",{name:"Move Hills Trip pick up",exact:true}).click();
+  await save();
+  await owner.reload();
+  await open();
+  const pinned=manager.getByRole("list",{name:/Pinned/});
+  await expect(pinned.getByRole("listitem")).toHaveText([/Hills Trip pick/,/Coast Trip pick/]);
+  await write("patch","/trips/top-picks",{previous:[hills.tripId,coast.tripId],ids:[coast.tripId,hills.tripId]});
+  await manager.getByRole("button",{name:"Unpin Coast Trip pick",exact:true}).click();
+  const stale=owner.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/top-picks"&&
+    response.request().method()==="PATCH");
+  await manager.getByRole("button",{name:"Save Top Picks"}).click();
+  expect((await stale).status()).toBe(409);
+  await expect(owner.getByText("Top Picks changed. Reopen Manage Top Picks to see the latest order.",{exact:true})).toBeVisible();
+  await expect(manager).toHaveCount(0);
+  await open();
+  await expect(pinned.getByRole("listitem")).toHaveText([/Coast Trip pick/,/Hills Trip pick/]);
+  await manager.getByRole("button",{name:"Move Hills Trip pick up",exact:true}).click();
+  await save();
+
+  await visitor.reload();
+  await expect(publicHero.getByRole("heading",{level:3})).toHaveText(["Hills Trip pick","Coast Trip pick"]);
+  await expect(tripList.getByRole("link",{name:/Coast Trip pick/})).toBeVisible();
+  await expect(visitor.getByText("Private Trip fixture",{exact:true})).toHaveCount(0);
+  const showCoast=publicHero.getByRole("button",{name:"Show Coast Trip pick",exact:true});
+  if(touch)await showCoast.tap();else await showCoast.click();
+  await expect(showCoast).toHaveAttribute("aria-pressed","true");
+  const coastPick=publicHero.getByRole("link",{name:/Coast Trip pick/});
+  await coastPick.click();
+  await expect(visitor.getByRole("heading",{level:1,name:"Coast Trip pick"})).toBeVisible();
+  await visitor.goBack();
+  await expect(coastPick).toBeFocused();
+  await expect(showCoast).toHaveAttribute("aria-pressed","true");
+
+  await tripVisibility(coast.targetId,"private");
+  await visitor.reload();
+  await expect(publicHero.getByRole("heading",{level:3})).toHaveText(["Hills Trip pick"]);
+  await expect(tripList.getByRole("link",{name:/Coast Trip pick/})).toHaveCount(0);
+  await visitor.goto("/"+handle+"/guides");
+  await expect(publicHero.getByRole("link",{name:new RegExp(guideTitle)})).toBeVisible();
+});

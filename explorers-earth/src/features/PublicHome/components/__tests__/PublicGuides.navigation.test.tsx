@@ -23,7 +23,7 @@ vi.mock("../../api/usePublicRecommendationCategory",async()=>{
   }};
 });
 
-it("restores Guide search, a location filter and card focus from a later page",async()=>{
+it("opens Top Picks and restores exact Guide links from the hero and paginated listing",async()=>{
   const scroll=vi.spyOn(window,"scrollTo").mockImplementation(()=>{});
   vi.stubGlobal("IntersectionObserver",undefined);
   function Reader(){
@@ -39,29 +39,23 @@ it("restores Guide search, a location filter and card focus from a later page",a
         </Routes>
       </PublicHeaderDescriptorProvider>
     </MemoryRouter></HelmetProvider>);
-    const search=await screen.findByRole("textbox",{name:"Search guides, cities"});
-    expect(screen.getAllByRole("heading",{name:"Featured"}).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/^(Theme( Guide)?|Collection)$/i)).toBeNull();
+    const hero=await screen.findByRole("region",{name:"Top Picks"});
+    expect(within(hero).getByRole("heading",{name:"Bali Ridge"})).toBeVisible();
+    expect(within(hero).queryByText(/\b(Theme|Collection)\b|\b\d+ days\b/i)).toBeNull();
+    expect(screen.queryByRole("textbox",{name:"Search guides, cities"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Filters"})).toBeNull();
+    const pick=()=>within(screen.getByRole("region",{name:"Top Picks"})).getByRole("link",{name:/Bali Ridge/});
+    fireEvent.click(pick());
+    fireEvent.click(screen.getByRole("button",{name:"Browser back"}));
+    await waitFor(()=>expect(pick()).toHaveFocus());
+
     fireEvent.click(screen.getByRole("button",{name:"Load more guides"}));
-    fireEvent.click(screen.getByRole("button",{name:"Filters"}));
-    const collection=screen.getAllByRole("option",{name:"Collection",exact:true})[0];
-    expect(collection).toHaveValue("Theme");
-    const guideTypeFilter=collection.closest("select")!;
-    const listing=screen.getByRole("list",{name:"Public Guides"});
-    fireEvent.change(guideTypeFilter,{target:{value:"Theme"}});
-    expect(within(listing).getByRole("link",{name:/Bali Ridge/})).toBeVisible();
-    expect(within(listing).queryByRole("link",{name:/Bali Coast/})).toBeNull();
-    fireEvent.change(guideTypeFilter,{target:{value:""}});
-    fireEvent.click(screen.getByRole("button",{name:"Filters"}));
-    fireEvent.change(search,{target:{value:"Bali"}});
-    fireEvent.click(screen.getByRole("button",{name:"Amed",exact:true}));
     const link=()=>within(screen.getByRole("list",{name:"Public Guides"})).getByRole("link",{name:/Bali Coast/});
     fireEvent.click(link());
     expect(trackClick).toHaveBeenCalledWith("guide-card",expect.objectContaining({listId:"coast"}));
     fireEvent.click(screen.getByRole("button",{name:"Browser back"}));
-    expect(screen.getByRole("textbox",{name:"Search guides, cities"})).toHaveValue("Bali");
     await waitFor(()=>expect(link()).toHaveFocus());
-    expect(screen.queryByRole("link",{name:/Bali Ridge/})).not.toBeInTheDocument();
+    expect(within(screen.getByRole("list",{name:"Public Guides"})).getByRole("link",{name:/Bali Ridge/})).toBeVisible();
     expect(scroll).toHaveBeenCalledWith({top:0,behavior:"instant"});
   }finally{
     scroll.mockRestore();

@@ -10,6 +10,7 @@ export interface TopPicksHeroProps {
   picks: TopPickModel[];
   onOpenPick: (pick: TopPickModel) => void;
   onManage?: () => void;
+  manageBusy?: boolean;
   variant?: "trips";
 }
 
@@ -17,18 +18,18 @@ const Label = ({ text }: { text: string }) => (
   <div className="flex items-center gap-2 text-base font-bold text-gray-50 before:h-4 before:w-[3px] before:rounded-sm before:bg-yellow-400 before:content-['']">{text}</div>
 );
 
-export default function TopPicksHero({ category, state, picks, onOpenPick, onManage, variant }: TopPicksHeroProps) {
+export default function TopPicksHero({ category, state, picks, onOpenPick, onManage, manageBusy, variant }: TopPicksHeroProps) {
   const { t } = useTranslation();
   const [index, setIndex] = useState(0);
   const title=variant==="trips"?"Trip Top Picks":t("dashboard.wp3a.topPicks.title");
   const manage = onManage && (
-    <button type="button" onClick={onManage} className="rounded-xl bg-[#60a5fa] px-3.5 py-[7px] text-[13px] font-medium text-white min-h-[44px] md:min-h-0">
+    <button type="button" onClick={onManage} disabled={manageBusy} className="rounded-xl bg-[#60a5fa] px-3.5 py-[7px] text-[13px] font-medium text-white min-h-[44px] md:min-h-0 disabled:opacity-50">
       ★ {t("dashboard.wp3a.topPicks.manage")}
     </button>
   );
   if (state !== "picks" || picks.length === 0) {
     const first = state === "firstVisit";
-    const body = variant==="trips"?"Upcoming public Trips will appear here.":first ? t("dashboard.wp3a.topPicks.firstVisit.body")
+    const body = variant==="trips"?"Choose which public Trips to feature.":first ? t("dashboard.wp3a.topPicks.firstVisit.body")
       : CATEGORY_CONFIG[category].topPicks === "lists" ? t("dashboard.wp3a.topPicks.empty.bodyLists")
       : t("dashboard.wp3a.topPicks.empty.body", { item: t(`dashboard.wp3a.itemNoun.${category}`) });
     return (
@@ -36,7 +37,7 @@ export default function TopPicksHero({ category, state, picks, onOpenPick, onMan
         className={`flex min-h-[240px] flex-col items-center justify-center gap-2 rounded-[18px] border border-dashed border-white/[.18] p-5 text-center ${first ? "bg-gradient-to-r from-blue-400/[.14] to-emerald-500/10" : "bg-gradient-to-br from-[#0d1220] to-black"}`}>
         <Label text={title} />
         <div className="text-3xl text-gray-400" aria-hidden="true">☆</div>
-        <b className="text-gray-50">{variant==="trips"?"No upcoming public Trips":first ? t("dashboard.wp3a.topPicks.firstVisit.title") : t("dashboard.wp3a.topPicks.empty.title")}</b>
+        <b className="text-gray-50">{variant==="trips"?"No Trip Top Picks yet":first ? t("dashboard.wp3a.topPicks.firstVisit.title") : t("dashboard.wp3a.topPicks.empty.title")}</b>
         <p className="m-0 max-w-[42ch] text-[13px] text-gray-400">{body}</p>
         {manage}
       </section>

@@ -158,9 +158,10 @@ export async function tripPlan(client:PoolClient,actor:CommandActor,accountId:st
 }
 
 export async function listTrips(pool:Pick<Pool,"query">,actor:CommandActor){
-  const {rows:[row]}=await pool.query("SELECT public.phase1_list_trips($1) AS trips",[actor.sessionId]);
+  const {rows:[row]}=await pool.query(`SELECT public.phase1_list_trips($1) AS trips,
+    public.phase1_own_trip_top_picks($1) AS picks`,[actor.sessionId]);
   if(!row?.trips)throw new CommandError("NOT_FOUND");
-  return row.trips;
+  return {...row.trips,topPicks:row.picks};
 }
 
 export async function readTrip(pool:Pick<Pool,"query">,actor:CommandActor,tripId:string,page?:TripPlanContinuation){

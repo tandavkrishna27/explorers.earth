@@ -5,6 +5,10 @@ import {localTime} from "./runs";
 import type {ListLinkCategory} from "../explorersListLinkContract";
 
 const id=z.uuid();
+export const TRIP_TOP_PICKS_LIMIT=5;
+const orderedTripPicks=z.array(id.toLowerCase()).max(TRIP_TOP_PICKS_LIMIT)
+  .refine(ids=>new Set(ids).size===ids.length);
+export const tripTopPicksInput=z.strictObject({previous:orderedTripPicks,ids:orderedTripPicks});
 const revision=z.int().positive();
 const timeZone=z.string().trim().min(1).max(80).refine(zone=>{
   try {

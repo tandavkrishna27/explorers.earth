@@ -1,6 +1,9 @@
 import {useState} from "react";
 import {Link,useNavigate} from "react-router-dom";
 import {useTranslation} from "react-i18next";
+import {TRIP_TOP_PICKS_LIMIT} from "../../../../tunes/shared/phase1/trips";
+import type {TopPickModel} from "../shared/category/models";
+import TopPicksManager from "../shared/topPicks/TopPicksManager";
 import type {Audience} from "../../../../tunes/shared/phase1/access";
 import Switch from "../../components/ui/Switch";
 import {SharePanel} from "../Phase1/SharePanel";
@@ -14,7 +17,7 @@ import TripCoverImage from "./TripCoverImage";
 
 export type OwnedTripCard={
   tripId:string;title:string;startDate:string|null;endDate:string|null;
-  destinationLabels?:string[];coverMediaId?:string|null;audience?:Audience|null;
+  destinationLabels?:string[]|null;coverMediaId?:string|null;audience?:Audience|null;
   published?:boolean;publiclyVisible?:boolean;cancelled?:boolean;endedEarly?:boolean;archived?:boolean;completed?:boolean;
 };
 
@@ -100,16 +103,22 @@ function TripListingCard({trip,onChanged}:{trip:OwnedTripCard;onChanged:()=>void
   </article>;
 }
 
-export default function TripListingCards({items,loading,error,onRetry}:{
-  items:OwnedTripCard[];loading:boolean;error:boolean;onRetry:()=>void;
+export type OwnedTripPick=OwnedTripCard & {pinnable:boolean};
+
+function topPick(trip:OwnedTripCard,pinned:boolean,pinnable:boolean):TopPickModel{
+  return {id:trip.tripId,listId:trip.tripId,title:trip.title,listTitle:trip.title,
+    subtitle:[...(trip.destinationLabels??[]),tripDates(trip)].join(" · "),
+    imageUrl:tripImage(trip),pinned,pinnable};
+}
+
+export default function TripListingCards({items,topPicks=[],loading,refreshing=false,error,onRetry}:{
+  items:OwnedTripCard[];topPicks?:OwnedTripPick[];loading:boolean;refreshing?:boolean;error:boolean;onRetry:()=>void;
 }){
   const navigate=useNavigate();
-  const today=new Date().toISOString().slice(0,10);
-  const picks=items.filter(item=>tripStatus(item)==="Public"&&(item.startDate??"")>=today)
-    .sort((a,b)=>a.startDate!.localeCompare(b.startDate!)).slice(0,3).map(item=>({
-      id:item.tripId,listId:item.tripId,title:item.title,listTitle:item.title,
-      subtitle:[...(item.destinationLabels??[]),tripDates(item)].join(" · "),imageUrl:tripImage(item),pinned:false,pinnable:false,
-    }));
+  const [manage,setManage]=useState(false);
+  const pinned=topPicks.map(trip=>topPick(trip,true,trip.pinnable));
+  const picks=pinned.filter(pick=>pick.pinnable);
+  const candidates=items.map(trip=>topPick(trip,false,tripStatus(trip)==="Public"));
   if(loading)return <p role="status">Loading Trips…</p>;
   const errorNotice=error&&<div role="alert" className="rounded-xl border border-dashboard p-4">
     Couldn’t load Trips. <button className="min-h-11 underline" type="button" onClick={onRetry}>Try again</button>
@@ -118,7 +127,16 @@ export default function TripListingCards({items,loading,error,onRetry}:{
   return <div className="grid gap-3.5">
     <h1 className="sr-only">Trips</h1>
     <TopPicksHero category="guides" variant="trips" state={picks.length?"picks":"empty"} picks={picks}
-      onOpenPick={pick=>navigate(tripListingPath+"/"+pick.listId)}/>
+      onOpenPick={pick=>navigate(tripListingPath+"/"+pick.listId)} onManage={()=>setManage(true)} manageBusy={refreshing||error}/>
+    {manage&&<TopPicksManager category="guides" mode="lists" limit={TRIP_TOP_PICKS_LIMIT}
+      pinned={pinned} candidates={candidates} variant="trips"
+      onClose={()=>setManage(false)} onSaved={()=>{setManage(false);onRetry();}}
+      saveOrder={async(previous,ids)=>{await request("trips/top-picks",{previous,ids},undefined,"PATCH");}}
+      saveErrorMessage={error=>{
+        if((error as {status?:number}).status!==409)return undefined;
+        setManage(false);onRetry();
+        return "Top Picks changed. Reopen Manage Top Picks to see the latest order.";
+      }}/>}
     {errorNotice}
     <div className={listingGridClass} aria-label="Your Trips">
       <Link to={createTripPath} className={listingCreateClass+" text-dashboard"}><span>＋<br/>Create Trip</span></Link>

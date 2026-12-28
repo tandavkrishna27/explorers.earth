@@ -15,9 +15,12 @@ export interface TopPicksManagerProps {
   candidates: TopPickModel[];
   onClose: () => void;
   onSaved: () => void;
+  saveOrder?: (previous: string[], ids: string[]) => Promise<void>;
+  variant?: "trips";
+  saveErrorMessage?: (error: unknown) => string | undefined;
 }
 
-export default function TopPicksManager({ category, mode, limit, pinned, candidates, onClose, onSaved }: TopPicksManagerProps) {
+export default function TopPicksManager({ category, mode, limit, pinned, candidates, onClose, onSaved, saveOrder, variant, saveErrorMessage }: TopPicksManagerProps) {
   const { t } = useTranslation();
   const [staged, setStaged] = useState<TopPickModel[]>(pinned);
   const [saving, setSaving] = useState(false);
@@ -39,12 +42,13 @@ export default function TopPicksManager({ category, mode, limit, pinned, candida
     busy.current = true; setSaving(true);
     try {
       const ids = staged.map((item) => item.id);
-      if (mode === "items") await saveItemPins(category as Parameters<typeof saveItemPins>[0], ids);
+      if (saveOrder) await saveOrder(pinned.map((item) => item.id), ids);
+      else if (mode === "items") await saveItemPins(category as Parameters<typeof saveItemPins>[0], ids);
       else await saveListPins(category as "places" | "guides", pinned.map((item) => item.id), ids);
       toast.success(t("dashboard.wp3a.toasts.pinsSaved"));
       onSaved();
-    } catch {
-      toast.error(t("dashboard.wp3a.toasts.pinsFailed"));
+    } catch (error) {
+      toast.error(saveErrorMessage?.(error) ?? t("dashboard.wp3a.toasts.pinsFailed"));
     } finally { busy.current = false; setSaving(false); }
   };
 
@@ -67,7 +71,9 @@ export default function TopPicksManager({ category, mode, limit, pinned, candida
             <p id="wp3a-pinned" className="mb-2 text-xs uppercase tracking-wider text-white/50">{t("dashboard.wp3a.manager.pinned")}</p>
             {staged.length === 0 ? (
               <p className="rounded-xl border border-dashed border-white/10 py-4 text-center text-sm text-white/30">
-                {candidates.length === 0 ? t("dashboard.wp3a.manager.nothing") : t("dashboard.wp3a.manager.none")}</p>
+                {candidates.length === 0
+                  ? variant === "trips" ? "No Trips to pin yet." : t("dashboard.wp3a.manager.nothing")
+                  : t("dashboard.wp3a.manager.none")}</p>
             ) : (
               <ul aria-labelledby="wp3a-pinned" className="space-y-1">
                 {staged.map((item, i) => (
@@ -89,7 +95,7 @@ export default function TopPicksManager({ category, mode, limit, pinned, candida
             <div>
               <p className="mb-2 text-xs uppercase tracking-wider text-white/50">{t("dashboard.wp3a.manager.available")}</p>
               {full && <p role="status" className="mb-2 text-xs text-amber-300">{t("dashboard.wp3a.manager.full", { limit })}</p>}
-              {mode === "lists" && available.some((item) => !item.pinnable) && <p className="mb-2 text-xs text-white/40">{t("dashboard.wp3a.manager.onlyPublic")}</p>}
+              {mode === "lists" && available.some((item) => !item.pinnable) && <p className="mb-2 text-xs text-white/40">{variant === "trips" ? "Only public, active Trips can be pinned." : t("dashboard.wp3a.manager.onlyPublic")}</p>}
               <ul className="space-y-1">
                 {available.map((item) => (
                   <li key={item.id}>

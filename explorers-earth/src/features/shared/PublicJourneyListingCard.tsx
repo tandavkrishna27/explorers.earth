@@ -4,7 +4,6 @@ import {ArrowRight,BookOpen,CalendarDays,MapPin,Route} from "lucide-react";
 import {readerStopActionClass,readerStopCardClass} from "./PublicJourneyReader";
 
 export const publicJourneyListingGrid="grid min-w-0 gap-5 sm:grid-cols-2 sm:gap-6";
-export const publicJourneyListingHeading="text-3xl font-semibold tracking-tight sm:text-4xl";
 
 type Props={
   id:string;

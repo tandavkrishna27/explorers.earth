@@ -3,11 +3,13 @@ import {render,screen,waitFor,within} from "@testing-library/react";
 import {I18nextProvider} from "react-i18next";
 import {MemoryRouter} from "react-router-dom";
 import {beforeEach,expect,it,vi} from "vitest";
+import {toast} from "sonner";
 import {englishI18n} from "../../test/englishI18n";
 import {request} from "../Phase1/shareEntry";
-import TripListingCards,{type OwnedTripCard} from "./TripListingCards";
+import TripListingCards,{type OwnedTripCard,type OwnedTripPick} from "./TripListingCards";
 
 vi.mock("../Phase1/shareEntry",()=>({request:vi.fn()}));
+vi.mock("sonner",()=>({toast:{success:vi.fn(),error:vi.fn()}}));
 vi.mock("../shared/samples/useSampleCommands",()=>({refreshOwnerCaches:vi.fn(async()=>{})}));
 beforeEach(()=>vi.mocked(request).mockReset());
 
@@ -16,15 +18,16 @@ const publishedTrip={tripId:"one",title:"Ubud visit",destinationLabels:["Ubud"],
 const draftTrip={tripId:"two",title:"Bali draft",destinationLabels:["Amed"],startDate:"2099-07-01",endDate:"2099-07-01",
   published:false,audience:"private"} satisfies OwnedTripCard;
 
-function mount(items:OwnedTripCard[],onRetry=vi.fn()){
+function mount(items:OwnedTripCard[],onRetry=vi.fn(),topPicks:OwnedTripPick[]=[]){
   return render(<I18nextProvider i18n={englishI18n}><MemoryRouter>
-    <TripListingCards items={items} loading={false} error={false} onRetry={onRetry}/>
+    <TripListingCards items={items} topPicks={topPicks} loading={false} error={false} onRetry={onRetry}/>
   </MemoryRouter></I18nextProvider>);
 }
 
-it("shows all Trips across destinations and highlights only eligible upcoming public Trips",()=>{
+it("shows every Trip while featuring only eligible saved picks",()=>{
   mount([publishedTrip,draftTrip,{...publishedTrip,tripId:"hidden",title:"Hidden Ubud",publiclyVisible:false},
-    {...publishedTrip,tripId:"cancelled",title:"Cancelled Ubud",cancelled:true}]);
+    {...publishedTrip,tripId:"cancelled",title:"Cancelled Ubud",cancelled:true}],undefined,
+    [{...publishedTrip,pinnable:true},{...draftTrip,pinnable:false}]);
   const hero=within(screen.getByRole("region",{name:"Trip Top Picks"}));
   expect(hero.getByRole("heading",{name:"Ubud visit"})).toBeVisible();
   expect(hero.queryByText("Bali draft")).not.toBeInTheDocument();
@@ -37,6 +40,44 @@ it("shows all Trips across destinations and highlights only eligible upcoming pu
   expect(cards.getByText("Amed",{exact:true})).toBeVisible();
   const ubudCard=cards.getByRole("link",{name:"Ubud visit"}).closest("article")!;
   expect(within(ubudCard).getByText("2099-07-08 – 2099-07-09")).toBeVisible();
+});
+
+it("stages and cancels Trip pins, then saves an explicit order",async()=>{
+  const user=userEvent.setup();
+  const second={...publishedTrip,tripId:"three",title:"Amed visit"};
+  const reload=vi.fn();
+  vi.mocked(request).mockResolvedValue({ids:[second.tripId,publishedTrip.tripId]});
+  mount([publishedTrip,draftTrip,second],reload,[{...publishedTrip,pinnable:true}]);
+
+  const manage=screen.getByRole("button",{name:/Manage Top Picks/});
+  await user.click(manage);
+  const dialog=()=>within(screen.getByRole("dialog",{name:"Manage Top Picks"}));
+  expect(dialog().getByRole("button",{name:"Pin Bali draft"})).toBeDisabled();
+  await user.click(dialog().getByRole("button",{name:"Pin Amed visit"}));
+  await user.click(dialog().getByRole("button",{name:"Close",exact:true}));
+  expect(request).not.toHaveBeenCalled();
+
+  await user.click(manage);
+  await user.click(dialog().getByRole("button",{name:"Pin Amed visit"}));
+  await user.click(dialog().getByRole("button",{name:"Move Amed visit up"}));
+  await user.click(dialog().getByRole("button",{name:"Save Top Picks"}));
+  expect(request).toHaveBeenCalledWith("trips/top-picks",
+    {previous:[publishedTrip.tripId],ids:[second.tripId,publishedTrip.tripId]},undefined,"PATCH");
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it("refreshes a stale Trip picks dialog and explains how to see the latest order",async()=>{
+  const user=userEvent.setup();
+  const reload=vi.fn();
+  vi.mocked(request).mockRejectedValueOnce(Object.assign(new Error("Conflict"),{status:409}));
+  mount([publishedTrip],reload,[{...publishedTrip,pinnable:true}]);
+  await user.click(screen.getByRole("button",{name:/Manage Top Picks/}));
+  const dialog=within(screen.getByRole("dialog",{name:"Manage Top Picks"}));
+  await user.click(dialog.getByRole("button",{name:"Unpin Ubud visit"}));
+  await user.click(dialog.getByRole("button",{name:"Save Top Picks"}));
+  await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Manage Top Picks"})).toBeNull());
+  expect(reload).toHaveBeenCalledOnce();
+  expect(toast.error).toHaveBeenCalledWith("Top Picks changed. Reopen Manage Top Picks to see the latest order.");
 });
 
 it("opens the shared visibility confirmation from the switch and uses the freshly fetched revision",async()=>{

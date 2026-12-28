@@ -18,7 +18,7 @@ import {explorersApiClient} from "../../lib/explorersApiClient";
 import {tripDateConflict,tripEndFromDayCount,type TripHostedDate,type PublicTripRelatedList,type TripRelatedListBinding} from "../../../../tunes/shared/phase1/trips";
 import {browserTimeZone,tripTimeZoneOptions} from "./tripTimeZones";
 import {GuideTripDashboardActions} from "./GuideTripDashboardActions";
-import TripListingCards,{type OwnedTripCard} from "./TripListingCards";
+import TripListingCards,{type OwnedTripCard,type OwnedTripPick} from "./TripListingCards";
 import {useCategoryNavigation} from "../navigation/CategoryNavigationProvider";
 import {NavigationStatus} from "../navigation/NavigationStatus";
 import TripOwnerMap,{type TripMapStop} from "./TripOwnerMap";
@@ -161,10 +161,13 @@ export default function TripsPage(){
     return ()=>cancelAnimationFrame(frame);
   },[workspaceTab,planPanel,stopToFocus,dayToFocus,plan?.sections.length]);
   const [items,setItems]=useState<OwnedTripCard[]>([]);
+  const [topPicks,setTopPicks]=useState<OwnedTripPick[]>([]);
   const [listLoading,setListLoading]=useState(!tripId);
   const listLoaded=useRef(false);
   const [listFailed,setListFailed]=useState(false);
   const [listReload,setListReload]=useState(0);
+  const [listRefreshing,setListRefreshing]=useState(false);
+  const reloadListing=()=>{setListRefreshing(true);setListReload(value=>value+1);};
   const createOpen=!tripId&&(query.get("new")==="1"||!!linkedGuideId||!!publicGuideId);
   const [busy,setBusy]=useState(false);
   const [loadingDays,setLoadingDays]=useState(false);
@@ -182,9 +185,9 @@ export default function TripsPage(){
     request(tripId?"trips/"+encodeURIComponent(tripId)+"/plan":"trips").then(data=>{
       if(current){
         if(tripId)setPlan(data);
-        else {listLoaded.current=true;setItems(data.items);setListLoading(false);}
+        else {listLoaded.current=true;setItems(data.items);setTopPicks(data.topPicks??[]);setListLoading(false);setListRefreshing(false);}
       }
-    },()=>{if(current){if(tripId)setFailed(true);else {setListLoading(false);setListFailed(true);}}});
+    },()=>{if(current){if(tripId)setFailed(true);else {setListLoading(false);setListRefreshing(false);setListFailed(true);}}});
     return ()=>{current=false;};
   },[tripId,listReload]);
 
@@ -677,7 +680,7 @@ export default function TripsPage(){
       </>}
       </section>
     </> : !failed&&<p role="status">{t("trips.loading","Loading trip…")}</p> : <>
-      <TripListingCards items={items} loading={listLoading} error={listFailed} onRetry={()=>setListReload(value=>value+1)}/>
+      <TripListingCards items={items} topPicks={topPicks} loading={listLoading} refreshing={listRefreshing} error={listFailed} onRetry={reloadListing}/>
       {createOpen&&<TripEditorDialog title="Create Trip" busy={busy} onClose={closeCreation}>
       {failed&&<p role="alert">{t("trips.unavailable","Couldn’t load or save this trip. Check access and try again.")}</p>}
       {invalidCreation&&<p role="alert">{t("trips.invalidCreation","Check the Trip details and try again. If the local departure time occurs twice, enter its UTC offset.")}</p>}

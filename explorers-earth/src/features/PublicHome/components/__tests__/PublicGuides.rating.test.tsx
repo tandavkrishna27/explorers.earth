@@ -8,6 +8,6 @@ describe("PublicGuides ratings", () => {
   const source = readFileSync(resolve(__dirname, "../PublicGuides.tsx"), "utf8");
   it("never invents a 5.0 rating when none exists", () => {
     expect(source).not.toMatch(/:\s*5\.0\s*;/);
-    expect(source.match(/rating !== null &&/g)?.length).toBe(2);
+    expect(source).toContain("isDisplayableNumber(place?.Rating)");
   });
 });
