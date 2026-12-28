@@ -100,14 +100,23 @@ describe("Public profile eligibility across requests", () => {
     if (category === "places") return; // Places child cursors are signed.
     statements.length = 0;
     expect(await gateway.resolveDetail("alice", category, "favorites", 12, "o12")).toBeDefined();
-    const child = statements.find(([sql]) => sql.includes(category === "guides" ? "FROM guide_sections gs" : "FROM collection_items ci"));
+    function isChildQuery(sql: string) {
+      return /FROM (?:public\.)?collection_items ci\b|FROM guide_sections gs\b/.test(sql);
+    }
+    const child = statements.find(([sql]) => isChildQuery(sql));
     expect(child?.[0]).toContain("JOIN public.guest_collections c");
-    if (category !== "guides") expect(child?.[0]).toContain("JOIN public.guest_recommendations r");
-    expect(child?.[1].slice(2)).toEqual([13, 12]);
+    if (category === "books") {
+      expect(child?.[0]).toContain("FROM public.guest_recommendations r");
+      expect(child?.[0]).toContain("LIMIT $4 OFFSET $5");
+      expect(child?.[1].slice(2)).toEqual(["books", 13, 12]);
+    } else {
+      if (category !== "guides") expect(child?.[0]).toContain("JOIN public.guest_recommendations r");
+      expect(child?.[1].slice(2)).toEqual([13, 12]);
+    }
     held = true;
     statements.length = 0;
     expect(await gateway.resolveDetail("alice", category, "favorites", 12, "o12")).toBeUndefined();
-    expect(statements.some(([sql]) => sql.includes("FROM collection_items ci") || sql.includes("FROM guide_sections gs"))).toBe(false);
+    expect(statements.some(([sql]) => isChildQuery(sql))).toBe(false);
   });
 
   it("reports a changed revision on unchanged pages and 304s without exposing internal state", async () => {
