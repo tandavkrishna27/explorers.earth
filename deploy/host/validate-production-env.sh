@@ -28,11 +28,15 @@ server_name="$2"
 
 # The image identity is supplied by explorers-deploy.sh on every deploy (and
 # recorded in /opt/explorers/image.env), so it is not required here.
-readonly REQUIRED=(DB_NAME DB_MIGRATOR_USER DB_RUNTIME_USER DB_MIGRATOR_PASSWORD_FILE_HOST
+required=(DB_NAME DB_MIGRATOR_USER DB_RUNTIME_USER DB_MIGRATOR_PASSWORD_FILE_HOST
   DB_RUNTIME_PASSWORD_FILE_HOST MUSIC_GATE_ATTESTATION_KEY EXPLORERS_PUBLIC_ORIGIN EXPLORERS_AUTH_SECRET
-  GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET EXPLORERS_TRUSTED_PROXY_IP EXPLORERS_MEDIA_S3_BUCKET
-  EXPLORERS_MEDIA_S3_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY GOOGLE_BOOKS_API_KEY TMDB_ACCESS_TOKEN
+  GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET EXPLORERS_TRUSTED_PROXY_IP
+  GOOGLE_BOOKS_API_KEY TMDB_ACCESS_TOKEN
   EXPLORERS_BACKUP_AGE_RECIPIENT)
+readonly aws_storage=(EXPLORERS_MEDIA_S3_BUCKET EXPLORERS_MEDIA_S3_REGION AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY)
+readonly r2_storage=(EXPLORERS_STORAGE_ENDPOINT EXPLORERS_STORAGE_REGION EXPLORERS_MEDIA_BUCKET EXPLORERS_BACKUP_BUCKET
+  EXPLORERS_MEDIA_ACCESS_KEY_ID EXPLORERS_MEDIA_SECRET_ACCESS_KEY
+  EXPLORERS_BACKUP_ACCESS_KEY_ID EXPLORERS_BACKUP_SECRET_ACCESS_KEY)
 
 # A bracket expression; in POSIX ERE a backslash inside one is literal.
 readonly UNSAFE='[[:space:]"'"'"'`$#\]'
@@ -43,11 +47,25 @@ problem() { echo "FAIL: production.env: $*" >&2; problems=$((problems + 1)); }
 env_value() { sed -n "s/^$1=//p" "$env_file" | tail -n 1; }
 env_count() { grep -c "^$1=" "$env_file" || true; }
 
+storage_provider="$(env_value EXPLORERS_STORAGE_PROVIDER)"
+provider_count="$(env_count EXPLORERS_STORAGE_PROVIDER)"
+(( provider_count <= 1 )) || problem "EXPLORERS_STORAGE_PROVIDER is set more than once"
+case "$storage_provider" in
+  "") (( provider_count == 0 )) || problem "EXPLORERS_STORAGE_PROVIDER must be aws or r2"
+      required+=("${aws_storage[@]}"); inactive=("${r2_storage[@]}") ;;
+  aws) required+=("${aws_storage[@]}"); inactive=("${r2_storage[@]}") ;;
+  r2) required+=("${r2_storage[@]}"); inactive=("${aws_storage[@]}") ;;
+  *) problem "EXPLORERS_STORAGE_PROVIDER must be aws or r2"; inactive=() ;;
+esac
+for name in "${inactive[@]}"; do
+  (( $(env_count "$name") == 0 )) || problem "$name belongs to the inactive storage provider"
+done
+
 if grep -Eq '^[[:space:]]*(export[[:space:]]+)?(EXPLORERS_)?ADMIN_[A-Za-z0-9_]+[[:space:]]*=' "$env_file"; then
   problem "admin configuration must stay outside production.env"
 fi
 
-for name in "${REQUIRED[@]}"; do
+for name in "${required[@]}"; do
   value="$(env_value "$name")"
   if [[ -z "$value" ]]; then problem "$name is empty or missing"; continue; fi
   (( $(env_count "$name") == 1 )) || problem "$name is set more than once"
@@ -61,6 +79,26 @@ for name in "${REQUIRED[@]}"; do
     problem "$name must be one plain value: no whitespace, quotes, \$, # or backslash (docker compose would alter it)"
   fi
 done
+
+if [[ "$storage_provider" == r2 ]]; then
+  [[ "$(env_value EXPLORERS_STORAGE_ENDPOINT)" =~ ^https://[a-f0-9]{32}\.r2\.cloudflarestorage\.com$ ]] ||
+    problem "EXPLORERS_STORAGE_ENDPOINT must be an R2 account HTTPS origin"
+  [[ "$(env_value EXPLORERS_STORAGE_REGION)" == auto ]] || problem "EXPLORERS_STORAGE_REGION must be auto for R2"
+  for name in EXPLORERS_MEDIA_BUCKET EXPLORERS_BACKUP_BUCKET; do
+    [[ "$(env_value "$name")" =~ ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$ ]] || problem "$name must be a valid R2 bucket name"
+  done
+  [[ "$(env_value EXPLORERS_MEDIA_BUCKET)" != "$(env_value EXPLORERS_BACKUP_BUCKET)" ]] ||
+    problem "EXPLORERS_MEDIA_BUCKET and EXPLORERS_BACKUP_BUCKET must differ"
+  for scope in MEDIA BACKUP; do
+    name="EXPLORERS_${scope}_ACCESS_KEY_ID"
+    [[ "$(env_value "$name")" =~ ^[a-f0-9]{32}$ ]] || problem "$name must be a 32-digit R2 access key ID"
+    name="EXPLORERS_${scope}_SECRET_ACCESS_KEY"
+    [[ "$(env_value "$name")" =~ ^[a-f0-9]{64}$ ]] || problem "$name must be a 64-digit R2 secret access key"
+  done
+  [[ "$(env_value EXPLORERS_MEDIA_ACCESS_KEY_ID)" != "$(env_value EXPLORERS_BACKUP_ACCESS_KEY_ID)" &&
+     "$(env_value EXPLORERS_MEDIA_SECRET_ACCESS_KEY)" != "$(env_value EXPLORERS_BACKUP_SECRET_ACCESS_KEY)" ]] ||
+    problem "R2 media and backup must have distinct credentials"
+fi
 
 # Games search (IGDB) is optional: both blank keeps Games manual-only. Twitch
 # issues both as letters and digits; the API ignores anything else.

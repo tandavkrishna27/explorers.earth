@@ -57,19 +57,40 @@ validator="$here/host/validate-production-env.sh"
 readonly DEFAULT_TRUSTED_PROXY_IP=172.18.0.1
 
 # production.env name, kind and GitHub name, in the order the file lists them.
-readonly SOURCES=(
+sources=(
   "MUSIC_GATE_ATTESTATION_KEY secret MUSIC_GATE_ATTESTATION_KEY"
   "EXPLORERS_AUTH_SECRET secret EXPLORERS_AUTH_SECRET"
   "GOOGLE_CLIENT_ID variable GOOGLE_CLIENT_ID"
   "GOOGLE_CLIENT_SECRET secret GOOGLE_CLIENT_SECRET"
-  "EXPLORERS_MEDIA_S3_BUCKET variable EXPLORERS_MEDIA_S3_BUCKET"
-  "EXPLORERS_MEDIA_S3_REGION variable EXPLORERS_MEDIA_S3_REGION"
-  "AWS_ACCESS_KEY_ID secret EXPLORERS_S3_ACCESS_KEY_ID"
-  "AWS_SECRET_ACCESS_KEY secret EXPLORERS_S3_SECRET_ACCESS_KEY"
   "GOOGLE_BOOKS_API_KEY secret GOOGLE_BOOKS_API_KEY"
   "TMDB_ACCESS_TOKEN secret TMDB_ACCESS_TOKEN"
   "EXPLORERS_BACKUP_AGE_RECIPIENT variable EXPLORERS_BACKUP_AGE_RECIPIENT"
 )
+storage_provider="${EXPLORERS_STORAGE_PROVIDER:-aws}"
+case "$storage_provider" in
+  aws)
+    sources+=(
+      "EXPLORERS_MEDIA_S3_BUCKET variable EXPLORERS_MEDIA_S3_BUCKET"
+      "EXPLORERS_MEDIA_S3_REGION variable EXPLORERS_MEDIA_S3_REGION"
+      "AWS_ACCESS_KEY_ID secret EXPLORERS_S3_ACCESS_KEY_ID"
+      "AWS_SECRET_ACCESS_KEY secret EXPLORERS_S3_SECRET_ACCESS_KEY"
+    )
+    ;;
+  r2)
+    sources+=(
+      "EXPLORERS_STORAGE_ENDPOINT variable EXPLORERS_STORAGE_ENDPOINT"
+      "EXPLORERS_STORAGE_REGION variable EXPLORERS_STORAGE_REGION"
+      "EXPLORERS_MEDIA_BUCKET variable EXPLORERS_MEDIA_BUCKET"
+      "EXPLORERS_BACKUP_BUCKET variable EXPLORERS_BACKUP_BUCKET"
+      "EXPLORERS_MEDIA_ACCESS_KEY_ID secret EXPLORERS_MEDIA_ACCESS_KEY_ID"
+      "EXPLORERS_MEDIA_SECRET_ACCESS_KEY secret EXPLORERS_MEDIA_SECRET_ACCESS_KEY"
+      "EXPLORERS_BACKUP_ACCESS_KEY_ID secret EXPLORERS_BACKUP_ACCESS_KEY_ID"
+      "EXPLORERS_BACKUP_SECRET_ACCESS_KEY secret EXPLORERS_BACKUP_SECRET_ACCESS_KEY"
+    )
+    ;;
+  *) echo '::error::EXPLORERS_STORAGE_PROVIDER must be aws or r2.' >&2; exit 1 ;;
+esac
+readonly sources
 
 missing=0
 single_line() { # <github-name>: a value with a line break would add lines to the file
@@ -78,7 +99,7 @@ single_line() { # <github-name>: a value with a line break would add lines to th
     echo "::error::$1 must be a single line" >&2; missing=1
   fi
 }
-for source in "${SOURCES[@]}"; do
+for source in "${sources[@]}"; do
   read -r _ kind github <<<"$source"
   if [[ -z "${!github-}" ]]; then
     echo "::error::Environment $kind $github is not set in explorers-production." >&2; missing=1
@@ -127,7 +148,10 @@ rm -f "$out"
     "DB_RUNTIME_PASSWORD_FILE_HOST=/opt/explorers/secrets/db-runtime"
   printf 'EXPLORERS_PUBLIC_ORIGIN=https://%s\n' "$EXPLORERS_SERVER_NAME"
   printf 'EXPLORERS_TRUSTED_PROXY_IP=%s\n' "$trusted_proxy_ip"
-  for source in "${SOURCES[@]}"; do
+  if [[ -n "${EXPLORERS_STORAGE_PROVIDER-}" ]]; then
+    printf 'EXPLORERS_STORAGE_PROVIDER=%s\n' "$storage_provider"
+  fi
+  for source in "${sources[@]}"; do
     read -r name _ github <<<"$source"
     printf '%s=%s\n' "$name" "${!github}"
   done
