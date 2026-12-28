@@ -1,5 +1,6 @@
 import { checkPublicPageRevision } from './publicProfilePagination';
 import {adaptPublicGamesPage} from '../utils/publicProfileContent';
+import { suppressPublicAnalytics } from "./publicAccountShellContext";
 import { runtimeOrigin } from "../../../lib/publicRuntimeConfig";
 export type PublicCategory = "places" | "movies" | "books" | "games" | "guides" | "apps" | "products" | "people";
 export type PublicProfilePage = { limit?: number; cursor?: string };
@@ -100,7 +101,7 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
   }
   const categoryPath = (username: string, category: PublicCategory) =>
     `/api/explorers/v1/profiles/${encodeURIComponent(username)}/recommendations/${category}`;
-  type Answer = { value: unknown; revision: string | null };
+  type Answer = { value: unknown; revision: string | null; suppressAnalytics: boolean };
   const requestOnce = async (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?:string, shell = false): Promise<Answer> => {
     const url = `${origin}${path}`;
     const read: Read = { resource: path.split("?")[0].toLowerCase(), order: ++sequence, invalid: false };
@@ -134,9 +135,13 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
         throw Error("PUBLIC_PROFILE_ABORTED");
       }
       const revision = response.headers.get("X-Explorers-Revision");
+      const pageOrigin = globalThis.location?.origin;
+      const suppressAnalytics = shell && response.headers.get("X-Explorers-Analytics") === "suppress"
+        && !!pageOrigin && new URL(url, pageOrigin).origin === pageOrigin
+        && new URL(response.url || url, pageOrigin).origin === pageOrigin;
       if (response.status === 304) {
         const validator = response.headers.get("etag");
-        if (cached && cache.get(url) === cached && (!validator || validator === cached.etag)) return { value: cached.value, revision };
+        if (cached && cache.get(url) === cached && (!validator || validator === cached.etag)) return { value: cached.value, revision, suppressAnalytics };
         if(people)void response.body?.cancel().catch(()=>{});
         throw new Error("PUBLIC_PROFILE_304");
       }
@@ -154,7 +159,7 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
         if (etag) cache.set(url, { etag, value, read });
         else cache.delete(url);
       }
-      return { value, revision };
+      return { value, revision, suppressAnalytics };
     } catch (error) {
       if (!read.invalid && !signal?.aborted) withdraw(read);
       throw error;
@@ -197,8 +202,8 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
       mine.promise.then(resolve, reject);
     });
   };
-  const request = async (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?: string, shell = false) => {
-    const answer = await transport(path, signal, bypassCache, gamesUsername, shell);
+  const request = async (path: string, signal?: AbortSignal, bypassCache = false, gamesUsername?: string) => {
+    const answer = await transport(path, signal, bypassCache, gamesUsername);
     if (path.includes("/recommendations/")) checkPublicPageRevision(signal, answer.revision);
     return answer.value;
   };
@@ -213,7 +218,12 @@ export function createPublicProfileGatewayClient(baseUrl: string, fetchImpl: Fet
     async peopleSectorPage(username:string,sectorSlug:string,page:PublicProfilePage={},signal?:AbortSignal):Promise<unknown>{return request(`${categoryPath(username,'people')}/sectors/${encodeURIComponent(sectorSlug)}${pageQuery(page)}`,signal);},
     async movieGenrePage(username:string,genreSlug:string,page:PublicProfilePage={},signal?:AbortSignal,bypassCache=false):Promise<unknown>{return request(`${categoryPath(username,'movies')}/genres/${encodeURIComponent(genreSlug)}${pageQuery(page)}`,signal,bypassCache);},
     async shell(username: string, signal?: AbortSignal, bypassCache = false): Promise<unknown> {
-      return request(`/api/explorers/v1/profiles/${encodeURIComponent(username)}`, signal, bypassCache, undefined, true);
+      const answer = await transport(`/api/explorers/v1/profiles/${encodeURIComponent(username)}`, signal, bypassCache, undefined, true);
+      // Re-evaluate this policy even when the response was 304. Keep personalized
+      // metadata outside the cached public body.
+      if (answer.suppressAnalytics && answer.value && typeof answer.value === "object" && !Array.isArray(answer.value))
+        return { ...answer.value, [suppressPublicAnalytics]: true };
+      return answer.value;
     },
     async category(username: string, category: PublicCategory, signal?: AbortSignal, bypassCache = false): Promise<unknown> {
       return request(categoryPath(username, category), signal, bypassCache,category==='games'?username:undefined);

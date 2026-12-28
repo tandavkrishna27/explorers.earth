@@ -1,4 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { PublicAccountShellContext, suppressPublicAnalytics } from '../../features/PublicHome/api/publicAccountShellContext';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import useAuthStore from '../../store/store';
 import * as analyticsClient from '../explorersAnalyticsClient';
@@ -96,6 +98,36 @@ describe('analyticsService', () => {
   });
 
   describe('useTrackAnalytics', () => {
+    it('waits for the current shell before sending an event across a public navigation', async () => {
+      const state = (usernameKey: string, data?: Record<string, unknown>) => ({
+        identity: { usernameKey, status: data ? 'ready' as const : 'loading' as const },
+        shell: { data, loading: !data, error: null, refetch: async () => undefined },
+      });
+      let context = state('owner');
+      const wrapper = ({ children }: { children?: ReactNode }) =>
+        createElement(PublicAccountShellContext.Provider, { value: context }, children);
+      const { rerender, result } = renderHook(
+        ({ username }) => useTrackAnalytics({ accountId: username, pageName: 'public-books', pageUsername: username }),
+        { wrapper, initialProps: { username: 'owner' } },
+      );
+
+      await act(async () => { await result.current.trackEvent({ type: 'click' }); });
+      expect(postEvent).not.toHaveBeenCalled();
+      context = state('owner', { username: 'owner', [suppressPublicAnalytics]: true });
+      rerender({ username: 'owner' });
+      expect(postEvent).not.toHaveBeenCalled();
+
+      context = state('other');
+      rerender({ username: 'other' });
+      await act(async () => { await result.current.trackEvent({ type: 'click' }); });
+      expect(postEvent).not.toHaveBeenCalled();
+
+      context = state('other', { username: 'other' });
+      rerender({ username: 'other' });
+      await waitFor(() => expect(postEvent).toHaveBeenCalledTimes(1));
+      expect(postEvent.mock.calls[0][0]).toMatchObject({ accountId: 'other', event: { type: 'view' } });
+    });
+
     it('waits for usable data before a view or click and tracks a successful empty surface',async()=>{
       const hook=renderHook(({ready})=>useTrackAnalytics({accountId:'acc1',pageName:'public-books',ready}),{initialProps:{ready:false}});
       await act(async()=>{hook.result.current.trackClick('book-card',{id:'book-1'});});expect(postEvent).not.toHaveBeenCalled();
