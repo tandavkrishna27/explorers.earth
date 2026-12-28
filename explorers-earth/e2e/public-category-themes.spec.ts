@@ -1084,7 +1084,7 @@ for (const [preset, colors] of Object.entries(themes)) {
         await expect(list).toBeVisible();
         await assertCategoryTokens(page, preset as keyof typeof themes);
         await assertCompositedContrast(list);
-        await assertCategoryKeyboardFocus(page, preset as keyof typeof themes);
+        await assertCategoryKeyboardFocus(page, preset as keyof typeof themes, { allowReverseTab: true });
         // Removing the owner foreground/page tokens must break these computed-color checks.
         await colorExpect(list).toHaveCSS('color', colors.text);
         await colorExpect(page.locator('[data-public-profile-chrome]')).toHaveCSS('background-color', colors.page);

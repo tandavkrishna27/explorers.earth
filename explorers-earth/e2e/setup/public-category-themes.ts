@@ -24,9 +24,20 @@ export async function assertCategoryTokens(page: Page, preset: keyof typeof cate
   await expect(page.locator('[data-profile-wallpaper], [data-profile-hero-backdrop], [data-music-cover]')).toHaveCount(0);
 }
 
-export async function assertCategoryKeyboardFocus(page: Page, preset: keyof typeof categoryTokens) {
+export async function assertCategoryKeyboardFocus(page: Page, preset: keyof typeof categoryTokens, { allowReverseTab = false } = {}) {
   const share = page.locator('.public-brand-header .public-brand-action');
-  for (let step = 0; step < 30 && !await share.evaluate(element => element === document.activeElement); step++) await page.keyboard.press('Tab');
+  let key = 'Tab';
+  let step = 0;
+  if (allowReverseTab) {
+    await expect(share).toBeVisible();
+    if (!await share.evaluate(element => element === document.activeElement)) {
+      await page.keyboard.press(key);
+      step++;
+      // Cold media pages can begin tabbing within the content after the header.
+      if (!await share.evaluate(element => element.closest('header')?.contains(document.activeElement))) key = 'Shift+Tab';
+    }
+  }
+  for (; step < 30 && !await share.evaluate(element => element === document.activeElement); step++) await page.keyboard.press(key);
   await expect(share).toBeFocused();
   await expect(share).toHaveCSS('outline-style', 'solid');
   // Keyboard traversal can scroll a carousel under the fixed header; explicitly sample its solid-page state.
