@@ -284,7 +284,20 @@ async function bytes(request:APIRequestContext,id:string,file:{length:number;sha
  const data=await consume(await request.get(path),async response=>{expect(response.status()).toBe(200);expect(response.headers()['content-length']).toBe(String(file.length));expect(response.headers().etag).toBe(etag);expect(response.headers()['content-type']).toMatch(/^image\/png/);if(ownerOnly)expect(response.headers()['cache-control']).toBe('no-store');const body=await response.body();expect(body.length===file.length&&createHash('sha256').update(body).digest('hex')===file.sha256).toBe(true);return body;});
  await consume(await request.head(path),async head=>{expect(head.status()).toBe(200);expect(head.headers().etag).toBe(etag);expect(head.headers()['content-length']).toBe(String(file.length));expect((await head.body()).length).toBe(0);});
  await consume(await request.get(path,{headers:{Range:'bytes=0-7'}}),async range=>{expect(range.status()).toBe(206);expect(range.headers()['content-range']).toBe(`bytes 0-7/${file.length}`);expect(range.headers()['content-length']).toBe('8');expect((await range.body()).equals(data.subarray(0,8))).toBe(true);});
- await consume(await request.get(path,{headers:{'If-None-Match':etag}}),async conditional=>{expect(conditional.status()).toBe(304);expect((await conditional.body()).length).toBe(0);});return etag;
+ await consume(await request.get(path,{headers:{'If-None-Match':etag}}),async conditional=>{
+  if(ownerOnly){
+   // A withdrawn attachment cannot validate a public cache entry, even for its owner.
+   expect(conditional.status()).toBe(200);
+   expect(conditional.headers()['cache-control']).toBe('no-store');
+   expect(conditional.headers().etag).toBe(etag);
+   expect(conditional.headers()['content-length']).toBe(String(file.length));
+   expect((await conditional.body()).equals(data)).toBe(true);
+   return;
+  }
+  expect(conditional.status()).toBe(304);
+  expect((await conditional.body()).length).toBe(0);
+ });
+ return etag;
 }
 async function denied(request:APIRequestContext,id:string,etag:string){await consume(await request.get(`${base}/media/${id}/content`,{headers:{'If-None-Match':etag}}),async response=>{expect(response.status()).toBe(404);expect(response.headers()['cache-control']).toContain('no-store');expect(response.headers().etag).toBeUndefined();});}
 async function gallery(page:Page,handle:string,list:{slug:string},title:string,developer:string,ids:string[]){
