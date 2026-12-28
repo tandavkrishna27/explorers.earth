@@ -7,6 +7,12 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { accountDtoSchema, type AccountDto } from "../../tunes/shared/explorersContract";
+import { canonicalCategoryAccount } from "../src/test/canonicalAccountFixture";
+
+const ownerCookieName = "better-auth.session_token";
+const ownerCookieValue = "profile-editor-fixture-session";
+const ownerUser = { id: "synthetic-user-document", email: "synthetic@example.test" };
 
 const CATEGORY_IDS = [
   "places",
@@ -238,6 +244,42 @@ const EXPECTED_SAVED_DATA = {
 
 type AccountFixture = typeof INITIAL_ACCOUNT;
 
+function editorAccount(): AccountDto {
+  return accountDtoSchema.parse(canonicalCategoryAccount({
+    handle: INITIAL_ACCOUNT.username,
+    displayName: INITIAL_ACCOUNT.Account_Name,
+    mobileNumber: INITIAL_ACCOUNT.mobile_number,
+    bioPlain: INITIAL_ACCOUNT.Bio,
+    primaryAddress: INITIAL_ACCOUNT.Primary_Address,
+    additionalAddresses: [INITIAL_ACCOUNT.Addresss],
+    publicAddress: INITIAL_ACCOUNT.Public_Profile_Address,
+    socialLinks: [
+      ...Object.keys(PLATFORM_LINKS).map(key => {
+        const platform = key as keyof typeof PLATFORM_LINKS;
+        const profile = platformFixture(platform);
+        return { platform, url: profile.link, visible: profile.visibility };
+      }),
+      { platform: "localTunes", url: INITIAL_ACCOUNT.localtunes_public, visible: true },
+    ],
+    themeSettings: {
+      preset: "cinematic-dark",
+      wallpaperMode: "solid-color",
+      accentColor: "#10B981",
+      landingTab: "all-recommendations",
+      recommendations: { layout: "shelves", categoryOrder: [...CATEGORY_IDS] },
+    },
+    feedItems: [{
+      id: "11111111-1111-4111-8111-111111111112",
+      mediaId: "11111111-1111-4111-8111-111111111113",
+      url: FEED_ITEM.url,
+      source: "manual",
+      type: "image",
+      caption: null,
+      details: { fileName: FEED_ITEM.fileName, aspectRatio: "1:1", width: 1, height: 1 },
+    }],
+  }));
+}
+
 interface DeferredResponse {
   promise: Promise<"success" | "failure">;
   resolve: (result: "success" | "failure") => void;
@@ -332,6 +374,7 @@ const categoryPayload = (operation: string) => {
 
 class SyntheticProfileFixture {
   account: AccountFixture = clone(INITIAL_ACCOUNT);
+  ownerAccount = editorAccount();
   mutationVariables: Array<{ documentId: string; data: unknown }> = [];
   successfulMutations = 0;
   failNextUpdate = false;
@@ -364,7 +407,8 @@ class SyntheticProfileFixture {
     return deferred;
   }
 
-  async install(context: BrowserContext) {
+  async install(context: BrowserContext, origin: string) {
+    await context.addCookies([{ name: ownerCookieName, value: ownerCookieValue, url: origin, httpOnly: true, sameSite: "Lax" }]);
     await context.addInitScript(() => {
       class MockMap {
         addListener() { return { remove: () => {} }; }
@@ -423,23 +467,6 @@ class SyntheticProfileFixture {
           },
         },
       };
-      localStorage.setItem(
-        "auth-storage",
-        JSON.stringify({
-          state: {
-            isAuthenticated: true,
-            token: null,
-            user: {
-              id: "synthetic-user-id",
-              documentId: "synthetic-user-document",
-              username: "synthetic-explorer",
-              email: "synthetic@example.test",
-              blocked: false,
-            },
-          },
-          version: 0,
-        }),
-      );
       localStorage.setItem("hasSeenPublicProfileTooltip", "true");
       localStorage.setItem("dashboard-theme", "dark");
       localStorage.setItem(
@@ -473,6 +500,27 @@ class SyntheticProfileFixture {
       const request = route.request();
       const url = new URL(request.url());
       const pathname = url.pathname;
+      const isSameOrigin = url.origin === origin;
+
+      const nativeOwnerRead = !url.search && ["/api/auth/get-session", "/api/explorers/v1/me", "/api/explorers/v1/account/lifecycle"].includes(pathname);
+      const ownerCollectionRead = pathname === "/api/explorers/v1/collections" && CATEGORY_IDS.some(
+        category => url.search === `?category=${category}&status=active&limit=100`,
+      );
+      if (isSameOrigin && request.method() === "GET" && (nativeOwnerRead || ownerCollectionRead)) {
+        const cookie = await request.headerValue("cookie");
+        const hasSession = cookie?.split(/;\s*/).includes(`${ownerCookieName}=${ownerCookieValue}`);
+        if (pathname === "/api/auth/get-session")
+          return fulfillJson(route, hasSession ? { user: ownerUser, session: { id: ownerCookieValue } } : null);
+        if (!hasSession)
+          return fulfillJson(route, { error: { code: "UNAUTHENTICATED", message: "Fixture owner session required" } }, 401);
+        if (ownerCollectionRead) return fulfillJson(route, { items: [], nextCursor: null });
+        if (pathname === "/api/explorers/v1/account/lifecycle") {
+          return fulfillJson(route, { lifecycle: {
+            accountId: this.ownerAccount.id, status: "active", operationId: null, revision: this.ownerAccount.revision,
+          } });
+        }
+        return fulfillJson(route, { account: this.ownerAccount });
+      }
 
       if (pathname.endsWith("/graphql") || pathname === "/graphql") {
         return this.handleGraphQL(route);
@@ -626,7 +674,6 @@ class SyntheticProfileFixture {
         });
       }
 
-      const isSameOrigin = url.origin === "http://localhost:5173";
       const resourceType = request.resourceType();
       const isAppDocument =
         isSameOrigin &&
@@ -787,7 +834,7 @@ class SyntheticProfileFixture {
 
 const test = base.extend<{ synthetic: SyntheticProfileFixture }>({
   synthetic: [
-    async ({ context, page }, use) => {
+    async ({ context, page, baseURL }, use) => {
       const fixture = new SyntheticProfileFixture();
       const consoleIssues: string[] = [];
       const failedResponses: string[] = [];
@@ -813,7 +860,7 @@ const test = base.extend<{ synthetic: SyntheticProfileFixture }>({
           failedResponses.push(`${response.status()} ${response.url()}`);
         }
       });
-      await fixture.install(context);
+      await fixture.install(context, new URL(baseURL!).origin);
       await use(fixture);
       expect(fixture.unhandledRequests).toEqual([]);
       expect(failedResponses).toEqual([]);
