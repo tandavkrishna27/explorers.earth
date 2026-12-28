@@ -28,7 +28,7 @@ server_name="$2"
 
 # The image identity is supplied by explorers-deploy.sh on every deploy (and
 # recorded in /opt/explorers/image.env), so it is not required here.
-required=(DB_NAME DB_MIGRATOR_USER DB_RUNTIME_USER DB_MIGRATOR_PASSWORD_FILE_HOST
+readonly REQUIRED=(DB_NAME DB_MIGRATOR_USER DB_RUNTIME_USER DB_MIGRATOR_PASSWORD_FILE_HOST
   DB_RUNTIME_PASSWORD_FILE_HOST MUSIC_GATE_ATTESTATION_KEY EXPLORERS_PUBLIC_ORIGIN EXPLORERS_AUTH_SECRET
   GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET EXPLORERS_TRUSTED_PROXY_IP
   GOOGLE_BOOKS_API_KEY TMDB_ACCESS_TOKEN
@@ -49,12 +49,13 @@ env_count() { grep -c "^$1=" "$env_file" || true; }
 
 storage_provider="$(env_value EXPLORERS_STORAGE_PROVIDER)"
 provider_count="$(env_count EXPLORERS_STORAGE_PROVIDER)"
+storage_required=()
 (( provider_count <= 1 )) || problem "EXPLORERS_STORAGE_PROVIDER is set more than once"
 case "$storage_provider" in
   "") (( provider_count == 0 )) || problem "EXPLORERS_STORAGE_PROVIDER must be aws or r2"
-      required+=("${aws_storage[@]}"); inactive=("${r2_storage[@]}") ;;
-  aws) required+=("${aws_storage[@]}"); inactive=("${r2_storage[@]}") ;;
-  r2) required+=("${r2_storage[@]}"); inactive=("${aws_storage[@]}") ;;
+      storage_required=("${aws_storage[@]}"); inactive=("${r2_storage[@]}") ;;
+  aws) storage_required=("${aws_storage[@]}"); inactive=("${r2_storage[@]}") ;;
+  r2) storage_required=("${r2_storage[@]}"); inactive=("${aws_storage[@]}") ;;
   *) problem "EXPLORERS_STORAGE_PROVIDER must be aws or r2"; inactive=() ;;
 esac
 for name in "${inactive[@]}"; do
@@ -65,7 +66,7 @@ if grep -Eq '^[[:space:]]*(export[[:space:]]+)?(EXPLORERS_)?ADMIN_[A-Za-z0-9_]+[
   problem "admin configuration must stay outside production.env"
 fi
 
-for name in "${required[@]}"; do
+for name in "${REQUIRED[@]}" "${storage_required[@]}"; do
   value="$(env_value "$name")"
   if [[ -z "$value" ]]; then problem "$name is empty or missing"; continue; fi
   (( $(env_count "$name") == 1 )) || problem "$name is set more than once"
