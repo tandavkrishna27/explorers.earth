@@ -1,3 +1,4 @@
+import {readPublicCatalogListItems,readPublicCatalogPins} from './publicCatalogRows';
 import type {Pool,PoolClient} from 'pg';
 import {listSlugPredicate} from '../application/collectionSlug';
 import {readBookEntity,readBookContext,effectiveBookDetails} from '../repositories/bookCatalogRepository';
@@ -8,10 +9,6 @@ import {publicProfileCursorStart} from './publicProfileContract';
 
 const gate=`a.status='active' AND a.onboarding_status='complete' AND a.public_profile AND s.is_public`;
 const listGate=`c.archived_at IS NULL AND c.visibility='public' AND c.publication_state='published'`;
-const recommendationGate=`r.archived_at IS NULL AND r.publication_state='published'`;
-const membershipJoin=`FROM collection_items ci JOIN public.guest_collections c ON c.id=ci.collection_id AND c.account_id=ci.account_id AND c.category=ci.category
- JOIN public.guest_recommendations r ON r.id=ci.recommendation_id AND r.account_id=ci.account_id AND r.category=ci.category
- JOIN public.guest_creator_accounts a ON a.id=c.account_id JOIN account_category_settings s ON s.account_id=a.id AND s.category=c.category`;
 async function scope(db:Pick<Pool,'query'>,username:string){return (await db.query(`SELECT a.id,a.handle,a.revision::text AS account_revision,a.guest_revision,coalesce(cs.revision::text,'0') AS content_revision
  FROM public.guest_creator_accounts a JOIN account_category_settings s ON s.account_id=a.id AND s.category='books'
  LEFT JOIN account_category_content_state cs ON cs.account_id=a.id AND cs.category='books'
@@ -33,13 +30,7 @@ async function richBook(db:PoolClient,row:any){
 }
 async function projectRows(db:PoolClient,rows:any[]){const books=[];for(const row of rows)books.push(await richBook(db,row));return books;}
 async function children(db:PoolClient,account:string,collectionId:string,limit:number,offset:number){
- const rows=(await db.query(`SELECT r.id,r.account_id,r.entity_id,r.user_rating,CASE WHEN octet_length(r.note::text)<=1048576 THEN r.note END AS note,octet_length(r.note::text) AS note_bytes,CASE WHEN octet_length(o.display_values::text)<=1048576 THEN o.display_values END AS display_values,octet_length(o.display_values::text) AS override_bytes,
- ci.display_order,c.id AS collection_id,c.title AS collection_title,c.slug AS collection_slug,
- CASE WHEN tp.collection_id=c.id THEN tp.position END AS pin_order ${membershipJoin}
- LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
- LEFT JOIN category_recommendation_pins tp ON tp.recommendation_id=r.id AND tp.account_id=r.account_id AND tp.category=r.category
- WHERE a.id=$1 AND c.id=$2 AND c.category='books' AND ${gate} AND ${listGate} AND ${recommendationGate}
- ORDER BY ci.display_order,r.id LIMIT $3 OFFSET $4`,[account,collectionId,limit+1,offset])).rows;
+ const rows=await readPublicCatalogListItems(db,account,collectionId,'books',limit+1,offset);
  const hasMore=rows.length>limit;return {books:await projectRows(db,rows.slice(0,limit)),nextCursor:hasMore?`o${offset+limit}`:null};
 }
 /** Live bounded offset compatibility for the existing public Books routes. */
@@ -63,12 +54,7 @@ export async function publicBooksProjection(pool:Pool,username:string,limit:numb
     cover_image:row.cover_media_id?{documentId:row.cover_media_id,url:`/api/explorers/v1/media/${row.cover_media_id}/content`}:null,
     account:{documentId:observed.id,username:observed.handle},recommended_books:page.books,recommended_books_next_cursor:page.nextCursor});
   }
-  const heroRows=slug?[]:(await db.query(`SELECT r.id,r.account_id,r.entity_id,r.user_rating,CASE WHEN octet_length(r.note::text)<=1048576 THEN r.note END AS note,octet_length(r.note::text) AS note_bytes,CASE WHEN octet_length(o.display_values::text)<=1048576 THEN o.display_values END AS display_values,octet_length(o.display_values::text) AS override_bytes,
-   ci.display_order,c.id AS collection_id,c.title AS collection_title,c.slug AS collection_slug,tp.position AS pin_order ${membershipJoin}
-   JOIN category_recommendation_pins tp ON tp.recommendation_id=r.id AND tp.account_id=r.account_id AND tp.category=r.category AND tp.collection_id=c.id
-   LEFT JOIN recommendation_display_overrides o ON o.recommendation_id=r.id AND o.account_id=r.account_id
-   WHERE a.id=$1 AND c.category='books' AND ${gate} AND ${listGate} AND ${recommendationGate}
-   ORDER BY tp.position,r.id LIMIT 16`,[observed.id])).rows;
+  const heroRows=slug?[]:await readPublicCatalogPins(db,observed.id,'books');
   if(heroRows.length>15)throw new Error('Invalid public Books pin bound');
   result={bookLists:lists,...(!slug?{topReads:await projectRows(db,heroRows)}:{})};
   if(Buffer.byteLength(JSON.stringify(result),'utf8')>4*1024*1024)throw new Error('Public Books page exceeds read bound');
