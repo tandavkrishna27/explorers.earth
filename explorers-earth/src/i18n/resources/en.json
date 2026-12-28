@@ -979,7 +979,10 @@
     "wp7": {
       "guideType": {
         "Itinerary": "Itinerary",
-        "Theme": "Theme"
+        "Theme": "Theme",
+        "Collection": "Collection",
+        "itineraryDescription": "A day-by-day plan for a destination or route.",
+        "collectionDescription": "A list of places and ideas without a day-by-day plan."
       }
     },
     "categoryPages": {

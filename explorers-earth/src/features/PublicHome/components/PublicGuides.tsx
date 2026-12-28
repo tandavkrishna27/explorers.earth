@@ -380,6 +380,10 @@ const PublicGuides = memo(() => {
     return budgetTypeMap[value] || value;
   };
 
+  const guideTypeFilterLabel = (type: string) => type === "Theme"
+    ? t("dashboard.wp7.guideType.Collection", { defaultValue: "Collection" })
+    : t(`dashboard.wp7.guideType.${type}`, type);
+
   const guidePath = (guide: Guide) => `${listingPath}/${publicGuideSlug(guide)}`;
   const trackGuideClick = (guide: Guide) => {
     // Track guide card click for analytics
@@ -557,6 +561,8 @@ const PublicGuides = memo(() => {
 
                         {(() => {
                           const guide = pinnedGuides[activeHeroIndex];
+                          const format = guide.Guide_Type === "Theme" ? null : guide.Guide_Type;
+                          const duration = guide.Guide_Type === "Theme" ? null : publicJourneyDuration(guide.Number_Of_Days);
                           let placeDetails: any = {};
                           if (guide.Place_Details) {
                             if (typeof guide.Place_Details === "string") {
@@ -576,21 +582,19 @@ const PublicGuides = memo(() => {
                               {rating !== null && (
                                 <>
                                   <span>★ {rating.toFixed(1)}</span>
-                                  <span className="text-white/40">•</span>
+                                  {(duration || format) && <span className="text-white/40">•</span>}
                                 </>
                               )}
-                              {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
-                                <span>{publicJourneyDuration(guide.Number_Of_Days)}</span>}
-                              {guide.Guide_Type && (
+                              {duration && <span>{duration}</span>}
+                              {format && (
                                 <>
-                                  {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
-                                    <span className="text-white/40">•</span>}
-                                  <span>{t(`dashboard.wp7.guideType.${guide.Guide_Type}`, guide.Guide_Type)}</span>
+                                  {duration && <span className="text-white/40">•</span>}
+                                  <span>{t(`dashboard.wp7.guideType.${format}`, format)}</span>
                                 </>
                               )}
                               {guide.Budget_Type && (
                                 <>
-                                  <span className="text-white/40">•</span>
+                                  {(rating !== null || duration || format) && <span className="text-white/40">•</span>}
                                   <span>{getBudgetTypeLabel(guide.Budget_Type)}</span>
                                 </>
                               )}
@@ -654,6 +658,8 @@ const PublicGuides = memo(() => {
                 <div className="relative w-full h-[65vh] min-h-[480px] max-h-[650px] overflow-x-hidden flex items-center justify-start pt-8 pb-2">
                   <div className="absolute inset-y-4 left-4 right-14">
                     {pinnedGuides.map((guide, i) => {
+                      const format = guide.Guide_Type === "Theme" ? null : guide.Guide_Type;
+                      const duration = guide.Guide_Type === "Theme" ? null : publicJourneyDuration(guide.Number_Of_Days);
                       const diff = (i - activeHeroIndex + pinnedGuides.length) % pinnedGuides.length;
 
                       let position = "hiddenRight";
@@ -734,16 +740,14 @@ const PublicGuides = memo(() => {
                               {rating !== null && (
                                 <>
                                   <span>★ {rating.toFixed(1)}</span>
-                                  <span className="text-white/40">•</span>
+                                  {(duration || format) && <span className="text-white/40">•</span>}
                                 </>
                               )}
-                              {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
-                                <span>{publicJourneyDuration(guide.Number_Of_Days)}</span>}
-                              {guide.Guide_Type && (
+                              {duration && <span>{duration}</span>}
+                              {format && (
                                 <>
-                                  {guide.Guide_Type !== "Theme" && publicJourneyDuration(guide.Number_Of_Days) &&
-                                    <span className="text-white/40">•</span>}
-                                  <span>{t(`dashboard.wp7.guideType.${guide.Guide_Type}`, guide.Guide_Type)}</span>
+                                  {duration && <span className="text-white/40">•</span>}
+                                  <span>{t(`dashboard.wp7.guideType.${format}`, format)}</span>
                                 </>
                               )}
                             </div>
@@ -837,7 +841,7 @@ const PublicGuides = memo(() => {
                       <option value="">All Types</option>
                       {filterOptions.guideTypes.map((type) => (
                         <option key={type} value={type}>
-                          {t(`dashboard.wp7.guideType.${type}`, type)}
+                          {guideTypeFilterLabel(type)}
                         </option>
                       ))}
                     </select>
@@ -981,7 +985,7 @@ const PublicGuides = memo(() => {
                     <option value="">All Types</option>
                     {filterOptions.guideTypes.map((type) => (
                       <option key={type} value={type}>
-                        {t(`dashboard.wp7.guideType.${type}`, type)}
+                        {guideTypeFilterLabel(type)}
                       </option>
                     ))}
                   </select>

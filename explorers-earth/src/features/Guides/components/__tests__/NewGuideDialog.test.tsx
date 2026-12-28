@@ -13,7 +13,7 @@ afterEach(()=>{cleanup();vi.clearAllMocks();vi.unstubAllEnvs();});
 describe('NewGuideDialog (GD-03/04/05)', () => {
  it('creates an itinerary Guide draft with title, a destination and no date, then lands in the editor', async () => {
   render(<MemoryRouter><NewGuideDialog open onOpenChange={() => {}} /></MemoryRouter>);
-  expect(screen.getByRole('radio', {name: "Theme"})).toBeDisabled();
+  expect(screen.getByRole('radio', {name: "Collection"})).toBeDisabled();
   await userEvent.type(screen.getByLabelText('Guide name'), '3 days in Goa');
   await userEvent.clear(screen.getByLabelText('Days'));
   await userEvent.type(screen.getByLabelText('Days'), '3');
@@ -35,11 +35,13 @@ describe('NewGuideDialog (GD-03/04/05)', () => {
   expect(close).toHaveBeenCalledWith(false);
   expect(createTripGuide).not.toHaveBeenCalled();
  });
- it('allows an undated Theme draft with no destination even after exploring route mode',async()=>{
+ it('allows an undated Collection draft with no destination even after exploring route mode',async()=>{
   vi.stubEnv('VITE_PHASE1_GUIDE_WRITER','true');
   render(<MemoryRouter><NewGuideDialog open onOpenChange={()=>{}} defaultTitle="Coastal ideas" /></MemoryRouter>);
   await userEvent.selectOptions(screen.getByRole('combobox',{name:'Destination type'}),'route');
-  await userEvent.click(screen.getByRole('radio',{name:'Theme'}));
+  await userEvent.click(screen.getByRole('radio',{name:'Collection'}));
+  expect(screen.getByRole('radio',{name:'Collection'})).toHaveAccessibleDescription('A list of places and ideas without a day-by-day plan.');
+  expect(screen.getByRole('radio',{name:'Itinerary'})).toHaveAccessibleDescription('A day-by-day plan for a destination or route.');
   expect(screen.getByLabelText('Destination (optional)')).toHaveValue('');
   expect(screen.queryByLabelText('Days')).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole('button',{name:'Create guide'}));

@@ -1,4 +1,4 @@
-import {useRef,useState} from 'react';
+import {useId,useRef,useState} from 'react';
 import {useNavigate, useLocation} from 'react-router-dom';
 import {useTranslation} from 'react-i18next';
 import {createTripGuide} from '../api/guideCreation';
@@ -26,6 +26,9 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
  const [error, setError] = useState<string | null>(null);
  const attempt=useRef<{fingerprint:string;key:string}|undefined>(undefined);
  const [theme,setTheme]=useState(false);
+ const guideTypeDescriptionId=useId();
+ const itineraryDescriptionId=guideTypeDescriptionId+'-itinerary';
+ const collectionDescriptionId=guideTypeDescriptionId+'-collection';
  const writerEnabled=import.meta.env.VITE_PHASE1_GUIDE_WRITER==="true";
  const dayCount = Number(days);
  const valid = title.trim().length > 0 && title.trim().length <= 200 && (theme||(Number.isInteger(dayCount) && dayCount >= 1 && dayCount <= 60)) &&
@@ -54,8 +57,24 @@ function NewGuideForm({onOpenChange, defaultTitle = ''}: Omit<Props, 'open'>) {
       placeholder="e.g. Three days in Ubud" className={tripField} /></label>
     <fieldset className="grid grid-cols-2 gap-2">
      <legend className="mb-1 text-sm font-medium">Guide type</legend>
-     <label className={tripAction+" gap-2 has-[:checked]:bg-blue-500/15"}><input type="radio" name="template" checked={!theme} onChange={()=>setTheme(false)} /> {t('guides.itinerary',{defaultValue:'Itinerary'})}</label>
-     <label className={tripAction+" gap-2 has-[:checked]:bg-blue-500/15"}><input type="radio" name="template" disabled={!writerEnabled} checked={theme} onChange={()=>setTheme(true)} /> {t('guides.theme',{defaultValue:'Theme'})}</label>
+     <div className="grid content-start gap-1">
+      <label className={tripAction+" gap-2 has-[:checked]:bg-blue-500/15"}>
+       <input type="radio" name="template" checked={!theme} aria-describedby={itineraryDescriptionId} onChange={()=>setTheme(false)} />
+       {t('guides.itinerary',{defaultValue:'Itinerary'})}
+      </label>
+      <p id={itineraryDescriptionId} className="px-1 text-xs text-dashboard-muted">
+       {t('dashboard.wp7.guideType.itineraryDescription',{defaultValue:'A day-by-day plan for a destination or route.'})}
+      </p>
+     </div>
+     <div className="grid content-start gap-1">
+      <label className={tripAction+" gap-2 has-[:checked]:bg-blue-500/15"}>
+       <input type="radio" name="template" disabled={!writerEnabled} checked={theme} aria-describedby={collectionDescriptionId} onChange={()=>setTheme(true)} />
+       {t('dashboard.wp7.guideType.Collection',{defaultValue:'Collection'})}
+      </label>
+      <p id={collectionDescriptionId} className="px-1 text-xs text-dashboard-muted">
+       {t('dashboard.wp7.guideType.collectionDescription',{defaultValue:'A list of places and ideas without a day-by-day plan.'})}
+      </p>
+     </div>
     </fieldset>
     {!theme&&<GuideDestinationMode ordered={routeMode} onChange={setRouteMode}/>}
     {(theme||!routeMode)&&<GuideRouteStops single singleLabel={theme?'Destination (optional)':'Destination'} required={!theme} maxLength={200} stops={[destination]} onChange={stops=>setDestination(stops[0])}/>}

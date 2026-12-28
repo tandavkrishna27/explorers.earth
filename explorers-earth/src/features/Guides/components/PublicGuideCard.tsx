@@ -1,5 +1,4 @@
 import type {MouseEventHandler} from "react";
-import {useTranslation} from "react-i18next";
 import type {Guide} from "../types";
 import {isDisplayableNumber,toDisplayNumber} from "../../../utils/rating";
 import {publicJourneyDuration} from "../../shared/publicJourneyCoverMetadata";
@@ -14,10 +13,9 @@ type Props={
 };
 
 export default function PublicGuideCard({guide,to,fromGuideListing,onClick}:Props){
-  const {t}=useTranslation();
   const details=publicGuidePlaceDetails(guide.Place_Details);
   const themed=typeof guide.Guide_Type==="string"&&guide.Guide_Type.toLowerCase()==="theme";
-  const label=themed?t("guides.themeLabel",{defaultValue:"Theme Guide"}):publicJourneyDuration(guide.Number_Of_Days);
+  const label=themed?undefined:publicJourneyDuration(guide.Number_Of_Days);
   const rating=isDisplayableNumber(details?.Rating)?toDisplayNumber(details?.Rating):null;
   return <PublicJourneyListingCard id={"guide-listing-"+encodeURIComponent(guide.documentId)}
     kind="guide" to={to} state={{fromGuideListing}} onClick={onClick} title={guide.Title}

@@ -11,14 +11,18 @@ test("[T01] atomic Guide creation and day boundaries on a phone",async({session}
   await page.setViewportSize({width:390,height:844});
   await page.goto("/recommendations/guides?new=1");
   const themeDialog=page.getByRole("dialog",{name:"New guide"});
-  await themeDialog.getByRole("radio",{name:"Theme"}).check();
-  await themeDialog.getByLabel("Guide name",{exact:true}).fill("Phase 1 Theme Guide");
+  await themeDialog.getByRole("radio",{name:"Collection",exact:true}).check();
+  await themeDialog.getByLabel("Guide name",{exact:true}).fill("Phase 1 Collection Guide");
+  await expect(themeDialog.getByRole("radio",{name:"Collection",exact:true}))
+    .toHaveAccessibleDescription("A list of places and ideas without a day-by-day plan.");
   await expect(themeDialog.getByLabel("Days")).toHaveCount(0);
   const themeCreated=page.waitForResponse(response=>response.url().endsWith("/api/explorers/v1/guides")&&response.request().method()==="POST");
   await themeDialog.getByRole("button",{name:"Create guide"}).click();
   const themeResult=await (await themeCreated).json();
   expect(themeResult.affectedSectionIds).toEqual([]);
   await expect(page).toHaveURL(new RegExp("/recommendations/guides/"+themeResult.collectionId+"$"));
+  const collectionHeader=page.getByRole("banner").filter({has:page.getByRole("heading",{name:"Phase 1 Collection Guide",exact:true})});
+  await expect(collectionHeader).toContainText(/Collection\s*·\s*0 stops/);
   await expect(page.getByRole("tab",{name:"Items",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:/Add day|Add to Day/})).toHaveCount(0);
   const themeOpener=page.getByRole("button",{name:"Add item",exact:true});
@@ -352,7 +356,7 @@ test("[T02] copy a Guide and revoke its scanned restricted link",async({session}
   const page=await owner.newPage();
   await page.goto("/recommendations/guides?new=1");
   const dialog=page.getByRole("dialog",{name:"New guide"});
-  await dialog.getByRole("radio",{name:"Theme"}).check();
+  await dialog.getByRole("radio",{name:"Collection",exact:true}).check();
   await dialog.getByLabel("Guide name",{exact:true}).fill("Bali ideas");
   await dialog.getByRole("textbox",{name:/^Destination(?: \(optional\))?$/}).fill("Ubud");
   await dialog.getByRole("button",{name:"Create guide"}).click();

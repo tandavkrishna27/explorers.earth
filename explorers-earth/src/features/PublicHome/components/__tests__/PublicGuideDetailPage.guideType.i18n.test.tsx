@@ -59,6 +59,9 @@ it('retains both Theme visits and map focus without calendar state or labels', a
   renderMappedGuide('Theme','?day=day-2&keep=1');
   expect(await screen.findByRole('button',{name:'View details for River overlook'})).toBeVisible();
   expect(screen.getByRole('button',{name:'View details for Forest trail'})).toBeVisible();
+  const cover=within(screen.getByRole('banner',{name:'Guide cover'}));
+  expect(cover.getByRole('heading',{name:'Fixture guide'})).toBeVisible();
+  expect(cover.queryByText(/^(Theme( Guide)?|Collection)$/i)).toBeNull();
   expect(screen.getByRole('heading',{name:'Items'})).toBeVisible();
   expect(screen.getByRole('heading',{name:'Trail ideas'})).toBeVisible();
   expect(screen.queryByRole('navigation',{name:'Guide itinerary days'})).toBeNull();

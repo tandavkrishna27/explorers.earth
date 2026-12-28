@@ -533,7 +533,7 @@ const PublicGuideDetailPage = memo(() => {
         {Boolean(queryError) && <PublicRoutePartialNotice message="Some guide data is unavailable." />}
         <div className={readerArticleClass + " pt-4"} style={readerArticleStyle}>
           <PublicJourneyCover kind="Guide" title={guide.Title}
-            label={t(`dashboard.wp7.guideType.${guideFormat}`, String(guideFormat))}
+            label={undated ? undefined : t(`dashboard.wp7.guideType.${guideFormat}`, String(guideFormat))}
             metadata={[locationNames.join(" → "), coverDuration].filter(Boolean).join(" · ")}
             image={guide.Guide_Media?.[0]?.url?<img alt="" className="size-full object-cover" src={guide.Guide_Media[0].url}/>:undefined}
             hosts={<PublicJourneyHost handle={username} hosts={guide.hosts}/>}

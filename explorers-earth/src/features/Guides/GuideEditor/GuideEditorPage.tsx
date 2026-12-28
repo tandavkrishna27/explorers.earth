@@ -162,7 +162,7 @@ function Editor({initial, guide, list, refresh}: {initial: GuideObservation; gui
   : 'name' in place ? place.name : null;
  const {stops} = guideContent(days.map(day => day.ownerListItems?day.items.filter(item=>item.kind!=='listItem'):day.items))!;
  const stopLabel = t("dashboard.wp3a.itemCount.guides", {count: stops, defaultValue: stops === 1 ? "1 stop" : "{{count}} stops"});
- const meta = [destinations, themedPlan ? t('guides.themeLabel',{defaultValue:'Theme Guide'}) : days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
+ const meta = [destinations, themedPlan ? t('dashboard.wp7.guideType.Collection',{defaultValue:'Collection'}) : days.length === 1 ? t('dashboard.wp9.oneDay', {defaultValue: '1 day'}) : t('dashboard.wp9.dayCount', {defaultValue: '{{count}} days', count: days.length})].filter(Boolean).join(' · ');
  const isVersionedPlan = plan.observation.collectionRevision!==undefined||g.sections.some(day=>day.blocks.version==='guide-section-blocks/v3');
  const add = (sectionId: string) => (item: GuideEditorItemInput) => void plan.addItem(sectionId, item);
  const closeAdd=(id:string)=>{

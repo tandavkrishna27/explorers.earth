@@ -22,15 +22,15 @@ describe("PublicGuideCard rating", () => {
     expect(container.textContent).toContain("★ 4.2");
   });
 
-  it("opens a Theme Guide as a single link and keeps its layout when a photo fails",()=>{
-    card(guide({Guide_Type:"Theme",Number_Of_Days:0,Guide_Media:[{url:"/removed.jpg"}],
+  it("opens a collection Guide as a single link and keeps its layout when a photo fails",()=>{
+    card(guide({Guide_Type:"Theme",Number_Of_Days:2,Guide_Media:[{url:"/removed.jpg"}],
       Place_Details:JSON.stringify({isMultiCity:true,starting:{Place_Name:"Ubud"},
         intermediateCities:[{Place_Name:"Sidemen"}],ending:{Place_Name:"Amed"}})}));
     const link=screen.getByRole("link",{name:/Weekend/});
     expect(link).toHaveAttribute("href","/maya/guides/weekend");
-    expect(link).toHaveTextContent("Theme Guide");
+    expect(link).not.toHaveTextContent(/\b(Theme|Collection)\b/i);
     expect(link).toHaveTextContent("Ubud → Sidemen → Amed");
-    expect(link).not.toHaveTextContent("0 Days");
+    expect(link).not.toHaveTextContent(/\b\d+ days\b/i);
     const image=link.querySelector("img")!;
     const cover=image.parentElement!;
     fireEvent.error(image);
