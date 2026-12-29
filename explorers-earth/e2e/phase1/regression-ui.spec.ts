@@ -1,6 +1,6 @@
 import type { Locator } from '@playwright/test';
 import {test, expect, command} from './fixtures';
-import {itinerary} from './guide-seed';
+import {itinerary, visit} from './guide-seed';
 import {listFixture} from './list-fixture';
 import {navigationCase, popupCase} from './navigation';
 
@@ -35,14 +35,25 @@ test('[UAT-018] dialog keyboard loop', async ({session}) => {
 test('[UAT-006] share and policy copy', async ({session}) => {
   const ctx = await session('owner');
   const guide = await itinerary(ctx);
+  await guide.add(1, visit('Meridian', 0));
   const page = await ctx.newPage();
   await page.goto(guide.path);
   await page.reload();
   await page.getByRole('tab', {name: 'Share'}).click();
   const card = page.getByTestId('list-qr-card');
+  await expect(page.getByRole('button', {name: 'Publish Guide', exact: true})).toBeVisible();
+  await expect(card).toHaveCount(0);
+  await page.getByRole('button', {name: 'Visibility: Draft', exact: true}).click();
+  await page.getByRole('menuitemradio', {name: /Public/}).click();
+  const visibility = page.getByRole('dialog', {name: 'Review visibility', exact: true});
+  await visibility.getByRole('button', {name: 'Publish', exact: true}).click();
   await expect(card.locator('svg')).toBeVisible();
   await expect(card.locator('p')).toHaveText('Follow my travel guide');
   const guest = await (await session('guest')).newPage();
+  const url = await page.getByRole('textbox', {name: 'Guide link', exact: true}).inputValue();
+  await expect(page.getByRole('link', {name: 'Open link', exact: true})).toHaveAttribute('href', url);
+  await guest.goto(url);
+  await expect(guest.getByRole('heading', {name: 'Two days', exact: true})).toBeVisible();
   for (const route of ['/privacy', '/terms', '/cookies']) {
     await guest.goto(route);
     await guest.reload();

@@ -1,5 +1,7 @@
 # Guide and Trip local execution status
 
+See the [current integration handoff](2026-12-29-guide-trip-integration-handoff.md) for the review branch, the later dashboard and public UI behavior, and the migration conflicts to reconcile before integration.
+
 The immutable starting commit is `5e5b4f6eb4d41938d7b6367a421ad681c9df5912` (tree `88e23567016b6e7f49fba37a6b96f7e9073ee81d`). It captures the candidate through `0114_trip_cover_itinerary_metadata` from `codex/guide-trip-public-implementation` at `2052519eeeac92e0caa00aa8fb7b9481666fdd1b`. The tracked, new code, and reference lists are in the local `guide-trip-lanes/candidate-0114-manifest.json`. The manifest contains 79 tracked changes, 59 new code/test/migration files and 21 approved reference files. The separate Hosted Experience selector edit in `journeys-host.spec.ts` stays in the originating checkout with its original changes. Candidate capture used a separate Git index and verified the exact path set and worktree content. Application diff checks allow existing CRLF line endings. The copied references retain their original formatting.
 
 ## Worktree ownership

@@ -49,7 +49,7 @@ type CoverProps = {
 
 export function PublicJourneyCover({ kind, title, label, date, metadata, image, hosts, actions, notice, coverRef }: CoverProps) {
   return <header ref={coverRef} aria-label={`${kind} cover`} data-public-category-artwork
-    className={`relative isolate grid min-h-[22rem] min-w-0 content-between gap-10 overflow-hidden rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)] p-3 text-white sm:min-h-[clamp(24rem,43vw,32.5rem)] sm:gap-16 sm:p-6 lg:p-8`}>
+    className="relative isolate grid min-h-[22rem] min-w-0 content-between gap-10 overflow-hidden rounded-2xl bg-[var(--category-card,#111827)] p-3 text-white sm:min-h-[clamp(24rem,43vw,32.5rem)] sm:gap-16 sm:p-6 lg:p-8">
     <div className="absolute inset-0 -z-10 overflow-hidden bg-gradient-to-br from-slate-700/40 to-slate-950/80">
       {image}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(3,10,18,.65),transparent_36%,rgba(3,10,18,.3)_53%,rgba(3,10,18,.96))]" />

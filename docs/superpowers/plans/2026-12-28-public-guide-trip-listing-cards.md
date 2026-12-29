@@ -1,5 +1,7 @@
 # Public Guide and Trip Listing Cards Implementation Plan
 
+The search and featured behavior below describe this historical slice. The [current integration handoff](../reports/2026-12-29-guide-trip-integration-handoff.md) records the public Top Picks carousel and the later removal of the Guides search header and filters.
+
 **Goal** Give both public listings the same photo-led cards and let visitors reopen the exact listing state after reading a Guide or Trip.
 
 **Scope** Public listing cards and return navigation. Keep the existing Guides search, filters and featured carousel, Trip date order, and the current public URLs and permissions.

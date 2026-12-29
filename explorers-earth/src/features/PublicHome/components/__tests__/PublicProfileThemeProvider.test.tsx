@@ -12,7 +12,7 @@ import PublicProfileFooter from "../PublicProfileFooter";
 const profile = vi.hoisted(() => {
   const account = {
     Account_Name: "Alice", username: "alice", profile_picture: { url: "https://images.example/avatar.jpg" }, Primary_Address: { address: "Goa" }, bg_picture: { url: "https://images.example/hero.jpg" } as { url: string } | null,
-    social_media: { theme_settings: { preset: "neon-cyber", wallpaperMode: "banner-top" } },
+    social_media: { theme_settings: { preset: "neon-cyber", wallpaperMode: "banner-top", customTextColor: "" } },
   };
   return {
     state: 'available',
@@ -46,6 +46,7 @@ describe("PublicProfileThemeProvider", () => {
     profile.account.social_media.theme_settings.preset = "neon-cyber";
     profile.account.social_media.theme_settings.wallpaperMode = "banner-top";
     profile.account.social_media.theme_settings.footerBranding = "enabled";
+    profile.account.social_media.theme_settings.customTextColor = "";
   });
   it('does not expose cached identity while loading or after a username change', () => {
     profile.state = 'loading';
@@ -270,6 +271,20 @@ describe("PublicProfileThemeProvider", () => {
     expect(shell.style.getPropertyValue('--category-page')).toBe('#F8FAFC');
     expect(shell.style.getPropertyValue('--category-text')).toBe('#0F172A');
     expect(view.container.querySelector('[data-music-cover]')).toBeNull();
+  });
+  it.each([
+    ['/alice/guides', '#FFFFFF'],
+    ['/alice/guides/a-guide', '#FFFFFF'],
+    ['/alice/trips', '#FFFFFF'],
+    ['/alice/guides/trips/a-trip', '#FFFFFF'],
+    ['/alice/movies', '#111111'],
+    ['/alice', ''],
+  ])('limits the low-contrast text fallback to Guide and Trip routes on %s', (route, expectedInk) => {
+    profile.account.social_media.theme_settings.customTextColor = '#111111';
+    const view = renderProfile(route);
+    const shell = view.container.querySelector<HTMLElement>('[data-public-profile-chrome]')!;
+    expect(shell.style.getPropertyValue('--category-text')).toBe(expectedInk);
+    expect(shell.style.getPropertyValue('--text-primary')).toBe('#111111');
   });
   it.each(['places', 'movies', 'books', 'games', 'guides', 'apps', 'products', 'people'].flatMap(category =>
     ['banner-top', 'full-wallpaper-image', 'ambient-gradient', 'solid-color'].map(mode => [category, mode])

@@ -1900,21 +1900,26 @@ test("[T07] curate public Guide and Trip Top Picks across layouts",async({sessio
   await tripVisibility(hills.targetId,"public");
 
   const guideTitle="Piers of Ubud";
-  const guide=await write("post","/guides",{
-    title:guideTitle,description:null,details:{guideType:"itinerary",multiCity:false,numberOfDays:1,
-      estimatedBudget:null,budgetCurrency:null,budgetType:null,budgetTier:null,startDate:null,
-      bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null},
-    sections:[{title:"At the coast",description:null,blocks:{...guideEmptySectionBlocks,items:[
-      {kind:"place",localId:"guide-top-stop",timeLabel:null,place:{
-        localId:"guide-top-stop",placeId:"fixture-guide-top-stop",name:"Pier visit",formattedAddress:null,geometry:{location:{lat:-8.65,lng:115.2}},
-        types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:"manual",verified:false,
-      }},
-    ]}}],
-  });
-  const plan=(await (await organizer.request.get(base+"/collections/"+guide.collectionId+"/guide/plan")).json()).plan;
-  const published=await write("patch","/collections/"+guide.collectionId,{
-    expectedRevision:plan.collectionRevision,visibility:"public",publicationState:"published",
-  });
+  const otherGuideTitle="Hills of Ubud";
+  async function createPublicGuide(title:string){
+    const guide=await write("post","/guides",{
+      title,description:null,details:{guideType:"itinerary",multiCity:false,numberOfDays:1,
+        estimatedBudget:null,budgetCurrency:null,budgetType:null,budgetTier:null,startDate:null,
+        bestTimeToVisit:[],categories:[],tags:[],tipsNotes:null,place:{},locationEntityId:null},
+      sections:[{title:"At the coast",description:null,blocks:{...guideEmptySectionBlocks,items:[
+        {kind:"place",localId:"guide-top-stop",timeLabel:null,place:{
+          localId:"guide-top-stop",placeId:"fixture-guide-top-stop",name:"Pier visit",formattedAddress:null,geometry:{location:{lat:-8.65,lng:115.2}},
+          types:[],tips:null,photos:[],priceLevel:null,priceRange:null,customBudget:null,budgetAmount:null,budgetCurrency:null,source:"manual",verified:false,
+        }},
+      ]}}],
+    });
+    const plan=(await (await organizer.request.get(base+"/collections/"+guide.collectionId+"/guide/plan")).json()).plan;
+    return await write("patch","/collections/"+guide.collectionId,{
+      expectedRevision:plan.collectionRevision,visibility:"public",publicationState:"published",
+    });
+  }
+  const published=await createPublicGuide(guideTitle);
+  await createPublicGuide(otherGuideTitle);
 
   const profile=(await (await organizer.request.get(base+"/me")).json()).account;
   const settings=await organizer.request.patch(base+"/account",{
@@ -1947,6 +1952,16 @@ test("[T07] curate public Guide and Trip Top Picks across layouts",async({sessio
   await visitor.reload();
   await expect(publicHero.getByRole("link",{name:new RegExp(guideTitle)}))
     .toHaveAttribute("href","/"+handle+"/guides/"+published.collection.slug);
+  await expect(publicHero.getByRole("link").getByText("See details",{exact:true})).toBeVisible();
+  await expect(publicHero.getByRole("button",{name:"Pause Top Picks"})).toHaveCount(0);
+  await open();
+  await manager.getByRole("button",{name:"Pin "+otherGuideTitle,exact:true}).click();
+  await save();
+  await visitor.reload();
+  const otherGuidePick=publicHero.getByRole("button",{name:"Show "+otherGuideTitle,exact:true});
+  await expect(otherGuidePick).toHaveAttribute("aria-pressed","true",{timeout:6500});
+  await expect(publicHero.getByRole("link",{name:new RegExp(otherGuideTitle)})).toBeVisible();
+  await expect(publicHero.getByRole("link",{name:new RegExp(guideTitle)})).toHaveCount(0);
 
   await visitor.goto("/"+handle+"/trips");
   const tripList=visitor.getByRole("list",{name:"Public Trips"});
@@ -1985,19 +2000,39 @@ test("[T07] curate public Guide and Trip Top Picks across layouts",async({sessio
   await save();
 
   await visitor.reload();
-  await expect(publicHero.getByRole("heading",{level:3})).toHaveText(["Hills Trip pick","Coast Trip pick"]);
+  await expect(publicHero.getByRole("heading",{level:3})).toHaveText("Hills Trip pick");
+  const stack=publicHero.locator("[data-journey-picks-stack]");
+  const front=stack.locator('[data-journey-pick][data-position="0"]');
+  const next=stack.locator('[data-journey-pick][data-position="1"]');
+  await expect(stack).toBeVisible();
+  await expect.poll(async()=>{
+    const lead=await front.boundingBox(), upcoming=await next.boundingBox();
+    return Boolean(lead&&upcoming&&lead.height>400&&upcoming.x+upcoming.width>lead.x+lead.width);
+  }).toBe(true);
+  const showCoast=publicHero.getByRole("button",{name:"Show Coast Trip pick",exact:true});
+  await expect(showCoast).toHaveAttribute("aria-pressed","true",{timeout:6500});
+  const pause=publicHero.getByRole("button",{name:"Pause Top Picks",exact:true});
+  if(touch)await pause.tap();else await pause.click();
+  await expect(publicHero.getByRole("button",{name:"Play Top Picks",exact:true})).toBeVisible();
+  const showHills=publicHero.getByRole("button",{name:"Show Hills Trip pick",exact:true});
+  if(touch)await showHills.tap();else await showHills.click();
+  await expect(showHills).toHaveAttribute("aria-pressed","true");
   await expect(tripList.getByRole("link",{name:/Coast Trip pick/})).toBeVisible();
   await expect(visitor.getByText("Private Trip fixture",{exact:true})).toHaveCount(0);
-  const showCoast=publicHero.getByRole("button",{name:"Show Coast Trip pick",exact:true});
   if(touch)await showCoast.tap();else await showCoast.click();
   await expect(showCoast).toHaveAttribute("aria-pressed","true");
   const coastPick=publicHero.getByRole("link",{name:/Coast Trip pick/});
-  await coastPick.click();
+  if(touch)await coastPick.getByText("See details",{exact:true}).tap();else await coastPick.click();
   await expect(visitor.getByRole("heading",{level:1,name:"Coast Trip pick"})).toBeVisible();
   await visitor.goBack();
   await expect(coastPick).toBeFocused();
   await expect(showCoast).toHaveAttribute("aria-pressed","true");
 
+  await visitor.emulateMedia({reducedMotion:"reduce"});
+  await visitor.reload();
+  await expect(showHills).toHaveAttribute("aria-pressed","true");
+  await expect(pause).toHaveCount(0);
+  await expect(publicHero.getByRole("button",{name:"Play Top Picks",exact:true})).toHaveCount(0);
   await tripVisibility(coast.targetId,"private");
   await visitor.reload();
   await expect(publicHero.getByRole("heading",{level:3})).toHaveText(["Hills Trip pick"]);

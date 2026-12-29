@@ -3,7 +3,6 @@ import {Maximize2,MapPin} from "lucide-react";
 import {mapsBrowserKey} from "../../lib/publicRuntimeConfig";
 import {AdvancedMarker,Map as GoogleMap,Pin,useMap} from "@vis.gl/react-google-maps";
 import {GoogleMapsProvider} from "../../components/GoogleMapsProvider";
-import {readerBorderClass} from "./PublicJourneyReader";
 import {useMapsUsable} from "../PublicHome/components/useMapsUsable";
 
 export type ReaderMapPoint={id:string;lat:number;lng:number};
@@ -34,7 +33,7 @@ function MapThumbnail({points}:{points:ReaderMapPoint[]}){
 
 export default function ReaderMapPreview({points,label,onOpen,hidden,triggerRef}:{points:ReaderMapPoint[];label:string;onOpen:()=>void;hidden?:boolean;triggerRef?:Ref<HTMLButtonElement>}){
   if(!points.length)return null;
-  return <section hidden={hidden} aria-label="Itinerary map preview" className={`relative isolate min-h-[7.5rem] overflow-hidden rounded-2xl border ${readerBorderClass} bg-[var(--category-card,#111827)]`}>
+  return <section hidden={hidden} aria-label="Itinerary map preview" className="relative isolate min-h-[7.5rem] overflow-hidden rounded-2xl bg-[var(--category-card,#111827)]">
     <div aria-hidden="true" className="absolute inset-0 grid place-items-center bg-gradient-to-br from-[var(--category-panel,#1F2937)] to-[var(--category-card,#111827)] text-[var(--category-muted,#9CA3AF)]">
       <MapPin size={26} strokeWidth={1.5}/>
     </div>

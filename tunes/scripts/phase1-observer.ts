@@ -154,7 +154,7 @@ export async function startObserver(input:Inputs, dispose:(label:string,action:(
       GOOGLE_CLIENT_ID:'phase1-fixture',GOOGLE_CLIENT_SECRET:'phase1-fixture-secret'});
     // Enable policy enforcement only in the disposable privacy clones, before the
     // first publisher exists. The runtime login cannot change this switch.
-    const sharing=['G02','A04','A05','A06','T02','T08','T09'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
+    const sharing=['G02','A04','A05','A06','T02','T08','T09','UAT-006'].includes(entry.id) ? sharingKeys(randomBytes(32)) : undefined;
     const proofs=new Map<string,TrustedClaim>();
     const claims=['A07','A08','A09'].includes(entry.id)
       ? {issuer:'fixture',resolve:async(ref:string)=>proofs.get(ref)??null} : undefined;

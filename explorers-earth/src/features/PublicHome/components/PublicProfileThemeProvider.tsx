@@ -140,6 +140,7 @@ export default function PublicProfileThemeProvider({ children, showShellChrome =
   const ownsPublicRoute = routeSegments[0]?.toLowerCase() === username?.toLowerCase();
   const routeCategory = ownsPublicRoute ? routeSegments[1]?.toLowerCase() : undefined;
   const isCategoryRoute = Boolean(routeCategory && SCROLLING_CATEGORY_SEGMENTS.has(routeCategory));
+  const ensureReadableCustomText = routeCategory === "guides" || routeCategory === "trips";
   const isJourneyRoute = routeCategory === "trips" && routeSegments.length === 2 ||
     routeCategory === "guides" && (routeSegments.length === 3 ||
       routeSegments.length === 4 && routeSegments[2]?.toLowerCase() === "trips");
@@ -182,7 +183,10 @@ export default function PublicProfileThemeProvider({ children, showShellChrome =
     autoTrackView: false,
   });
   const style = useMemo(() => getThemeTokenStyles(theme), [theme]);
-  const categoryStyles = useMemo(() => matched && isCategoryRoute ? getPublicCategoryThemeStyles(theme) : null, [isCategoryRoute, matched, theme]);
+  const categoryStyles = useMemo(
+    () => matched && isCategoryRoute ? getPublicCategoryThemeStyles(theme, { ensureReadableCustomText }) : null,
+    [ensureReadableCustomText, isCategoryRoute, matched, theme],
+  );
   const pendingCategorySurface = !matched && routeCategory ? PUBLIC_CATEGORY_NEUTRAL_SURFACES[routeCategory] : undefined;
   return <div ref={shellRef} className={`public-profile-shell${isCategoryRoute ? ' public-profile-shell--category' : ''}`}
     data-public-profile-chrome data-journey-header-solid={solidJourneyHeader || undefined}
@@ -195,7 +199,7 @@ export default function PublicProfileThemeProvider({ children, showShellChrome =
       ...(categoryHeader.action === 'partial' ? { '--category-header-action-shadow': 'drop-shadow(0 0 1px #000000) drop-shadow(0 0 1px #000000)' } : {}),
     ...(headerInk ? { '--public-header-ink': headerInk, '--public-header-icon': headerInk } : {}),
     backgroundColor: pendingCategorySurface || "var(--bg-page)",
-    color: "var(--text-primary)",
+    color: ensureReadableCustomText && categoryStyles ? "var(--category-text)" : "var(--text-primary)",
   }}>
     <PublicHeaderDescriptorProvider
       username={account?.username || username || ""}

@@ -1666,6 +1666,9 @@
         "manage": "Manage Top Picks",
         "from": "From \"{{list}}\"",
         "show": "Show {{name}}",
+        "seeDetails": "See details",
+        "playCarousel": "Play Top Picks",
+        "pauseCarousel": "Pause Top Picks",
         "empty": {
           "title": "Pin items to feature them here",
           "body": "Tap the star on any {{item}} in your lists.",

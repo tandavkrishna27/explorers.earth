@@ -41,11 +41,13 @@ test('[UAT-005] recommendation title', async ({session, snapshot}) => {
  const page = await ctx.newPage();
  await page.goto(guide.path);
  await page.getByRole('tab', {name: 'Day 2'}).click();
- if ((page.viewportSize()?.width ?? 0) < 768) await page.getByRole('button', {name: 'My lists'}).click();
- await page.getByRole('combobox', {name: 'List'}).selectOption(collectionId);
- await page.getByRole('button', {name: 'Add Chosen venue to Day 2'}).click();
- if ((page.viewportSize()?.width ?? 0) < 768) await page.getByRole('button', {name: 'Done'}).click();
  const day = page.getByRole('region', {name: 'Day 2'});
+ await day.getByRole('button', {name: '+ Add to Day 2', exact: true}).click();
+ const add = page.getByRole('dialog', {name: 'Add to Day 2', exact: true});
+ await add.getByRole('combobox', {name: 'Add', exact: true}).selectOption('lists');
+ await add.getByRole('combobox', {name: 'Add to Day 2', exact: true}).fill('Chosen venue');
+ await add.getByRole('option', {name: /Chosen venue.*Places/i}).click();
+ await expect(add).toHaveCount(0);
  await expect(day).toContainText('Chosen venue');
  await page.reload();
  await expect(day).toContainText('Chosen venue');

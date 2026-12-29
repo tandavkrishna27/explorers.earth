@@ -99,6 +99,21 @@ describe('PublicCategoryThemeContext', () => {
   });
 
   it.each([
+    ['minimal-light', '#3730A3', '#3730A3'],
+    ['minimal-light', '#F5F5F5', '#0F172A'],
+    ['neon-cyber', '#111111', '#FFFFFF'],
+    ['glassmorphism', '#808080', '#FFFFFF'],
+    ['glassmorphism', '#8E8E8E', '#FFFFFF'],
+  ] as const)('resolves %s journey text %s across the page, cards and hover', (preset, customTextColor, expectedInk) => {
+    const theme = makeTheme(preset, '#10B981', customTextColor);
+    const styles = getPublicCategoryThemeStyles(theme, { ensureReadableCustomText: true });
+
+    expect(styles['--category-text']).toBe(expectedInk);
+    expect(styles['--category-accent']).toBe('#10B981');
+    expect(theme.customTextColor).toBe(customTextColor);
+  });
+
+  it.each([
     ['minimal-light', [255, 255, 255], [71, 85, 105]],
     ['cinematic-dark', [17, 24, 39], [156, 163, 175]],
     ['glassmorphism', [15, 23, 42], [148, 163, 184]],

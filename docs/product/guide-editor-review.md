@@ -188,4 +188,6 @@ The public demo uses illustrative Bali imagery generated with the built-in image
 
 ## Implementation handoff
 
+The [current Guide and Trip integration handoff](../superpowers/reports/2026-12-29-guide-trip-integration-handoff.md) records the behavior on the review branch, fixture evidence, and what the combined Experiences branch still needs to verify.
+
 The [dashboard and public implementation plan](../superpowers/plans/2026-12-21-guides-trips-dashboard-public.md) maps the reviewed journeys to the current application, release gates and UAT. Put the public visibility controls inside each corresponding dashboard Plan section. Transport, Stay and Tips default visible when populated. The Guide’s budget summary starts hidden. Trip estimates and itemized costs always stay private in the organizer workspace.
