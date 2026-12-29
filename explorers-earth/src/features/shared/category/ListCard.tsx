@@ -78,7 +78,7 @@ export default function ListCard({ category, list, busy, dragging, over, picked,
               <span className={listingStatusClass+" "+(list.status === "public" ? listingPublicClass : listingDraftClass)}>
                 {list.status === "public" ? t("dashboard.wp3a.card.public") : t("dashboard.wp3a.card.draft")}
               </span>
-              <span className="relative z-10 hidden md:inline-flex" onClick={stop} title={empty ? t("dashboard.wp3a.card.emptyCantPublish") : undefined}>
+              <span className="relative z-10 hidden md:inline-flex" title={empty ? t("dashboard.wp3a.card.emptyCantPublish") : undefined}>
                 <Switch checked={list.status === "public"} disabled={(cannotPublish && list.status !== "public") || busy} loading={busy}
                   ariaLabel={t("dashboard.wp3a.card.publishSwitch", { name: list.title })}
                   onChange={() => onSetStatus(list.id, list.status === "public" ? "draft" : "public")} />

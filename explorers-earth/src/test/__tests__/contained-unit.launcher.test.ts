@@ -46,6 +46,7 @@ const expectedEnv = {
   VITE_PHASE1_SAVED: 'false',
   VITE_PHASE1_HOST: 'false',
   VITE_PHASE1_EXPLORE: 'false',
+  VITE_PHASE1_GUIDE_STANDALONE_EXPENSES: 'false',
   VITE_PHASE1_GUIDE_WRITER: 'false',
   VITE_PHASE1_TRIPS: 'false',
   VITE_PHASE1_TIMELINE: 'false',

@@ -32,8 +32,9 @@ export function WorkspaceEditorDialog({title,onClose,children,busy=false}:{
 }){
   const close = () => { if (!busy) onClose(); };
   return createPortal(<div className="dashboard-theme fixed inset-0 z-[150] grid place-items-center p-3 sm:p-5">
-    <div aria-hidden="true" data-workspace-dialog-backdrop className="absolute inset-0 bg-black/65"
-      onClick={close}/>
+    <button type="button" tabIndex={-1} aria-label="Dismiss dialog" disabled={busy}
+      data-workspace-dialog-backdrop className="absolute inset-0 border-0 bg-black/65 p-0"
+      onMouseDown={event=>event.preventDefault()} onClick={close}/>
     <DialogPanel ariaLabel={title} onClose={close}
       className={"relative flex max-h-[min(90dvh,52rem)] w-full max-w-xl flex-col overflow-hidden text-[color:var(--dash-text,#F9FAFB)] shadow-2xl "+tripPanel}>
       <header className={"flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3 sm:px-5 "+workspaceLine}>

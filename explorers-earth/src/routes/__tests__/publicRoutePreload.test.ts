@@ -7,7 +7,7 @@ describe("preloadPublicTabs", () => {
   it("covers every top-level public tab id the nav can pin", () => {
     expect(Object.keys(PUBLIC_TAB_PRELOADERS).sort()).toEqual([
       "public_apps", "public_books", "public_games", "public_guides", "public_movie",
-      "public_people", "public_products", "public_profile", "public_recommendations",
+      "public_people", "public_products", "public_profile", "public_recommendations", "public_trips",
     ]);
   });
 
