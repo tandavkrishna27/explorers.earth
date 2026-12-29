@@ -861,13 +861,12 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await february.getByRole("button",{name:"Remove Trip cover"}).click();
   await removeCover.getByRole("button",{name:"Remove cover",exact:true}).click();
   await expect(coverImage).toHaveCount(0);
-  const coverReload=february.waitForResponse(response=>
-    new URL(response.url()).pathname===base+"/trips/targets/"+feb.targetId);
   await february.reload();
-  const reloadedCover=await coverReload;
+  await expect(february.getByRole("button",{name:"Add Trip cover"})).toBeVisible();
+  await expect(coverImage).toHaveCount(0);
+  const reloadedCover=await owner.request.get(base+tripTarget);
   expect(reloadedCover.status(),"Organizer Trip summary after removing both covers").toBe(200);
   expect((await reloadedCover.json()).coverMediaId).toBeNull();
-  await expect(february.getByRole("button",{name:"Add Trip cover"})).toBeVisible();
   await february.getByRole("tab",{name:"Plan"}).click();
   await related.getByRole("button",{name:"Remove related list "+readingTitle}).click();
   const removeList=february.getByRole("dialog",{name:"Remove related list"});
@@ -878,13 +877,12 @@ test("[T06] keep January and February Trip copies independent", async ({ account
   await expect(related.getByRole("link",{name:readingTitle,exact:true})).toHaveCount(0);
   await february.reload();
   await expect(related.getByRole("link",{name:inheritedTitle,exact:true})).toBeVisible();
-  const siblingSummary=january.waitForResponse(response=>new URL(response.url()).pathname===base+"/trips/targets/"+jan.targetId);
   await january.goto(tripsPath+"/"+jan.tripId);
-  const siblingResponse=await siblingSummary;
-  expect(siblingResponse.status(),"January organizer summary").toBe(200);
-  expect(await siblingResponse.json()).toMatchObject({coverMediaId:sourceCoverId});
   await expect(january.getByRole("heading",{name:"January Bali surf copy",exact:true})).toBeVisible();
   await expect(january.getByRole("img",{name:"Trip cover image"})).toHaveAttribute("src",sourceCoverPath);
+  const siblingResponse=await owner.request.get(base+"/trips/targets/"+jan.targetId);
+  expect(siblingResponse.status(),"January organizer summary").toBe(200);
+  expect(await siblingResponse.json()).toMatchObject({coverMediaId:sourceCoverId});
   const lessonStatus=await other.request.get(base+"/participation/"+lessonId+"/status");
   expect(lessonStatus.status(),"Saved hosted lesson attendance").toBe(200);
   expect(await lessonStatus.json()).toMatchObject({targetId:lessonId,status:"confirmed"});
