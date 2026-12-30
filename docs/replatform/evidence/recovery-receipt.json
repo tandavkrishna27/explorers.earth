@@ -1,75 +1,71 @@
 {
   "version": "explorers-platform-restore-drill/v1",
-  "runId": "3d6f0174b4d8d1dcb120a70fedb680d5",
+  "runId": "4a78a65c6072d9848375b424f9fcf0c7",
   "result": "passed",
-  "drilledAt": "2026-12-21T09:35:23.236Z",
-  "drillCommit": "f6aee10de8230246e52fab5ed62015bb02d24f2c",
-  "manifestDigest": "bea79d826ee947e3203d61b73759bb5b73dfc281f094317f180b599a1fb55a45",
-  "migrationMarker": "0110_super_admin_inbox_operations",
+  "drilledAt": "2026-12-30T12:04:13.075Z",
+  "drillCommit": "d177c647743eb253722411ba175690b1b44c48b9",
+  "manifestDigest": "d7bf947718e3a8292fa5bd014ec9a36be7058fd2759ec5d2eb66a14161f0de05",
+  "migrationMarker": "0111_super_admin_profile_corrections",
   "schemaChecksum": "ad1454a3c2dbebdab91bcbfba384575263cfcb39e93a0ed7279bb23b502ebc25",
   "cleanup": "database-dropped-container-removed",
   "phases": [
     {
       "phase": "download",
-      "milliseconds": 9125
+      "milliseconds": 10716
     },
     {
       "phase": "decrypt",
-      "milliseconds": 805
+      "milliseconds": 538
     },
     {
       "phase": "acquire-target",
-      "milliseconds": 2059
+      "milliseconds": 1797
     },
     {
       "phase": "bootstrap-roles",
-      "milliseconds": 10
+      "milliseconds": 11
     },
     {
       "phase": "pg-restore",
-      "milliseconds": 1183
+      "milliseconds": 1338
     },
     {
       "phase": "repair-known-drift",
-      "milliseconds": 10
+      "milliseconds": 12
     },
     {
       "phase": "attest-schema",
-      "milliseconds": 823
-    },
-    {
-      "phase": "migrate-forward",
-      "milliseconds": 232
+      "milliseconds": 812
     },
     {
       "phase": "quarantine-admin",
-      "milliseconds": 46
+      "milliseconds": 48
     },
     {
       "phase": "attest-runtime-role",
-      "milliseconds": 398
+      "milliseconds": 438
     },
     {
       "phase": "boot",
-      "milliseconds": 16849
+      "milliseconds": 14600
     },
     {
       "phase": "probe",
-      "milliseconds": 416
+      "milliseconds": 543
     },
     {
       "phase": "media",
-      "milliseconds": 1888
+      "milliseconds": 1964
     }
   ],
   "proofs": {
     "journal": {
-      "rows": 110,
-      "currentId": "0110_super_admin_inbox_operations"
+      "rows": 111,
+      "currentId": "0111_super_admin_profile_corrections"
     },
     "identity": {
       "authUsers": 4,
-      "authSessions": 5,
+      "authSessions": 4,
       "creatorAccounts": 4
     },
     "categories": {
@@ -98,5 +94,5 @@
       "rolesVerified": true
     }
   },
-  "recoveryMilliseconds": 33844
+  "recoveryMilliseconds": 32817
 }
