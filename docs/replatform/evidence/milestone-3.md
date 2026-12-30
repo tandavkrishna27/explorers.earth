@@ -118,3 +118,10 @@ The first drill of a real production backup, which closes the "production backup
 - Restored the December 21 02:25 UTC scheduled production backup into disposable PostgreSQL and migrated it from 0110_super_admin_inbox_operations to 0111_super_admin_profile_corrections.
 - Verified the source journal and row counts, recovery key ring, target private schema, restricted roles and quarantine. The drill removed the temporary database and container.
 - Candidate source commit f6aee10de8230246e52fab5ed62015bb02d24f2c. Recovery receipt SHA-256 68505176c0fdd70ce370b42fd2d839fe9a49eade51bd1df645cf3ef9f1229a0d.
+
+## Cloudflare R2 production restore rehearsal (2026-12-30)
+
+- Restored the R2 pre-deploy backup from GitHub Actions run 52686939014 into disposable PostgreSQL at 0111_super_admin_profile_corrections.
+- Verified all 134 media hashes and resolved 54 objects through the gated route. The backup had no unexpired session to exercise session continuity.
+- The drill passed and removed the disposable database and container. The receipt is included unchanged.
+- Candidate source commit d177c647743eb253722411ba175690b1b44c48b9. Recovery receipt SHA-256 3c72044d0a0077ada857ea4b52e1c45a7e42d323eb7c8500f0675cad811ea650.
