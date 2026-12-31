@@ -3,21 +3,28 @@ import { z } from "zod";
 import { validateKeys } from "./auth/keys";
 import { adminRedirect } from "./auth/attempts";
 import { capabilities } from "../../shared/admin/capabilities";
+import { isR2Endpoint } from "../services/s3Endpoint";
 
 const keyRing=z.record(z.string(),z.string());
 const secret=z.string().regex(/^\S+$/);
+const mediaBucket=z.string().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/).refine(v=>!v.includes("..")&&!/^[0-9.]+$/.test(v));
 const input=z.strictObject({
   origin:secret,clientId:secret,creatorClientId:secret,clientSecret:secret,
   reader:secret,command:secret,
   keys:z.strictObject({environment:z.enum(["test","production"]),pinVersion:z.number(),encryptionVersion:z.number(),
     pins:keyRing,encryption:keyRing}),
   supportKeys:z.strictObject({environment:z.enum(["test","production"]),encryptionVersion:z.number().int().positive(),encryption:keyRing}).optional(),
-  mediaS3:z.strictObject({
-    bucket:z.string().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/).refine(v=>!v.includes("..")&&!/^[0-9.]+$/.test(v)),
+  mediaS3:z.union([z.strictObject({
+    bucket:mediaBucket,
     region:z.string().min(8).max(32).regex(/^[a-z]{2}-[a-z-]+-[0-9]$/),
     accessKeyId:z.string().regex(/^[A-Z0-9]{16,128}$/),
     secretAccessKey:z.string().regex(/^[a-zA-Z0-9/+]{40}$/),
-  }).optional(),
+  }),z.strictObject({
+    provider:z.literal("r2"),bucket:mediaBucket,region:z.literal("auto"),
+    endpoint:z.string().refine(isR2Endpoint),
+    accessKeyId:z.string().regex(/^[a-f0-9]{32}$/),
+    secretAccessKey:z.string().regex(/^[a-f0-9]{64}$/),
+  })]).optional(),
   mediaRoot:z.string().min(1).optional(),
   capabilities:z.array(z.enum(capabilities)).default([]),
 });

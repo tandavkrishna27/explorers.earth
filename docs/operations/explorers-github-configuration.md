@@ -79,6 +79,26 @@ Founder publication is a separate action. In UAT, confirm the expected tool,
 test replay using the same request key, pause the intake, then revoke the bearer
 and confirm the old credential stops working.
 
+## Object storage
+
+An unset `EXPLORERS_STORAGE_PROVIDER` keeps the existing AWS S3 configuration.
+Staging R2 credentials in GitHub does not select R2. Set the provider variable to
+`r2` only when ready to run the approved storage cutover.
+
+| GitHub environment entry | Kind | R2 setting |
+| --- | --- | --- |
+| `EXPLORERS_STORAGE_PROVIDER` | Variable | `r2` |
+| `EXPLORERS_STORAGE_ENDPOINT` | Variable | HTTPS R2 account endpoint with no path or trailing slash |
+| `EXPLORERS_STORAGE_REGION` | Variable | `auto` |
+| `EXPLORERS_MEDIA_BUCKET` | Variable | Private application media bucket |
+| `EXPLORERS_BACKUP_BUCKET` | Variable | Separate private backup bucket |
+| `EXPLORERS_MEDIA_ACCESS_KEY_ID` and `EXPLORERS_MEDIA_SECRET_ACCESS_KEY` | Secrets | Object read/write token scoped to the media bucket |
+| `EXPLORERS_BACKUP_ACCESS_KEY_ID` and `EXPLORERS_BACKUP_SECRET_ACCESS_KEY` | Secrets | Object read/write token scoped to the backup bucket |
+
+The renderer writes only the selected provider credentials. The backup token stays
+in the protected host environment file and is unavailable to the API and migration
+containers. The AWS settings below apply when using the AWS provider.
+
 ---
 
 ## 0. Create the environment once

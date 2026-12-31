@@ -57,6 +57,14 @@ The deploy gate refuses a drill receipt older than **30 days** (`DRILL_FRESHNESS
    The receipt directory must not exist yet and must sit directly in the system temp directory. `--keep-archive` leaves an off-provider copy of the encrypted backup next to the receipt.
 4. A passing drill exits 0 and writes `receipt.json` with `result: "passed"`. Copy it to `docs/replatform/evidence/recovery-receipt.json`, update `docs/replatform/evidence/milestone-3.md` with the run, and merge it.
 
+For R2, read `prod/backups/LATEST.json` from the dedicated backup bucket. Set
+`EXPLORERS_BACKUP_S3_BUCKET` to that bucket, `EXPLORERS_BACKUP_S3_ENDPOINT` to
+the R2 account HTTPS origin, and `AWS_REGION` to `auto`. The existing
+`AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` input names carry the operator's
+read-only R2 credentials. An archive taken during the storage cutover can still
+contain the previous live storage configuration. The download uses the operator's
+configured endpoint.
+
 To rehearse without production, `npm run platform:recovery-fixture -- up` builds a production-shaped local source and prints the exact backup and drill commands; `-- down` removes it.
 
 For a candidate at 0074, drill the **current** backup marker through the new migrations before deploying. The receipt retains the source marker and adds the resulting private marker, fingerprint, environment, key verification, role checks and quarantine outcomes. Older receipts remain readable. A fresh production proof is required for this path. After upgrading, drill a backup at the new marker before the next release. Keep rollback claims blocked until that restore and a second compatible release are proven. Never relabel a local receipt or hand-edit production evidence.

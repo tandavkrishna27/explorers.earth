@@ -2,6 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { DeleteObjectCommand, GetObjectCommand, ListObjectVersionsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { isR2Endpoint } from "./s3Endpoint";
 
 export type StorageEnvironment = "local" | "qa" | "prod";
 export type OwnedStoragePut = {
@@ -122,7 +123,8 @@ export class LocalObjectStorage implements ObjectStorage {
 /** The bucket remains private. The server is the only byte-delivery authority. */
 export class S3ObjectStorage implements ObjectStorage {
   constructor(readonly environment: "qa" | "prod", private readonly bucket: string,
-    private readonly client: S3Client,private readonly deadlineMs=120000) {
+    private readonly client: S3Client,private readonly deadlineMs=120000,
+    private readonly versioning: "versioned" | "unversioned" = "versioned") {
     if (!/^[a-z0-9][a-z0-9.-]{2,62}$/.test(bucket)) throw new Error("Invalid private media bucket");
   }
   async put(key: string, bytes: Buffer): Promise<string | undefined> {
@@ -150,6 +152,11 @@ export class S3ObjectStorage implements ObjectStorage {
   async delete(key: string, versionId?: string | null): Promise<void> {
     assertObjectKey(key, this.environment);
     return storageDeadline(this.deadlineMs,async signal=>{
+    if (this.versioning === "unversioned") {
+      if (versionId) throw new Error("Versioned media cannot be removed through unversioned storage");
+      await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),{abortSignal:signal});
+      return;
+    }
     if (versionId) {
       await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key, VersionId: versionId }),{abortSignal:signal});
       return;
@@ -184,6 +191,23 @@ export function resolveObjectStorage(env: NodeJS.ProcessEnv = process.env): Obje
   if (selected !== "qa" && selected !== "prod") throw new Error("Explicit QA or production media environment is required");
   if (env.NODE_ENV === "production" && selected !== (env.EXPLORERS_DEPLOYMENT_TIER === "qa" ? "qa" : "prod"))
     throw new Error("Media prefix does not match the deployment tier");
+  if (env.EXPLORERS_STORAGE_PROVIDER === "r2") {
+    const { EXPLORERS_STORAGE_ENDPOINT: endpoint, EXPLORERS_STORAGE_REGION: region,
+      EXPLORERS_MEDIA_BUCKET: bucket, EXPLORERS_MEDIA_ACCESS_KEY_ID: accessKeyId,
+      EXPLORERS_MEDIA_SECRET_ACCESS_KEY: secretAccessKey } = env;
+    if (!isR2Endpoint(endpoint) || region !== "auto" || !bucket
+        || !accessKeyId?.trim() || !secretAccessKey?.trim()) {
+      throw new Error("Private R2 media configuration is incomplete or invalid");
+    }
+    return new S3ObjectStorage(selected, bucket, new S3Client({
+      endpoint, region, credentials: { accessKeyId, secretAccessKey }, forcePathStyle: true,
+      followRegionRedirects: false, requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    }), undefined, "unversioned");
+  }
+  if (env.EXPLORERS_STORAGE_PROVIDER && env.EXPLORERS_STORAGE_PROVIDER !== "aws") {
+    throw new Error("Unsupported media storage provider");
+  }
   const bucket = env.EXPLORERS_MEDIA_S3_BUCKET;
   const region = env.EXPLORERS_MEDIA_S3_REGION;
   if (!bucket || !region || !/^[a-z]{2}-[a-z-]+-\d$/.test(region)) throw new Error("Private media S3 bucket and region are required");

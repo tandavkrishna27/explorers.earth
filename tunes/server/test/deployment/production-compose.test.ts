@@ -86,6 +86,18 @@ describe("production canonical compose", () => {
     }
   });
 
+  it("gives only the API the selected media settings and mounts no backup token", () => {
+    const api = compose.services.api.environment;
+    expect(api.EXPLORERS_STORAGE_PROVIDER).toBe("${EXPLORERS_STORAGE_PROVIDER:-aws}");
+    for (const name of ["EXPLORERS_STORAGE_ENDPOINT", "EXPLORERS_STORAGE_REGION", "EXPLORERS_MEDIA_BUCKET",
+      "EXPLORERS_MEDIA_ACCESS_KEY_ID", "EXPLORERS_MEDIA_SECRET_ACCESS_KEY"]) {
+      expect(api[name]).toBe("\${" + name + ":-}");
+      expect(compose.services.migrate.environment[name]).toBeUndefined();
+      expect(compose.services.postgres.environment[name]).toBeUndefined();
+    }
+    expect(raw).not.toMatch(/EXPLORERS_BACKUP_(BUCKET|ACCESS_KEY_ID|SECRET_ACCESS_KEY)/);
+  });
+
   it("supplies the provider keys the release contract omits", () => {
     // Break caught: runtimeMapping lists neither TMDB nor Google Books, so a file
     // built strictly from it boots fine and then 503s every Books and Movies search.
