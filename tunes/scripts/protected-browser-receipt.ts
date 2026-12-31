@@ -86,7 +86,7 @@ export async function createProtectedReceipt(root:string,laneName:string,options
   },
   countFailedExecution(report:unknown){
    if(!['apps','apps-enrichment'].includes(laneName)||!artifactPolicy)throw new Error('Protected artifact allocation missing');
-   const decoded=contract.decodeProtectedReport(report,lane,root,true,artifactPolicy);
+   const decoded=contract.decodeProtectedReport(report,lane,root,true,artifactPolicy,laneName==='apps');
    if(!playwright||decoded.playwright!==playwright)throw new Error('Protected browser tool version changed');
    const codes: Readonly<Record<string,string>>={passed:'p',failed:'f',timedOut:'t',skipped:'s',interrupted:'i'};
    const byIdentity=new Map<string,string>();
@@ -103,12 +103,14 @@ export async function createProtectedReceipt(root:string,laneName:string,options
     ordered.push(status);
    }
    if(ordered.length!==(laneName==='apps'?8:4))throw new Error('Protected execution identity count invalid');
+   const phases=laneName==='apps'?lane.identities.map((identity:{file:string;titlePath:string[];project:string;repeat:number})=>decoded.appsCasePhases?.get(contract.identityKey(identity))??'-').join(''):'';
    return Object.freeze({
     attempts:ordered.filter(status=>status!=='n').length,
     failed:ordered.filter(status=>status==='f').length,
     timedOut:ordered.filter(status=>status==='t').length,
     interrupted:ordered.filter(status=>status==='i').length,
     statuses:ordered.join(''),
+    ...(/[a-m]/.test(phases)?{phases}:{}),
    });
   },
   decodeExecution(report:unknown,code:number|null,signal:string|null){

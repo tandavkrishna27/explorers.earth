@@ -7,6 +7,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { closeFixture, fixtureState, openFixture } from "./setup/category-navigation";
 
 const CATEGORY_IDS = [
   "places",
@@ -1307,40 +1308,54 @@ async function expectScrollStable(page: Page) {
   expect(new Set(samples.slice(2)).size).toBe(1);
 }
 
-test.describe("responsive and accessibility geometry gates", () => {
-  test("Settings keeps moved Account data usable, with no tab strip or Billing, across keyboard, reload, and responsive layouts", async ({
-    page,
+base.describe("responsive and accessibility geometry gates", () => {
+  base("Settings keeps moved Account data usable, with no tab strip or Billing, across keyboard, reload, and responsive layouts", async ({
+    browser,
+    baseURL,
   }) => {
-    test.setTimeout(120_000);
+    base.setTimeout(120_000);
+    const handleName = "synthetic-explorer";
+    const state = fixtureState({ username: handleName, Account_Type: "Personal" });
+    const visitor = await openFixture(browser, baseURL!, state, { owner: true });
+    const { page } = visitor;
+    const failedResponses: string[] = [];
+    page.on("response", response => {
+      if (response.status() >= 400) {
+        failedResponses.push(`${response.status()} ${new URL(response.url()).pathname}`);
+      }
+    });
 
-    for (const width of [375, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
-      await openSettings(page);
-      await expectNoDocumentOverflow(page);
+    try {
+      for (const width of [375, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await openSettings(page);
+        await expectNoDocumentOverflow(page);
 
-      await expect(page.getByRole("tablist")).toHaveCount(0);
-      await expect(page.getByRole("tab", { name: "Billing", exact: true })).toHaveCount(0);
-      await expect(page.locator("#settings-panel-account")).toBeVisible();
-      await expect(page.locator('[data-profile-account-settings="billing"]')).toHaveCount(0);
+        await expect(page.getByRole("tablist")).toHaveCount(0);
+        await expect(page.getByRole("tab", { name: "Billing", exact: true })).toHaveCount(0);
+        await expect(page.locator('[data-profile-account-settings="billing"]')).toHaveCount(0);
 
-      const accountSettings = page.locator(
-        '[data-profile-account-settings="account"]',
-      );
-      await accountSettings
-        .getByRole("button", { name: "Account", exact: true })
-        .click();
-      await expect(accountSettings.locator('input[name="username"]'))
-        .toHaveValue("synthetic-explorer");
-      await expect(accountSettings.locator('input[name="accountType"]:checked'))
-        .toHaveValue("personal");
+        const accountSettings = page.locator('[data-profile-account-settings="account"]');
+        const accountToggle = accountSettings.getByRole("button", { name: "Account", exact: true });
+        await accountToggle.focus();
+        await expect(accountToggle).toBeFocused();
+        await accountToggle.press("Enter");
+        await expect(accountSettings.locator('input[name="username"]')).toHaveValue(handleName);
+        await expect(accountSettings.locator('input[name="accountType"]:checked')).toHaveValue("personal");
 
-      await page.reload({ waitUntil: "domcontentloaded" });
-      await expect(page.locator("#settings-panel-account")).toBeVisible();
-      await expect(page.getByRole("tablist")).toHaveCount(0);
-      await expectNoDocumentOverflow(page);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await expect(page.locator("#settings-panel-account")).toBeVisible();
+        await expect(page.getByRole("tablist")).toHaveCount(0);
+        await expectNoDocumentOverflow(page);
+      }
+      expect(failedResponses).toEqual([]);
+    } finally {
+      await closeFixture(visitor);
     }
   });
+});
 
+test.describe("responsive and accessibility geometry gates", () => {
   test("viewport and Appearance container breakpoints, sticky gates, focus, IDREFs, and reduced motion are deterministic", async ({
     page,
   }) => {

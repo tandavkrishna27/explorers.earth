@@ -945,6 +945,15 @@ test('Apps artifact counters use the owned report inventory and retain no raw br
  }
  const count=new Function('laneName','artifactPolicy','contract','lane','root','playwright',code)(lane.name,artifactPolicy,{decodeProtectedReport,identityKey},lane,process.cwd(),report.config.version);
  assert.deepEqual(count(report),{attempts:8,failed:1,timedOut:1,interrupted:1,statuses:'ftippppp'});
+ const phased=structuredClone(report);
+ const phase=(index,description)=>{phased.suites[0].specs[index].tests[0].results[0].annotations=[{type:'apps-owned-case-phase-v1',description}];};
+ phase(1,'c');phase(0,'a');phase(3,'j'); // Wrong identity and a passed attempt contribute nothing.
+ assert.equal(count(phased).phases,'-c------');
+ phase(1,'https://private.invalid');assert.equal(count(phased).phases,undefined);
+ phase(1,'c\n');assert.equal(count(phased).phases,undefined);
+ phase(1,'j');assert.equal(count(phased).phases,undefined);
+ phase(1,'d');phased.suites[0].specs[1].tests[0].results[0].annotations.push({type:'apps-owned-case-phase-v1',description:'c'});
+ assert.equal(count(phased).phases,undefined);
  const reordered=structuredClone(report);
  reordered.suites[0].specs.reverse();
  assert.deepEqual(count(reordered),count(report));
@@ -983,6 +992,10 @@ test('Apps diagnostic suffix: actual formatter forwards native origins and canon
  const counterLine=format({stage:'execution',category:'refusal',nativeUnknownOrigin:{origin:'artifact-unexpected-nested',stage:'execution'},artifactBrowserCounts:{attempts:8,failed:2,timedOut:3,interrupted:1,statuses:'pfftttip'}});
  assert.match(counterLine,/; artifactBrowserCounts=8\/2\/3\/1; artifactBrowserStatuses=1\/pfftttip$/);
  assert.equal(decode(counterLine),counterLine);
+ const withPhase=format({stage:'execution',category:'refusal',nativeUnknownOrigin:{origin:'artifact-unexpected-nested',stage:'execution'},artifactBrowserCounts:{attempts:8,failed:2,timedOut:3,interrupted:1,statuses:'pfftttip',phases:'-c-j----'}});
+ assert.equal(withPhase,counterLine+'; artifactBrowserPhases=1/-c-j----');
+ assert.equal(decode(withPhase),withPhase);
+ for(const value of ['ac-j----','-j-j----','-c-c----','-c-----j','--------','-c-j----extra'])assert.equal(decode(withPhase.replace('-c-j----',value)),undefined);
  for(const invalid of [counterLine.replace('8/2/3/1','8/2/3/private'),counterLine.replace('8/2/3/1','4/2/3/1'),counterLine.replace('8/2/3/1','9/2/3/1'),counterLine.replace('artifact-unexpected-nested','artifact-inventory-unknown'),counterLine+'; artifactBrowserCounts=8/0/0/0',counterLine.replace('pfftttip','pfftttpn'),counterLine.replace('pfftttip','PRIVATE'),counterLine.replace('Statuses=1/','Statuses=2/'),counterLine.replace('; artifactBrowserCounts=8/2/3/1',''),counterLine.replace('pfftttip','pfftttipp')])assert.equal(decode(invalid),undefined);
  for(const budgetMs of [undefined,1,15000,21600000]){const line=format({...base,nativeUnknownOrigin:{...native,budgetMs}});assert.equal(decode(line),line);}
  for(const requestDrainBoundary of drainBoundaries){const line=format({...base,requestDrainBoundary,requestDrain:undefined});assert.equal(decode(line),line);}
@@ -1255,6 +1268,11 @@ test('Apps artifact status vector retains only fixed case and project coordinate
   {caseIndex:2,project:'apps-mobile',status:'interrupted'},
   {caseIndex:3,project:'apps-mobile',status:'notRun'},
  ]);
+ const phased=apps+'; artifactBrowserPhases=1/-c---d--',phasedRecord={lane:'apps',status:1};
+ assert.equal(retain(phasedRecord,{status:1,stderr:phased+'\n'}),phased);
+ assert.equal(phasedRecord.appsFixtureFailure.artifactBrowserAttempts[1].phase,'c');
+ assert.equal(phasedRecord.appsFixtureFailure.artifactBrowserAttempts[5].phase,'d');
+ assert.equal(phasedRecord.appsFixtureFailure.artifactBrowserAttempts[3].phase,undefined);
  assert.ok(Object.isFrozen(record.appsFixtureFailure.artifactBrowserAttempts));
  assert.doesNotMatch(JSON.stringify(record),/PRIVATE|titlePath|spec\.ts/);
  assert.equal(retain({lane:'apps-enrichment',status:1},{status:1,stderr:apps+'\n'}),undefined);
