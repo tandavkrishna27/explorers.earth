@@ -85,8 +85,8 @@ export class MediaRepository {
     if (versionId) await db.query("UPDATE media_objects SET storage_version_id=$2 WHERE media_id=$1", [id, versionId]);
   }
 
-  async find(id: string): Promise<MediaRecord | undefined> {
-    const result = await this.db.query<MediaRecord>(`SELECT m.id,m.account_id,m.purpose,m.status,m.mime_type,m.byte_size,
+  async find(id: string, connection?: PoolClient): Promise<MediaRecord | undefined> {
+    const result = await (connection ?? this.db).query<MediaRecord>(`SELECT m.id,m.account_id,m.purpose,m.status,m.mime_type,m.byte_size,
       m.alternative_text,m.caption,o.object_key,o.storage_environment,o.storage_version_id,o.content_sha256
       FROM media_assets m JOIN media_objects o ON o.media_id=m.id AND o.variant='original' WHERE m.id=$1`, [id]);
     return result.rows[0];

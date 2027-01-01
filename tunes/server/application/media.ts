@@ -151,7 +151,8 @@ export class MediaService {
       // A lost COMMIT acknowledgement may already have persisted ready metadata
       // and the caller's receipt. Never compensate committed or uncertain work.
       let existing;
-      try { existing = await this.repo.find(id); } catch { throw new MediaUnavailable("Storage completion uncertain"); }
+      // Reuse the connection that holds the account lock.
+      try { existing = await this.repo.find(id, gate); } catch { throw new MediaUnavailable("Storage completion uncertain"); }
       if (existing?.status === "ready") return dto;
       // The reservation survives even if both cleanup and metadata finalization fail.
       await this.repo.markUploadForCleanup(id, versionId, gate).catch(() => undefined);
