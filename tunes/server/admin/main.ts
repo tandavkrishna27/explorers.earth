@@ -77,13 +77,18 @@ export async function boot(){
   const pools=[reader,aggregate,command];
   for(const pool of pools)pool.on("error",()=>console.error("Workspace connection unavailable"));
   async function ready(){
+    const pilotFunction="ops.admin_seed_pilot(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)";
+    const pilotEnabled=config.capabilities.includes("seedPilot");
     const states=await Promise.all([reader,command].map(async(pool,index)=>{
+      const login=index?["ops_command_login","ops.workspace_session(text,bytea,text,uuid,uuid)","ops.workspace_access(uuid,bigint,uuid,bigint,bytea,text,uuid)"]
+        :["ops_reader_login","ops.workspace_access(uuid,bigint,uuid,bigint,bytea,text,uuid)","ops.workspace_session(text,bytea,text,uuid,uuid)"];
       const {rows:[row]}=await pool.query(`SELECT session_user=current_user AND current_user=$1::name
         AND NOT has_table_privilege(current_user,'ops.admin_grants','SELECT,UPDATE,DELETE,INSERT')
         AND has_function_privilege(current_user,$2::text,'EXECUTE')
-        AND NOT has_function_privilege(current_user,$3::text,'EXECUTE') AS ready`,
-        index?["ops_command_login","ops.workspace_session(text,bytea,text,uuid,uuid)","ops.workspace_access(uuid,bigint,uuid,bigint,bytea,text,uuid)"]
-        :["ops_reader_login","ops.workspace_access(uuid,bigint,uuid,bigint,bytea,text,uuid)","ops.workspace_session(text,bytea,text,uuid,uuid)"]);
+        AND NOT has_function_privilege(current_user,$3::text,'EXECUTE')
+        AND (NOT $4::boolean OR (to_regprocedure($5) IS NOT NULL
+          AND has_function_privilege(current_user,to_regprocedure($5),'EXECUTE')=$6::boolean)) AS ready`,
+        [...login,pilotEnabled,pilotFunction,index===1]);
       return row?.ready===true;
     }));
     return states.every(Boolean);

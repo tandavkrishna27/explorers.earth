@@ -1,4 +1,4 @@
-export const capabilities=["records","analytics","operations","audit","privateInspection","support","decisions","moderation","seeding","contentUndo","profileCorrections"] as const;
+export const capabilities=["records","analytics","operations","audit","privateInspection","support","decisions","moderation","seeding","contentUndo","profileCorrections","seedPilot"] as const;
 export type Capability=typeof capabilities[number];
 export const workspaceRoutes = {
   "GET /session":"session", "GET /access":"session", "POST /activity":"session", "POST /logout":"session", "POST /sessions/revoke":"session",
@@ -20,6 +20,7 @@ export const workspaceRoutes = {
   "POST /seeding/query":"seeding","GET /seeding/drafts/:id":"seeding","GET /seeding/preview/:username":"seeding",
   "GET /seeding/runs/:clientId/:runId":"seeding",
   "GET /seeding/review-history":"seeding","GET /seeding/review-history/:eventId":"seeding",
+  "POST /seed-pilot/preview":"seedPilot","POST /seed-pilot/commit":"seedPilot","POST /seed-pilot/receipt":"seedPilot",
   "GET /seeding":"seeding","POST /seeding/review":"seeding","POST /seeding/settings":"seeding",
   "POST /holds/query":"records",
   "POST /content/history/locate":"contentUndo","POST /content/history/status":"contentUndo","POST /content/history/preview":"contentUndo","POST /content/history/commit":"contentUndo",

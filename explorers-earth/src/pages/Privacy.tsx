@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import StaticPageLayout from "../components/StaticPageLayout";
 import { usePlatformTerms } from "../features/LandingPage/hooks/usePlatformTerms";
 import RichTextContent from "../features/LandingPage/components/RichTextContent";
@@ -60,6 +61,20 @@ export default function Privacy() {
       />
 
       <StaticPageLayout title={t("legal.privacy.title")}>
+        <section id="instagram-data" aria-labelledby="instagram-data-heading" className="mb-8 space-y-3">
+          <h2 id="instagram-data-heading" className="text-xl font-semibold">
+            {t("legal.privacy.instagram.title", "Instagram data and deletion requests")}
+          </h2>
+          <p>
+            {t("legal.privacy.instagram.connection", "If you connected Instagram to Explorers, you can remove that connection in Settings when the option is available. This keeps your Explorers profile and its content.")}
+          </p>
+          <p>
+            {t("legal.privacy.instagram.request", "To request deletion of data that Explorers received from Instagram, contact Explorers support. Include your Explorers username and the Instagram handle you connected so we can verify the request. Keep passwords and sign-in codes private.")}
+          </p>
+          <Link to="/contact" className="underline underline-offset-4">
+            {t("legal.privacy.instagram.contact", "Contact Explorers support")}
+          </Link>
+        </section>
         {loading ? (
           <div className="flex justify-center items-center min-h-[400px]">
             <LoadingSpinner />

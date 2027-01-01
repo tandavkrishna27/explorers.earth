@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { lazy, Suspense } from "react";
 import { Routes, Route } from "react-router-dom";
 import RouteFallback from "../components/RouteFallback";
 import usePageTracking from "../hooks/usePageTracking";
@@ -13,6 +13,8 @@ import ProtectedRoute from "../components/ProtectedRoute";
 // Import NotFound page
 import NotFound from "../pages/NotFound";
 
+const ProfileClaimContinue = lazy(() => import("../features/ProfileClaim/ProfileClaimContinue"));
+
 const AppRoutes = () => {
   usePageTracking();
 
@@ -26,6 +28,8 @@ const AppRoutes = () => {
       <Route path="/guides" element={<StatePreservingRedirect to="/recommendations/guides" />} />
       <Route path="/music/*" element={<StatePreservingRedirect to="/recommendations" />} />
       <Route path="/hub" element={<StatePreservingRedirect to="/recommendations" />} />
+
+      <Route path="/claim/continue" element={<ProfileClaimContinue />} />
 
       {/* Auth Routes */}
       {AuthRoutes}

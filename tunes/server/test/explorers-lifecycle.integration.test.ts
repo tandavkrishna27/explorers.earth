@@ -421,6 +421,8 @@ describe("canonical account lifecycle", () => {
 
     it("does not finalise a pending deletion inside the grace period and does once it has elapsed", async () => {
       const owner = await identity();
+      await pool.query(`INSERT INTO instagram_connections(user_id,provider_account_id,username,verified_at)
+        VALUES ($1,'17841400000001000','connection_for_deletion',now())`, [owner.userId]);
       const operation = await pendingDeletion(owner, { aged: false });
       // Within one maintenance tick of the request: nothing is finalised.
       expect(await runAccountLifecycleMaintenance(pool, new LocalObjectStorage())).toBe(0);
@@ -431,6 +433,7 @@ describe("canonical account lifecycle", () => {
       expect((await state(owner.accountId)).status).toBe("pending_deletion");
       expect((await pool.query("SELECT state FROM account_lifecycle_operations WHERE id=$1", [operation])).rows[0].state)
         .toBe("pending");
+      expect((await pool.query("SELECT 1 FROM instagram_connections WHERE user_id=$1", [owner.userId])).rowCount).toBe(1);
       // One second short of 30 days: still pending. One second past: finalised.
       await pool.query(`UPDATE creator_accounts SET deletion_requested_at=clock_timestamp()-interval '30 days'+interval '1 minute'
         WHERE id=$1`, [owner.accountId]);
@@ -439,6 +442,7 @@ describe("canonical account lifecycle", () => {
         WHERE id=$1`, [owner.accountId]);
       expect(await runAccountLifecycleMaintenance(pool, new LocalObjectStorage())).toBe(1);
       expect((await state(owner.accountId)).status).toBe("deleted");
+      expect((await pool.query("SELECT 1 FROM instagram_connections WHERE user_id=$1", [owner.userId])).rowCount).toBe(0);
     });
 
     it("applies the same rule to the Music venue release path", async () => {

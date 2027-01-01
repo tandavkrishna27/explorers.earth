@@ -49,7 +49,7 @@ export function adminRedirect(environment: AuthKeys["environment"], origin: stri
 }
 
 export function safeReturnPath(path: string): string {
-  if (path === "/super-admin") return path;
+  if (path === "/super-admin" || path === "/super-admin/seeding/pilot") return path;
   if (typeof path !== "string" || path.length > 100) throw new EntryDenied();
   if (reviewDestination(path)) return path;
   const parts = path.split("/");

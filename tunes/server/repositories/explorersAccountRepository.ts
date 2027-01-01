@@ -45,6 +45,15 @@ export class AccountConflict extends Error {
 }
 export class AccountInvalidAttachment extends Error {}
 
+// Keep the namespace and key order consistent with the founder handle correction in 0111.
+// Callers that update an existing account lock its row before calling this helper.
+export async function lockExplorersHandles(client: PoolClient, ...handles: Array<string | null>): Promise<void> {
+  const keys = handles.flatMap((handle) => handle === null ? [] : [handle.trim().toLowerCase()]);
+  for (const key of [...new Set(keys)].sort()) {
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`explorers-handle:${key}`]);
+  }
+}
+
 export class ExplorersAccountRepository {
   constructor(private readonly db: Pool) {}
 
@@ -95,8 +104,7 @@ export class ExplorersAccountRepository {
    * cannot both pass: the claimer waits for the change to commit and then sees its hold.
    */
   private async beginHandleChange(client: PoolClient, accountId: string, from: string | null, to: string): Promise<void> {
-    for (const key of [from, to].filter((value): value is string => value !== null).sort())
-      await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`explorers-handle:${key}`]);
+    await lockExplorersHandles(client, from, to);
     const held = await client.query<{ account_id: string }>(
       "SELECT account_id FROM account_handle_holds WHERE handle_key=$1 AND held_until>now()", [to]);
     if (held.rows[0] && held.rows[0].account_id !== accountId) throw new AccountConflict("handle");

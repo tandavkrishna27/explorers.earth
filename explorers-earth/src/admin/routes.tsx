@@ -8,7 +8,8 @@ import { Notice } from './Common';
 import { Content } from './Content';
 import { TodayPage, OperationsPage, AnalyticsPage } from './metrics';
 import { SeedRunDetail, Seeding } from './Seeding';
-import { canSeed, useAdmin } from './session';
+import { SeedPilot } from './SeedPilot';
+import { canSeed, canUseSeedPilot, seedPilotPath, useAdmin } from './session';
 import { Inbox } from './support/Inbox';
 import { Settings } from './Settings';
 import { AdminShell } from './Shell';
@@ -34,6 +35,7 @@ function Workspace() {
       <Route path="/users/:id/*" element={enabled('records') ? <User /> : unavailable} />
       <Route path="/content" element={enabled('records') ? <Content /> : unavailable} />
       <Route path="/audit/*" element={enabled('audit') ? <Audit /> : unavailable} />
+      <Route path={seedPilotPath} element={canUseSeedPilot(session) ? <SeedPilot /> : unavailable} />
       <Route path="/seeding/runs/:clientId/:runId"
         element={canSeed(session) && enabled('audit') ? <SeedRunDetail /> : unavailable} />
       <Route path="/seeding/*" element={canSeed(session) ? <Seeding /> : unavailable} />

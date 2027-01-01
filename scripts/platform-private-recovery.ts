@@ -134,6 +134,8 @@ export async function quarantinePrivateRestore(
     const result = await client.query(`SELECT
       EXISTS (SELECT FROM ops.admin_sessions WHERE revoked_at IS NULL)
       OR EXISTS (SELECT FROM ops.auth_attempts)
+      OR NOT EXISTS (SELECT FROM ops.hosted_seed_mcp_settings WHERE singleton AND paused)
+      OR EXISTS (SELECT FROM ops.hosted_seed_mcp_grants WHERE revoked_at IS NULL)
       OR EXISTS (SELECT FROM ops.actions WHERE receipt_state='previewed') AS residual,
       EXISTS (SELECT FROM ops.actions WHERE receipt_state='pending')
       OR EXISTS (SELECT FROM ops.job_runs WHERE state='running') AS pending`);

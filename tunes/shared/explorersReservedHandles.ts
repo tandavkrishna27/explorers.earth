@@ -21,7 +21,7 @@
  */
 export const RESERVED_HANDLES = Object.freeze([
   // SPA top-level routes (AppRoutes, AuthRoutes, ProtectedRoutes)
-  "about", "analytics", "contact", "cookies", "email-confirmed", "email-verification", "forgot-password",
+  "about", "analytics", "claim", "contact", "cookies", "email-confirmed", "email-verification", "forgot-password",
   "google-auth", "guides", "home", "hub", "login", "music", "onboarding", "privacy", "profile",
   "reactivate", "reactivate-confirm", "recommendations", "register", "reset-link-sent", "reset-password",
   "settings", "terms", "use-cases", "404",

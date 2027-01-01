@@ -2,13 +2,14 @@ import type { PoolClient } from "pg";
 
 // Login issuance and rotation are operator-only. Each optional <role>_login
 // must inherit exactly its named capability, with no other incoming edges.
-const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention"] as const;
+const capabilities = ["ops_reader", "ops_command", "ops_support", "ops_retention", "ops_seed_mcp"] as const;
 const principals = [...capabilities, ...capabilities.map(name => name + "_login")];
 const functions = {
   "ops.admin_content_creation(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.admin_content_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.admin_recommendation_rating_action(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.admin_decision(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
+  "ops.admin_seed_pilot(uuid,bigint,uuid,bigint,bytea,text,uuid,text,jsonb)": ["ops_command"],
   "ops.founder_inbox_workspace(uuid,bigint,uuid,bigint,bytea,text,uuid,text,uuid,jsonb)": ["ops_command"],
   "ops.erase_deleted_support_account_notes()": [],
   "ops.expire_support_account_notes(integer)": ["ops_retention"],
@@ -45,6 +46,10 @@ const functions = {
   "ops.admin_session_projection(uuid,bigint,uuid,bigint,bytea,text,uuid)": ["ops_reader"],
   "ops.append_admin_audit(uuid,bigint,uuid,bigint,bytea,text,uuid,text,text,text)": ["ops_reader", "ops_command"],
   "ops.expire_admin_attempts()": ["ops_retention"],
+  "ops.lookup_hosted_seed_mcp_grant(bytea)": ["ops_seed_mcp"],
+  "ops.reserve_hosted_seed_mcp_call(bytea,uuid,text,text)": ["ops_seed_mcp"],
+  "ops.audit_hosted_seed_mcp_call(uuid,text,text)": ["ops_seed_mcp"],
+  "ops.stage_hosted_seed_profile(uuid,bytea,uuid,jsonb)": ["ops_seed_mcp"],
 } as const;
 
 // Requester credentials are isolated from all private workspace roles.

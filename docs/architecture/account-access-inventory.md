@@ -19,6 +19,9 @@ The scan covers JS, TS, SQL, Python, shell and PowerShell sources plus the runti
 | `tunes/server/application/accountDeletionGrace.ts` | Only disclose a deadline to the verified current manager eligible for voluntary recovery. |
 | `tunes/server/application/accountLifecycle.ts` | Recheck the current assignment for lifecycle reads and transitions under lock. Keep restrictions distinct from voluntary deletion. |
 | `tunes/server/application/accountLifecycleMaintenance.ts` | Replace first-row owner selection. Pause cleanup on ambiguous or changed assignments and preserve retained proof relationships. |
+| `tunes/server/application/profileClaimAuthority.ts` | Check both tables before allowing a claim attempt. A claimant with either record uses the existing-account conflict path. |
+| `tunes/server/application/initialClaimBinding.ts` | Recheck the claimant and target under transaction locks. Create both ownership records in the same transaction for the initial binding. |
+| `tunes/server/repositories/instagramConnectionRepository.ts` | Require the user's initial binding and an owner membership for the same account before storing an ordinary Instagram connection. |
 | `tunes/deployment/account-lifecycle-inventory.sql` | Reconcile pending operations against live assignments separately from historical pairs before resuming workers. |
 
 ### Cases to prove with Identity
@@ -47,7 +50,10 @@ Use a forward migration. Review replacement functions as well as the original de
 | `tunes/migrations/0096_super_admin_retained_activation.sql` | Use the retained initial binding date to form organic activation cohorts. Verify assignment history preserves original cohort dates and exclude imported or claimed ownership. |
 | `tunes/migrations/0109_super_admin_activation_funnel.sql` | Keep the initial ownership date fixed for the retained organic funnel. Exclude seeded and claimed ownership and preserve the observed coverage window. |
 | `tunes/migrations/0110_super_admin_inbox_operations.sql` | Verify the retained authenticated requester and live account membership before treating a ticket as account note context. |
+| `tunes/migrations/0115_profile_claim_intents.sql` | Exclude managed targets and claimants with an existing account. Commit the membership and initial binding atomically with the claim. |
+| `tunes/migrations/0116_founder_seed_pilot.sql` | Refuse founder pilot publication to an existing seed target if it already has a membership or binding. |
 | `tunes/server/application/seedPublication.ts` | In the disposable Seeding rehearsal, verify that an existing canonical account has zero memberships before applying another edition. Keep live claim and ownership writes gated. |
+| `tunes/server/application/canonicalSeedMaterializer.ts` | Limit seed revisions to accounts with neither a membership nor an initial binding. |
 | `tunes/deployment/admin-schema.mjs` | Verify the exact initial binding date index during readiness and restore. |
 | `tunes/shared/explorersSchema.ts` | Model history and assignment generation separately from the active binding. |
 | `tunes/server/db/music-runtime-role.ts` | Replace direct writes with narrow transitions and update expected grants together. Verify after repeated provision and restore. |

@@ -125,3 +125,9 @@ The first drill of a real production backup, which closes the "production backup
 - Verified all 134 media hashes and resolved 54 objects through the gated route. The backup had no unexpired session to exercise session continuity.
 - The drill passed and removed the disposable database and container. The receipt is included unchanged.
 - Candidate source commit d177c647743eb253722411ba175690b1b44c48b9. Recovery receipt SHA-256 3c72044d0a0077ada857ea4b52e1c45a7e42d323eb7c8500f0675cad811ea650.
+
+## Production restore rehearsal for Instagram claiming and hosted seeding
+
+- Restored the R2 pre-deploy backup from Actions run 52906053441 at 0111_super_admin_profile_corrections and migrated the disposable database through 0117_hosted_seed_profile_pilot.
+- Verified the private recovery keys, restricted roles, and media hashes. The disposable database and container were removed.
+- Candidate source commit e967c14bc0f78117ab4345894d69c8366fb18768. Recovery receipt SHA-256 8f1e5fa1f3c7fe6779c1e1b6e59e8d845acccfcf4b4613a19b46c2d469afcc9f.

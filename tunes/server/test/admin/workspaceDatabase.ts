@@ -21,10 +21,6 @@ export function workspaceDatabase(){
     const conn=new URL(url);conn.pathname="/"+name;
     db=new pg.Pool({connectionString:conn.href,max:3});
     await migrateMusicDatabase(db);
-    // Synthetic account state belongs only to disposable workspace databases.
-    await db.query(`ALTER TABLE ops.seed_publications
-      ADD COLUMN account_id uuid NOT NULL UNIQUE REFERENCES public.creator_accounts(id),
-      ADD COLUMN published_account_version bigint NOT NULL`);
     const runtime="session_fixture_"+process.pid;
     const runtimePassword=randomBytes(32).toString("base64url");
     await provisionMusicRuntimeLogin(db,{loginRole:runtime,password:runtimePassword});

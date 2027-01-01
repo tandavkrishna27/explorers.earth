@@ -8,6 +8,7 @@ import type { AdminConfig } from "./config";
 import { configureRecordReads,recordEndpoints } from "./lookup";
 import { metricEndpoints } from "./metrics";
 import type { AdminEndpoint } from "./endpoints";
+import { seedPilotEndpoints } from "./seedPilot";
 
 export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoint[]{
   const has=(cap:AdminConfig["capabilities"][number])=>config.capabilities.includes(cap);
@@ -17,6 +18,7 @@ export function workspaceEndpoints(config:AdminConfig,command:Pool):AdminEndpoin
     ...(has("contentUndo")?createContentActions(command,config.keys):[]),
     ...(has("decisions")?createDecisions(command,config.keys,has("moderation")).endpoints:[]),
     ...(has("profileCorrections")?createDecisions(command,config.keys,false,true).endpoints:[]),
+    ...(has("seedPilot")?seedPilotEndpoints(command):[]),
     ...(has("support")&&config.supportKeys?createInbox(command,config.supportKeys).endpoints:[]),
     ...recordEndpoints.filter(e=>has("records")&&(!e.path.startsWith("/inspections")||has("privateInspection"))),
     ...metricEndpoints.filter(e=>e.path==="/operations"?has("operations"):e.path==="/today"?

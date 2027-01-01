@@ -135,6 +135,7 @@ export async function runAccountLifecycleMaintenance(pool: Pool, storage: Object
           WHERE account_id=$1 AND reason IS NOT NULL`, [operation.account_id]);
         await db.query("UPDATE application_command_receipts SET status='retired',response=NULL WHERE account_id=$1 AND status IN ('completed','pending')", [operation.account_id]);
         await db.query("DELETE FROM auth_session WHERE user_id=$1", [account.rows[0].user_id]);
+        await db.query("DELETE FROM instagram_connections WHERE user_id=$1", [account.rows[0].user_id]);
         await db.query(`UPDATE auth_account SET access_token=NULL,refresh_token=NULL,id_token=NULL,password=NULL,
           updated_at=clock_timestamp() WHERE user_id=$1`, [account.rows[0].user_id]);
         await db.query(`UPDATE auth_user SET name='Deleted account',email=$2,image=NULL,updated_at=clock_timestamp()

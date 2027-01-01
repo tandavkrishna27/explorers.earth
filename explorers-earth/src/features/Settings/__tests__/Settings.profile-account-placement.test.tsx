@@ -1,5 +1,5 @@
 // P3-4: the Music product left the SPA; Music-only cases were removed and the generic pin cases now use Books/Games.
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { loginSurface, surfaceAccount, surfaceHarness, writtenPins } from "../../navigation/__tests__/surfaceHarness";
 import { createInstance } from "i18next";
@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import useAuthStore from "../../../store/store";
 import { canonicalAccountFixture } from "../../../test/canonicalAccountFixture";
 import { explorersApiClient } from "../../../lib/explorersApiClient";
+import * as instagramConnection from "../api/instagramConnection";
 vi.mock("../../Profile/api/useCanonicalAccount", () => ({ useCanonicalAccount: () => ({
   data: { id: navigation.accountId, revision: 1 }, isLoading: false,
 }) }));
@@ -181,6 +182,18 @@ describe("native Games interaction dispatch probe", () => {
 });
 
 describe("Settings moved profile data placement", async () => {
+  it("makes Instagram available from the account panel and the settings search", async () => {
+    vi.spyOn(instagramConnection, "readInstagramConnection").mockResolvedValue({ kind: "ready", connection: null });
+    await render(<Settings />);
+    const account = document.getElementById("settings-panel-account")!;
+    expect(await within(account).findByRole("button", { name: "Connect Instagram" })).toBeInTheDocument();
+    const search = screen.getByPlaceholderText("Search settings...");
+    fireEvent.change(search, { target: { value: "language" } });
+    expect(within(account).queryByRole("region", { name: "Connected accounts" })).toBeNull();
+    fireEvent.change(search, { target: { value: "instagram" } });
+    expect(within(account).getByRole("button", { name: "Connect Instagram" })).toBeInTheDocument();
+  });
+
   it("provides visible keyboard focus on a pin's visible switch", async () => {
     const user = userEvent.setup(); await render(<Settings />);
     await user.click(screen.getByRole("button", { name: /Pinned Navigation Tabs/ }));

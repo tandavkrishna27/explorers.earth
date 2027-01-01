@@ -45,7 +45,7 @@ const DESCRIPTION_LIMIT = 200;
 export const SPA_EXACT_PATHS: readonly string[] = [
   "/", "/login", "/register", "/forgot-password", "/reset-password", "/reset-link-sent", "/email-verification",
   "/email-confirmed", "/contact", "/about", "/use-cases", "/privacy", "/cookies", "/terms", "/google-auth/callback",
-  "/reactivate", "/reactivate-confirm", "/onboarding", "/profile", "/analytics", "/settings", "/home", "/hub", "/404",
+  "/reactivate", "/reactivate-confirm", "/claim/continue", "/onboarding", "/profile", "/analytics", "/settings", "/home", "/hub", "/404",
 ];
 /** First segments whose whole subtree belongs to the SPA (owner views and redirects). */
 export const SPA_PREFIXES: readonly string[] = ["recommendations", "guides", "music"];
