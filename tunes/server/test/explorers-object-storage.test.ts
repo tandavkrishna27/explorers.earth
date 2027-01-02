@@ -45,6 +45,17 @@ describe("private environment-selected media storage", () => {
     expect(send).toHaveBeenCalledTimes(2);
   });
 
+  it("does not retain compatibility version headers from unversioned uploads", async () => {
+    const send = vi.fn().mockResolvedValue({ VersionId: "r2-compatibility-id" });
+    const storage = new S3ObjectStorage("prod", "private-fixture-bucket", { send } as never,
+      undefined, "unversioned");
+    const key = "prod/00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002";
+    await expect(storage.put(key, Buffer.alloc(8))).resolves.toBeUndefined();
+    const owned = storage.putOwned(key, Buffer.alloc(8), 1000);
+    await expect(owned.completion).resolves.toBeUndefined();
+    await owned.settlement;
+  });
+
   it("deletes an unversioned object directly and rejects old version identifiers", async () => {
     const send = vi.fn().mockResolvedValue({});
     const storage = new S3ObjectStorage("qa", "private-fixture-bucket", { send } as unknown as S3Client,

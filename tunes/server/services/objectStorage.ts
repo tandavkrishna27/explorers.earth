@@ -131,13 +131,13 @@ export class S3ObjectStorage implements ObjectStorage {
     assertObjectKey(key, this.environment);
     const result = await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes }),
       { abortSignal: AbortSignal.timeout(120_000) });
-    return result.VersionId;
+    return this.versioning === "versioned" ? result.VersionId : undefined;
   }
   putOwned(key: string, bytes: Buffer, deadlineMs: number): OwnedStoragePut {
     assertObjectKey(key, this.environment);
     return ownedPut(deadlineMs, async signal => {
       const result = await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes }), { abortSignal: signal });
-      return result.VersionId;
+      return this.versioning === "versioned" ? result.VersionId : undefined;
     });
   }
   async get(key: string): Promise<Buffer> {
